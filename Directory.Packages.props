@@ -214,8 +214,12 @@
     <PackageVersion Include="Microsoft.OData.Edm" Version="8.4.3" />
     <PackageVersion Include="System.Xml.XDocument" Version="4.3.0" />
     <!-- Email -->
-    <PackageVersion Include="MailKit" Version="4.17.0" />
-    <PackageVersion Include="MimeKit" Version="4.17.0" />
+    <!-- 5.0.0 (FDW-7515, Mike's decision): MailKit 5.0.0 no longer depends on BouncyCastle (it depends on MimeKit.Core),
+         and the MimeKit 5.0.0 meta-package brings MimeKit.Cryptography, which needs BouncyCastle.Cryptography 2.7.0.
+         4.17.0 depended on BouncyCastle.Cryptography 2.6.2, which carries the advisories
+         SNYK-DOTNET-BOUNCYCASTLECRYPTOGRAPHY-20537000 to -20537034, all fixed in 2.7.0. -->
+    <PackageVersion Include="MailKit" Version="5.0.0" />
+    <PackageVersion Include="MimeKit" Version="5.0.0" />
     <!-- Azure -->
     <PackageVersion Include="Azure.Security.KeyVault.Certificates" Version="4.9.0" />
     <PackageVersion Include="Azure.Security.KeyVault.Secrets" Version="4.11.0" />
