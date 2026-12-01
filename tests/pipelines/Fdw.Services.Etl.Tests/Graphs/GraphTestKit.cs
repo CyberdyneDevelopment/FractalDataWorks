@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.EtlGateway;
@@ -201,6 +202,7 @@ internal static class GraphTestKit
             NullLogger.Instance,
             TimeSpan.Zero,
             10,
+            GenericResult<bool>.Success(true),
             FlowBuildContributions.None,
             etlGateway,
             notifier,

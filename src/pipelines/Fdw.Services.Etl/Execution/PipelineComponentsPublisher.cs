@@ -58,13 +58,14 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            await PublishOnce(sent).ConfigureAwait(false);
+            await PublishOnce(sent, stoppingToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>Reads the runs in flight once and broadcasts the lists that changed.</summary>
     /// <param name="sent">The fingerprint last sent for each run; a run that is no longer in flight is dropped from it.</param>
-    internal async Task PublishOnce(Dictionary<Guid, string> sent)
+    /// <param name="cancellationToken">Ends the reads of a tick when the host stops (FDW-7430).</param>
+    internal async Task PublishOnce(Dictionary<Guid, string> sent, CancellationToken cancellationToken = default)
     {
         var inFlight = _scheduler.Snapshot().Running.Where(entry => entry.Waiting is null).ToList();
         foreach (var gone in sent.Keys.Except(inFlight.Select(entry => entry.Run.ExecutionId)).ToList())
@@ -76,11 +77,12 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         var broadcaster = scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>();
         foreach (var entry in inFlight)
         {
-            await PublishRun(scope.ServiceProvider, broadcaster, entry, sent).ConfigureAwait(false);
+            await PublishRun(scope.ServiceProvider, broadcaster, entry, sent, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task PublishRun(IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineRunQueueEntry entry, Dictionary<Guid, string> sent)
+    private async Task PublishRun(
+        IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineRunQueueEntry entry, Dictionary<Guid, string> sent, CancellationToken cancellationToken)
     {
         var executionId = entry.Run.ExecutionId;
         if (_running.Components(executionId) is not { } components || _running.Links(executionId) is not { } links)
@@ -109,8 +111,8 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         }
 
         // The group a run's events go to is its pipeline's organization, never its tenant (FDW-4276). A read that failed skips this run this tick and records no
-        // fingerprint, so the next tick tries again.
-        var owner = await OwningOrg.Of(services, entry.Run.PipelineId, CancellationToken.None).ConfigureAwait(false);
+        // fingerprint, so the next tick tries again; a host that stops ends the read, because the broadcast is repeated every tick and nothing waits for this one.
+        var owner = await OwningOrg.Of(services, entry.Run.PipelineId, cancellationToken).ConfigureAwait(false);
         if (owner.IsFailure)
         {
             PipelineComponentsPublisherLog.OwnerNotRead(_logger, executionId, owner.CurrentMessage);
@@ -119,7 +121,7 @@ public sealed class PipelineComponentsPublisher : BackgroundService
 
         try
         {
-            await broadcaster.BroadcastComponents(update, owner.Value).ConfigureAwait(false);
+            await broadcaster.BroadcastComponents(update, owner.Value, cancellationToken).ConfigureAwait(false);
             sent[executionId] = fingerprint;
         }
         catch (Exception exception)

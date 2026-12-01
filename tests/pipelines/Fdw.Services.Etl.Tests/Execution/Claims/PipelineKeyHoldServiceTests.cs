@@ -4,9 +4,14 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Etl.Abstractions.Execution;
+using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Claims;
+using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Execution.Claims;
@@ -43,6 +48,184 @@ public sealed class PipelineKeyHoldServiceTests
                 _target = target;
             })
             .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+
+    // The two reads of a list: the page of rows, and the count of the tenant's holds.
+    private void Stand(int total, params EtlPipelineKeyHoldRecord[] rows)
+    {
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) =>
+            {
+                _sent = command;
+                _target = target;
+            })
+            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success(rows));
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([Row(("Total", total))]));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public async Task AListReadsAPageOfTheTenantsHoldsOldestFirstAndAnswersEachKeyAsAPipelineStatesIt()
+    {
+        var at = DateTimeOffset.Parse("2026-11-26T12:00:00+00:00");
+        Stand(3, new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = $"{Tenant:D}:chat-9", HeldBy = Person, HeldAt = at, Reason = "waiting" });
+
+        var listed = await Sut().List(Tenant, 2, 1, TestContext.Current.CancellationToken);
+
+        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
+        listed.Value.ShouldNotBeNull().Total.ShouldBe(3);
+        listed.Value.Holds.ShouldHaveSingleItem().ShouldBe(new PipelineKeyStandingHold("chat-9", Person, at, "waiting"));
+        _target.ShouldBe(new DataStoreTarget(Connection, "etl", "PipelineKeyHold"));
+        var query = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull();
+        var tenant = query.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
+        tenant.PropertyName.ShouldBe("TenantId");
+        tenant.Value.ShouldBe(Tenant);
+        query.Ordering.ShouldNotBeNull().OrderedFields.Select(field => field.PropertyName).ShouldBe(["HeldAt", "ClaimKey"]);
+        query.Paging.ShouldNotBeNull().Skip.ShouldBe(2);
+        query.Paging.Take.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AStoredKeyThatIsNotTheTenantsIsACodedFailureAndNoKeyIsAssumed()
+    {
+        Stand(1, new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = $"{Other:D}:chat-9", HeldBy = Person, HeldAt = DateTimeOffset.UtcNow, Reason = "waiting" });
+
+        var listed = await Sut().List(Tenant, 0, 10, TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60882");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public async Task AListOnAHostThatNamesNoOperationalConnectionIsRefusedBeforeAnythingIsRead()
+    {
+        var listed = await Sut(connection: null).List(Tenant, 0, 10, TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60865");
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    // The one read of the holds that stand on keys.
+    private void Held(IGenericResult<IEnumerable<EtlPipelineKeyHoldRecord>> answered) =>
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) =>
+            {
+                _sent = command;
+                _target = target;
+            })
+            .ReturnsAsync(answered);
+
+    private void Held(params EtlPipelineKeyHoldRecord[] rows) => Held(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success(rows));
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public async Task TheHoldsOnSeveralKeysOfSeveralTenantsAreOneReadAndAKeyThatIsNotHeldHasNoEntry()
+    {
+        var at = DateTimeOffset.Parse("2026-11-26T12:00:00+00:00");
+        Held(new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = $"{Tenant:D}:Chat-9", HeldBy = Person, HeldAt = at, Reason = "waiting" });
+        PipelineTenantKey[] asked = [new(Tenant, "chat-9"), new(Tenant, "chat-10"), new(Other, "chat-9")];
+
+        var standing = await Sut().Standing(asked, TestContext.Current.CancellationToken);
+
+        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
+        var held = standing.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        held.Key.ShouldBe(new PipelineTenantKey(Tenant, "chat-9"));
+        held.Value.ShouldBe(new PipelineKeyStandingHold("Chat-9", Person, at, "waiting"), "the database compares keys without regard to case, and the hold keeps the text it was placed with");
+        _target.ShouldBe(new DataStoreTarget(Connection, "etl", "PipelineKeyHold"));
+        var filters = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToArray();
+        filters.Select(filter => filter.PropertyName).ShouldBe(["TenantId", "ClaimKey"]);
+        filters[0].Value.ShouldBeAssignableTo<IEnumerable<Guid>>().ShouldBe([Tenant, Other]);
+        filters[1].Value.ShouldBeAssignableTo<IEnumerable<string>>().ShouldBe([$"{Tenant:D}:chat-9", $"{Tenant:D}:chat-10", $"{Other:D}:chat-9"]);
+        _gateway.Verify(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // 363 characters, with the tenant's id and the colon, are the 400 the column holds; past that the database stores the first 400 (FDW-8087).
+    [Theory]
+    [InlineData(363)]
+    [InlineData(364)]
+    [InlineData(900)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AKeyAsLongAsTheColumnOrLongerIsAskedForByItsStoredFormAndIsToldOfItsHold(int length)
+    {
+        var key = new string('k', length);
+        var stored = $"{Tenant:D}:{key}"[..400];
+        Held(new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = stored, HeldBy = Person, HeldAt = DateTimeOffset.UtcNow, Reason = "waiting" });
+
+        var standing = await Sut().Standing([new PipelineTenantKey(Tenant, key)], TestContext.Current.CancellationToken);
+
+        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
+        var held = standing.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        held.Key.ShouldBe(new PipelineTenantKey(Tenant, key));
+        held.Value.Key.ShouldBe(new string('k', 363), "the hold carries the text as it is stored");
+        var filters = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToArray();
+        filters[1].Value.ShouldBeAssignableTo<IEnumerable<string>>().ShouldBe([stored]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TwoKeysThatShareTheirStoredFormAreBothToldOfTheOneHold()
+    {
+        var shared = new string('k', 363);
+        Held(new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = $"{Tenant:D}:{shared}", HeldBy = Person, HeldAt = DateTimeOffset.UtcNow, Reason = "waiting" });
+        PipelineTenantKey[] asked = [new(Tenant, shared + "-a"), new(Tenant, shared + "-b")];
+
+        var standing = await Sut().Standing(asked, TestContext.Current.CancellationToken);
+
+        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
+        standing.Value.ShouldNotBeNull().Keys.ShouldBe(asked, ignoreOrder: true);
+        var filters = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToArray();
+        filters[1].Value.ShouldBeAssignableTo<IEnumerable<string>>().ShouldBe([$"{Tenant:D}:{shared}"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public async Task NoKeysAskedForReadsNothing()
+    {
+        var standing = await Sut().Standing([], TestContext.Current.CancellationToken);
+
+        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
+        standing.Value.ShouldNotBeNull().ShouldBeEmpty();
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task HoldsThatCannotBeReadAreAFailureAndNoKeyIsAnsweredAsNotHeld()
+    {
+        Held(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Failure(PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the database is away")));
+
+        var standing = await Sut().Standing([new PipelineTenantKey(Tenant, "chat-9")], TestContext.Current.CancellationToken);
+
+        standing.IsFailure.ShouldBeTrue();
+        standing.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60881");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AStoredRowThatIsNoneOfTheKeysAskedForIsACodedFailureAndIsNotDropped()
+    {
+        Held(new EtlPipelineKeyHoldRecord { TenantId = Tenant, ClaimKey = $"{Tenant:D}:chat-11", HeldBy = Person, HeldAt = DateTimeOffset.UtcNow, Reason = "waiting" });
+
+        var standing = await Sut().Standing([new PipelineTenantKey(Tenant, "chat-9")], TestContext.Current.CancellationToken);
+
+        standing.IsFailure.ShouldBeTrue();
+        standing.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60881");
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -133,6 +316,66 @@ public sealed class PipelineKeyHoldServiceTests
 
         placed.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60865");
         released.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60865");
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8052")]
+    [InlineData("chat/9")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("50%2F9")]
+    [InlineData("a b")]
+    public async Task AHoldIsPlacedOnTheVeryClaimKeyARunWithThatTextClaims(string key)
+    {
+        // The claim of a run whose template states the key from a parameter, as the engine makes it.
+        var claimed = PipelineRunClaimRequests.Of(
+            new PipelineExecutionRequest
+            {
+                ExecutionId = Run,
+                PipelineId = Guid.NewGuid(),
+                PipelineName = "Chat",
+                TriggerSource = "Api",
+                RunRoles = ["etl-runner"],
+                TenantId = Tenant,
+                Parameters = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["conversation"] = key },
+            },
+            PipelineRunClaim.RunningAlone(new PipelineRunIdentity(Run, Guid.NewGuid(), "Chat", Tenant), new PipelineRunLimitValues(4, 2), cap: null),
+            "{{conversation}}", "Reference.Etl.Server", null, NullLogger.Instance);
+        var stated = claimed.Value.ShouldNotBeNull().Keys.Single(claimKey => claimKey.Type.Name == "StatedKey").ClaimKey;
+        Answers(Row(("Placed", true), ("HeldBy", Person), ("HeldAt", DateTimeOffset.UtcNow), ("Reason", "waiting")));
+
+        var placed = await Sut().Place(Tenant, key, Person, "waiting", TestContext.Current.CancellationToken);
+
+        placed.IsSuccess.ShouldBeTrue(placed.CurrentMessage);
+        stated.ShouldBe($"{Tenant:D}:{key}");
+        _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull().Parameters["ClaimKey"].ShouldBe(stated);
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8052")]
+    [InlineData(400, true)]
+    [InlineData(401, false)]
+    public async Task AReasonLongerThanItsColumnIsRefusedBeforeTheProcedureIsCalledAndNeverCut(int length, bool accepted)
+    {
+        var reason = new string('r', length);
+        if (accepted)
+            Answers(Row(("Placed", true), ("HeldBy", Person), ("HeldAt", DateTimeOffset.UtcNow), ("Reason", reason)));
+
+        var placed = await Sut().Place(Tenant, "chat-9", Person, reason, TestContext.Current.CancellationToken);
+
+        placed.IsSuccess.ShouldBe(accepted, placed.CurrentMessage);
+        if (accepted)
+        {
+            _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull().Parameters["Reason"].ShouldBe(reason);
+            return;
+        }
+
+        var refusal = placed.Messages.ShouldHaveSingleItem();
+        refusal.Code.ShouldBe("PIPELINERUNCLAIM-20881");
+        refusal.Message.ShouldContain("401");
         _gateway.VerifyNoOtherCalls();
     }
 }

@@ -5,8 +5,10 @@ using Fdw.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Operations.Abstractions.Execution;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Messages;
+using Fdw.Operations;
+using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections.Abstractions;
@@ -20,7 +22,7 @@ using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Etl.Graphs.Logging;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Services.EtlGateway;
 using Fdw.Services.Notifications.Abstractions;
@@ -84,6 +86,13 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// </summary>
     public const string UnmatchedKeySample = "UnmatchedKeySample";
 
+    /// <summary>
+    /// The key of how long, in seconds, the end of a run waits for its component figures to be judged against evaluations (FDW-7424); at least 1. When it passes,
+    /// the figures not yet judged are dropped and one coded message says how many. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), EvaluationDrainSeconds, n)</c> before Register.
+    /// </summary>
+    public const string EvaluationDrainSeconds = "EvaluationDrainSeconds";
+
     /// <summary>The container of every graph pipeline type's implementation rows, <c>pipe.GraphPipelineConfiguration</c>.</summary>
     public const string ContainerName = "GraphPipelineConfiguration";
 
@@ -97,9 +106,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     protected GraphPipelineTypeBase(string name, string displayName, string description, string runModeName)
         : base(name, name, displayName, description, runModeName, category: "ETL", defaultContainerName: ContainerName)
     {
-        // Every run is judged against thresholds, so a host that runs pipelines without the evaluator is miswired (FDW-3865); the status of a data set is judged by the pipelines that write it
+        // Every run is judged against evaluations, so a host that runs pipelines without the evaluator is miswired (FDW-3865); the status of a data set is judged by the pipelines that write it
         // and their latest runs, which this option registers a reader of (FDW-4488). A host that never attached this option is asked for neither.
-        Requires<IThresholdEvaluator>(RunThresholdLog.EvaluatorNotRegistered);
+        Requires<IEvaluator>(RunEvaluationLog.EvaluatorNotRegistered);
         Requires<IDataSetWriterRuns>(GraphLog.DataSetWriterRunsNotRegistered);
     }
 
@@ -138,6 +147,14 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         gaps.AddRange(PipelineRunPerson.JudgeServiceGaps(services, logger));
         gaps.AddRange(PipelineRunClaimSettings.Gaps(services, logger));
         gaps.AddRange(PipelineConfigurationRequirements.Gaps(type, logger));
+
+        // Why here (FDW-8269): the start of every run judges the data sets the pipeline reaches under the read's nesting rule, so a host that runs pipelines
+        // without the check could start no run; it is refused as it starts, not at its first trigger. Asked only of a host that runs pipelines (one that
+        // states the operational connection), as the run services are (PipelineRunPerson.JudgeServiceGaps): a host that only reads graph pipelines starts none.
+        if (Fdw.Services.Pipelines.PipelineTypes.OperationalConnection is { Length: > 0 } && services.GetService<IDataSetNestingCheck>() is null)
+        {
+            gaps.Add(GraphLog.DataSetNestingCheckMissing(logger, type.Name));
+        }
         var contributions = FlowBuildNeeds.Resolve(scope.ServiceProvider, logger);
         if (contributions.IsFailure || contributions.Value is null)
         {
@@ -166,6 +183,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         if (!ServiceTypeDefaults.TryResolve(type, UnmatchedKeySample, out var declaredSample) || declaredSample is not int unmatchedKeySample || unmatchedKeySample < 0)
             return GenericResult<IHostApplicationBuilder>.Failure(GraphLog.UnmatchedKeySampleNotDeclared(
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, UnmatchedKeySample));
+        var drainSeconds = DeclaredDrainSeconds(type, loggerFactory);
+        if (drainSeconds.IsFailure)
+            return drainSeconds.ToNewResult<IHostApplicationBuilder>();
 
         // Why the graph pipeline type registers the contributions (FDW-6240): a component type's builder is a TypeOption joined by its module initializer, so
         // its package has no Register phase of its own; it names its contributions in Needs, and every one is registered here, once.
@@ -183,6 +203,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetRequiredService<ILogger<GraphPipelineFactory>>(),
                 sp.GetRequiredService<ILoggerFactory>(),
                 sp.GetRequiredService<IFlowExecutor>(),
+                sp.GetRequiredService<Fdw.Data.Abstractions.IInMemoryJoinPolicy>(),
                 sp.GetService<IDataGatewayProvider>(),
                 sp.GetService<IConnectionProvider>(),
                 sp.GetService<IDataStoreProvider>(),
@@ -195,7 +216,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetService<IEffectiveSettingsProvider>(),
                 sp.GetService<IExecutionTracker>(),
                 sp.GetService<RunningFlows>(),
-                sp.GetService<IThresholdEvaluator>(),
+                sp.GetService<IEvaluator>(),
                 sp.GetService<TimeProvider>(),
                 sp.GetServices<IFlowBuildContribution>(),
                 sp.GetService<IPipelineRunOutputs>(),
@@ -203,6 +224,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetService<IRunStream>(),
                 new FlowAskServices(() => sp.GetRequiredService<IAnswerRequests>(), () => sp.GetRequiredService<IAnswerPolicies>(), () => sp.GetRequiredService<IPipelineConfigurationProvider>()))
             {
+                EvaluationDrainSeconds = drainSeconds.Value,
                 CommittedReportSeconds = committedReportSeconds,
                 UnmatchedKeySample = unmatchedKeySample,
             },
@@ -221,6 +243,11 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
             sp.GetRequiredService<IConfigurationGatewayProvider>(),
             PipelineTypes.ConfigurationConnection, type.PathName, type.Container));
 
+        // What a pipeline no longer holds is released in the write that removed it: a component's evaluations (FDW-8120).
+        builder.Services.TryAddSingleton<IEvaluationSubjectRelease>(sp => new EvaluationSubjectRelease(
+            OperationsServiceTypes.ConfigurationConnection, sp.GetService<ILogger<EvaluationSubjectRelease>>()));
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipelineChildRemovalRelease, ComponentEvaluationRelease>());
+
         PipelineExecutionRegistration.RegisterPipelineExecutionQueue(builder.Services);
         PipelineExecutionRegistration.RegisterAdditionalServices(builder.Services);
         type.RegisterInPipelineProvider(builder.Services);
@@ -231,10 +258,18 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <inheritdoc />
     /// <remarks>
     /// A destination writes what it has committed at most every 10 seconds, besides its first commit, a target emptied and its final figure (FDW-4957); a report
-    /// of unmatched keys carries at most 10 of them (FDW-4988).
+    /// of unmatched keys carries at most 10 of them (FDW-4988); the end of a run waits at most 30 seconds for its component figures to be judged against
+    /// evaluations (FDW-7424).
     /// </remarks>
     public override IReadOnlyDictionary<string, object> DeclaredDefaults
-        => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (CommittedReportSeconds, 10), (UnmatchedKeySample, 10));
+        => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (CommittedReportSeconds, 10), (UnmatchedKeySample, 10), (EvaluationDrainSeconds, 30));
+
+    // The declared limit of the wait for judging, or the coded failure that stops registration: none declared, or below one.
+    private static IGenericResult<int> DeclaredDrainSeconds(GraphPipelineTypeBase<TIn, TOut> type, ILoggerFactory? loggerFactory)
+        => ServiceTypeDefaults.TryResolve(type, EvaluationDrainSeconds, out var declared) && declared is int seconds && seconds > 0
+            ? GenericResult<int>.Success(seconds)
+            : GenericResult<int>.Failure(GraphLog.EvaluationDrainSecondsNotDeclared(
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, EvaluationDrainSeconds));
 
     // The domain's provider of ETL pipelines: the first graph pipeline type to register adds it over the pipe.Pipeline configuration provider, and every
     // graph pipeline type then registers its own provider into it under its name, wrapping whatever registration is there.

@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
+using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines.Abstractions;
@@ -47,6 +49,34 @@ public static class PipelineRunClaims
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The claim, or the failure naming the pipeline and the value it does not state.</returns>
     public static async Task<IGenericResult<PipelineRunClaim>> For(
+        PipelineExecutionRequest request,
+        IPipelineImplementationConfiguration? configuration,
+        LoadTargetResolver targets,
+        PipelineRunLimitValues limits,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        // Why outside any run's held containers: a claim is worked out before the run, also for a pipeline a step of a running pipeline starts, and looks nothing up (FDW-7988).
+        using var outside = RunContainers.Outside();
+        var needed = await Needs(request, configuration, targets, limits, logger, cancellationToken).ConfigureAwait(false);
+        return needed.IsFailure || needed.Value is not { } claim
+            ? needed
+            : GenericResult<PipelineRunClaim>.Success(claim with { StatedKey = StatedKeyOf(request, configuration, logger) });
+    }
+
+    // The key the pipeline states for the run (FDW-8012), expanded as the claim step expands it. A template that cannot be expanded is logged by the expansion; the run's claim step refuses the run with it.
+    private static string? StatedKeyOf(PipelineExecutionRequest request, IPipelineImplementationConfiguration? configuration, ILogger logger)
+    {
+        if (configuration is not IClaimKeyPipelineConfiguration { ClaimKeyTemplate: { Length: > 0 } template })
+        {
+            return null;
+        }
+
+        var expanded = PipelineRunClaimKeyTemplate.Expand(template, request.Parameters is { } supplied ? supplied : NoParameters, logger);
+        return expanded.IsSuccess ? expanded.Value : null;
+    }
+
+    private static async Task<IGenericResult<PipelineRunClaim>> Needs(
         PipelineExecutionRequest request,
         IPipelineImplementationConfiguration? configuration,
         LoadTargetResolver targets,

@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using Fdw.Results;
 using Fdw.Operations.Abstractions.Execution;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -131,11 +131,14 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
         builder.Services.AddSingleton(settings.Object);
 
         // The test double's pipeline types register their row providers at Initialize, which builds the pipe.Pipeline domain provider; it holds a
-        // gateway provider it does not call here. The graph pipeline type requires the threshold evaluator.
+        // gateway provider it does not call here. The graph pipeline type requires the evaluation evaluator.
         builder.Services.AddSingleton(new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Mock<IThresholdEvaluator>(MockBehavior.Strict).Object);
+        var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
+        builder.Services.AddSingleton(queries.Object);
+        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
 
         // Why each option is registered here, forced, before the domain registers (FDW-6270): an option's phases run once per process, so a host after the
         // first would otherwise get none of its options' registrations. Registered first, each option is registered once for this host, and the domain's

@@ -36,7 +36,7 @@ public sealed class GraphDataSetTypeTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader())),
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
             NullLogger.Instance,
             gateway,
             runner);

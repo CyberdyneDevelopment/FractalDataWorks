@@ -1,15 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Methods;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Microsoft.AspNetCore.Authentication;
@@ -87,44 +88,65 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
         var raw = header[BearerPrefix.Length..].Trim();
 
-        // The agent key service is asked which kind this is because it owns the format: the prefix is
-        // its configuration (FDW-939), not this handler's.
-        var agentKeys = _context.RequestServices.GetService<IAgentKeyService>();
-        if (agentKeys is null)
+        // The key's kind is the one whose own format it is (FDW-8372): each kind owns its format, read from its service's configuration
+        // (FDW-939), and is asked in turn. A key no kind recognises, or more than one does, is refused; one kind is never assumed because
+        // another said no, so whoever reads the log can tell which credential failed.
+        var kind = await KindOf(raw).ConfigureAwait(false);
+        return kind is null
+            ? AuthenticateResult.Fail("API key validation failed.")
+            : await Authenticate(kind, raw).ConfigureAwait(false);
+    }
+
+    /// <summary>The one kind that recognises the key, or null to refuse it: none does, more than one does, or a kind could not read its format.</summary>
+    /// <param name="raw">The key as presented.</param>
+    private async Task<IApiKeyKind?> KindOf(string raw)
+    {
+        var recognising = new List<IApiKeyKind>();
+        foreach (var kind in ApiKeyKinds.All())
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(IAgentKeyService), "API key");
-            return AuthenticateResult.Fail("API key validation is not available.");
+            var recognises = await kind.Recognises(_context!.RequestServices, raw, _context.RequestAborted).ConfigureAwait(false);
+            if (recognises.IsFailure)
+            {
+                AuthenticationValidationLog.CredentialKindUnresolved(_log, kind.Credential);
+                return null;
+            }
+
+            if (recognises.Value)
+            {
+                recognising.Add(kind);
+            }
         }
 
-        var kind = await agentKeys.IsAgentKey(raw, _context.RequestAborted).ConfigureAwait(false);
-        if (kind.IsFailure)
+        if (recognising is [var only])
         {
-            AuthenticationValidationLog.CredentialKindUnresolved(_log);
+            return only;
+        }
+
+        _ = recognising.Count == 0
+            ? AuthenticationValidationLog.ApiKeyKindNotRecognised(_log, string.Join(", ", ApiKeyKinds.All().Select(k => k.Name)))
+            : AuthenticationValidationLog.ApiKeyKindAmbiguous(_log, string.Join(", ", recognising.Select(k => k.Name)));
+        return null;
+    }
+
+    /// <summary>
+    /// Authenticates a key through its kind: the kind validates it, the owner's acting claims are resolved, the kind's configured
+    /// permission is checked, and the claims are the owner's <c>sub</c>, the kind's own, the acting ones, then the owner's audience.
+    /// </summary>
+    /// <param name="kind">The kind that recognised the key.</param>
+    /// <param name="raw">The key as presented.</param>
+    private async Task<AuthenticateResult> Authenticate(IApiKeyKind kind, string raw)
+    {
+        var result = await kind.Validate(_context!.RequestServices, raw, _context.RequestAborted).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            AuthenticationValidationLog.OpaqueCredentialRejected(_log, kind.Credential, result.FailureReason().Message);
             return AuthenticateResult.Fail("API key validation failed.");
         }
 
-        // Told apart by format BEFORE validation, never by trying one service and falling back to the
-        // other: a fallback reports an unrecognised agent key as a bad token, and whoever reads the
-        // log cannot tell which credential actually failed.
-        return kind.Value
-            ? await AuthenticateAgentKey(agentKeys, raw).ConfigureAwait(false)
-            : await AuthenticatePersonalAccessToken(raw).ConfigureAwait(false);
-    }
-
-    private async Task<AuthenticateResult> AuthenticateAgentKey(IAgentKeyService service, string rawKey)
-    {
-        var result = await service.ValidateKey(rawKey, _context!.RequestAborted).ConfigureAwait(false);
-        if (result.IsFailure)
-        {
-            AuthenticationValidationLog.OpaqueCredentialRejected(
-                _log, "agent key", result.FailureReason().Message);
-            return AuthenticateResult.Fail("Agent key validation failed.");
-        }
-
         if (result.Value is not { IsValid: true } validation)
         {
-            AuthenticationValidationLog.OpaqueCredentialRejected(_log, "agent key", "not recognised, revoked or expired");
-            return AuthenticateResult.Fail("Agent key is not valid.");
+            AuthenticationValidationLog.OpaqueCredentialRejected(_log, kind.Credential, "not recognised, revoked or expired");
+            return AuthenticateResult.Fail("API key is not valid.");
         }
 
         var acting = await ResolveActingAs(validation.UserId).ConfigureAwait(false);
@@ -133,74 +155,27 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return AuthenticateResult.Fail("Permissions could not be resolved.");
         }
 
-        if (await Refusal("agent key", c => c.RequiredAgentKeyPermission, validation.UserId, acting.Value.Permissions)
-                .ConfigureAwait(false) is { } refused)
+        if (await Refusal(kind.Credential, kind.RequiredPermission, validation.UserId, acting.Value.Permissions).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
 
-        // The agent claims sit BESIDE sub and never replace it. An agent acts on behalf of its owner,
-        // so its sub IS that person's, and every permission check and RLS predicate downstream must
-        // keep seeing the person. The claims say who is driving, not who is acting.
-        var claims = new List<Claim>
+        var audience = await AudienceClaims(validation.UserId).ConfigureAwait(false);
+        if (audience is null)
         {
-            new(ClaimDefinitions.sub.Name, validation.UserId.ToString()),
-            new(ClaimDefinitions.agent.Name, "true"),
-            new(ClaimDefinitions.agentLabel.Name, validation.Label),
-            new(ClaimDefinitions.agentKeyId.Name, validation.AgentKeyId.ToString(CultureInfo.InvariantCulture)),
-        };
-        claims.AddRange(acting.Value.Claims);
-
-        AuthenticationValidationLog.AgentKeyAccepted(
-            _log, validation.Label, validation.UserId.ToString(), acting.Value.Permissions.Count);
-
-        await RecordSignIn(validation.UserId, "agent key").ConfigureAwait(false);
-        return Success(claims);
-    }
-
-    private async Task<AuthenticateResult> AuthenticatePersonalAccessToken(string rawToken)
-    {
-        var service = _context!.RequestServices.GetService<IPersonalAccessTokenService>();
-        if (service is null)
-        {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(
-                _log, nameof(IPersonalAccessTokenService), "personal access token");
-            return AuthenticateResult.Fail("Personal access token validation is not available.");
+            return AuthenticateResult.Fail("The key's owner could not be read.");
         }
 
-        var result = await service.ValidateToken(rawToken, _context.RequestAborted).ConfigureAwait(false);
-        if (result.IsFailure)
-        {
-            AuthenticationValidationLog.OpaqueCredentialRejected(
-                _log, "personal access token", result.FailureReason().Message);
-            return AuthenticateResult.Fail("Personal access token validation failed.");
-        }
-
-        if (result.Value is not { IsValid: true } validation)
-        {
-            AuthenticationValidationLog.OpaqueCredentialRejected(
-                _log, "personal access token", "not recognised, revoked or expired");
-            return AuthenticateResult.Fail("Personal access token is not valid.");
-        }
-
-        var acting = await ResolveActingAs(validation.UserId).ConfigureAwait(false);
-        if (acting is null)
-        {
-            return AuthenticateResult.Fail("Permissions could not be resolved.");
-        }
-
-        if (await Refusal("personal access token", c => c.RequiredUserKeyPermission, validation.UserId, acting.Value.Permissions)
-                .ConfigureAwait(false) is { } refused)
-        {
-            return refused;
-        }
-
+        // A kind's own claims sit BESIDE sub and never replace it: an agent acts on behalf of its owner, so its sub IS that person's, and
+        // every permission check and RLS predicate downstream must keep seeing the person. They say who is driving, not who is acting.
         var claims = new List<Claim> { new(ClaimDefinitions.sub.Name, validation.UserId.ToString()) };
+        claims.AddRange(validation.Claims);
         claims.AddRange(acting.Value.Claims);
+        claims.AddRange(audience);
 
-        AuthenticationValidationLog.PersonalAccessTokenAccepted(_log, validation.UserId.ToString(), acting.Value.Permissions.Count);
+        AuthenticationValidationLog.ApiKeyAccepted(_log, kind.Credential, validation.Description, validation.UserId.ToString(), acting.Value.Permissions.Count);
 
-        await RecordSignIn(validation.UserId, "personal access token").ConfigureAwait(false);
+        await RecordSignIn(validation.UserId, kind.Credential).ConfigureAwait(false);
         return Success(claims);
     }
 
@@ -274,6 +249,39 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         claims.AddRange(authorization.RoleNames.Select(r => new Claim(ClaimTypes.Role, r)));
 
         return (claims, authorization.Permissions);
+    }
+
+    /// <summary>
+    /// The audience claim of the credential's owner (FDW-8366): the tenant it serves, apart from the one it acts in. Empty when the owner
+    /// states none, and null to refuse when the owner cannot be read: the key would otherwise act without saying whom it serves.
+    /// </summary>
+    /// <param name="userId">The owner the credential is bound to.</param>
+    /// <remarks>
+    /// A platform lookup made before the request has a caller, so it runs in the system's own context, as the tenant lookup does. Both
+    /// services it takes are registered by their own domains.
+    /// </remarks>
+    private async Task<List<Claim>?> AudienceClaims(Guid userId)
+    {
+        var users = _context!.RequestServices.GetService<IUserConfigurationProvider>();
+        var accessor = _context.RequestServices.GetService<IAuthenticationContextAccessor>();
+        if (users is null || accessor is null)
+        {
+            AuthenticationValidationLog.CredentialServiceNotRegistered(
+                _log, users is null ? nameof(IUserConfigurationProvider) : nameof(IAuthenticationContextAccessor), "API key");
+            return null;
+        }
+
+        using var systemScope = new SystemAuthenticationContextScope(accessor);
+        var owner = await users.Get(userId, _context.RequestAborted).ConfigureAwait(false);
+        if (owner.IsFailure || owner.Value is null)
+        {
+            AuthenticationValidationLog.AudienceUnreadable(_log, userId.ToString(), owner.NoValueReason().Message);
+            return null;
+        }
+
+        return owner.Value.AudienceTenantId is { } served
+            ? [new Claim(ClaimDefinitions.audience.Name, served.ToString())]
+            : [];
     }
 
     /// <summary>

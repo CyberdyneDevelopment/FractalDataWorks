@@ -8,13 +8,14 @@ Roslyn analyzers that enforce FDW conventions at compile time.
 
 ## Diagnostics
 
-`FDW024` · `FDW025` · `FDW027` · `FDW044` · `FDW045` · `FDW060` · `FDW061` · `FDW062` · `STC001` · `STC002` · `SVCTYPE001`
+`FDW024` · `FDW025` · `FDW027` · `FDW044` · `FDW045` · `FDW060` · `FDW061` · `FDW062` · `FDW077` · `STC001` · `STC002` · `SVCTYPE001`
 
 ## Analyzers
 
 | Type | Kind | Purpose |
 |---|---|---|
 | `AbstractMemberAnalyzer` | class | Analyzer that warns about abstract properties and fields in enhanced enum base classes. Suggests using… |
+| `DomainAttachedAtStartAnalyzer` | class | FDW077 (FDW-8314): a service type, service type collection or endpoint collection that builds a domain configuration provider declares it with `AttachesAtStart<T>()`, so the collection builds it at start and a refused attach stops the host. A static helper is not checked; its callers declare. |
 | `DuplicateLookupValueAnalyzer` | class | Analyzer that detects duplicate lookup values in enhanced enum ServiceTypes when AllowMultiple is not… |
 | `DuplicateTypeOptionAnalyzer` | class | Analyzer that detects duplicate enum option names within the same collection. |
 | `EndpointConstructorAllowlistAnalyzer` | class | FDW060 (FDW-4641 A): an endpoint constructor takes only ILogger, an interface named *Provider, or a cross-cutting type ([EndpointCrossCutting] or the `fdw_endpoint_cross_cutting_types` .editorconfig key). Ships disabled; a repository turns it on per folder. |

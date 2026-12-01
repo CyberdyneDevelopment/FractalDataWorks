@@ -52,6 +52,9 @@ public partial class LanguageModelTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static LanguageModelTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ILanguageModelConfigurationProvider>();
+
         var providerService = typeof(ILanguageModelProvider).ToString();
 
         Registration((builder, loggerFactory) =>

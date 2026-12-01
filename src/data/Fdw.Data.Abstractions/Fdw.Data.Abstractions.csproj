@@ -33,6 +33,7 @@
 
     <!-- MessageLogging.SourceGenerators for [MessageLogging] partial method generation -->
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.MessageLogging.SourceGenerators\Fdw.MessageLogging.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy.Database\Fdw.Services.Multitenancy.Database.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,5 +43,11 @@
 
   <ItemGroup>
     <Folder Include="Messages\" />
+  </ItemGroup>
+
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 </Project>

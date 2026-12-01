@@ -39,6 +39,13 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
             "Default Settings Services",
             "Default server/tenant/role settings provider + layered effective-settings resolver")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<RoleSettingConfigurationProvider>();
+        AttachesAtStart<TenantSettingConfigurationProvider>();
+        AttachesAtStart<OrganizationSettingConfigurationProvider>();
+        AttachesAtStart<HomePageConfigurationProvider>();
+        AttachesAtStart<ServerSettingConfigurationProvider>();
+
         Configuration(builder =>
         {
 
@@ -48,6 +55,30 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
     
                     return GenericResult<IHostApplicationBuilder>.Success(builder);
 });
+
+        // The inherited settings read the server, tenant and organization settings together (FDW-8233): a store that declares part of them is refused
+        // here with a coded message, not at the first read of a run.
+        Initialization((host, loggerFactory) =>
+        {
+            var services = host.Services;
+            var server = SettingsLayer.Of(
+                services.GetRequiredService<ServerSettingConfigurationProvider>(), services.GetRequiredService<IServerSettingImplementationConfigurationProvider>(), false);
+            var checkedStores = InheritedSettingsContainers.Check(
+                services.GetRequiredService<IConfigurationGatewayProvider>(),
+                [
+                    server,
+                    SettingsLayer.Of(services.GetRequiredService<TenantSettingConfigurationProvider>(), services.GetRequiredService<ITenantSettingImplementationConfigurationProvider>(), true),
+                    SettingsLayer.Of(services.GetRequiredService<OrganizationSettingConfigurationProvider>(), services.GetRequiredService<IOrganizationSettingImplementationConfigurationProvider>(), true),
+                ],
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultSettingsServiceType>());
+            if (checkedStores.IsFailure)
+                return checkedStores.ToNewResult<IHost>();
+
+            // The settings lists read each setting's description beside it (FDW-6208), so a store that declares the server settings declares the
+            // descriptions container once, as every described domain's store does.
+            var described = services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(server.DataStore, server.Domain);
+            return described.IsFailure ? described.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -107,7 +138,11 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
                 var domain = new ServerSettingConfigurationProvider(
                     sp.GetRequiredService<ILogger<ServerSettingConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), SettingsServiceTypes.ConfigurationConnection, "settings", "ServerSetting",
-                    sp.GetRequiredService<Lazy<IDescriptionWriter>>());
+                    sp.GetRequiredService<Lazy<IDescriptionWriter>>(),
+                    sp.GetRequiredService<Lazy<Fdw.Services.Descriptions.IDescriptionQueries>>(),
+                    // Who may write a server setting is judged from the caller (FDW-8232). A host that registers no accessor (one that writes no settings)
+                    // gets a provider that refuses every server setting write with a code; it never lets one through unjudged.
+                    sp.GetService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>());
                 domain.Register("ServerSetting", sp.GetRequiredService<IServerSettingImplementationConfigurationProvider>());
                 return domain;
             });
@@ -118,12 +153,18 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
             builder.Services.TryAddSingleton<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy, CrossTenantChangePolicy>();
             // Says whether founding makes a default workspace (FDW-4599); it reads the settings provider above.
             builder.Services.TryAddSingleton<Fdw.Services.Multitenancy.Abstractions.IWorkspaceFoundingPolicy, WorkspaceFoundingPolicy>();
+            // Says whether a join run in memory ignores case when it matches text (FDW-8053); it reads the settings provider above.
+            builder.Services.TryAddSingleton<Fdw.Data.Abstractions.IInMemoryJoinPolicy, InMemoryJoinPolicy>();
+            // Says whether a pipeline run may use a table that is not recorded (FDW-7988); it reads the server and tenant setting providers above, no scope opened per read.
+            builder.Services.TryAddSingleton<Fdw.Data.Abstractions.IUnrecordedContainerPolicy, UnrecordedContainerPolicy>();
             // Lazy for the factories that read a setting while they build a connection or secret manager (FDW-3284): the settings are read through
             // connections, so a factory that took the provider itself would wait on the connection it is building.
             builder.Services.TryAddSingleton(sp => new Lazy<IEffectiveSettingsProvider>(() => sp.GetRequiredService<IEffectiveSettingsProvider>()));
             // The same for the description writer the server setting provider writes each setting's text with (FDW-6208): the description service reads the description language
             // through the effective settings, which read through that provider.
             builder.Services.TryAddSingleton(sp => new Lazy<IDescriptionWriter>(() => sp.GetRequiredService<IDescriptionWriter>()));
+            // The search condition of the server setting list is built by the descriptions service, which reads these settings: lazy for the same reason (FDW-8147).
+            builder.Services.TryAddSingleton(sp => new Lazy<Fdw.Services.Descriptions.IDescriptionQueries>(() => sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()));
             // Scoped: it finds an organization's tenant through the organization scope, which also checks the caller's right at the organization (FDW-1579, FDW-2840).
             builder.Services.TryAddScoped<IInheritedSettings>(sp => new InheritedSettings(
                 sp.GetRequiredService<IServerSettingConfigurationProvider>(),

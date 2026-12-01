@@ -86,6 +86,13 @@ public abstract class ExecutionRunStateEndpointBase : Endpoint<ExecutionStateReq
         OnRequested(req.Id);
 
         var found = await Tracker.GetItem(req.Id, ct).ConfigureAwait(false);
+        if (found.IsFailure && !FailureCategory.IsMissing(found))
+        {
+            // A run that could not be read is not one that is not there (FDW-8038).
+            await Refuse(found).ConfigureAwait(false);
+            return;
+        }
+
         if (!found.IsSuccess || found.Value is not { } execution)
         {
             OnNotFound(req.Id);

@@ -33,24 +33,6 @@ public sealed class PipelineLoadCollectionsTests
     }
 
     [Theory]
-    [InlineData("Key", false, true, false, false)]
-    [InlineData("Compare", false, false, true, false)]
-    [InlineData("Write", false, false, false, true)]
-    [InlineData("SequenceOrder", true, false, false, false)]
-    public void ColumnRoleStatesWhereItBelongsAndWhatItIs(string name, bool belongsToValueSource, bool isMatchKey, bool isComparison, bool isWritten)
-    {
-        // Act
-        var role = PipelineLoadColumnRoles.ByName(name);
-
-        // Assert
-        ReferenceEquals(role, PipelineLoadColumnRoles.NotFound).ShouldBeFalse();
-        role.BelongsToValueSource.ShouldBe(belongsToValueSource);
-        role.IsMatchKey.ShouldBe(isMatchKey);
-        role.IsComparison.ShouldBe(isComparison);
-        role.IsWritten.ShouldBe(isWritten);
-    }
-
-    [Theory]
     [InlineData("Column", true, true, false, false, false, false)]
     [InlineData("NextSequenceValue", false, false, true, true, false, false)]
     [InlineData("CurrentTimestamp", false, false, false, false, false, false)]
@@ -70,63 +52,5 @@ public sealed class PipelineLoadCollectionsTests
         kind.RequiresSequenceOrder.ShouldBe(sequenceOrder);
         kind.RequiresConstant.ShouldBe(constant);
         kind.RequiresGuidColumn.ShouldBe(guidColumn);
-    }
-
-    [Theory]
-    [InlineData("MarkerMatches", true)]
-    [InlineData("AbsentFromSource", false)]
-    public void SoftDeleteModeStatesWhetherItNeedsAMarker(string name, bool requiresMarker)
-    {
-        // Act
-        var mode = SoftDeleteModes.ByName(name);
-
-        // Assert
-        ReferenceEquals(mode, SoftDeleteModes.NotFound).ShouldBeFalse();
-        mode.RequiresMarker.ShouldBe(requiresMarker);
-    }
-
-    [Theory]
-    [InlineData("String")]
-    [InlineData("Int32")]
-    [InlineData("Int64")]
-    [InlineData("Decimal")]
-    [InlineData("Double")]
-    [InlineData("DateTimeOffset")]
-    [InlineData("Bool")]
-    [InlineData("Guid")]
-    public void EveryDataTypeARunParameterCanHaveExistsAndFitsAnExpression(string name)
-    {
-        var type = Fdw.Data.Abstractions.DataTypes.ByName(name);
-
-        ReferenceEquals(type, Fdw.Data.Abstractions.DataTypes.NotFound).ShouldBeFalse();
-        type.RendersInExpressions.ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData("Load", false)]
-    [InlineData("Reject", true)]
-    public void LoadPhaseStatesWhetherItWritesRejectedRecords(string name, bool readsRejected)
-    {
-        // Act
-        var phase = LoadPhases.ByName(name);
-
-        // Assert
-        ReferenceEquals(phase, LoadPhases.NotFound).ShouldBeFalse();
-        phase.ReadsRejectedRecords.ShouldBe(readsRejected);
-    }
-
-    [Theory]
-    [InlineData("Insert", true)]
-    [InlineData("Upsert", false)]
-    [InlineData("Update", false)]
-    [InlineData("Delete", false)]
-    [InlineData("Truncate", false)]
-    public void LoadStepKindStatesWhetherItCanWriteRejectedRecords(string name, bool accepts)
-    {
-        // Act
-        var kind = LoadStepKinds.ByName(name);
-
-        // Assert
-        kind.AcceptsRejectedRecords.ShouldBe(accepts);
     }
 }

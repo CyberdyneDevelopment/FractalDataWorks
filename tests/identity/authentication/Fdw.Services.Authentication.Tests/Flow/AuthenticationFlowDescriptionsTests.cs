@@ -27,7 +27,8 @@ public sealed class AuthenticationFlowDescriptionsTests
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
 
     private AuthenticationFlowConfigurationProvider Provider()
-        => new(NullLogger<AuthenticationFlowConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "auth", "AuthenticationFlow", _writer.Object);
+        => new(NullLogger<AuthenticationFlowConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "auth", "AuthenticationFlow", _writer.Object,
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private static AuthenticationFlowImplementationConfiguration Record(string? text)
         => new() { Id = ThingId, Name = "PasswordLogin", Description = text };
@@ -117,5 +118,19 @@ public sealed class AuthenticationFlowDescriptionsTests
 
         removed.IsSuccess.ShouldBeTrue();
         _writer.VerifyAll();
+    }
+
+    // The base reads a description on a plain read only for a provider that reads its own text with the row (IConfigurationOwnText) or fills it after
+    // (IConfigurationReadObserver): this one declares neither, so a whole read with no search asks nothing of the descriptions service (FDW-8147). Its other
+    // reads are on the path of every request, so a text must not be joined into them by mistake.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheProviderDeclaresItsListSearchOnlySoAPlainReadAsksNothingOfTheDescriptions()
+    {
+        var provider = Provider();
+
+        provider.ShouldBeAssignableTo<IConfigurationListSearch>();
+        provider.ShouldNotBeAssignableTo<IConfigurationOwnText<IAuthenticationFlowImplementationConfiguration>>();
+        provider.ShouldNotBeAssignableTo<IConfigurationReadObserver<IAuthenticationFlowImplementationConfiguration>>();
     }
 }

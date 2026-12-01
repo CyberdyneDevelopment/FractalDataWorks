@@ -30,6 +30,18 @@ public static partial class PipelinesAnswerLog
         ClientMessage = "The run queue cannot be listed: the setting '{setting}' is not set on this host")]
     public static partial IGenericMessage ListPipelineRunQueueRelaySettingNotRead(ILogger logger, string setting);
 
+    /// <summary>Logs that the run queue was not listed because the holds on the listed runs' keys could not be read (FDW-8012): the queue never answers as if no key were held.</summary>
+    [MessageLogging(EventId = 70001, Level = LogLevel.Error,
+        Message = "The run queue was not listed because the holds on the listed runs' keys could not be read.",
+        ClientMessage = "The run queue was not listed because the holds on the listed runs' keys could not be read.")]
+    public static partial IGenericMessage ListPipelineRunQueueHoldsNotRead(ILogger logger);
+
+    /// <summary>Logs that a request was refused because the persons its answer carries the ids of could not be read (FDW-8022): no person is taken as one the caller cannot see.</summary>
+    [MessageLogging(EventId = 70002, Level = LogLevel.Error,
+        Message = "The request was refused because the names of the persons in the answer could not be read.",
+        ClientMessage = "The request was refused because the names of the persons in the answer could not be read.")]
+    public static partial IGenericMessage PersonNamesNotRead(ILogger logger);
+
     /// <summary>Logs that Describing a graph answered a success and no value.</summary>
     [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "Describing a graph answered a success and no value", ClientMessage = "The graph could not be described")]
     public static partial IGenericMessage DescribeGraphDescribeReturnedNothing(ILogger logger);

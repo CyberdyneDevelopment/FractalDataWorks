@@ -36,7 +36,7 @@ Configuration classes are `[ManagedConfiguration]`: they generate their own DDL,
 `GraphPipelineTypeBase<TIn, TOut>` is the base of a graph implementation of the Pipeline domain (`PipelineTypes`, Fdw.Services.Pipelines): it closes
 `PipelineTypeBase` over `IPipeline<TIn, TOut>` and `GraphPipelineConfiguration`, and holds the phase bodies as static methods, `GraphRegistration` and `GraphInitialization`; it sets no phase itself (STC002), so each
 sealed closing sets its own, each body one call: `Registration((builder, loggerFactory) => GraphRegistration(this, builder, loggerFactory))`. Registration: the graph
-pipeline factory and provider, the graph configuration provider, `PipelineExecutionRegistration.RegisterPipelineExecutionQueue` (queue, run control, request store, wait thresholds,
+pipeline factory and provider, the graph configuration provider, `PipelineExecutionRegistration.RegisterPipelineExecutionQueue` (queue, run control, request store, wait evaluations,
 executor and hosted services, the Queued runner, the run starter), the readers of a data set's writers, the inspection services
 (`PipelineExecutionRegistration.RegisterAdditionalServices`), and the domain's provider of
 ETL pipelines (`IEtlPipelineProvider`), which each graph pipeline type registers its provider into under its name. Initialization: the graph configuration

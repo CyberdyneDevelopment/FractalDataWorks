@@ -17,6 +17,7 @@ using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
+using Fdw.Configuration;
 
 namespace Fdw.Services.Data;
 
@@ -55,6 +56,17 @@ public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
     /// <inheritdoc />
     /// <remarks>One source, one query: a grouping is that query's GROUP BY, when the source's connection runs one.</remarks>
     public override bool AggregatesInStore => true;
+
+    /// <inheritdoc />
+    public override bool ConvertsToGraph => true;
+
+    /// <inheritdoc/>
+    /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+
+    /// <inheritdoc/>
+    /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
 
     /// <inheritdoc />
     public override async Task<IGenericResult<T>> Execute<T>(

@@ -93,6 +93,17 @@ public sealed class InheritedSettings : IInheritedSettings
     }
 
     /// <inheritdoc />
+    public async Task<IGenericResult<IReadOnlyList<EffectiveSetting>>> InForce(
+        SettingScope scope, IReadOnlyCollection<string> settingNames, CancellationToken cancellationToken = default)
+    {
+        var loaded = await Load(scope, OrganizationRights.Read, cancellationToken).ConfigureAwait(false);
+        return loaded.IsFailure || loaded.Value is not { } layers
+            ? loaded.ToNewResult<IReadOnlyList<EffectiveSetting>>()
+            : GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
+                [.. settingNames.Select(name => Resolve(layers, name)).OfType<EffectiveSetting>()]);
+    }
+
+    /// <inheritdoc />
     public async Task<IGenericResult<EffectiveSetting>> Set(
         SettingScope scope, string settingName, string value, bool locked, CancellationToken cancellationToken = default)
     {
@@ -148,16 +159,7 @@ public sealed class InheritedSettings : IInheritedSettings
             return null;
         }
 
-        var value = server.SettingValue;
-        var setAt = SettingScope.PlatformLevel;
-        var lockedAt = server.IsLocked ? SettingScope.PlatformLevel : null;
-        var tenant = lockedAt is null ? layers.Tenant.FirstOrDefault(row => Same(row.SettingName, settingName) && row.IsActive) : null;
-        if (tenant is not null)
-        {
-            value = tenant.SettingValue;
-            setAt = SettingScope.TenantLevel;
-            lockedAt = tenant.IsLocked ? SettingScope.TenantLevel : null;
-        }
+        var (value, setAt, lockedAt) = InForceValue.Of(server, layers.Tenant.FirstOrDefault(row => Same(row.SettingName, settingName) && row.IsActive));
 
         var organization = lockedAt is null ? layers.Organization.FirstOrDefault(row => Same(row.SettingName, settingName) && row.IsActive) : null;
         if (organization is not null)

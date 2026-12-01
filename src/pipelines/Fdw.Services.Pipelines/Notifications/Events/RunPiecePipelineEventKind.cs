@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -14,11 +15,11 @@ public sealed class RunPiecePipelineEventKind : PipelineEventKindBase
     }
 
     /// <inheritdoc />
-    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request)
+    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         if (request.RunPiece is { } piece)
         {
-            await broadcaster.BroadcastRunPiece(piece).ConfigureAwait(false);
+            await broadcaster.BroadcastRunPiece(piece, cancellationToken).ConfigureAwait(false);
             return true;
         }
 

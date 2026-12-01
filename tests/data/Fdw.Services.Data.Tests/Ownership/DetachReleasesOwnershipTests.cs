@@ -1,9 +1,12 @@
+using Fdw.Services.Configuration;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Settings;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
@@ -69,13 +72,19 @@ public sealed class DetachReleasesOwnershipTests
         workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(vendorTeam));
 
+        workspaces.HoldsWorkspaces(vendorTeam);
+
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
+        access.Setup(a => a.WritesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<bool>.Success(false));
         access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) =>
                 GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
 
         var caller = new Mock<IAuthenticationContext>(MockBehavior.Strict);
         caller.SetupGet(c => c.IsAuthenticated).Returns(true);
+        caller.SetupGet(c => c.UserId).Returns("store-administrator");
+        caller.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>());
         var accessor = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
         accessor.SetupProperty(a => a.Current, caller.Object);
 
@@ -84,7 +93,8 @@ public sealed class DetachReleasesOwnershipTests
             .ReturnsAsync(GenericResult<bool>.Success(true));
 
         return new DataStoreItemOwnership(
-            stores.Object, workspaces.Object, access.Object, rows, authorization.Object, accessor.Object, NullLogger<DataStoreItemOwnership>.Instance);
+            stores.Object, workspaces.Object, access.Object, rows, authorization.Object, accessor.Object, OwnershipDoubles.Organizations(),
+            new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, new Mock<IInheritedSettings>(MockBehavior.Strict).Object, NullLogger<DataStoreItemOwnership>.Instance);
     }
 
     // The Owns rows, held in memory: a release retires the row, so the next read no longer sees it, as the retire by Id does on the table.
@@ -112,7 +122,7 @@ public sealed class DetachReleasesOwnershipTests
         }
 
         public Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
-            IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default) =>
+            IWorkspaceImplementationConfiguration workspace, ConfigurationWriteScope unit, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("This test archives nothing.");
     }
 }

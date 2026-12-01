@@ -26,5 +26,15 @@ public sealed class SqlBuildContext
 
     internal int ParameterCounter { get; set; }
 
-    internal string? PrimaryQualifier { get; }
+    // The table a bare column name belongs to; inside a related rows condition it is that condition's alias.
+    internal string? PrimaryQualifier { get; set; }
+
+    // What the statement can read besides its own table; null for a statement that reads no other table.
+    internal SqlRelatedTables? Related { get; set; }
+
+    // The alias of the related rows condition being built, which a nested one matches its key fields against; null outside any.
+    internal string? RelatedAlias { get; set; }
+
+    // The number of related rows aliases written, so each condition's alias is its own.
+    internal int RelatedCounter { get; set; }
 }

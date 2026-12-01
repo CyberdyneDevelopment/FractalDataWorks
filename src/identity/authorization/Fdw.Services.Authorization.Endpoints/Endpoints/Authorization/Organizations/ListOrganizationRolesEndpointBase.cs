@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Results;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Authorization.Endpoints;
@@ -39,7 +42,7 @@ public abstract class ListOrganizationRolesEndpointBase : Endpoint<OrganizationR
     /// <inheritdoc />
     public override async Task HandleAsync(OrganizationRequest req, CancellationToken ct)
     {
-        var listed = await _roles.List(req.OrganizationId, ct).ConfigureAwait(false);
+        var listed = await Listed(req.OrganizationId, ct).ConfigureAwait(false);
         if (listed.IsFailure || listed.Value is null)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(listed, HttpContext)).ConfigureAwait(false);
@@ -53,5 +56,15 @@ public abstract class ListOrganizationRolesEndpointBase : Endpoint<OrganizationR
                 Name = role.Name, Description = role.Description, IsBuiltIn = role.IsBuiltIn, Permissions = [.. role.Permissions],
             })],
         }, ct).ConfigureAwait(false);
+    }
+
+    // The roles of the organization the request's search selects: ?q= finds text in a role's name and description, as far as the DescriptionSearchReach
+    // setting reaches, in the one query that reads the roles (FDW-8147), and ?match= says how. A search the request states wrongly is refused before anything is read.
+    private async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> Listed(Guid organizationId, CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, EndpointLogger);
+        return search.IsFailure || search.Value is not { } asked
+            ? search.ToNewResult<IReadOnlyList<OrganizationRoleView>>()
+            : await _roles.List(organizationId, asked.Search, ct).ConfigureAwait(false);
     }
 }

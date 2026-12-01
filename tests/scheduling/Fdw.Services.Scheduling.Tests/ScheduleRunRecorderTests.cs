@@ -149,7 +149,7 @@ public sealed class ScheduleRunRecorderTests
     [Trait("Category", "Scheduling")]
     public async Task AReportThatCannotBeMadeFailsTheRecordingAfterTheOutcomeIsWritten()
     {
-        var fixture = new Fixture(GenericResult<int>.Success(1), GenericResult.Failure(new Fdw.Messages.GenericMessage("the thresholds could not be read")));
+        var fixture = new Fixture(GenericResult<int>.Success(1), GenericResult.Failure(new Fdw.Messages.GenericMessage("the evaluations could not be read")));
 
         var result = await fixture.Provider.RecordRun(Schedule(), Fired, null, "Failed", true, TestContext.Current.CancellationToken);
 

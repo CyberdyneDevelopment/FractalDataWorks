@@ -18,6 +18,8 @@ internal sealed class ScenarioState : System.IDisposable
 
     internal bool UseHostWithoutTable { get; set; }
 
+    internal bool UseHostWithoutLanguage { get; set; }
+
     internal Answer? Last { get; set; }
 
     internal Answer Answered => Last ?? throw new System.InvalidOperationException("The scenario checks an answer before it asks for one.");
@@ -38,12 +40,19 @@ internal sealed class ScenarioState : System.IDisposable
 
     internal async Task<Answer> SendAsAsync(Permission person, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken)
     {
-        var host = ScenarioHost.Required(UseHostWithoutTable ? ScenarioHost.AddressWithoutTableVariable : ScenarioHost.AddressVariable);
+        var host = ScenarioHost.Required(Address());
         using var request = new HttpRequestMessage(method, new System.Uri(new System.Uri(host), relativeUrl));
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ScenarioHost.Required(ScenarioHost.TokenVariable(person)));
         if (json is not null)
             request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return new Answer((int)response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    private string Address()
+    {
+        if (UseHostWithoutTable)
+            return ScenarioHost.AddressWithoutTableVariable;
+        return UseHostWithoutLanguage ? ScenarioHost.AddressWithoutLanguageVariable : ScenarioHost.AddressVariable;
     }
 }

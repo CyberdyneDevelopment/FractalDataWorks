@@ -68,6 +68,19 @@ public sealed class PipelineRunClaimKeysTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public void TheKeyAPipelineStatesIsReadBackFromItsTenantsStatedKeyAndFromNoOthers()
+    {
+        var stored = PipelineRunClaimKeys.Stated(Tenant, "chat:order-17", NullLogger.Instance).Value.ShouldNotBeNull().ClaimKey;
+
+        PipelineRunClaimKeys.TextOf(Tenant, stored, NullLogger.Instance).Value.ShouldBe("chat:order-17");
+        var other = PipelineRunClaimKeys.TextOf(OtherTenant, stored, NullLogger.Instance);
+        other.IsFailure.ShouldBeTrue();
+        other.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60882");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public void AWriteKeyIsTheAddressOfWhatTheRunWrites()
     {
         var key = PipelineRunClaimKeys.Write("NflDb", "dbo", "Teams", NullLogger.Instance);

@@ -4,12 +4,12 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Connections.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -32,7 +32,7 @@ internal sealed class ConnectionNames
     // The policy every connections read route applies: its resource name and ":read".
     private const string ReadPolicy = "connections:read";
 
-    private readonly IDomainRecordProvider<DomainConfiguration> _connections;
+    private readonly IDomainRecordProvider<ConnectionDomainConfiguration> _connections;
     private readonly IAuthorizationService _authorization;
     private readonly ILogger _logger;
 
@@ -40,7 +40,7 @@ internal sealed class ConnectionNames
     /// <param name="connections">Reads the connection domain records (the connection provider).</param>
     /// <param name="authorization">Asks whether the caller passes the connections read policy.</param>
     /// <param name="logger">The logger.</param>
-    public ConnectionNames(IDomainRecordProvider<DomainConfiguration> connections, IAuthorizationService authorization, ILogger? logger)
+    public ConnectionNames(IDomainRecordProvider<ConnectionDomainConfiguration> connections, IAuthorizationService authorization, ILogger? logger)
     {
         _connections = connections;
         _authorization = authorization;

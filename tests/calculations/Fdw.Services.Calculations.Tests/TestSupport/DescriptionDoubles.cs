@@ -37,10 +37,9 @@ internal static class DescriptionDoubles
             .Setup(r => r.Fill(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ICalculationEntityImplementationConfiguration>>(),
                 It.IsAny<Func<ICalculationEntityImplementationConfiguration, Guid>>(), It.IsAny<Action<ICalculationEntityImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
-        reader
-            .Setup(r => r.Fill(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<CalculationEntityDomainConfiguration>>(),
-                It.IsAny<Func<CalculationEntityDomainConfiguration, Guid>>(), It.IsAny<Action<CalculationEntityDomainConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
         return reader.Object;
     }
+
+    /// <summary>Query parts that throw on any call: these tests read no page of calculations.</summary>
+    public static IDescriptionQueries Queries() => new Mock<IDescriptionQueries>(MockBehavior.Strict).Object;
 }

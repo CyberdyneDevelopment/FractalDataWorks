@@ -47,25 +47,6 @@ internal static class DataViewStore
             : DataSetVariationChain.Invalid<string?>(logger, view.Name, "its parent view no longer exists");
     }
 
-    /// <summary>The name of the view a domain row is a view of, or null when it is a view of a data set.</summary>
-    /// <remarks>One read of the domain table by the parent's id, so a list never composes an implementation.</remarks>
-    /// <param name="variations">The variation provider.</param>
-    /// <param name="row">The view's domain row.</param>
-    /// <param name="logger">The logger a refusal is written to.</param>
-    /// <param name="ct">The cancellation token.</param>
-    internal static async Task<IGenericResult<string?>> ParentNameOf(
-        IDataSetVariationConfigurationProvider variations, DataSetVariationDomainConfiguration row, ILogger logger, CancellationToken ct)
-    {
-        if (row.ParentVariationId is not { } parentId) return GenericResult<string?>.Success(null);
-
-        var parents = await variations.Get(new[] { parentId }, ct).ConfigureAwait(false);
-        if (parents.IsFailure) return parents.ToNewResult<string?>();
-
-        return parents.Value!.Count > 0
-            ? GenericResult<string?>.Success(parents.Value[0].Name)
-            : DataSetVariationChain.Invalid<string?>(logger, row.Name, "its parent view no longer exists");
-    }
-
     /// <summary>The name of a view built on this one, or nothing when none is.</summary>
     /// <remarks>One query on the variation table by parent; it reads no further than the first row.</remarks>
     /// <param name="variations">The variation provider.</param>
@@ -85,7 +66,7 @@ internal static class DataViewStore
                         Value = parentId,
                     },
                 },
-                null, 0, 1, false),
+                null, 0, 1, false, null),
             ct).ConfigureAwait(false);
         if (page.IsFailure) return page.ToNewResult<string?>();
 

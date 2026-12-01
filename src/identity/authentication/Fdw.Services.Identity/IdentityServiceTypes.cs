@@ -83,11 +83,28 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static IdentityServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IIdentityServiceConfigurationProvider>();
+
         var providerService = typeof(IIdentityServiceProvider).ToString();
 
         // The identity provider writes each identity's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection without the
         // Descriptions service type is refused here with a coded message, never given a provider that fails on its first save. Checked once at Initialize, after every registration.
         Requires<IDescriptionWriter>(IdentityDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
+        var initializeOptions = InitializationFunc;
+
+        // The identity list searches the descriptions in its one query (FDW-8145): a store that holds identities and declares no descriptions is refused here, not at
+        // the first search.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Identity");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -97,7 +114,7 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
                 new IdentityServiceConfigurationProvider(
                     sp.GetService<ILogger<IdentityServiceConfigurationProvider>>()!,
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), IdentityServiceTypes.ConfigurationConnection, "sec", "Identity",
-                    sp.GetRequiredService<IDescriptionWriter>()));
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>()));
             builder.Services.TryAddSingleton<IdentityServiceConfigurationProvider>(
                 sp => (IdentityServiceConfigurationProvider)sp.GetRequiredService<IIdentityServiceConfigurationProvider>());
 
@@ -114,7 +131,9 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
             {
                 var provider = new IdentityServiceProvider(
                     sp.GetService<ILoggerFactory>()?.CreateLogger<IdentityServiceProvider>()
-                    ?? NullLogger<IdentityServiceProvider>.Instance);
+                    ?? NullLogger<IdentityServiceProvider>.Instance,
+                    // Absent where no configuration gateway is registered; an identity that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<IdentityServiceTypes>()
                     ?? NullLogger<IdentityServiceTypes>.Instance;

@@ -119,7 +119,7 @@ public sealed class CitedConfigurationsTests
         var data = Provider("data.DataSet", state: CitedStates.Absent);
 
         var found = await Resolver(data.Object)
-            .StateOf(Citation.EnforcedByDatabase("FK_PipelineThreshold_Pipeline"), Guid.NewGuid(), TestContext.Current.CancellationToken);
+            .StateOf(Citation.EnforcedByDatabase("FK_PipelineEvaluation_Pipeline"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         found.IsSuccess.ShouldBeTrue();
         found.Value.ShouldBe(CitedStates.Unchecked);

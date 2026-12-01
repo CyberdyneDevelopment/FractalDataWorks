@@ -25,7 +25,9 @@ public sealed class DurationExceededCondition : NotificationConditionTypeBase
     {
         if (context.DurationTicks is null)
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "duration threshold"));
         }
 
         var threshold = TimeSpan.FromTicks(context.DurationTicks.Value);

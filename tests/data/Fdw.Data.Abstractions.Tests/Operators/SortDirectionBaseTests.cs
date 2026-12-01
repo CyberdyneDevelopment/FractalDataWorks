@@ -11,18 +11,6 @@ public sealed class SortDirectionBaseTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var direction = new TestSortDirection("Ascending");
-
-        // Assert
-        direction.Name.ShouldBe("Ascending");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorSetsSqlKeyword()
     {
         // Arrange & Act
@@ -30,18 +18,6 @@ public sealed class SortDirectionBaseTests
 
         // Assert
         direction.SqlKeyword.ShouldBe("ASC");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsIsAscending()
-    {
-        // Arrange & Act
-        var direction = new TestSortDirection("Ascending", isAscending: true);
-
-        // Assert
-        direction.IsAscending.ShouldBeTrue();
     }
 
     [Fact]

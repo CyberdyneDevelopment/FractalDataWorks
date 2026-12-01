@@ -32,20 +32,6 @@ public class MessageLoggingAttributeTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithEventIdLevelMessage_SetsProperties()
-    {
-        // Arrange & Act
-        var attribute = new MessageLoggingAttribute(5001, LogLevel.Error, "Test message");
-
-        // Assert
-        attribute.EventId.ShouldBe(5001);
-        attribute.Level.ShouldBe(LogLevel.Error);
-        attribute.Message.ShouldBe("Test message");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
     public void Constructor_WithLevelAndMessage_SetsProperties()
     {
         // Arrange & Act

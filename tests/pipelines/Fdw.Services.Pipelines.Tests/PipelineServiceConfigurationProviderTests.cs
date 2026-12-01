@@ -36,6 +36,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         // A test is a host: the operational connection has no default, so it has to be named here for
         // the same reason a real host has to name it.
         PipelineServiceTypes.OperationalConnection = "OpsDb";
@@ -70,6 +71,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(registered);
         PipelineServiceTypes.OperationalConnection = "OpsDb";
 
@@ -91,6 +93,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         PipelineServiceTypes.OperationalConnection = "OpsDb";
 
         PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
@@ -112,6 +115,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         var previous = PipelineServiceTypes.OperationalConnection;
         try
         {
@@ -147,6 +151,7 @@ public sealed class PipelineServiceConfigurationProviderTests
             builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
             builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
             builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+            builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
 
             // Act
             var result = PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);

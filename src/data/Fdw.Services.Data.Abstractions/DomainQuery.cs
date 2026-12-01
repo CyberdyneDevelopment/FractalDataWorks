@@ -24,18 +24,21 @@ public sealed class DomainQuery
     /// <param name="skip">How many selected members precede the page.</param>
     /// <param name="take">How many members the page holds at most.</param>
     /// <param name="includeTotal">Whether the page carries how many members the filter selects in all.</param>
+    /// <param name="search">The text the list is searched for, or <see langword="null"/> for no search.</param>
     public DomainQuery(
         IFilterExpression? filter,
         IOrderingExpression? ordering,
         int skip,
         int take,
-        bool includeTotal)
+        bool includeTotal,
+        DomainSearch? search)
     {
         Filter = filter;
         Ordering = ordering;
         Skip = skip;
         Take = take;
         IncludeTotal = includeTotal;
+        Search = search;
     }
 
     /// <summary>Gets which members to select, or nothing for every current member.</summary>
@@ -52,4 +55,7 @@ public sealed class DomainQuery
 
     /// <summary>Gets whether the page carries how many members the filter selects in all.</summary>
     public bool IncludeTotal { get; }
+
+    /// <summary>Gets the text the list is searched for, or nothing for no search. The members selected meet the filter and the search.</summary>
+    public DomainSearch? Search { get; }
 }

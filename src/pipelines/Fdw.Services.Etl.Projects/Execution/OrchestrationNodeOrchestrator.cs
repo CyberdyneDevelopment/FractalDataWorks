@@ -103,7 +103,7 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
 
         // The run's organization is that of the pipelines it runs: a node has no owner of its own (FDW-5986).
         var orgId = await OrchestrationOwningOrg.Of(rootNode, _pipelines, _logger, request.ExecutionId, cancellationToken).ConfigureAwait(false);
-        await _broadcaster.BroadcastStatusChange(rootNode.Name, request.ExecutionId, "Running", orgId: orgId)
+        await _broadcaster.BroadcastStatusChange(rootNode.Name, request.ExecutionId, "Running", orgId: orgId, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         // The root inherits from the server defaults, read now from their provider; a run cannot start without them.
@@ -191,6 +191,7 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
             var childSucceeded = await ExecuteChildNode(child, childPolicy, parentExecutionItemId, childItem.Id, scope, cancellationToken)
                 .ConfigureAwait(false);
 
+            // Why None: the child's record is closed after a cancel too; with the cancelled token the close would be refused and the record would stay Running.
             var childCompleteResult = await _tracker.Complete(
                 childItem.Id, childSucceeded,
                 childSucceeded ? "Succeeded" : "Failed",
@@ -360,6 +361,7 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         bool succeeded,
         Guid? orgId)
     {
+        // Why None: the root record is closed however the node ended, a cancel included, and this method has no token to pass.
         var rootCompleteResult = await _tracker.Complete(
             request.ExecutionId, succeeded,
             succeeded ? "Succeeded" : "Failed",

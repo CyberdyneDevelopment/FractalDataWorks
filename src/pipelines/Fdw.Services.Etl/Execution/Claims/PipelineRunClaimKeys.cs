@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Fdw.Conventions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Logging;
@@ -16,6 +17,9 @@ namespace Fdw.Services.Etl.Execution.Claims;
 /// </remarks>
 public static class PipelineRunClaimKeys
 {
+    [FormatLimit("the ClaimKey columns of etl.PipelineRunClaim and etl.PipelineKeyHold are NVARCHAR(400), which hold the first 400 UTF-16 units of a longer key")]
+    private const int StoredClaimKeyLength = 400;
+
     /// <summary>Builds the key of a table or file a run writes.</summary>
     /// <param name="connection">The connection that holds it.</param>
     /// <param name="path">The path in the data store.</param>
@@ -60,8 +64,26 @@ public static class PipelineRunClaimKeys
         if (string.IsNullOrWhiteSpace(expandedKey))
             return GenericResult<PipelineRunClaimKey>.Failure(PipelineRunClaimLog.StatedKeyTextMissing(logger));
 
-        return GenericResult<PipelineRunClaimKey>.Success(new PipelineRunClaimKey(ClaimKeyTypes.ByName("StatedKey"), $"{tenantId.ToString("D", CultureInfo.InvariantCulture)}:{expandedKey}", null));
+        return GenericResult<PipelineRunClaimKey>.Success(new PipelineRunClaimKey(ClaimKeyTypes.ByName("StatedKey"), string.Concat(TenantPrefix(tenantId), expandedKey), null));
     }
+
+    // A claim key as the operational database holds it (FDW-8087): the procedures cut a longer key to the column's width, so a read of stored keys asks for, and matches on, the cut text.
+    internal static string StoredForm(string claimKey) => claimKey.Length > StoredClaimKeyLength ? claimKey[..StoredClaimKeyLength] : claimKey;
+
+    /// <summary>Reads back the key a pipeline states from a stated claim key of a tenant (FDW-8012): what follows the tenant's id and the colon that <see cref="Stated"/> begins it with.</summary>
+    /// <param name="tenantId">The tenant the claim key is of.</param>
+    /// <param name="claimKey">The claim key, as it is stored.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The key as the pipeline states it, or the failure when the stored key does not begin with the tenant's id.</returns>
+    public static IGenericResult<string> TextOf(Guid tenantId, string claimKey, ILogger logger)
+    {
+        var begins = TenantPrefix(tenantId);
+        return claimKey.Length > begins.Length && claimKey.StartsWith(begins, StringComparison.OrdinalIgnoreCase)
+            ? GenericResult<string>.Success(claimKey[begins.Length..])
+            : GenericResult<string>.Failure(PipelineRunClaimLog.StoredKeyNotTenants(logger, claimKey, tenantId));
+    }
+
+    private static string TenantPrefix(Guid tenantId) => string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), ":");
 
     /// <summary>Builds the cap key of a pipeline.</summary>
     /// <param name="pipelineId">The pipeline.</param>

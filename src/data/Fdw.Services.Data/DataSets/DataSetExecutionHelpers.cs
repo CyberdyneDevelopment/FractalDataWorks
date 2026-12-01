@@ -14,6 +14,8 @@ using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using Fdw.Services.Data.Transformations;
+using Fdw.Configuration;
+using Fdw.Data.DataSets;
 
 namespace Fdw.Services.Data;
 
@@ -24,6 +26,23 @@ namespace Fdw.Services.Data;
 /// </summary>
 internal static class DataSetExecutionHelpers
 {
+    /// <summary>What a run reaches through the sources of a data set of a kind that reads and writes its sources (FDW-8269).</summary>
+    /// <param name="dataSet">The data set, as the data set provider reads it.</param>
+    /// <param name="kind">The kind asked, for the refusal of a record that is not a data set.</param>
+    /// <returns>Each source's data store and the sources that state none; or <c>DataSetKindMismatch</c>.</returns>
+    internal static IGenericResult<DataSetReach> SourceReach(IGenericConfiguration dataSet, string kind)
+        => dataSet is IDataSetImplementationConfiguration config
+            ? GenericResult<DataSetReach>.Success(DataSetSourceReach.Of(config))
+            : ReachKindMismatch(dataSet, kind);
+
+    /// <summary>The refusal of a kind asked what a run reaches through a record that is not one of its own (FDW-8269).</summary>
+    /// <param name="dataSet">The record asked about.</param>
+    /// <param name="kind">The kind asked.</param>
+    /// <returns><c>DataSetKindMismatch</c>, stating the record's id and the kind.</returns>
+    internal static IGenericResult<DataSetReach> ReachKindMismatch(IGenericConfiguration dataSet, string kind)
+        => GenericResult<DataSetReach>.Failure(
+            DataServiceResultCodes.ByName("DataSetKindMismatch"), ResultDetails.Create("dataSet", dataSet.Id.ToString("D"), "kind", kind));
+
     /// <summary>Refuses a run whose configuration is not of the kind that runs it.</summary>
     /// <param name="ctx">The execution context.</param>
     /// <param name="kind">The kind that was asked to run the data set.</param>

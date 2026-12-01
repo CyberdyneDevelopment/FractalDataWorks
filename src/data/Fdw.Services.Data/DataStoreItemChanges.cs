@@ -70,14 +70,22 @@ public sealed class DataStoreItemChanges
 
     /// <summary>Every path and container of a store, as a delete of the store touches them all.</summary>
     /// <param name="stored">The store as it is stored now.</param>
-    /// <returns>Every item of the store.</returns>
-    public static DataStoreItemChanges Every(IDataStoreImplementationConfiguration stored)
+    /// <param name="logger">The logger a store whose items cannot be told is reported to.</param>
+    /// <returns>Every item of the store; a failure when their definitions cannot be written down.</returns>
+    public static IGenericResult<DataStoreItemChanges> Every(IDataStoreImplementationConfiguration stored, ILogger logger)
     {
-        var items = new List<DataStoreItemChange>();
-        foreach (var path in stored.Paths)
-            Removed(path, items);
+        try
+        {
+            var items = new List<DataStoreItemChange>();
+            foreach (var path in stored.Paths)
+                Removed(path, items);
 
-        return new DataStoreItemChanges(true, items);
+            return GenericResult<DataStoreItemChanges>.Success(new DataStoreItemChanges(true, items));
+        }
+        catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException or ArgumentException)
+        {
+            return GenericResult<DataStoreItemChanges>.Failure(DataStoreItemOwnershipLog.ChangeNotCompared(logger, ex, stored.Name));
+        }
     }
 
     // A path the write keeps or adds: the path itself when its own record differs, then each container that differs, is new, or is gone.
@@ -85,37 +93,42 @@ public sealed class DataStoreItemChanges
     {
         if (before is null)
         {
-            items.Add(new DataStoreItemChange(path, null));
-            items.AddRange(path.Containers.Select(container => new DataStoreItemChange(path, container)));
+            items.Add(new DataStoreItemChange(path, null, null, PathRecord(path)));
+            items.AddRange(path.Containers.Select(container => new DataStoreItemChange(path, container, null, ContainerRecord(container))));
             return;
         }
 
-        if (!string.Equals(PathRecord(path), PathRecord(before), StringComparison.Ordinal))
-            items.Add(new DataStoreItemChange(path, null));
+        var written = PathRecord(path);
+        var stored = PathRecord(before);
+        if (!string.Equals(written, stored, StringComparison.Ordinal))
+            items.Add(new DataStoreItemChange(path, null, stored, written));
 
         var storedContainers = before.Containers.ToDictionary(container => container.Id);
         var writtenIds = path.Containers.Select(container => container.Id).ToHashSet();
         foreach (var container in path.Containers)
         {
-            if (!storedContainers.TryGetValue(container.Id, out var was)
-                || !string.Equals(JsonSerializer.Serialize(container, Options), JsonSerializer.Serialize(was, Options), StringComparison.Ordinal))
-            {
-                items.Add(new DataStoreItemChange(path, container));
-            }
+            var now = ContainerRecord(container);
+            var then = storedContainers.TryGetValue(container.Id, out var was) ? ContainerRecord(was) : null;
+            if (!string.Equals(now, then, StringComparison.Ordinal))
+                items.Add(new DataStoreItemChange(path, container, then, now));
         }
 
-        items.AddRange(before.Containers.Where(container => !writtenIds.Contains(container.Id)).Select(container => new DataStoreItemChange(before, container)));
+        items.AddRange(before.Containers.Where(container => !writtenIds.Contains(container.Id))
+            .Select(container => new DataStoreItemChange(before, container, ContainerRecord(container), null)));
     }
 
     // A path the write removes, and every container under it.
     private static void Removed(DataPathConfiguration path, List<DataStoreItemChange> items)
     {
-        items.Add(new DataStoreItemChange(path, null));
-        items.AddRange(path.Containers.Select(container => new DataStoreItemChange(path, container)));
+        items.Add(new DataStoreItemChange(path, null, PathRecord(path), null));
+        items.AddRange(path.Containers.Select(container => new DataStoreItemChange(path, container, ContainerRecord(container), null)));
     }
 
     // A path's own record, without the containers under it, which are compared one by one.
     private static string PathRecord(DataPathConfiguration path) => Without(JsonSerializer.SerializeToNode(path, Options), nameof(DataPathConfiguration.Containers));
+
+    // A container's record, whole: its fields, keys and paging with it.
+    private static string ContainerRecord(DataContainerConfiguration container) => JsonSerializer.Serialize(container, Options);
 
     // A store's own record, without its paths.
     private static string Own(IDataStoreImplementationConfiguration store) =>

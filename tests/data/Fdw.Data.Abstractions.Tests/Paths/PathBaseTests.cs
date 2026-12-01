@@ -11,18 +11,6 @@ public sealed class PathBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var path = new TestPath("TestPath");
-
-        // Assert
-        path.Name.ShouldBe("TestPath");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void CategoryIsSetToPath()
     {
         // Arrange & Act

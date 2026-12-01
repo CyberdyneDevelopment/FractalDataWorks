@@ -12,6 +12,7 @@ using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Logging;
 using Fdw.Services.Results;
 using Fdw.ServiceTypes;
@@ -89,6 +90,16 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// A provider whose domain has no description fill states <see cref="ConfigurationReadOptions.Whole"/>, which reads as every read did before the option existed.
     /// </remarks>
     protected abstract ConfigurationReadOptions ReadOptions { get; }
+
+    /// <summary>
+    /// Gets what fills the <c>${name}</c> placeholders of a configuration that declares fields for them (<see cref="ISlotPlaceholderConfiguration"/>, FDW-8433), or
+    /// <see langword="null"/> in a domain that fills none.
+    /// </summary>
+    /// <remarks>
+    /// A domain whose configurations declare such fields (connections, secret managers, identities) returns the host's <see cref="ISlotValues"/>. A configuration
+    /// that states a placeholder in a declared field, in a domain that returns none, is refused (<c>SlotValuesUnavailable</c>), never built with the text as it is.
+    /// </remarks>
+    protected virtual ISlotValues? SlotValues => null;
 
     /// <inheritdoc />
     public virtual async Task<IGenericResult<TService>> Get(string name, CancellationToken cancellationToken = default)
@@ -200,10 +211,15 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         // every time, instead of freezing whatever the first resolution happened to return.
         var implementationProvider = implementationProviderFactory();
 
+        // The configuration the implementation is handed: the one read, or a copy with the slot placeholders of its declared fields filled (FDW-8433).
+        var prepared = SlotPlaceholderFilling.FillOnACopy(configuration, SlotValues, identifier, GetType().Name, _logger);
+        if (prepared.IsFailure || prepared.Value is not { } usable)
+            return prepared.ToNewResult<TService>();
+
         // The implementation the row names resolves whatever it needs and builds. This provider does
         // not know what that is, and must not: knowing would mean knowing the implementation.
         var created = await implementationProvider
-            .Create(configuration, cancellationToken).ConfigureAwait(false);
+            .Create(usable, cancellationToken).ConfigureAwait(false);
 
         // An implementation provider that answers with nothing at all has not built anything, and
         // handing that back would surface as a null reference in the caller instead of a failure.

@@ -75,11 +75,28 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static AuthenticationStepTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<AuthenticationFlowConfigurationProvider>();
+        AttachesAtStart<ExternalIdentityConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
 
         // The flow provider writes each flow's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
         Requires<IDescriptionWriter>(AuthenticationFlowDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The authentication flow list is searched by the descriptions in its one query (FDW-8147): a store that holds the authentication flow table and declares no descriptions is
+        // refused here, not at the first list. The collection's own initialization runs first.
+        var initializeOptions = InitializationFunc;
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "AuthenticationFlow");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -115,7 +132,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             // What an administration console changes flows through. Scoped for the same reason: it
             // resolves the flow a change is made to through the collection, and reloads the singleton
             // flow provider so the change is enforced on this host without a restart (FDW-912).
-            builder.Services.TryAddScoped<IAuthenticationFlowAdministration>(sp => new AuthenticationFlowAdministration(
+            builder.Services.TryAddScoped<AuthenticationFlowAdministration>(sp => new AuthenticationFlowAdministration(
                 sp.GetRequiredService<IAuthenticationFlowConfigurationProvider>(),
                 sp.GetRequiredService<IAuthenticationFlowProvider>(),
                 sp.GetRequiredService<IDescriptionReader>(),
@@ -127,6 +144,9 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 name => AuthenticationStepTypes.ByName(name) as IAuthenticationStep,
                 () => AuthenticationStepTypes.All().Values.OfType<IAuthenticationStep>(),
                 sp.GetService<ILogger<AuthenticationFlowAdministration>>()));
+            builder.Services.TryAddScoped<IAuthenticationFlowAdministration>(sp => sp.GetRequiredService<AuthenticationFlowAdministration>());
+            // The flow list searches through the same administration (FDW-8147).
+            builder.Services.TryAddScoped<IAuthenticationFlowSearch>(sp => sp.GetRequiredService<AuthenticationFlowAdministration>());
 
             // Why a cache lifetime rather than a key held for the process lifetime: a secret manager is not
             // always a cheap local read (Azure Key Vault is a network round trip), so the key is reused
@@ -167,7 +187,8 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 var domain = new AuthenticationFlowConfigurationProvider(
                     sp.GetRequiredService<ILogger<AuthenticationFlowConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthenticationStepTypes.ConfigurationConnection, "auth", "AuthenticationFlow",
-                    sp.GetRequiredService<IDescriptionWriter>());
+                    sp.GetRequiredService<IDescriptionWriter>(),
+                    sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("AuthenticationFlow", sp.GetRequiredService<IAuthenticationFlowImplementationConfigurationProvider>());
                 return domain;
             });

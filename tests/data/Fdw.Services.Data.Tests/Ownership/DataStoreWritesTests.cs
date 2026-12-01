@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Logging;
@@ -14,8 +15,9 @@ using Xunit;
 namespace Fdw.Services.Data.Tests.Ownership;
 
 /// <summary>
-/// FDW-6968: every write of a data store is decided path by path and container by container, an owned one at its owner's scope alone and the rest by
-/// the store's rule, and nothing is written until every scope it touches has said yes.
+/// FDW-6968: every write of a data store is decided path by path and container by container, an owned one at its owner's scope and the rest by the
+/// store's rule, and nothing is written until every scope it touches has said yes. The platform administrator's override is in
+/// <see cref="DataStoreOwnerOverrideTests"/>.
 /// </summary>
 public sealed class DataStoreWritesTests
 {
@@ -182,7 +184,8 @@ public sealed class DataStoreWritesTests
 
     private static Dictionary<Guid, DataStoreItemOwner> OwnedPath(Guid pathId) => new() { [pathId] = VendorTeam() };
 
-    private static DataStoreItemOwner VendorTeam() => new(VendorTeamId, "VendorTeam", Guid.CreateVersion7(), Guid.CreateVersion7(), ThroughPath: false);
+    private static DataStoreItemOwner VendorTeam() =>
+        new(VendorTeamId, "VendorTeam", Guid.CreateVersion7(), OwnershipDoubles.Organization, Guid.CreateVersion7(), ThroughPath: false);
 
     // A fresh copy each call, as a read of the store gives: the stored and the written store never share an object.
     private static DataStoreImplementationConfiguration Store() => new()
@@ -216,11 +219,13 @@ public sealed class DataStoreWritesTests
                     Scopes.Add(owner is null ? "store" : owner.WorkspaceName);
                     var allowed = owner is null ? storeRule : mayWriteOwner;
                     return allowed
-                        ? GenericResult.Success()
-                        : GenericResult.Failure(DataStoreItemOwnershipLog.StorePermissionMissing(NullLogger.Instance, item.ToString(), "datastores:write"));
+                        ? GenericResult<DataStoreWritePermit>.Success(new DataStoreWritePermit("caller", null))
+                        : GenericResult<DataStoreWritePermit>.Failure(DataStoreItemOwnershipLog.StorePermissionMissing(NullLogger.Instance, item.ToString(), "datastores:write"));
                 });
 
-            Writes = new DataStoreWrites(new StoredStore(this), ownership.Object, NullLogger<DataStoreWrites>.Instance);
+            // No permit here asks for a record, so the audit is never asked.
+            var recorded = new DataStoreRecordedWriteAudit(new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, NullLogger.Instance);
+            Writes = new DataStoreWrites(new StoredStore(this), ownership.Object, recorded, NullLogger<DataStoreWrites>.Instance);
         }
 
         public DataStoreWrites Writes { get; }

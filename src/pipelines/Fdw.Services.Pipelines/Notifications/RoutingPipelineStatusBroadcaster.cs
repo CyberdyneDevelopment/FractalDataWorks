@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.Hosts.Configuration;
@@ -59,45 +60,45 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
     }
 
     /// <inheritdoc />
-    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null)
-        => Route(sink => sink.BroadcastStatusChange(pipelineName, executionId, status, message, orgId));
+    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastStatusChange(pipelineName, executionId, status, message, orgId, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastProgress(string pipelineName, Guid executionId, int recordsExtracted, int recordsTransformed, int recordsLoaded, int recordsFailed, int progressPercentage, Guid? orgId = null)
-        => Route(sink => sink.BroadcastProgress(pipelineName, executionId, recordsExtracted, recordsTransformed, recordsLoaded, recordsFailed, progressPercentage, orgId));
+    public Task BroadcastProgress(string pipelineName, Guid executionId, int recordsExtracted, int recordsTransformed, int recordsLoaded, int recordsFailed, int progressPercentage, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastProgress(pipelineName, executionId, recordsExtracted, recordsTransformed, recordsLoaded, recordsFailed, progressPercentage, orgId, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null)
-        => Route(sink => sink.BroadcastCompletion(completion, orgId));
+    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastCompletion(completion, orgId, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastTaskStatus(Guid executionId, Guid taskId, string status, long recordsIn, long recordsOut, long recordsDiscarded, long recordsHeld, bool sampleBufferAtCapacity)
-        => Route(sink => sink.BroadcastTaskStatus(executionId, taskId, status, recordsIn, recordsOut, recordsDiscarded, recordsHeld, sampleBufferAtCapacity));
+    public Task BroadcastTaskStatus(Guid executionId, Guid taskId, string status, long recordsIn, long recordsOut, long recordsDiscarded, long recordsHeld, bool sampleBufferAtCapacity, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastTaskStatus(executionId, taskId, status, recordsIn, recordsOut, recordsDiscarded, recordsHeld, sampleBufferAtCapacity, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastEdgeFlow(Guid executionId, Guid sourceTaskId, Guid targetTaskId, long recordsFlowed)
-        => Route(sink => sink.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, recordsFlowed));
+    public Task BroadcastEdgeFlow(Guid executionId, Guid sourceTaskId, Guid targetTaskId, long recordsFlowed, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, recordsFlowed, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null)
-        => Route(sink => sink.BroadcastComponents(update, orgId));
+    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastComponents(update, orgId, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece)
-        => Route(sink => sink.BroadcastRunPiece(piece));
+    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastRunPiece(piece, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastExecutionPaused(Guid executionId)
-        => Route(sink => sink.BroadcastExecutionPaused(executionId));
+    public Task BroadcastExecutionPaused(Guid executionId, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastExecutionPaused(executionId, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastExecutionResumed(Guid executionId)
-        => Route(sink => sink.BroadcastExecutionResumed(executionId));
+    public Task BroadcastExecutionResumed(Guid executionId, CancellationToken cancellationToken = default)
+        => Route(sink => sink.BroadcastExecutionResumed(executionId, cancellationToken), cancellationToken);
 
-    private async Task Route(Func<IPipelineStatusBroadcaster, Task> send)
+    private async Task Route(Func<IPipelineStatusBroadcaster, Task> send, CancellationToken cancellationToken)
     {
         var hostName = _environment.ApplicationName;
-        var host = await _hosts.Get(hostName).ConfigureAwait(false);
+        var host = await _hosts.Get(hostName, cancellationToken).ConfigureAwait(false);
         if (host.IsFailure || host.Value is not HostImplementationConfiguration configured)
         {
             PipelineEventRelayLog.HostRowUnavailable(_logger, hostName);

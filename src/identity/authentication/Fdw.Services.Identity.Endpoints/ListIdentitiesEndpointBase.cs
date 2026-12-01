@@ -43,7 +43,11 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
 
     /// <summary>Gets the OpenAPI description for this endpoint.</summary>
     protected override string EndpointDescription =>
-        "Streams one page of the configured managed identities in name order. Never returns credentials or tokens.";
+        "Streams one page of the configured managed identities in name order. Never returns credentials or tokens. ?q= finds text in the name and the " +
+        "description, which the list does not show, as far as the DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
+    protected override bool Searchable => true;
 
     /// <summary>Reads one page of identities from the identities domain table.</summary>
     /// <param name="paging">The page the caller asked for.</param>
@@ -51,7 +55,9 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
     /// <returns>The page, or a structured failure when its rows could not be read.</returns>
     protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => Identities.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        => Identities.Get(
+            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
 
     /// <summary>Produces the summary written for one identity.</summary>
     /// <param name="item">The identity, as the identities domain table holds it.</param>

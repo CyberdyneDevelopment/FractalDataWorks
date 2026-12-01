@@ -28,15 +28,15 @@ internal interface IEscalationAlertStore
     /// <returns>The alert; none when there is none with that id.</returns>
     Task<IGenericResult<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Lists every alert of a threshold, newest first.</summary>
-    /// <param name="tenantId">The threshold's tenant.</param>
+    /// <summary>Lists every alert of an evaluation, newest first.</summary>
+    /// <param name="tenantId">The evaluation's tenant.</param>
     /// <param name="subjectKind">The owner's kind.</param>
     /// <param name="subjectName">The owner's name.</param>
-    /// <param name="thresholdName">The threshold's name.</param>
+    /// <param name="evaluationName">The evaluation's name.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>The threshold's alerts, open and closed.</returns>
-    Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfThreshold(
-        Guid tenantId, string subjectKind, string subjectName, string thresholdName, CancellationToken cancellationToken = default);
+    /// <returns>The evaluation's alerts, open and closed.</returns>
+    Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+        Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default);
 
     /// <summary>Lists alerts, newest first.</summary>
     /// <param name="state">One state to list; none lists every alert.</param>

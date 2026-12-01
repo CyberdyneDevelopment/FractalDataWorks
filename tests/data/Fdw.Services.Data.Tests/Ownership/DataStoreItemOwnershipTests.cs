@@ -1,9 +1,11 @@
 using Fdw.Services.Abstractions;
+using Fdw.Services.Settings;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
@@ -18,7 +20,7 @@ namespace Fdw.Services.Data.Tests.Ownership;
 
 /// <summary>
 /// FDW-6967: a workspace owns one path or one container of a shared data store. The store stays shared; an owned item is decided at its owner's
-/// scope alone, an unowned one by the store's rule.
+/// scope, an unowned one by the store's rule. The platform administrator's override is in <see cref="DataStoreOwnerOverrideTests"/>.
 /// </summary>
 public sealed class DataStoreItemOwnershipTests
 {
@@ -166,7 +168,7 @@ public sealed class DataStoreItemOwnershipTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task AReleaseIsDecidedAtTheOwnersScopeAloneSoAStoreAdministratorWhoIsNotAMemberIsRefused()
+    public async Task AReleaseIsDecidedAtTheOwnersScopeSoAStoreAdministratorWhoIsNotAMemberIsRefused()
     {
         // The caller holds the store's write permission and may write Analysts, but not the owner.
         var fixture = new Fixture(containerOwners: [(FeedId, VendorTeamId)], writable: [AnalystsId]);
@@ -230,7 +232,8 @@ public sealed class DataStoreItemOwnershipTests
 
     private static DataStoreItemAddress Container(string name) => new(StoreName, PathName, name);
 
-    private static DataStoreItemOwner Owner(Guid workspaceId, string name) => new(workspaceId, name, OrganizationId, Guid.CreateVersion7(), ThroughPath: false);
+    private static DataStoreItemOwner Owner(Guid workspaceId, string name) =>
+        new(workspaceId, name, OrganizationId, OwnershipDoubles.Organization, Guid.CreateVersion7(), ThroughPath: false);
 
     private static DataPathConfiguration Path() => new()
     {
@@ -280,7 +283,12 @@ public sealed class DataStoreItemOwnershipTests
                 .ReturnsAsync((string name, CancellationToken _) => GenericResult<IWorkspaceImplementationConfiguration>.Success(
                     workspaces.Values.Single(w => string.Equals(w.Name, name, StringComparison.Ordinal))));
 
+            provider.HoldsWorkspaces([.. workspaces.Values]);
+
+            // The caller is a member of exactly the workspaces it may write, and acts in no global tenant, so no override is ever asked.
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
+            access.Setup(a => a.WritesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) => GenericResult<bool>.Success(allowed.Contains(w.Id)));
             access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) => allowed.Contains(w.Id)
                     ? GenericResult.Success()
@@ -303,6 +311,8 @@ public sealed class DataStoreItemOwnershipTests
 
             var caller = new Mock<IAuthenticationContext>(MockBehavior.Strict);
             caller.SetupGet(c => c.IsAuthenticated).Returns(true);
+            caller.SetupGet(c => c.UserId).Returns("caller");
+            caller.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>());
             var accessor = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
             accessor.SetupProperty(a => a.Current, caller.Object);
 
@@ -311,7 +321,8 @@ public sealed class DataStoreItemOwnershipTests
                 .ReturnsAsync(GenericResult<bool>.Success(holdsStoreWrite));
 
             Service = new DataStoreItemOwnership(
-                stores.Object, provider.Object, access.Object, owners.Object, authorization.Object, accessor.Object, NullLogger<DataStoreItemOwnership>.Instance);
+                stores.Object, provider.Object, access.Object, owners.Object, authorization.Object, accessor.Object, OwnershipDoubles.Organizations(),
+                new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, new Mock<IInheritedSettings>(MockBehavior.Strict).Object, NullLogger<DataStoreItemOwnership>.Instance);
         }
 
         public DataStoreItemOwnership Service { get; }

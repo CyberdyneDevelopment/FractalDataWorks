@@ -314,28 +314,16 @@ public sealed class SchemaInformationService : ISchemaInformationService
         return discovered;
     }
 
-    // What the connection chose, and that its kind both offers it and performs it. Each refusal says
-    // which of the three is missing; none of them is reported as an empty store.
+    // What the connection chose (DiscoveryChoice), and that its kind performs a whole-store discovery. Each refusal says
+    // what is missing; none of them is reported as an empty store.
     private IGenericResult<(ISchemaDiscovery Discovery, ISchemaDiscoveryType Option)> DiscoveryFor(
         IConnectionImplementationConfiguration connection)
     {
-        var connectionType = ConnectionTypes.ByName(connection.Implementation);
-        if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
-            return Refuse(SchemaInformationLog.ConnectionTypeUnknown(_logger, connection.Name, connection.Implementation));
+        var chosen = DiscoveryChoice.Of(connection, _logger);
+        if (chosen.IsFailure)
+            return chosen.ToNewResult<(ISchemaDiscovery Discovery, ISchemaDiscoveryType Option)>();
 
-        var option = SchemaDiscoveryTypes.ByName(connection.SchemaDiscovery);
-        if (ReferenceEquals(option, SchemaDiscoveryTypes.NotFound))
-            return Refuse(SchemaInformationLog.DiscoveryOptionUnknown(_logger, connection.Name, connection.SchemaDiscovery));
-
-        if (!connectionType.SupportedDiscoveryTypes.Contains(option))
-        {
-            return Refuse(SchemaInformationLog.DiscoveryOptionNotOffered(
-                _logger, connection.Name, option.Name, connection.Implementation));
-        }
-
-        if (!option.DiscoversSchema)
-            return Refuse(SchemaInformationLog.ConnectionDoesNotDiscover(_logger, connection.Name, option.Name));
-
+        var (connectionType, option) = chosen.Value;
         if (connectionType is not ISchemaDiscovery discovery)
         {
             return Refuse(SchemaInformationLog.ConnectionTypeNotDiscoverable(

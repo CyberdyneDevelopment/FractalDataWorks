@@ -42,4 +42,10 @@ public interface IJoinExpression
     /// implementation row, and the implementation row reaches its domain row.
     /// </remarks>
     string? SourceContainerName { get; }
+
+    /// <summary>
+    /// Gets how the target's rows are gathered into one row for each key value before they are joined, or <see langword="null"/> when the join joins the target's rows as
+    /// they are.
+    /// </summary>
+    IGatheredRows? Gathered { get; }
 }

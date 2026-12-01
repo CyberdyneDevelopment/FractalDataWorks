@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -24,6 +25,7 @@ public sealed class DataSetAnnotationConfigurationProvider
       IDataSetAnnotationConfigurationProvider,
       IConfigurationWriteObserver<IDataSetAnnotationImplementationConfiguration>,
       IConfigurationReadObserver<IDataSetAnnotationImplementationConfiguration>,
+      IConfigurationOwnText<IDataSetAnnotationImplementationConfiguration>,
       IReferencedConfigurationProvider<IDataSetAnnotationImplementationConfiguration>
 {
     private const string AnnotationType = DataSetAnnotationDescriptionType.OptionName;
@@ -32,6 +34,7 @@ public sealed class DataSetAnnotationConfigurationProvider
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="DataSetAnnotationConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -40,7 +43,8 @@ public sealed class DataSetAnnotationConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each annotation's description, and each field's, in the unit of the annotation's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the annotations a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="reader">Reads the descriptions of the fields of the annotations a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Supplies the parts of the one query that searches the list of annotations and reads each one's own description with its row (FDW-8147).</param>
     public DataSetAnnotationConfigurationProvider(
         ILogger<DataSetAnnotationConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -48,11 +52,13 @@ public sealed class DataSetAnnotationConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _reader = reader;
+        _queries = queries;
     }
 
     /// <inheritdoc />
@@ -71,13 +77,25 @@ public sealed class DataSetAnnotationConfigurationProvider
     }
 
     /// <inheritdoc />
-    /// <remarks>An annotation or a field with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => AnnotationType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [FieldType];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    /// <remarks>A annotation with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
+    public void SetOwnText(IDataSetAnnotationImplementationConfiguration record, string text) => record.Description = text;
+
+    /// <inheritdoc />
+    /// <remarks>Fills the fields' texts; the annotation's own text is read with its row (FDW-8147). A field with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public async Task<IGenericResult> Read(IReadOnlyList<IDataSetAnnotationImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
-        var annotations = await _reader.Fill(AnnotationType, DescriptionSubType, records, annotation => annotation.Id, (annotation, text) => annotation.Description = text, cancellationToken).ConfigureAwait(false);
-        if (annotations.IsFailure)
-            return annotations;
-
         // The field texts are read only for the annotations whose records hold field descriptions: a record-only read carries none.
         var owners = records.Where(annotation => annotation.FieldDescriptions.Count > 0).Select(annotation => annotation.Id).ToList();
         if (owners.Count == 0)

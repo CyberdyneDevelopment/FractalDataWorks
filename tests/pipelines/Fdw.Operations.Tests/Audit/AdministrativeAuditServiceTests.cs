@@ -495,4 +495,19 @@ public sealed class AdministrativeAuditServiceTests
         result.IsSuccess.ShouldBeFalse();
         _queries.OfType<QueryCommand<AdministrativeChange>>().ShouldBeEmpty();
     }
+
+    // A run acting in the global tenant reads executions of every tenant (FDW-7989); the audit is not an execution read, so such a run reads only its own
+    // tenant's changes, as before.
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ARunOfTheGlobalTenantReadsOnlyItsOwnTenantsChanges()
+    {
+        Stores();
+        var global = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+
+        var read = await Audit(new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", global, ["etl-runner"], [])).Read(Everything(), TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue();
+        QueryConditions().ShouldContain(c => c.PropertyName == "TenantId" && c.Operator.Name == "Equal" && Equals(c.Value, global));
+    }
 }

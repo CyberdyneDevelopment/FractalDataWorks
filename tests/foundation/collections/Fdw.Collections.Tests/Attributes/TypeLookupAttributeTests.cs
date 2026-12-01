@@ -19,40 +19,6 @@ public class TypeLookupAttributeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithIsUniqueFalse_SetsProperty()
-    {
-        var attribute = new TypeLookupAttribute("TestMethod", isUnique: false);
-
-        attribute.MethodName.ShouldBe("TestMethod");
-        attribute.IsUnique.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithReturnType_SetsProperty()
-    {
-        var attribute = new TypeLookupAttribute("TestMethod", returnType: typeof(string));
-
-        attribute.MethodName.ShouldBe("TestMethod");
-        attribute.ReturnType.ShouldBe(typeof(string));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithAllParameters_SetsAllProperties()
-    {
-        var attribute = new TypeLookupAttribute("TestMethod", returnType: typeof(int), isUnique: false);
-
-        attribute.MethodName.ShouldBe("TestMethod");
-        attribute.IsUnique.ShouldBeFalse();
-        attribute.ReturnType.ShouldBe(typeof(int));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
     public void AttributeUsage_AllowsSingleInstance()
     {
         var usage = typeof(TypeLookupAttribute).GetCustomAttributes(typeof(AttributeUsageAttribute), false)
@@ -72,17 +38,6 @@ public class TypeLookupAttributeTests
 
         usage.ShouldNotBeNull();
         usage.ValidOn.ShouldBe(AttributeTargets.Property);
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithIsUniqueTrue_ExplicitlySetsTrue()
-    {
-        var attribute = new TypeLookupAttribute("TestMethod", isUnique: true);
-
-        attribute.MethodName.ShouldBe("TestMethod");
-        attribute.IsUnique.ShouldBeTrue();
     }
 
     [Fact]

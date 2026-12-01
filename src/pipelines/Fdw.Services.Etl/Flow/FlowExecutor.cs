@@ -138,6 +138,7 @@ public sealed class FlowExecutor : IFlowExecutor
         var started = DateTimeOffset.UtcNow;
         var ended = started;
         var succeeded = false;
+        IGenericResult? failure = null;
         try
         {
             await before.WaitAsync(stop.Token).ConfigureAwait(false);
@@ -145,10 +146,14 @@ public sealed class FlowExecutor : IFlowExecutor
 
             started = DateTimeOffset.UtcNow;
             live?.ComponentStarted(component.Name);
+            // Why None on the Task.Run: the component is given stop.Token, which is how it learns of a cancel, and the two waits above already end here when it is
+            // cancelled, so a second token on the Task.Run would only cancel the start of a delegate that is about to be started.
             var result = await Task.Run(() => component.Run(ports, stop.Token), CancellationToken.None).ConfigureAwait(false);
             succeeded = result.IsSuccess;
             if (result.IsFailure)
             {
+                // Why only before the run is stopped: a component that fails once another has stopped the run failed because of the stop, not because of what it called.
+                failure = stop.IsCancellationRequested ? null : result;
                 Stop(run, stop, component.Name, FlowFailures.Caused(FlowLog.ComponentFailed(_logger, component.Name, FlowFailures.ReasonOf(result)), result));
             }
         }
@@ -159,7 +164,9 @@ public sealed class FlowExecutor : IFlowExecutor
         }
         catch (Exception ex)
         {
-            Stop(run, stop, component.Name, Threw(component.Name, ex));
+            var threw = Threw(component.Name, ex);
+            failure = stop.IsCancellationRequested ? null : threw;
+            Stop(run, stop, component.Name, threw);
         }
         finally
         {
@@ -174,7 +181,11 @@ public sealed class FlowExecutor : IFlowExecutor
             // Why told before the completion is set: a component of a later stage starts when this one's completion is set, and an action among them may report
             // the rows this component carried (FDW-2041).
             var counts = run.Links.Select(link => link.Count).ToList();
-            if (options.Progress is IFlowRunTimedProgress timed)
+            if (options.Progress is IFlowRunOutcomeProgress told)
+            {
+                told.ComponentFinished(component, counts, ended - started, failure);
+            }
+            else if (options.Progress is IFlowRunTimedProgress timed)
             {
                 timed.ComponentFinished(component, counts, ended - started);
             }

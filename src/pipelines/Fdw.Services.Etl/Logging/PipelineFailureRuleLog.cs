@@ -12,7 +12,7 @@ namespace Fdw.Services.Etl.Logging;
 public static partial class PipelineFailureRuleLog
 {
     /// <summary>Logs that a pipeline passed its failure threshold and was disabled.</summary>
-    [MessageLogging(EventId = 11330, Level = LogLevel.Warning, Message = "Pipeline '{pipeline}' failed {count} runs in a row for reasons that are not transient and was disabled by rule {rule} of its thresholds")]
+    [MessageLogging(EventId = 11330, Level = LogLevel.Warning, Message = "Pipeline '{pipeline}' failed {count} runs in a row for reasons that are not transient and was disabled by rule {rule} of its evaluations")]
     public static partial IGenericMessage Disabled(ILogger logger, string pipeline, int count, int rule);
 
     /// <summary>Logs a failed run that recorded no failure kind, which the failure rule counts as unclassified.</summary>
@@ -47,15 +47,15 @@ public static partial class PipelineFailureRuleLog
     [MessageLogging(EventId = 60323, Level = LogLevel.Error, Message = "The failure rule of pipeline '{pipeline}' fired but its reported values carry no readable list of counted failures, so the pipeline was not disabled")]
     public static partial IGenericMessage FailuresNotCarried(ILogger logger, string pipeline);
 
-    /// <summary>Logs the thresholds of a pipeline that could not be judged.</summary>
-    [MessageLogging(EventId = 71326, Level = LogLevel.Error, Message = "The thresholds of pipeline '{pipeline}' were not judged after its run: {reason}")]
+    /// <summary>Logs the evaluations of a pipeline that could not be judged.</summary>
+    [MessageLogging(EventId = 71326, Level = LogLevel.Error, Message = "The evaluations of pipeline '{pipeline}' were not judged after its run: {reason}")]
     public static partial IGenericMessage NotJudged(ILogger logger, string pipeline, string reason);
 
-    /// <summary>Logs a consequence of a fired threshold that failed.</summary>
-    [MessageLogging(EventId = 71327, Level = LogLevel.Error, Message = "Threshold '{threshold}' rule {rule} of pipeline '{pipeline}' fired as {escalation} and the consequence failed: {reason}")]
-    public static partial IGenericMessage ConsequenceFailed(ILogger logger, string threshold, int rule, string pipeline, string escalation, string reason);
+    /// <summary>Logs a consequence of a fired evaluation that failed.</summary>
+    [MessageLogging(EventId = 71327, Level = LogLevel.Error, Message = "Evaluation '{evaluation}' rule {rule} of pipeline '{pipeline}' fired as {escalation} and the consequence failed: {reason}")]
+    public static partial IGenericMessage ConsequenceFailed(ILogger logger, string evaluation, int rule, string pipeline, string escalation, string reason);
 
-    /// <summary>Logs a pipeline that passed its threshold and could not be disabled.</summary>
+    /// <summary>Logs a pipeline that passed its evaluation and could not be disabled.</summary>
     [MessageLogging(EventId = 71321, Level = LogLevel.Error, Message = "Pipeline '{pipeline}' passed its failure threshold and could not be disabled: {reason}")]
     public static partial IGenericMessage DisableFailed(ILogger logger, string pipeline, string reason);
 
@@ -63,9 +63,9 @@ public static partial class PipelineFailureRuleLog
     [MessageLogging(EventId = 61328, Level = LogLevel.Error, Message = "The operational connection is not named, so the runs of pipeline '{pipeline}' cannot be read")]
     public static partial IGenericMessage OperationalConnectionNotNamed(ILogger logger, string pipeline);
 
-    /// <summary>Logs a threshold whose CountedOutcomes names an outcome a run is not counted by, so it is not judged (FDW-4278).</summary>
-    [MessageLogging(EventId = 61330, Level = LogLevel.Error, Message = "Threshold '{threshold}' of pipeline '{pipeline}' was not judged: its CountedOutcomes names '{outcome}', which is not an outcome a run is counted by (Failed, TimedOut)")]
-    public static partial IGenericMessage CountedOutcomeUnknown(ILogger logger, string threshold, string pipeline, string outcome);
+    /// <summary>Logs an evaluation whose CountedOutcomes names an outcome a run is not counted by, so it is not judged (FDW-4278).</summary>
+    [MessageLogging(EventId = 61330, Level = LogLevel.Error, Message = "Evaluation '{evaluation}' of pipeline '{pipeline}' was not judged: its CountedOutcomes names '{outcome}', which is not an outcome a run is counted by (Failed, TimedOut)")]
+    public static partial IGenericMessage CountedOutcomeUnknown(ILogger logger, string evaluation, string pipeline, string outcome);
 
     /// <summary>Logs that the connection a failed component works on could not be found, so the run's failure names none (FDW-4192).</summary>
     [MessageLogging(EventId = 71329, Level = LogLevel.Error, Message = "The connection of failed component '{component}' could not be found, so the run's failure names none: {reason}")]

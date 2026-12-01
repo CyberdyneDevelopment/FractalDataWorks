@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
@@ -27,13 +28,15 @@ namespace Fdw.Services.SecretManagers;
 public sealed class SecretManagerConfigurationProvider
     : DomainConfigurationProviderBase<ISecretManagerImplementationConfiguration>,
       ISecretManagerConfigurationProvider,
+      IConfigurationListSearch,
       IConfigurationWriteObserver<ISecretManagerImplementationConfiguration>,
       IReferencedConfigurationProvider<ISecretManagerImplementationConfiguration>
 {
-    private const string DescriptionType = SecretManagerDescriptionType.OptionName;
+    private const string OwnType = SecretManagerDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="SecretManagerConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -42,27 +45,43 @@ public sealed class SecretManagerConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each secret manager's description in the unit of the secret manager's save (FDW-6208).</param>
+    /// <param name="queries">Supplies the condition that searches the list of secret managers by their descriptions (FDW-8147); no read of this provider reads a text.</param>
     public SecretManagerConfigurationProvider(
         ILogger<SecretManagerConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
         string dataStoreName,
         string pathName,
         string containerName,
-        IDescriptionWriter writer)
+        IDescriptionWriter writer,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
+        _queries = queries;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    /// <remarks>A secret manager's own text is not read with its row: it is read where it is read today, and only the search reaches it here.</remarks>
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     /// <remarks>A body with no description member, or a save with no text (null), keeps what is stored; a text is written; an empty or blank text removes it. Nothing invents one.</remarks>
     public Task<IGenericResult> Written(ISecretManagerImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => record is IDescribedConfiguration described
-            ? _writer.DescribeWhenStated(DescriptionType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
+            ? _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
             : Task.FromResult<IGenericResult>(GenericResult.Success());
 
     /// <inheritdoc />
     /// <remarks>A secret manager's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

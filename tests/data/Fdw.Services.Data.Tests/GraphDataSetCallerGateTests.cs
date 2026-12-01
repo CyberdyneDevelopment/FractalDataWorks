@@ -68,7 +68,7 @@ public sealed class GraphDataSetCallerGateTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader())),
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
             dataStoreProvider: new Mock<IDataStoreProvider>().Object,
             graphRunner: runner);
     }

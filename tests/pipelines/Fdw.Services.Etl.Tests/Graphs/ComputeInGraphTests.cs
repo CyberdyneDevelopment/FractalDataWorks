@@ -94,6 +94,7 @@ public sealed class ComputeInGraphTests
             NullLogger.Instance,
             TimeSpan.Zero,
             10,
+            GenericResult<bool>.Success(true),
             FlowBuildContributions.None,
             null,
             null,

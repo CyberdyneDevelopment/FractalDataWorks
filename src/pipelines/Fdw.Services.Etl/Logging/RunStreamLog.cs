@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the pieces a run gives its person (FDW-6140). A reader who is not the person and not in the audience is refused (4); a store that is not named or a setting that is not set is a host that is
-/// wrong (6); a piece that cannot be written or read is a dependency that failed (7). EventId range: 40850 to 40852, 60854, 60855, 70853, 70854 and 70856 (a warning).
+/// wrong (6); a piece that cannot be written or read is a dependency that failed (7). EventId range: 40850 to 40852, 60854, 60855, 60857, 70853, 70854 and 70856 (a warning).
 /// </summary>
 [MessageLoggingTypeCode("PIPERUNSTREAM")]
 public static partial class RunStreamLog
@@ -59,4 +59,10 @@ public static partial class RunStreamLog
         Message = "The pieces of run chain {claimRootId} could not be read: {reason}",
         ClientMessage = "The pieces of the run could not be read")]
     public static partial IGenericMessage NotRead(ILogger logger, Guid claimRootId, string? reason);
+
+    /// <summary>Logs a restarted run whose chain cannot be followed back to its first run (FDW-8038).</summary>
+    [MessageLogging(EventId = 60857, Level = LogLevel.Error,
+        Message = "The restarts of run {executionId} cannot be followed back to the first run: {reason}",
+        ClientMessage = "The pieces of the run could not be read")]
+    public static partial IGenericMessage ChainNotFollowed(ILogger logger, Guid executionId, string reason);
 }

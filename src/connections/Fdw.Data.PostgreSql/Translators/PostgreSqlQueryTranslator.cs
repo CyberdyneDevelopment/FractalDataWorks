@@ -160,7 +160,8 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         // WHERE clause
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v));
+            var related = container is IDataContainer queried ? new SqlRelatedTables(queried, dbPath) : null;
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), related: related);
             command.CommandText += $" WHERE {whereClause}";
         }
 
@@ -222,13 +223,28 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
             return GenericResult<NpgsqlCommand>.Failure(joinRefusal);
 
         var dialect = dbPath.Dialect;
+        if (GatheredRefusal(joins, dialect, container.Name) is { } gatheredRefusal)
+            return GenericResult<NpgsqlCommand>.Failure(gatheredRefusal);
 
+        var related = container is IDataContainer queried ? new SqlRelatedTables(queried, dbPath) : null;
+        var gatheredParameters = new List<(string Name, object? Value)>();
         var sql = new StringBuilder();
         sql.Append(BuildSelectClause(container, query.Projection, returnedFieldNames, primaryTable, dialect));
+        sql.Append(GatheredColumns(joins, dialect));
         sql.Append(CultureInfo.InvariantCulture, $" FROM {BuildQualifiedTableName(dbPath)}");
 
-        foreach (var join in joins)
+        for (var ordinal = 0; ordinal < joins.Count; ordinal++)
         {
+            var join = joins[ordinal];
+            if (join.Gathered is { } gathered)
+            {
+                if (related is null)
+                    return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingPrimaryContainer"));
+
+                sql.Append(GatheredJoinClause(join, gathered, related, dialect, (n, v) => gatheredParameters.Add((n, v)), ordinal));
+                continue;
+            }
+
             var targetQuoted = string.IsNullOrEmpty(dbPath.Schema)
                 ? dialect.QuoteIdentifier(join.TargetContainerName)
                 : $"{dialect.QuoteIdentifier(dbPath.Schema)}.{dialect.QuoteIdentifier(join.TargetContainerName)}";
@@ -238,10 +254,12 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         }
 
         var command = CreateCommand(sql.ToString());
+        foreach (var (name, value) in gatheredParameters)
+            AddParameter(command, name, value);
 
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), primaryTable);
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), primaryTable, related: related);
             command.CommandText += $" WHERE {whereClause}";
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Abstractions;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 
 namespace Fdw.Services.Pipelines.Abstractions;
@@ -48,4 +49,17 @@ public interface IPipeline<TIn, TOut> : IPipeline
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What the run answers with, or why it failed.</returns>
     Task<IGenericResult<TOut>> Execute(TIn options, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs the pipeline as <see cref="Execute"/> does and answers with what its evaluations came to while it ran (FDW-7477). The evaluations judged during
+    /// the run are the ones answered: a run's history evaluations are judged by what records the run, after it.
+    /// </summary>
+    /// <param name="options">What the run takes.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// The run's value with the rules that fired, the rules not measured and the figures not judged. An unmet evaluation is not a failure. A run that fails or is
+    /// cancelled answers the failure <see cref="Execute"/> would, with the same findings in its details (<see cref="EvaluatedFailures.FindingsOf"/>); the result
+    /// policies of the rules it fired have already acted.
+    /// </returns>
+    Task<IGenericResult<Evaluated<TOut>>> Evaluate(TIn options, CancellationToken cancellationToken = default);
 }

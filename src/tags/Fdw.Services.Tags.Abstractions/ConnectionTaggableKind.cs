@@ -16,5 +16,5 @@ public sealed class ConnectionTaggableKind : TaggableKindBase
     }
 
     /// <inheritdoc />
-    public override Citation Cites => Citation.EnforcedByDatabase("FK_ConnectionTag_Connection");
+    public override Citation Cites => Citation.Of("conn.Connection");
 }

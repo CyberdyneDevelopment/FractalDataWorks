@@ -60,6 +60,10 @@ public partial class ExternalIdentityProvisionerTypes : ServiceTypeCollectionBas
     /// </remarks>
     static ExternalIdentityProvisionerTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ExternalIdentityProvisionerBindingConfigurationProvider>();
+        AttachesAtStart<IExternalIdentityProvisionerConfigurationProvider>();
+
         var providerService = typeof(IDomainServiceProvider<IExternalIdentityProvisioner, IExternalIdentityProvisionerImplementationConfiguration>).ToString();
 
         Registration((builder, loggerFactory) =>

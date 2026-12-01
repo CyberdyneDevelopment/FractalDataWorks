@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
@@ -32,4 +35,13 @@ public sealed class UserConfigurationProvider
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
     }
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IUserImplementationConfiguration>> Change(
+        Guid id, Func<IUserImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken = default)
+        => ChangeStored(id, change, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IUserImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken = default)
+        => GetStored(id, cancellationToken);
 }

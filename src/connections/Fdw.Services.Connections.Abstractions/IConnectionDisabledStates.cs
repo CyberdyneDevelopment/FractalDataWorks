@@ -11,7 +11,7 @@ namespace Fdw.Services.Connections.Abstractions;
 /// </summary>
 /// <remarks>
 /// A disabled connection is refused wherever it is resolved, with the coded failure ConnectionDisabled. The state is
-/// kept apart from the connection's definition: a threshold firing on the ETL host records it without saving the
+/// kept apart from the connection's definition: an evaluation firing on the ETL host records it without saving the
 /// connection, so it cannot race a person's edit, and an ordinary save of the connection cannot write a stale state back.
 /// Every change is a new version of the state, so the history of disabling and enabling is kept.
 /// </remarks>
@@ -31,7 +31,7 @@ public interface IConnectionDisabledStates
 
     /// <summary>Disables a connection and records why. The state is stamped with the connection's own tenant, read from its row, so that tenant's reads see it.</summary>
     /// <param name="connectionId">The Id of the connection's domain row.</param>
-    /// <param name="requestingTenantId">The tenant on whose behalf the connection is disabled (the tenant of the threshold that fired).</param>
+    /// <param name="requestingTenantId">The tenant on whose behalf the connection is disabled (the tenant of the evaluation that fired).</param>
     /// <param name="requesterMayDisableOtherTenants">Whether the requesting tenant may disable a connection another tenant owns (a global-tenant rule, when the platform allows it). When it may not, only the connection's own tenant may disable it.</param>
     /// <param name="reason">Why the connection is disabled. Required.</param>
     /// <param name="disabledBy">Who or what disables it. Required.</param>

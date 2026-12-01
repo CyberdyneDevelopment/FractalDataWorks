@@ -50,9 +50,15 @@ internal static class DataSetConfigurationFactory
         var sources = DataSetQueryHelper.MapSources(request.Sources, [], values);
         if (sources.IsFailure) return sources.ToNewResult<IDataSetImplementationConfiguration>();
 
+        var aggregates = DataSetQueryHelper.MapAggregates(request.Aggregates, values);
+        if (aggregates.IsFailure) return aggregates.ToNewResult<IDataSetImplementationConfiguration>();
+
+        var keys = DataSetQueryHelper.MapKeyFields(request.KeyFields, [], values);
+        if (keys.IsFailure) return keys.ToNewResult<IDataSetImplementationConfiguration>();
+
         IDataSetImplementationConfiguration config;
         if (string.Equals(kind, SimpleDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
-            config = new SimpleDataSetConfiguration { Aggregates = DataSetQueryHelper.MapAggregates(request.Aggregates) };
+            config = new SimpleDataSetConfiguration { Aggregates = aggregates.Value! };
         else if (string.Equals(kind, CompoundDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
             config = new CompoundDataSetConfiguration
             {
@@ -81,9 +87,7 @@ internal static class DataSetConfigurationFactory
         config.OwnerUserId = ownerUserId;
         config.Version = version.Value!;
         config.RecordTypeName = request.RecordTypeName;
-        config.KeyFields = request.KeyFields
-            .Select((name, i) => new DataSetKeyFieldConfiguration { KeyName = name, KeyType = "Surrogate", Ordinal = i })
-            .ToList();
+        config.KeyFields = keys.Value!;
         config.SourceDataSetName = request.SourceDataSetName;
         config.Fields = fields.Value!;
         config.Sources = sources.Value!;

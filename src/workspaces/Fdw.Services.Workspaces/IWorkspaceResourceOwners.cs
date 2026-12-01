@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Workspaces;
 
@@ -47,10 +48,11 @@ public interface IWorkspaceResourceOwners
     /// <returns>Success; a failure when the row cannot be retired.</returns>
     Task<IGenericResult> Release(WorkspaceResourceOwner owner, CancellationToken cancellationToken = default);
 
-    /// <summary>Releases every resource <paramref name="workspace"/> owns whose kind is released when its owner is archived.</summary>
+    /// <summary>Releases every resource <paramref name="workspace"/> owns whose kind is released when its owner is archived, into a unit of work.</summary>
     /// <param name="workspace">The workspace being archived, with its resources loaded.</param>
+    /// <param name="unit">The unit of work the releases are written into: they are made when it commits, together or not at all (FDW-8121).</param>
     /// <param name="cancellationToken">Cancels the writes.</param>
     /// <returns>The resource rows released, none when it owns no such resource; a failure at the first row that cannot be retired.</returns>
     Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
-        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+        IWorkspaceImplementationConfiguration workspace, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

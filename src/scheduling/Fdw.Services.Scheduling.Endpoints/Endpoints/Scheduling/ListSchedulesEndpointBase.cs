@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Endpoints.Logging;
 using Fdw.Services.Tags;
@@ -39,14 +43,23 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
     /// <summary>Gets the resource name used for route and policy generation.</summary>
     protected override string ResourceName => "schedules";
 
+    /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Returns the schedules, filtered, sorted and paged. ?q= finds text in the name and the description, as far as the DescriptionSearchReach setting " +
+        "reaches, in the one query that reads the schedules; ?match= says how the text is compared; ?id= keeps those ids. The list shows no description.";
+
     /// <summary>Loads all schedule configurations and maps them to summary DTOs.</summary>
     protected override async Task<IGenericResult<List<ScheduleSummaryDto>>> LoadItems(ListSchedulesRequest request, CancellationToken ct)
     {
-        // Every schedule, read as deep as the summary needs (ScheduleDtoMapper.ReadLevels): a row shows its run parameters and run
-        // roles, which are child collections, and a collection below the depth read comes back empty, not absent (FDW-1168).
-        // The filters and sort run on implementation columns the paged read cannot filter on, so
-        // this list is filtered and paged here rather than by the provider (FDW-951).
-        var allResult = await _provider.Get(ScheduleDtoMapper.ReadLevels, ct).ConfigureAwait(false);
+        // Every schedule the search selects, read as deep as the summary needs (ScheduleDtoMapper.ReadLevels): a row shows its run parameters and run
+        // roles, which are child collections, and a collection below the depth read comes back empty, not absent (FDW-1168). The search is in the one
+        // query that reads them (FDW-8147); no description is read, as the list shows none. The filters and sort run on implementation columns the
+        // query cannot filter on, so this list is filtered and paged here rather than by the provider (FDW-951).
+        var allResult = await _provider.ReadEvery(
+            Search.Ids, Search.Search, ScheduleDtoMapper.ReadLevels, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (!allResult.IsSuccess || allResult.Value is null)
         {
             return allResult.ToNewResult<List<ScheduleSummaryDto>>();

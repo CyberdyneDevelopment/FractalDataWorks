@@ -684,24 +684,15 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     {
         var tags = new List<string>(CacheKeyBuilder.GetInvalidationTags(command, target));
 
-        foreach (var join in command.Joins)
+        // Every other container the read looks at: a write to any of them changes what it answers, whether it joins that container or only tests its rows (FDW-8143).
+        foreach (var container in OtherContainerReads.All(command.Filter, command.Joins))
         {
-            var joined = TagOf(target.DataStore, join.TargetContainerName);
-            if (joined is null)
+            var tag = TagOf(target.DataStore, container);
+            if (tag is null)
                 return GenericResult<IReadOnlyList<string>>.Failure(ConfigurationGatewayLog.ExecuteFailed(
-                    _logger, target.Container, $"Joined container '{join.TargetContainerName}' is not declared in data store '{target.DataStore}'"));
+                    _logger, target.Container, $"Container '{container}', which the query also reads, is not declared in data store '{target.DataStore}'"));
 
-            tags.Add(joined);
-
-            if (join.SourceContainerName is not { } source)
-                continue;
-
-            var from = TagOf(target.DataStore, source);
-            if (from is null)
-                return GenericResult<IReadOnlyList<string>>.Failure(ConfigurationGatewayLog.ExecuteFailed(
-                    _logger, target.Container, $"Joined container '{source}' is not declared in data store '{target.DataStore}'"));
-
-            tags.Add(from);
+            tags.Add(tag);
         }
 
         return GenericResult<IReadOnlyList<string>>.Success(tags);

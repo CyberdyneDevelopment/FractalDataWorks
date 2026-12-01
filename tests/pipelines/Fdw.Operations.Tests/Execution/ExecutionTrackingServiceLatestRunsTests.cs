@@ -46,7 +46,7 @@ public sealed class ExecutionTrackingServiceLatestRunsTests
     private void Seed(params Run[] runs) => _runs.AddRange(runs);
 
     // The gateway answers the way the stores do: the grouped newest time of the names asked, the rows at those times, the items by id.
-    private ExecutionTrackingService Tracker(int? chunkSize, bool global = false, bool itemsVisible = true)
+    private ExecutionTrackingService Tracker(int? chunkSize, bool global = false, bool itemsVisible = true, IAuthenticationContext? caller = null)
     {
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -65,7 +65,7 @@ public sealed class ExecutionTrackingServiceLatestRunsTests
             });
 
         var accessor = new Mock<IAuthenticationContextAccessor>();
-        accessor.SetupGet(a => a.Current).Returns(Caller(global));
+        accessor.SetupGet(a => a.Current).Returns(caller is null ? Caller(global) : caller);
         return new ExecutionTrackingService(
             new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, "OpsDb", latestRunsChunkSize: chunkSize);
     }
@@ -236,6 +236,32 @@ public sealed class ExecutionTrackingServiceLatestRunsTests
 
         foreach (var command in _commands.OfType<QueryCommand<Dictionary<string, object?>>>())
             Conditions((command.Filter as FilterExpression)?.Root).ShouldNotContain(c => c.PropertyName == "TenantId");
+    }
+
+    // A run acting in the global tenant reads the runs of every tenant but the system tenant, as the database lets such a run read rows (FDW-7989).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task EveryReadOfARunOfTheGlobalTenantLeavesOutOnlyTheSystemTenant()
+    {
+        Seed(new Run("Nightly", Older, Guid.NewGuid(), "Completed"));
+        var run = new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"), ["etl-runner"], []);
+
+        await Tracker(500, caller: run).GetLatestRuns(["Nightly"], TestContext.Current.CancellationToken);
+
+        _commands.Count.ShouldBe(3);
+        foreach (var command in _commands)
+        {
+            var filter = command switch
+            {
+                QueryCommand<Dictionary<string, object?>> rows => rows.Filter,
+                QueryCommand<ExecutionItem> items => items.Filter,
+                _ => null,
+            };
+            var tenant = Conditions((filter as FilterExpression)?.Root).Single(c => c.PropertyName == "TenantId");
+            tenant.Operator.Name.ShouldBe("NotEqual");
+            tenant.Value.ShouldBe(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD"));
+        }
     }
 
     [Fact]

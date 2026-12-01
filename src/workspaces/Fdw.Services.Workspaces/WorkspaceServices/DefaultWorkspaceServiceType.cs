@@ -8,7 +8,6 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
-using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Workspaces.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,9 +50,25 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
             "Default Workspace Services",
             "The workspace providers, the workspace permissions and the maker of a tenant's or organization's default workspace")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<WorkspaceConfigurationProvider>();
+
         // The workspace provider writes each workspace's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this
         // service type without the Descriptions service type is refused at Initialize with a coded message, never given a provider that fails on its first save.
         Requires<IDescriptionWriter>(WorkspaceRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The workspace list searches the descriptions and reads each workspace's own in its one query (FDW-8146): a store that holds workspaces and declares no
+        // descriptions is refused here, not at the first list. So is one whose workspace implementation table, searched by display name and purpose, cannot be
+        // joined by its declared key (FDW-8168).
+        Initialization((host, loggerFactory) =>
+        {
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(WorkspaceServiceTypes.ConfigurationConnection, "Workspace");
+            if (declared.IsFailure)
+                return declared.ToNewResult<IHost>();
+
+            var joined = host.Services.GetRequiredService<WorkspaceConfigurationProvider>().ImplementationSearchesDeclared();
+            return joined.IsFailure ? joined.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -77,7 +92,7 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     WorkspaceServiceTypes.ConfigurationConnection, "workspace", "Workspace",
                     sp.GetRequiredService<IDescriptionWriter>(),
-                    sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("Workspace", sp.GetRequiredService<IWorkspaceImplementationConfigurationProvider>());
                 return domain;
             });
@@ -117,6 +132,12 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
                     "workspace",
                     sp.GetService<ILogger<WorkspaceChildRetirement>>()));
             WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceChildRetirement));
+
+            // What a release of an owned item passes (FDW-8121). TryAdd: the package that owns the lent kinds registers its decision with Add, which
+            // replaces this one whichever of the two registers first. This one refuses to release what no package decides.
+            builder.Services.TryAddScoped<IWorkspaceOwnedItemGate>(sp =>
+                new UndecidedWorkspaceOwnedItemGate(sp.GetService<ILogger<UndecidedWorkspaceOwnedItemGate>>()));
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceOwnedItemGate));
 
             // AddScoped, not TryAdd, as the founding below: the data package registers an answer that knows only data views (FDW-5446), and the last registration wins, so this one
             // replaces it whichever of the two registers first. It adds a Scoped variation's owner: a caller who may change the workspace that owns it.

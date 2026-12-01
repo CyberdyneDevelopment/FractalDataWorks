@@ -70,6 +70,9 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
 
             ODataQueryTranslatorLog.Translating(NullLogger<ODataQueryTranslator>.Instance, container.Name);
 
+            if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name) is { } refused)
+                return Task.FromResult<IGenericResult<HttpRequestMessage>>(refused);
+
             // Get QueryCommand-specific properties via metadata
             var filter = command.Metadata?.TryGetValue("Filter", out var filterObj) == true
                 ? filterObj as IFilterExpression

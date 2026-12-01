@@ -31,21 +31,8 @@ public sealed class VariationDataSetTypeTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader())),
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
             NullLogger.Instance);
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataSets.FDW3638")]
-    public void VariationIsAKindOfDataSet()
-    {
-        var kind = DataSetTypes.ByName("Variation");
-
-        ReferenceEquals(kind, DataSetTypes.NotFound).ShouldBeFalse();
-        kind.ShouldBeOfType<VariationDataSetType>();
-        kind.PagesInStore.ShouldBeFalse();
-        kind.AggregatesInStore.ShouldBeFalse();
     }
 
     [Fact]

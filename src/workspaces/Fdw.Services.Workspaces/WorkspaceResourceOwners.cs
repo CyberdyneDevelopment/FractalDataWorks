@@ -9,6 +9,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Logging;
@@ -166,9 +167,7 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
         if (gateway.IsFailure)
             return GenericResult.Failure(WorkspaceResourceOwnersLog.ReleaseFailed(_logger, attachmentText, gateway.FailureReason().Message));
 
-        var retired = await gateway.Value!.Execute<ConfigurationWriteResult>(
-            new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [owner.AttachmentId], markDeleted: true),
-            _target, cancellationToken).ConfigureAwait(false);
+        var retired = await gateway.Value!.Execute<ConfigurationWriteResult>(Retirement(owner.AttachmentId), _target, cancellationToken).ConfigureAwait(false);
         if (retired.IsFailure)
             return GenericResult.Failure(WorkspaceResourceOwnersLog.ReleaseFailed(_logger, attachmentText, retired.FailureReason().Message));
 
@@ -178,21 +177,30 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
-        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+        IWorkspaceImplementationConfiguration workspace, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var owns = WorkspaceResourceRelationships.ByName("Owns").Name;
         List<WorkspaceResourceConfiguration> released = [.. workspace.Resources.Where(resource =>
             string.Equals(resource.Relationship, owns, StringComparison.Ordinal)
             && WorkspaceResourceKinds.ByName(resource.ResourceType).ReleasedOnArchive)];
 
+        if (released.Count > 0 && _pathName.Length == 0)
+            return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
+                WorkspaceResourceOwnersLog.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
+
         foreach (var resource in released)
         {
-            var retired = await Release(new WorkspaceResourceOwner(resource.Id, resource.ResourceId, workspace.Id), cancellationToken).ConfigureAwait(false);
+            var retired = await unit.Write(Retirement(resource.Id), _target, cancellationToken).ConfigureAwait(false);
             if (retired.IsFailure)
-                return retired.ToNewResult<IReadOnlyList<WorkspaceResourceConfiguration>>();
+                return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
+                    WorkspaceResourceOwnersLog.ReleaseFailed(_logger, resource.Id.ToString("D", CultureInfo.InvariantCulture), retired.FailureReason().Message));
         }
 
         WorkspaceResourceOwnersLog.ReleasedOnArchive(_logger, workspace.Name, released.Count);
         return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success(released);
     }
+
+    // The retire of one resource row by its Id, marked deleted.
+    private static ConfigurationRetireCommand Retirement(Guid attachmentId) =>
+        new((KeyTypeBase)KeyTypes.ByName("Logical"), [attachmentId], markDeleted: true);
 }

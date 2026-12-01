@@ -288,7 +288,8 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
     }
 
-    // The body Initialize runs: the declared requirements first, then the current Initialize func.
+    // The body Initialize runs: the declared requirements first, then the current Initialize func, then the declared domain providers built and their attaches asked for (FDW-8314,
+    // FDW-8391). The providers are asked after the func because a provider's factory may need what the func sets up, and only of the options whose Register ran.
     private static IGenericResult<IHost> CheckRequirementsThenInitialize(IHost host, ILoggerFactory? loggerFactory)
     {
         ServiceRequirement[] own;
@@ -296,7 +297,39 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             own = _requirements.ToArray();
 
         var checkedHost = ServiceRequirements.Check(host, loggerFactory, own.Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)), CollectionName);
-        return checkedHost.IsFailure ? checkedHost : _initializationFunc(host, loggerFactory);
+        if (checkedHost.IsFailure)
+            return checkedHost;
+
+        var initialized = _initializationFunc(host, loggerFactory);
+        if (initialized.IsFailure)
+            return initialized;
+
+        Type[] ownDomains;
+        lock (_gate)
+            ownDomains = _attachedAtStart.ToArray();
+
+        var attached = DomainAttachments.Check(host, loggerFactory, ownDomains.Concat(Options.OfType<IAttachesAtStart>().Where(option => option.Registered).SelectMany(option => option.AttachedAtStart)), CollectionName);
+        return attached.IsFailure ? attached : initialized;
+    }
+
+    // The domain configuration providers this collection itself builds (FDW-8314), set from the concrete collection's static constructor beside its phase bodies.
+    private static readonly List<Type> _attachedAtStart = new();
+
+    /// <summary>
+    /// Declares a domain configuration provider this collection builds in its own phase bodies. Initialize builds it from the host, after the
+    /// requirements and after the Initialize body, and fails with its first refusal when it cannot attach an implementation or cannot be built (FDW-8314, FDW-8391).
+    /// </summary>
+    /// <typeparam name="TDomainProvider">The service the provider is registered as.</typeparam>
+    /// <remarks>
+    /// The options this collection holds declare their own the same way (<c>ServiceTypeBase.AttachesAtStart</c>), and an option that was never
+    /// attached, or whose Register did not run, is not asked. Analyzer FDW077 asks for the declaration wherever a collection builds a domain provider.
+    /// A provider registered only on a condition is declared inside the Registration body, where it is registered, so it is asked for only when it was built.
+    /// </remarks>
+    protected static void AttachesAtStart<TDomainProvider>()
+        where TDomainProvider : class
+    {
+        lock (_gate)
+            _attachedAtStart.Add(typeof(TDomainProvider));
     }
 
     /// <summary>Gets this collection's Initialize body.</summary>

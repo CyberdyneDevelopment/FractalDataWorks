@@ -22,7 +22,7 @@ namespace Fdw.Services.Messaging;
 /// </summary>
 /// <remarks>
 /// The caller is the authentication context's: the author and tenant of a comment are theirs, never stated by the request, and a read reaches the tenants
-/// <see cref="ExecutionTenantScope"/> says (the platform and the system see every tenant's comments, anyone else sees their own tenant's). A comment out of
+/// <see cref="ExecutionTenantScope.For"/> says (the platform and the system see every tenant's comments, anyone else sees their own tenant's). A comment out of
 /// reach is answered as not found.
 /// </remarks>
 public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource

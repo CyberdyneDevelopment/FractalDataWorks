@@ -16,6 +16,14 @@ public interface IDomainConfigurationProvider
     /// <summary>Gets the container this provider reads its domain rows from, <c>path.table</c> (for the data set domain, <c>data.DataSet</c>): the key a citation of this domain names.</summary>
     string Container { get; }
 
+    /// <summary>Says whether every implementation attached to this domain was accepted (FDW-8314).</summary>
+    /// <returns>
+    /// Success when every attach was accepted, or when none was made. Otherwise the refusal <c>Register</c> answered for the first refused attach,
+    /// by implementation name, passed on whole. A host checks this at start (<c>AttachesAtStart</c>), so a domain that cannot save or read an
+    /// implementation stops the host before its first use.
+    /// </returns>
+    IGenericResult AttachedImplementations();
+
     /// <summary>Says where the member with a durable id stands in this domain, from its domain row alone.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

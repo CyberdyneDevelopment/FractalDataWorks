@@ -25,13 +25,15 @@ public abstract class KeyTypeBase : TypeOptionBase<KeyTypeBase>, IKeyType
         bool isPrimaryKey,
         bool hasConstraint,
         bool isReference,
-        bool isSystemGenerated)
+        bool isSystemGenerated,
+        bool allowsDataSetKey)
         : base(name)
     {
         IsPrimaryKey = isPrimaryKey;
         HasConstraint = hasConstraint;
         IsReference = isReference;
         IsSystemGenerated = isSystemGenerated;
+        AllowsDataSetKey = allowsDataSetKey;
     }
 
     /// <inheritdoc />
@@ -45,6 +47,9 @@ public abstract class KeyTypeBase : TypeOptionBase<KeyTypeBase>, IKeyType
 
     /// <inheritdoc />
     public bool IsSystemGenerated { get; }
+
+    /// <inheritdoc />
+    public bool AllowsDataSetKey { get; }
 
     /// <summary>
     /// Gets a value indicating whether this key type intrinsically supports uniqueness

@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -15,8 +15,8 @@ using CmdBuilders = Fdw.Commands.Data.Extensions;
 namespace Fdw.Services.Scheduling;
 
 /// <summary>
-/// Supplies the Schedule implementation's own configuration, records a fire on the schedule's current row (FDW-4598), counts the fires in a row that failed and reports the count to the thresholds that
-/// judge the schedule, and pauses the schedule a threshold's rule fired on (FDW-6144).
+/// Supplies the Schedule implementation's own configuration, records a fire on the schedule's current row (FDW-4598), counts the fires in a row that failed and reports the count to the evaluations that
+/// judge the schedule, and pauses the schedule an evaluation's rule fired on (FDW-6144).
 /// </summary>
 public sealed class ScheduleImplementationConfigurationProvider
     : ImplementationProviderBase<ScheduleImplementationConfiguration, IScheduleImplementationConfiguration>,
@@ -34,7 +34,7 @@ public sealed class ScheduleImplementationConfigurationProvider
     /// <param name="dataStoreName">The store this provider's rows live in -- passed by its registration.</param>
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
-    /// <param name="failures">Reports a schedule's count of failed fires to the thresholds that judge it.</param>
+    /// <param name="failures">Reports a schedule's count of failed fires to the evaluations that judge it.</param>
     /// <param name="time">The clock a pause is stamped with.</param>
     public ScheduleImplementationConfigurationProvider(
         ILogger<ScheduleImplementationConfigurationProvider> logger,
@@ -63,7 +63,7 @@ public sealed class ScheduleImplementationConfigurationProvider
             return GenericResult.Failure(ScheduleRunRecordLog.StoreUnavailable(_logger, scheduleId, found.CurrentMessage ?? string.Empty));
         }
 
-        // The count is the one value the thresholds judge, and it is this fire's to change: a fire that failed adds one to what the schedule holds, any other fire starts the count again.
+        // The count is the one value the evaluations judge, and it is this fire's to change: a fire that failed adds one to what the schedule holds, any other fire starts the count again.
         var consecutiveFailures = fireFailed ? schedule.ConsecutiveFailures + 1 : 0;
 
         var update = CmdBuilders.Update.In<ScheduleUpdateRecord>(ContainerName)
@@ -93,10 +93,10 @@ public sealed class ScheduleImplementationConfigurationProvider
     /// <inheritdoc/>
     public async Task<IGenericResult> Pause(EscalationFiring firing, CancellationToken cancellationToken = default)
     {
-        // Why the subject and nothing else: the firing's subject is the schedule the rule fired on, whichever threshold held the rule, so the schedule paused is exactly the one whose fires failed.
-        if (ThresholdSubjectKinds.ByName(firing.Subject.Kind) is not ScheduleThresholdSubjectKind)
+        // Why the subject and nothing else: the firing's subject is the schedule the rule fired on, whichever evaluation held the rule, so the schedule paused is exactly the one whose fires failed.
+        if (EvaluationSubjectKinds.ByName(firing.Subject.Kind) is not ScheduleEvaluationSubjectKind)
         {
-            return GenericResult.Failure(ScheduleFailureLog.SubjectNotSchedule(_logger, firing.ThresholdName, firing.Subject.Kind, firing.Subject.Name));
+            return GenericResult.Failure(ScheduleFailureLog.SubjectNotSchedule(_logger, firing.EvaluationName, firing.Subject.Kind, firing.Subject.Name));
         }
 
         var scheduleId = firing.Subject.SubjectId;

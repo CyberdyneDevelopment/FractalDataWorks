@@ -77,15 +77,17 @@ public sealed class RankedRowSearchTests
         found.Value!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
     }
 
-    // FDW-6208: the description is kept in the descriptions table, so the rows carry an Id and no description, and the text of a row is found there by that Id.
+    // FDW-6208: the description is kept in the descriptions table, so the rows carry an Id and no description. FDW-8149: the condition that a row's
+    // description holds the text is tested in the queries that read the windows and count, so the queries are those of a description column, never one more
+    // per described row or per chunk of them.
     [Theory]
-    [InlineData("amount", 1, 7)]
-    [InlineData("amount", 4, 7)]
-    [InlineData("amount", 10, 3)]
-    [InlineData("amount", 200, 50)]
-    [InlineData("item 3", 7, 5)]
-    [InlineData("zzz", 5, 5)]
-    public async Task TheClosestRowsAndTheirCountAreTheSameWhenTheDescriptionIsKeptOutsideTheTableAndReadInChunks(string text, int window, int chunk)
+    [InlineData("amount", 1)]
+    [InlineData("amount", 4)]
+    [InlineData("amount", 10)]
+    [InlineData("amount", 200)]
+    [InlineData("item 3", 7)]
+    [InlineData("zzz", 5)]
+    public async Task TheClosestRowsAndTheirCountAreTheSameWhenTheDescriptionIsKeptOutsideTheTableAndTestedInTheSameQueries(string text, int window)
     {
         var rows = Table(300);
         var described = new DescriptionsOfRows(rows
@@ -94,13 +96,18 @@ public sealed class RankedRowSearchTests
         var bare = rows.Select(row => Row(("RowId", row["RowId"]), ("Id", DescriptionsOfRows.IdOf(Convert.ToInt32(row["RowId"], CultureInfo.InvariantCulture))), ("Name", row["Name"]))).ToList();
         var store = new InMemoryConfigurationStore().Holds(Container, bare);
         var search = new RankedRowSearch(
-            new ConfigurationRowReader(store.Gateways, "PlatformConfiguration", "data", Container), "Name", null, "RowId", null, described, "Id", chunk);
+            new ConfigurationRowReader(store.Gateways, "PlatformConfiguration", "data", Container), "Name", null, "RowId", null, described);
+        var (inColumn, columnStore) = Over(rows);
 
         var found = await search.Search(text, window, TestContext.Current.CancellationToken);
+        await inColumn.Search(text, window, TestContext.Current.CancellationToken);
 
         found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
         found.Value!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
         found.Value.Matches.ShouldBe(rows.Count(row => SearchRank.Of((string)row["Name"]!, (string?)row["Description"], text) != SearchRank.NoMatch));
+        described.Asked.ShouldBe(1);
+        store.Queries.Count.ShouldBe(columnStore.Queries.Count);
+        store.Queries.ShouldAllBe(container => container == Container);
     }
 
     [Fact]
@@ -110,8 +117,7 @@ public sealed class RankedRowSearchTests
         var reader = new ConfigurationRowReader(store.Gateways, "PlatformConfiguration", "data", Container);
 
         Should.Throw<ArgumentException>(() => new RankedRowSearch(reader, "Name", null, "RowId"));
-        Should.Throw<ArgumentException>(() => new RankedRowSearch(reader, "Name", "Description", "RowId", null, new DescriptionsOfRows([]), "Id", 5));
-        Should.Throw<ArgumentOutOfRangeException>(() => new RankedRowSearch(reader, "Name", null, "RowId", null, new DescriptionsOfRows([]), "Id", 0));
+        Should.Throw<ArgumentException>(() => new RankedRowSearch(reader, "Name", "Description", "RowId", null, new DescriptionsOfRows([])));
     }
 
     [Fact]

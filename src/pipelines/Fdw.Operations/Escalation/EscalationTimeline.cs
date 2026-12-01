@@ -41,9 +41,9 @@ public static class EscalationTimeline
             .FirstOrDefault();
     }
 
-    /// <summary>Whether a threshold that fires may open a new alert.</summary>
+    /// <summary>Whether an evaluation that fires may open a new alert.</summary>
     /// <param name="policy">The policy the new alert would follow.</param>
-    /// <param name="lastResolvedAt">When the threshold's latest alert was resolved; none when it has none.</param>
+    /// <param name="lastResolvedAt">When the evaluation's latest alert was resolved; none when it has none.</param>
     /// <param name="now">The moment judged.</param>
     /// <returns>True when the policy's cooldown has passed since the last resolution, or there was none.</returns>
     public static bool CooldownPassed(IEscalationPolicy policy, DateTimeOffset? lastResolvedAt, DateTimeOffset now)

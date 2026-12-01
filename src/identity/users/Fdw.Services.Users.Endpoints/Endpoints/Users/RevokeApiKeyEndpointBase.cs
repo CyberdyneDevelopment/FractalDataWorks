@@ -22,21 +22,15 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly IPersonalAccessTokenService _tokenService;
-    private readonly IAgentKeyService _agentKeyService;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RevokeApiKeyEndpointBase"/> class.</summary>
     protected RevokeApiKeyEndpointBase(
         ILogger logger,
-        IUserConfigurationProvider userProvider,
-        IPersonalAccessTokenService tokenService,
-        IAgentKeyService agentKeyService)
+        IUserConfigurationProvider userProvider)
     {
         _logger = logger;
         _userProvider = userProvider;
-        _tokenService = tokenService;
-        _agentKeyService = agentKeyService;
     }
 
 
@@ -90,16 +84,14 @@ public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
             return;
         }
 
-        var isAgent = string.Equals(req.Kind, ApiKeyKinds.Agent, StringComparison.OrdinalIgnoreCase);
-        if (!isAgent && !string.Equals(req.Kind, ApiKeyKinds.User, StringComparison.OrdinalIgnoreCase))
+        var kind = ApiKeyKinds.ByNameInAnyCase(req.Kind);
+        if (ReferenceEquals(kind, ApiKeyKinds.NotFound))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RevokeApiKeyApiKeyKindMustBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RevokeApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var result = isAgent
-            ? await _agentKeyService.DeleteKey(user.Id, req.KeyId, ct).ConfigureAwait(false)
-            : await _tokenService.RevokeToken(user.Id, req.KeyId, ct).ConfigureAwait(false);
+        var result = await kind.Revoke(HttpContext.RequestServices, user.Id, req.KeyId, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
@@ -107,7 +99,7 @@ public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
             return;
         }
 
-        UserEndpointLog.ApiKeyRevoked(_logger, isAgent ? ApiKeyKinds.Agent : ApiKeyKinds.User, req.IdOrName);
+        UserEndpointLog.ApiKeyRevoked(_logger, kind.Name, req.IdOrName);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

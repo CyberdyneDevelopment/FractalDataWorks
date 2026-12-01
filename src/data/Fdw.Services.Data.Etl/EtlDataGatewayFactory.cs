@@ -42,6 +42,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy _joinPolicy;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<EtlDataGatewayFactory> _logger;
 
@@ -53,6 +54,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         IConnectionLimitResolver limitResolver,
         ConnectionLimitCounterStore counters,
         FieldMappingTransformationResolver fieldTransformations,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy joinPolicy,
         IFrameworkAuthorizationService? authorizationService = null,
         IDataStoreProvider? dataStoreProvider = null,
         DataGatewayResultCache? cache = null,
@@ -69,6 +71,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         _limitResolver = limitResolver;
         _counters = counters;
         _fieldTransformations = fieldTransformations;
+        _joinPolicy = joinPolicy;
         _authorizationService = authorizationService;
         _dataStoreProvider = dataStoreProvider;
         _cache = cache;
@@ -96,7 +99,8 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
             _authenticationContextAccessor,
             _connectionConfigProvider,
             _configurationGateways,
-            _graphRunner);
+            _graphRunner,
+            joinPolicy: _joinPolicy);
 
     /// <inheritdoc />
     public IGenericResult<IGenericService> Create(IServiceConfiguration configuration)

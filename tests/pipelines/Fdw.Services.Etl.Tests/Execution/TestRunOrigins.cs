@@ -22,6 +22,11 @@ internal static class TestRunOrigins
     internal static PipelineRunOrigins Create(string application = "Reference.Etl.Server", string? slot = "a")
         => new(new Environment(application), new Slot(slot), NullLogger<PipelineRunOrigins>.Instance);
 
+    /// <summary>Makes a slot role on slot <paramref name="slot"/> (null off a slot) whose work may always run (FDW-8432).</summary>
+    /// <param name="slot">The slot's own name, or null for a host off a slot.</param>
+    /// <returns>The role.</returns>
+    internal static ISlotRole Role(string? slot) => new Slot(slot);
+
     private sealed class Environment(string applicationName) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Test";

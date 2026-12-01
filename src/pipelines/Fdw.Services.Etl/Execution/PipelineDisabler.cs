@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -73,7 +73,7 @@ public sealed class PipelineDisabler : IPipelineDisabler
     }
 
     private static List<PipelineRunOutcome>? FailuresOf(EscalationFiring firing) =>
-        firing.Values.TryGetValue(PipelineRunThresholdType.Failures, out var carried) && carried is string json
+        firing.Values.TryGetValue(PipelineRunEvaluationType.Failures, out var carried) && carried is string json
             ? JsonSerializer.Deserialize<List<PipelineRunOutcome>>(json)
             : null;
 }

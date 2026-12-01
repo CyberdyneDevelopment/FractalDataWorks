@@ -217,7 +217,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     /// </summary>
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // SQL SELECT builder with conditional clauses (projection, WHERE, ORDER BY, paging)
     private static IGenericResult<SqlCommand> BuildSelectStatement(
-        IStorageContainer container,
+        IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IFilterExpression? filter,
@@ -240,7 +240,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         // WHERE clause
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v));
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), related: new SqlRelatedTables(container, dbPath));
             command.CommandText += $" WHERE {whereClause}";
         }
 
@@ -324,13 +324,26 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         if (JoinRefusal(joins, container.Name) is { } joinRefusal)
             return GenericResult<SqlCommand>.Failure(joinRefusal);
 
+        if (GatheredRefusal(joins, dialect, container.Name) is { } gatheredRefusal)
+            return GenericResult<SqlCommand>.Failure(gatheredRefusal);
+
+        var related = new SqlRelatedTables(container, dbPath);
+        var gatheredParameters = new List<(string Name, object? Value)>();
         var sql = new StringBuilder();
         sql.Append(BuildSelectClause(container, query.Projection, returnedFieldNames, primaryTable, dialect));
+        sql.Append(GatheredColumns(joins, dialect));
         sql.Append(" FROM ");
         sql.Append(BuildQualifiedTableName(dbPath));
 
-        foreach (var join in joins)
+        for (var ordinal = 0; ordinal < joins.Count; ordinal++)
         {
+            var join = joins[ordinal];
+            if (join.Gathered is { } gathered)
+            {
+                sql.Append(GatheredJoinClause(join, gathered, related, dialect, (n, v) => gatheredParameters.Add((n, v)), ordinal));
+                continue;
+            }
+
             // The join target is qualified with its own path's schema: a child and its owner can be
             // declared in different paths (transform.FieldMappingTransformation hangs from
             // data.DataSetFieldMapping), so the primary path's schema is not the target's.
@@ -343,12 +356,14 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         }
 
         var command = CreateCommand(sql.ToString());
+        foreach (var (name, value) in gatheredParameters)
+            AddFilterParameter(command, name, value);
 
         // WHERE — bare columns qualify to the primary (child) table; dotted "Parent.Col" qualify to
         // the parent table (how the caller filters on the parent's durable Id).
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), primaryTable);
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), primaryTable, related: related);
             command.CommandText += $" WHERE {whereClause}";
         }
 
@@ -461,7 +476,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     /// </summary>
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // Why: group-by + aggregate projection loops + WHERE + optional ORDER BY.
     private static SqlCommand BuildAggregateSelectStatement(
-        IStorageContainer container,
+        IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IAggregationExpression aggregation,
@@ -516,7 +531,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         // WHERE applies before grouping.
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v));
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), related: new SqlRelatedTables(container, dbPath));
             command.CommandText += $" WHERE {whereClause}";
         }
 

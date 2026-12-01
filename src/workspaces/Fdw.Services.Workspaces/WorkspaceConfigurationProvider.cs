@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -14,20 +15,20 @@ namespace Fdw.Services.Workspaces;
 /// <summary>Supplies the Workspace configuration.</summary>
 /// <remarks>
 /// A workspace's <c>Description</c> is not a column of <c>workspace.WorkspaceConfiguration</c> (FDW-6208): it is a row of the descriptions table under the
-/// description type <c>Workspace</c>, written in the unit of the workspace's save, filled once for every set this provider reads, and removed with the workspace.
+/// description type <c>Workspace</c>, written in the unit of the workspace's save, read with every workspace this provider composes with its filled members, and removed with the
+/// workspace. A list search finds a workspace by its name and its description (FDW-8146).
 /// </remarks>
 public sealed class WorkspaceConfigurationProvider
     : DomainConfigurationProviderBase<IWorkspaceImplementationConfiguration>,
       IWorkspaceConfigurationProvider,
       IConfigurationWriteObserver<IWorkspaceImplementationConfiguration>,
-      IConfigurationReadObserver<IWorkspaceImplementationConfiguration>,
+      IConfigurationOwnText<IWorkspaceImplementationConfiguration>,
       IReferencedConfigurationProvider<IWorkspaceImplementationConfiguration>
 {
-    private const string DescriptionType = WorkspaceDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
-    private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -36,7 +37,7 @@ public sealed class WorkspaceConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each workspace's description in the unit of the workspace's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the workspaces a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Lets a list search the descriptions of the workspaces and read each one's own with its row (FDW-8146).</param>
     public WorkspaceConfigurationProvider(
         ILogger<WorkspaceConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -44,22 +45,52 @@ public sealed class WorkspaceConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
-        _reader = reader;
+        _queries = queries;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => WorkspaceDescriptionType.OptionName;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    public void SetOwnText(IWorkspaceImplementationConfiguration record, string text) => record.Description = text;
+
+    /// <inheritdoc />
+    public async Task<IGenericResult> UpdateAlongside(
+        IWorkspaceImplementationConfiguration record, string domain, string implementationName, string name,
+        Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>> alongside, CancellationToken cancellationToken = default)
+    {
+        var begun = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
+        if (begun.IsFailure) return begun;
+
+        await using var unit = begun.Value!;
+        var written = await Update(record, domain, implementationName, name, unit, cancellationToken).ConfigureAwait(false);
+        if (written.IsSuccess) written = await alongside(unit, cancellationToken).ConfigureAwait(false);
+        if (written.IsFailure)
+        {
+            await unit.Rollback(cancellationToken).ConfigureAwait(false);
+            return written;
+        }
+
+        return await unit.Commit(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     /// <remarks>A workspace that carries no text removes the description it had; nothing is invented.</remarks>
     public Task<IGenericResult> Written(IWorkspaceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
-
-    /// <inheritdoc />
-    /// <remarks>A workspace with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<IWorkspaceImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, workspace => workspace.Id, (workspace, text) => workspace.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A workspace's descriptions name it, so they go with it, in every language, before it is retired.</remarks>

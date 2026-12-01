@@ -51,6 +51,10 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             "Default Orchestration",
             "Project/Stage/Step orchestration: policy, validation, node provider and execution")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ServerPolicyDefaultConfigurationProvider>();
+        AttachesAtStart<OrchestrationNodeConfigurationProvider>();
+
         Registration((builder, loggerFactory) =>
         {
             // The read side of the nodes (the providers and the project memberships) is registered by the helper the read-side option also uses, so a host that runs both gets one of each (FDW-4449).

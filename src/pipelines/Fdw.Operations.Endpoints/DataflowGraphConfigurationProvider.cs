@@ -122,7 +122,7 @@ public class DataflowGraphConfigurationProvider
     public virtual async Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> LoadVariations(
         CancellationToken cancellationToken = default)
     {
-        var page = await _variations.Get(new DomainQuery(null, null, 0, AllVariations, false), cancellationToken)
+        var page = await _variations.Get(new DomainQuery(null, null, 0, AllVariations, false, null), cancellationToken)
             .ConfigureAwait(false);
         if (page.IsFailure)
             return page.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>();

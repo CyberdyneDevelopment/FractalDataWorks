@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
@@ -66,7 +67,9 @@ public sealed class DataSetSavedFiltersTests
         [
             new DataSetJoinConfiguration
             {
-                LeftSourceName = "Orders", LeftFieldName = "CustomerId", RightSourceName = "Customers", RightFieldName = "CustomerId", JoinType = joinType, Ordinal = 1,
+                LeftSourceName = "Orders", RightSourceName = "Customers", JoinType = joinType, Ordinal = 1,
+                // A Cross join states no column pair (FDW-6808).
+                Columns = string.Equals(joinType, "Cross", StringComparison.Ordinal) ? [] : [new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerId", RightFieldName = "CustomerId" }],
             },
         ],
     };

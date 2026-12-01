@@ -65,17 +65,23 @@ public static class CompoundMappingRules
     {
         foreach (var join in dataSet.Joins.Where(candidate => StatedJoinType.Of(candidate.JoinType).RequiresConditions))
         {
-            var left = dataSet.Sources.FirstOrDefault(s => string.Equals(s.SourceName, join.LeftSourceName, StringComparison.OrdinalIgnoreCase));
-            if (left is not null && !left.FieldMappings.ContainsKey(join.LeftFieldName))
-                return JoinColumnNotMapped(dataSet, join, join.LeftSourceName, join.LeftFieldName, logger);
+            foreach (var pair in join.OrderedColumns())
+            {
+                if (Unmapped(dataSet, join.LeftSourceName, pair.LeftFieldName))
+                    return JoinColumnNotMapped(dataSet, join, join.LeftSourceName, pair.LeftFieldName, logger);
 
-            var right = dataSet.Sources.FirstOrDefault(s => string.Equals(s.SourceName, join.RightSourceName, StringComparison.OrdinalIgnoreCase));
-            if (right is not null && !right.FieldMappings.ContainsKey(join.RightFieldName))
-                return JoinColumnNotMapped(dataSet, join, join.RightSourceName, join.RightFieldName, logger);
+                if (Unmapped(dataSet, join.RightSourceName, pair.RightFieldName))
+                    return JoinColumnNotMapped(dataSet, join, join.RightSourceName, pair.RightFieldName, logger);
+            }
         }
 
         return GenericResult.Success();
     }
+
+    // Whether one of the data set's sources has the column unmapped. A source that is not the data set's was refused by JoinedDataSetRules.
+    private static bool Unmapped(ICompoundDataSetConfiguration dataSet, string sourceName, string field) =>
+        dataSet.Sources.FirstOrDefault(s => string.Equals(s.SourceName, sourceName, StringComparison.OrdinalIgnoreCase)) is { } source
+        && !source.FieldMappings.ContainsKey(field);
 
     private static IGenericResult JoinColumnNotMapped(
         ICompoundDataSetConfiguration dataSet, DataSetJoinConfiguration join, string source, string field, ILogger logger) =>

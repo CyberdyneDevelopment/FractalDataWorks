@@ -61,6 +61,9 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void RegisterOverrides()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IMultitenancyConfigurationProvider>();
+
         Configuration(SelectAndConfigureSingleOption);
         Registration(static (builder, _) =>
         {

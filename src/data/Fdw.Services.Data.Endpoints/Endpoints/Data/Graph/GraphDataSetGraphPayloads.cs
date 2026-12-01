@@ -38,6 +38,12 @@ internal static class GraphDataSetGraphPayloads
         payload.FieldsOutOutput = graph.FieldsOutOutput;
         payload.FederationStrategy = graph.FederationStrategy;
         payload.Components = [.. body.Components];
+
+        // Why cleared: the member is a pipeline component's id, which an evaluation is attached by; a data set's component is no such subject (FDW-8120).
+        foreach (var component in payload.Components)
+        {
+            component.Id = null;
+        }
         payload.Links = [.. body.Links];
         payload.IntendedSources = [.. graph.Intents.OrderBy(intent => intent.Ordinal).Select(IntendedSource)];
         return payload;

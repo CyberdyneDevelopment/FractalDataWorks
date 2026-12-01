@@ -42,6 +42,12 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
         _logger = logger;
     }
 
+    /// <summary>
+    /// What the write now running in this unit records of the children it removes (FDW-8006): set by the domain provider whose write it is,
+    /// when that provider observes child removals, and put back when the write ends; null otherwise, and nothing is recorded.
+    /// </summary>
+    internal ConfigurationChildRemovals? Removals { get; set; }
+
     /// <summary>Opens a unit of work over a store.</summary>
     /// <remarks>
     /// Who may call it: a service that owns its own unit, one that writes several rows plus a record of its own in one commit (the data configuration rule service writes a rule, its

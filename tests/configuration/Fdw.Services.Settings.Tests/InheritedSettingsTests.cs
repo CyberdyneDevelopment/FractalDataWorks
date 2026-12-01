@@ -163,6 +163,36 @@ public sealed class InheritedSettingsTests
 
     [Fact]
     [Trait("Priority", "P0")]
+    public async Task InForceAnswersTheValueThatAppliesLeavesOutAnUndefinedSettingAndReadsNoDescription()
+    {
+        Platform("MaxRows", "500");
+        Platform("MaxDepth", "8", locked: true);
+        ForTenant("MaxRows", "300");
+        ForTenant("MaxDepth", "4");
+        ForTenant("Undefined", "1");
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows", "MaxDepth", "Undefined"], TestContext.Current.CancellationToken);
+
+        inForce.IsSuccess.ShouldBeTrue();
+        inForce.Value!.Select(setting => (setting.Name, setting.Value)).ShouldBe([("MaxRows", "300"), ("MaxDepth", "8")]);
+        _reader.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task InForceFailsWhenATenantReadFailsAndNeverAnswersThePlatformValue()
+    {
+        Platform("MaxRows", "500");
+        _tenantProvider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("The store is away")));
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
     public async Task TheNearestValueWins()
     {
         Platform("MaxRows", "500");

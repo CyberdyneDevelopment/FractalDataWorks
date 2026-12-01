@@ -95,6 +95,23 @@ internal static class DiscoveredSchemaMerge
             discovered.Count, discovered.Sum(c => c.Schema.Fields.Count), pathsAdded, containersAdded, fieldsAdded, fieldsUpdated);
     }
 
+    /// <summary>
+    /// The container record of one discovered table, made as a discovery that adds it makes it, with its primary key (FDW-7988). It is not added to any store
+    /// and not saved: a pipeline run builds it for that run only.
+    /// </summary>
+    /// <param name="source">What the connection read.</param>
+    /// <param name="containerName">The name the run asked for, which its steps look the container up by.</param>
+    /// <returns>The container record.</returns>
+    internal static DataContainerConfiguration ContainerOf(IStorageContainer source, string containerName)
+    {
+        var container = ContainerFrom(source);
+        container.Name = containerName;
+        foreach (var key in source.Keys.Where(key => !key.KeyType.IsReference))
+            AddKey(container, key, referenced: null);
+
+        return container;
+    }
+
     private static DataContainerConfiguration ContainerFrom(IStorageContainer source)
     {
         var fields = source.Schema.Fields.Select((field, index) => FieldFrom(field, index + 1)).ToList();

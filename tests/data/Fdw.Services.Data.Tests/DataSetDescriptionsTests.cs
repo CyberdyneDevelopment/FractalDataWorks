@@ -36,7 +36,9 @@ public sealed class DataSetDescriptionsTests
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
         return new DataSetConfigurationProvider(
-            NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object);
+            NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
     }
 
     private static SimpleDataSetConfiguration DataSet(string description, params (Guid Id, string Name, string? Description)[] fields)

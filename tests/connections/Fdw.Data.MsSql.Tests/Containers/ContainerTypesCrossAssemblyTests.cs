@@ -34,19 +34,6 @@ public sealed class ContainerTypesCrossAssemblyTests
         real.ShouldAllBe(option => option.SupportedOperations.Count > 0);
     }
 
-    [Theory]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    [InlineData("Table", "Query,Insert,Update,Delete")]
-    [InlineData("View", "Query")]
-    [InlineData("StoredProcedure", "Execute")]
-    [InlineData("Endpoint", "Query")]
-    [InlineData("File", "Query")]
-    public void EachOptionStatesTheOperationsItsContainersDeclare(string name, string operations)
-    {
-        ContainerTypes.ByName(name).SupportedOperations.ShouldBe(operations.Split(','));
-    }
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]

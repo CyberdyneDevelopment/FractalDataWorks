@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Connections.Tests.RowQuery;
 
 /// <summary>
-/// Unit coverage for <see cref="RecordQueryValidator"/> — the AND-of-equality-or-IN, at-most-one-INNER-join
+/// Unit coverage for <see cref="RecordQueryValidator"/> — the AND-of-equality-or-IN, INNER-join
 /// query-shape guard <see cref="RecordQueryEvaluator"/> runs before <see cref="RecordRowMatcher"/>
 /// evaluates a command. Anything outside that grammar must fail loud, never silently match/miss rows.
 /// </summary>
@@ -45,6 +45,24 @@ public sealed class RecordQueryValidatorTests
         var result = RecordQueryValidator.ValidateShape(group, [], NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    [Trait("Category", "UnsupportedGrammar")]
+    public void ValidateShapeRejectsAGatheredJoinAndARelatedRowsCondition()
+    {
+        var gathered = new JoinExpression
+        {
+            TargetContainerName = "Description",
+            JoinType = "Inner",
+            JoinConditions = [("Id", "ThingId")],
+            Gathered = new GatheredRows { Alias = "OwnDescription", OrderField = "Ordinal", TextField = "Text" },
+        };
+        var related = new RelatedRowsFilter { TargetContainerName = "Description", KeyConditions = [("Id", "ThingId")] };
+
+        RecordQueryValidator.ValidateShape(null, [gathered], NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        RecordQueryValidator.ValidateShape(related, [], NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
@@ -198,7 +216,7 @@ public sealed class RecordQueryValidatorTests
     [Fact]
     [Trait("Category", "RowQuery")]
     [Trait("Category", "SingleJoin")]
-    public void ValidateShapeRejectsAJoinWithCompositeConditionPairs()
+    public void ValidateShapeAcceptsAJoinWithSeveralConditionPairs()
     {
         var joins = new List<IJoinExpression>
         {
@@ -208,6 +226,21 @@ public sealed class RecordQueryValidatorTests
                 JoinType = "INNER",
                 JoinConditions = [("SecretManagerRowId", "RowId"), ("TenantRowId", "TenantRowId")]
             }
+        };
+
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    [Trait("Category", "DataSets.FDW6809")]
+    public void ValidateShapeRejectsAnInnerJoinWithNoCondition()
+    {
+        var joins = new List<IJoinExpression>
+        {
+            new JoinExpression { TargetContainerName = "SecretManager", JoinType = "INNER", JoinConditions = [] }
         };
 
         var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);

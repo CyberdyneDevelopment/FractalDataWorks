@@ -318,10 +318,9 @@ public class PasswordLifecycleEndpointTests
         new Fdw.Services.Authorization.UserRoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.UserRoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "UserRole"),
         new Fdw.Services.Authorization.RoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.RoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "Role",
             Mock.Of<Fdw.Services.Authorization.IUserRoleConfigurationProvider>(), Mock.Of<Fdw.Services.Authorization.IRolePermissionConfigurationProvider>(),
-            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object),
+            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
         credentials,
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IPersonalAccessTokenService>(),
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IAgentKeyService>(),
         Mock.Of<Fdw.Services.ExternalIdentityProviders.Binding.IExternalIdentityConfigurationProvider>())
     {
         protected override void ConfigureEndpoint()

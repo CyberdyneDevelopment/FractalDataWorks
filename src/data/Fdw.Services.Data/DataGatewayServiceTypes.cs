@@ -3,6 +3,7 @@ using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -58,7 +59,13 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
 
     static DataGatewayServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<DataGatewayDomainConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
+
+        // The gateway factories are built on the policy that says whether a join in memory ignores case, which the Settings service type registers (FDW-8053); checked once at Initialize, after every registration.
+        Requires<Fdw.Data.Abstractions.IInMemoryJoinPolicy>(DataGatewayLogger.JoinPolicyNotRegistered);
 
         // Domain-level, in the collection: the connection name is a value and the rest comes from
         // DI, which is why it is a factory delegate. It has to exist before an option can register

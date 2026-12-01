@@ -87,6 +87,9 @@ public class DataSetDetailResponse : ResourceDetail
     /// <summary>Gets or sets the collection of field definitions.</summary>
     public IList<DataSetFieldPayload> Fields { get; set; } = [];
 
+    /// <summary>Gets or sets every key of the data set with its type, in key order.</summary>
+    public IList<DataSetKeyFieldPayload> KeyFields { get; set; } = [];
+
     /// <summary>Gets or sets the surrogate key field names.</summary>
     public IList<string> SurrogateKeyFields { get; set; } = [];
 

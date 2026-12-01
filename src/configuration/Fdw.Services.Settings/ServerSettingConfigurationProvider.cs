@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Conventions;
+using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
@@ -24,14 +28,18 @@ namespace Fdw.Services.Settings;
 public sealed class ServerSettingConfigurationProvider
     : DomainConfigurationProviderBase<IServerSettingImplementationConfiguration>,
       IServerSettingConfigurationProvider,
+      IConfigurationListSearch,
       IConfigurationWritePreparer<IServerSettingImplementationConfiguration>,
       IConfigurationWriteObserver<IServerSettingImplementationConfiguration>,
-      IReferencedConfigurationProvider<IServerSettingImplementationConfiguration>
+      IReferencedConfigurationProvider<IServerSettingImplementationConfiguration>,
+      IConfigurationWriteGate<IServerSettingImplementationConfiguration>
 {
-    private const string DescriptionType = ServerSettingDescriptionType.OptionName;
+    private const string OwnType = ServerSettingDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly Lazy<IDescriptionWriter> _writer;
+    private readonly Lazy<IDescriptionQueries> _queries;
+    private readonly IAuthenticationContextAccessor? _authentication;
     private readonly ILogger<ServerSettingConfigurationProvider> _logger;
 
     // The language each save in flight will write its text in, resolved before the save's unit opened and keyed by the record the save passes to both steps (FDW-7256).
@@ -45,16 +53,23 @@ public sealed class ServerSettingConfigurationProvider
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each setting's description in the unit of the setting's save (FDW-6208). Lazy because the description service reads the
     /// description language through the effective settings, which read through this provider (the shape of <c>Lazy&lt;IEffectiveSettingsProvider&gt;</c>, FDW-3284).</param>
+    /// <param name="queries">Supplies the condition that searches the list of server settings by their descriptions (FDW-8147); no read of this provider reads a text. Lazy for the reason the writer is: the descriptions service reads the settings this provider supplies.</param>
+    /// <param name="authentication">Says who the caller is, so a write is admitted only from the global tenant or a system context for no tenant (FDW-8232).
+    /// Without it every write is refused with SETTINGS-60388.</param>
     public ServerSettingConfigurationProvider(
         ILogger<ServerSettingConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
         string dataStoreName,
         string pathName,
         string containerName,
-        Lazy<IDescriptionWriter> writer)
+        Lazy<IDescriptionWriter> writer,
+        Lazy<IDescriptionQueries> queries,
+        IAuthenticationContextAccessor? authentication = null)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
+        _queries = queries;
+        _authentication = authentication;
         _logger = logger ?? NullLogger<ServerSettingConfigurationProvider>.Instance;
     }
 
@@ -82,6 +97,19 @@ public sealed class ServerSettingConfigurationProvider
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    /// <remarks>A server setting's own text is not read with its row: it is read where it is read today, and only the search reaches it here.</remarks>
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries.Value;
+
+    /// <inheritdoc />
     /// <remarks>
     /// A save that states no text keeps the stored one; a stated blank removes it; a text is written in the language <see cref="Prepare"/> resolved, so nothing here reads a setting.
     /// A save into a unit the caller opened was not prepared and cannot state a text: it fails (<c>SETTINGDESCWRITE-60385</c>) and writes nothing.
@@ -99,11 +127,35 @@ public sealed class ServerSettingConfigurationProvider
         }
 
         _languages.Remove(record);
-        return _writer.Value.DescribeInWhenStated(language, DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        return _writer.Value.DescribeInWhenStated(language, OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
     }
 
     /// <inheritdoc />
     /// <remarks>A setting's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Value.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.Value.DeleteAbout(OwnType, memberId, unit, cancellationToken);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A server setting is in force for the whole server, so only a caller acting in the global tenant, or a system context working for no tenant,
+    /// writes one (FDW-8232). A provider built without the accessor cannot judge the caller and refuses; it never lets a write through unjudged.
+    /// </remarks>
+    public IGenericResult Admits(IServerSettingImplementationConfiguration record) => Judged(record.Name);
+
+    /// <inheritdoc/>
+    public IGenericResult AdmitsRemoval(Guid id) => Judged(id.ToString());
+
+    private IGenericResult Judged(string setting)
+    {
+        if (_authentication is null)
+        {
+            return GenericResult.Failure(SettingsLog.ServerSettingWriterUnknown(_logger, setting));
+        }
+
+        var caller = _authentication.Current;
+        return ServerWriters.May(caller)
+            ? GenericResult.Success()
+            : GenericResult.Failure(SettingsLog.ServerSettingWriteNotGlobal(
+                _logger, setting, caller?.ActiveTenantId?.ToString() ?? LogPlaceholders.None));
+    }
 }

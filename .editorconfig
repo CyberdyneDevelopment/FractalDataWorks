@@ -228,6 +228,8 @@ dotnet_diagnostic.FDW060.severity = error
 dotnet_diagnostic.FDW061.severity = error
 # FDW062: no BuildServiceProvider, no edit of another component's registration, no AddXxx extension (DI ownership rule).
 dotnet_diagnostic.FDW062.severity = error
+# FDW077: a service type, service type collection or endpoint collection that builds a domain configuration provider declares it with AttachesAtStart<T>() (FDW-8314).
+dotnet_diagnostic.FDW077.severity = error
 # The cross-cutting types endpoints may take until Mike rules on them (FDW-4618, "Needs a ruling from Mike").
 # Full type names, comma-separated. Remove one to refuse it; mark a type [EndpointCrossCutting] to allow it instead.
 fdw_endpoint_cross_cutting_types = Fdw.Operations.Abstractions.Audit.IAdministrativeAudit, Fdw.Services.Workspaces.IWorkspaceAccessPolicy, Fdw.Services.Authentication.Abstractions.Security.ISystemRoleConfiguration, Fdw.Services.Authorization.Abstractions.IScopeAuthority, Fdw.Services.Multitenancy.Abstractions.ITenantContext, Fdw.Services.Multitenancy.Abstractions.IFeatureEnablement, Fdw.Services.Authentication.Abstractions.Security.IFrameworkAuthorizationService, Microsoft.AspNetCore.Authorization.IAuthorizationService

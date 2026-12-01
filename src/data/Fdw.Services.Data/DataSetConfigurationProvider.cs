@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Configuration;
 using Fdw.Conventions;
+using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -14,6 +15,7 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Commands;
 using Fdw.Services.Data.Logging;
+using Fdw.Services.Data.Transformations;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -29,7 +31,9 @@ public sealed class DataSetConfigurationProvider
       IConfigurationWriteObserver<IDataSetImplementationConfiguration>,
       IConfigurationReadObserver<IDataSetImplementationConfiguration>,
       IConfigurationChildReadObserver<IDataSetImplementationConfiguration>,
-      IReferencedConfigurationProvider<IDataSetImplementationConfiguration>
+      IConfigurationChildRemovalObserver<IDataSetImplementationConfiguration>,
+      IReferencedConfigurationProvider<IDataSetImplementationConfiguration>,
+      IConfigurationOwnText<IDataSetImplementationConfiguration>
 {
     private const string DataSetType = "DataSet";
     private const string FieldType = "DataSetField";
@@ -40,6 +44,8 @@ public sealed class DataSetConfigurationProvider
 
     private readonly IDescriptionWriter _descriptions;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
+    private readonly ITransformationAttachmentProvider _attachments;
 
     /// <summary>Initializes a new instance of the <see cref="DataSetConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -49,7 +55,9 @@ public sealed class DataSetConfigurationProvider
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="placement">Places each data set this provider makes, in the unit of work that makes it (FDW-3692).</param>
     /// <param name="descriptions">Keeps the descriptions table in step with the <c>Description</c> of each data set and field, in the unit of work of every write (FDW-6121).</param>
-    /// <param name="reader">Reads the descriptions of the data sets and fields a read has just composed, once for the set, to fill their <c>Description</c> (FDW-6208).</param>
+    /// <param name="reader">Reads the descriptions of what the data sets a read has just composed contain, once for the set, to fill their <c>Description</c> (FDW-6208).</param>
+    /// <param name="queries">Lets the data set list search the descriptions and read each data set's own with its row (FDW-8143).</param>
+    /// <param name="attachments">The Transformation domain, asked to close the attachments of the field mappings a write removes (FDW-8006).</param>
     public DataSetConfigurationProvider(
         ILogger<DataSetConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -58,13 +66,33 @@ public sealed class DataSetConfigurationProvider
         string containerName,
         IConfigurationPlacement placement,
         IDescriptionWriter descriptions,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries,
+        ITransformationAttachmentProvider attachments)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         Placement = placement;
         _descriptions = descriptions;
         _reader = reader;
+        _queries = queries;
+        _attachments = attachments;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } =
+        [nameof(DataSetDomainConfiguration.Name), nameof(DataSetDomainConfiguration.DisplayName), nameof(DataSetDomainConfiguration.Abbreviation)];
+
+    /// <inheritdoc />
+    public string DescriptionType => DataSetType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [FieldType, AggregateType, JoinType, SampleType];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    public void SetOwnText(IDataSetImplementationConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
     public IConfigurationPlacement Placement { get; }
@@ -157,31 +185,28 @@ public sealed class DataSetConfigurationProvider
             [.. record.JoinsOrNone().Select(join => new OwnedDescription(join.Id, JoinName(join), join.Description))], unit, cancellationToken).ConfigureAwait(false);
     }
 
-    // A join has no name of its own, so the thing a description names is the join itself: what it matches on which sides, how.
+    // A join has no name of its own, so its description is filed under what it joins and how. Its column pairs are left out: a join states any
+    // number of them, and the name of a described thing holds 500 characters (FDW-6808).
     private static string JoinName(DataSetJoinConfiguration join)
-        => $"{join.LeftSourceName}.{join.LeftFieldName} {join.JoinType} {join.RightSourceName}.{join.RightFieldName}";
+        => $"{join.LeftSourceName} {join.JoinType} {join.RightSourceName}";
 
     /// <inheritdoc />
     /// <remarks>
-    /// The <c>Description</c> of each data set and field is not stored in the data set's own tables: it is read from the descriptions table, once for the whole
-    /// set read (FDW-6208), in the language the setting states. A thing with no description row keeps an empty description; nothing stands in for it. A kind that keeps
+    /// The <c>Description</c> of each field, aggregate and join is not stored in the data set's own tables: it is read from the descriptions table, once for the whole
+    /// set read (FDW-6208), in the language the setting states. The data set's own description is given to the record before this runs: joined to its row for a
+    /// list, read for it otherwise (FDW-8143). A thing with no description row keeps an empty description; nothing stands in for it. A kind that keeps
     /// its fields apart (a Graph data set) is edited through <see cref="IKeepsItsOwnFields"/>, because its shared field list is a copy.
     /// The texts of the fields are read only for the data sets whose records hold fields: a record-only read, as a list page makes, carries none, and a read of
     /// field texts for it would fetch rows that nothing receives (FDW-6124).
     /// </remarks>
     public async Task<IGenericResult> Read(IReadOnlyList<IDataSetImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
-        var dataSets = await _reader.ReadMany(DataSetType, DescriptionSubType, [.. records.Select(record => record.Id)], cancellationToken).ConfigureAwait(false);
-        if (dataSets.IsFailure || dataSets.Value is not { } dataSetTexts) return dataSets;
-
         List<(IDataSetImplementationConfiguration Record, IKeepsItsOwnFields? Keeper)> holders = [.. records.Select(record => (record, KeeperOf(record)))];
         var fieldTexts = await FieldTexts([.. holders.Where(holder => HeldFields(holder.Record, holder.Keeper).Count > 0).Select(holder => holder.Record.Id)], cancellationToken).ConfigureAwait(false);
         if (fieldTexts.IsFailure || fieldTexts.Value is not { } fieldsRead) return fieldTexts;
 
         foreach ((IDataSetImplementationConfiguration record, IKeepsItsOwnFields? keeper) in holders)
         {
-            if (dataSetTexts.TryGetValue(record.Id, out var own)) record.Description = own.Text;
-
             var held = HeldFields(record, keeper);
             foreach (var field in held)
             {
@@ -350,6 +375,19 @@ public sealed class DataSetConfigurationProvider
             ? joins
             : await _descriptions.DeleteOwnedBy(DataSetSampleDescriptionType.OptionName, memberId, unit, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<Type> ObservedChildTypes { get; } = [typeof(DataSetFieldMappingConfiguration)];
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A field mapping the data set no longer holds, by a removed source, a replaced list or a delete, may carry transformations. Their
+    /// attachments are the Transformation domain's rows, so that domain closes them in this write's unit, and a transformation only that mapping
+    /// used can be deleted (FDW-8006).
+    /// </remarks>
+    public Task<IGenericResult> Removed(
+        Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => _attachments.Detach(childIds, unit, cancellationToken);
 
     // A text is saved, and no text removes the description the thing had: no description is invented and none is left behind.
     private Task<IGenericResult> Describe(

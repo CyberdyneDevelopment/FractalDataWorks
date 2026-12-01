@@ -2,8 +2,11 @@
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
@@ -38,20 +41,28 @@ public abstract class ListServerSettingsEndpointBase : CrudListEndpointBase<Serv
     protected override string EndpointSummary => "List server settings";
 
     /// <inheritdoc />
-    protected override string EndpointDescription => "Returns all server-level setting definitions.";
+    protected override string EndpointDescription =>
+        "Returns the server-level setting definitions, paged. ?q= finds text in the name and the description, as far as the DescriptionSearchReach setting " +
+        "reaches, in the one query that reads the settings; ?match= says how the text is compared; ?id= keeps those ids.";
+
+    /// <inheritdoc />
+    protected override bool Searchable => true;
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<List<ServerSettingSummaryDto>>> LoadItems(CancellationToken ct)
     {
         SettingsEndpointLog.ListingServerSettings(Logger);
 
-        var allResult = await _provider.Get(ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
+        // The settings the search selects, searched in the one query that reads them (FDW-8147). The provider reads no text with its rows: the descriptions
+        // service reads the description language through these settings, so the texts are read once below for the settings listed.
+        var allResult = await _provider.ReadEvery(
+            Search.Ids, Search.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
+        if (allResult.IsFailure || allResult.Value is not { } selected)
         {
             return allResult.ToNewResult<List<ServerSettingSummaryDto>>();
         }
 
-        var items = allResult.Value!
+        var items = selected
             .Select(s => new ServerSettingSummaryDto
             {
                 Id = s.Id,

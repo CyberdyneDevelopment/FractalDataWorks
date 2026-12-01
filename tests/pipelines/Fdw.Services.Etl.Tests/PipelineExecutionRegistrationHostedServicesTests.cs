@@ -1,6 +1,6 @@
 using System.Linq;
 using Fdw.Services.Etl.Execution;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -30,7 +30,7 @@ public sealed class PipelineExecutionRegistrationHostedServicesTests : IDisposab
         PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services);
 
         services.Count(descriptor => descriptor.ServiceType == typeof(IHostedService)).ShouldBe(0);
-        services.Any(descriptor => descriptor.ServiceType == typeof(WaitThresholdMonitor)).ShouldBeTrue();
+        services.Any(descriptor => descriptor.ServiceType == typeof(WaitEvaluationMonitor)).ShouldBeTrue();
     }
 
     [Fact]

@@ -44,6 +44,8 @@ internal sealed class FlowInputPump
     public static FlowInputPump Start(IFlowInput input, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
         var buffer = Channel.CreateUnbounded<FlowBatch>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        // Why None on the Task.Run: the loop below uses the token on every read and write, and it is the loop that completes or faults the channel on every way out;
+        // a token on the Task.Run would skip the loop when it is already cancelled and leave the channel open for a reader that does not use the token.
         var completion = Task.Run(async () =>
         {
             try

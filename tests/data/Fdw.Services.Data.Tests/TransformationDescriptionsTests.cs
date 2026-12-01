@@ -1,3 +1,7 @@
+using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -20,8 +24,9 @@ namespace Fdw.Services.Data.Tests;
 
 /// <summary>
 /// A transformation's description lives in the descriptions table and in none of the seven kinds' tables (FDW-6208): the transformation provider describes the
-/// transformation in the unit of its save, fills the text once for every set it reads, and removes it with the transformation. The writer and reader are strict
-/// stand-ins, so what is asserted is what the provider asks of them and what it does with their answer; <c>DescriptionServiceTests</c> covers what they do.
+/// transformation in the unit of its save, declares the description a read takes with the transformation and a list searches (FDW-8146), and removes it with the
+/// transformation. The writer and the query parts are strict stand-ins, so what is asserted is what the provider asks of them and what it does with their answer;
+/// <c>DescriptionServiceTests</c> and <c>DescriptionQueriesTests</c> cover what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class TransformationDescriptionsTests
@@ -30,40 +35,27 @@ public sealed class TransformationDescriptionsTests
     private static readonly Guid Active = Guid.Parse("00000000-0000-0000-0000-0000000000a2");
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
-    private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
+    private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
 
     private TransformationConfigurationProvider Provider()
         => new(
             NullLogger<TransformationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "transform", "Transformation",
-            _writer.Object, _reader.Object);
+            _writer.Object, _queries.Object);
 
     private static FilterTransformationConfiguration Filter(Guid id, string name, string? description = null)
         => new() { Id = id, Name = name, Description = description, Implementation = FilterTransformationConfiguration.ImplementationName };
 
-    // The reader answers with the texts it holds, put on each transformation through the provider's own Id and fill delegates.
-    private void TheReaderHolds(Dictionary<Guid, string> texts)
-        => _reader
-            .Setup(r => r.Fill(
-                "Transformation", "Text", It.IsAny<IReadOnlyList<ITransformationImplementationConfiguration>>(), It.IsAny<Func<ITransformationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<ITransformationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, IReadOnlyList<ITransformationImplementationConfiguration>, Func<ITransformationImplementationConfiguration, Guid>, Action<ITransformationImplementationConfiguration, string>, CancellationToken>(
-                (_, _, transformations, idOf, fill, _) =>
-                {
-                    foreach (var transformation in transformations)
-                    {
-                        if (texts.TryGetValue(idOf(transformation), out var text)) fill(transformation, text);
-                    }
-                })
-            .ReturnsAsync(GenericResult.Success());
-
     [Fact]
     [Trait("Priority", "P0")]
-    public void TheProviderDeclaresTheWriteAndReadObserversAndTheRemovalSoEveryPathOfTheBaseCallsThem()
+    public void TheProviderDeclaresTheWriteObserverTheListSearchAndTheRemovalSoEveryPathOfTheBaseCallsThem()
     {
         var provider = Provider();
 
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<ITransformationImplementationConfiguration>>();
-        provider.ShouldBeAssignableTo<IConfigurationReadObserver<ITransformationImplementationConfiguration>>();
+        var declared = provider.ShouldBeAssignableTo<IConfigurationOwnText<ITransformationImplementationConfiguration>>().ShouldNotBeNull();
+        declared.DescriptionType.ShouldBe("Transformation");
+        declared.SearchedFields.ShouldBe(["Name"]);
+        declared.ContainedDescriptionTypes.ShouldBeEmpty();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<ITransformationImplementationConfiguration>>();
     }
 
@@ -115,56 +107,54 @@ public sealed class TransformationDescriptionsTests
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
     }
 
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryTransformationOfTheSetAndOneWithNoneStaysEmpty()
+    // A real provider over a store that holds one domain row, and the implementation read that answers its record: the read the base makes for one member by id.
+    private TransformationConfigurationProvider Holding(FilterTransformationConfiguration record)
     {
-        var transformations = new List<ITransformationImplementationConfiguration> { Filter(Trim, "trim"), Filter(Active, "active") };
-        TheReaderHolds(new Dictionary<Guid, string> { [Trim] = "Keeps the rows a person trimmed" });
-
-        var read = await Provider().Read(transformations, null, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        transformations[0].Description.ShouldBe("Keeps the rows a person trimmed");
-        transformations[1].Description.ShouldBeNull();
-        _reader.Verify(
-            r => r.Fill(
-                "Transformation", "Text", It.IsAny<IReadOnlyList<ITransformationImplementationConfiguration>>(), It.IsAny<Func<ITransformationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<ITransformationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway
+            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
+                [new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Transformation", Implementation = "Held" }]));
+        var gateways = new Mock<IConfigurationGatewayProvider>();
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        var implementation = new Mock<IImplementationConfigurationProvider<ITransformationImplementationConfiguration>>();
+        implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(record));
+        var provider = new TransformationConfigurationProvider(
+            NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation", _writer.Object, _queries.Object);
+        provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
+        return provider;
     }
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheTransformationRead()
+    public async Task AReadOfOneTransformationByIdTakesItsOwnDescription()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "Transformation", "Text", It.IsAny<IReadOnlyList<ITransformationImplementationConfiguration>>(), It.IsAny<Func<ITransformationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<ITransformationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+        var record = Filter(Trim, "trim");
+        _queries
+            .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [record.Id] = "Keeps the rows a person trimmed" }));
 
-        var read = await Provider().Read([Filter(Trim, "trim")], null, TestContext.Current.CancellationToken);
+        var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull().Description.ShouldBe("Keeps the rows a person trimmed");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AFailedDescriptionReadFailsTheReadOfOneTransformation()
+    {
+        var record = Filter(Trim, "trim");
+        _queries
+            .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+
+        var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    public async Task TheReadPassesTheCallersTokenToTheFill()
-    {
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        _reader
-            .Setup(r => r.Fill(
-                "Transformation", "Text", It.IsAny<IReadOnlyList<ITransformationImplementationConfiguration>>(), It.IsAny<Func<ITransformationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<ITransformationImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
-
-        await Provider().Read([Filter(Trim, "trim")], null, cancelled.Token);
-
-        _reader.VerifyAll();
     }
 
     [Fact]

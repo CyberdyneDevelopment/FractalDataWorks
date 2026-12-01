@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -224,4 +225,17 @@ public static partial class DataStoreConfigurationProviderLog
     [MessageLogging(EventId = 91057, Level = LogLevel.Error,
         Message = "Failed to compose DataStore '{dataStoreName}' aggregate during list read — no fallback, failing the whole list")]
     public static partial IGenericMessage DataStoreListComposeFailed(ILogger logger, string dataStoreName);
+
+    /// <summary>
+    /// Logs that a data store was refused because the connection it names is not a connection (FDW-8397): the foreign key that refused it from every caller is gone, so the
+    /// provider asks the connection domain whether the Id is there.
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="dataStoreName">The name of the data store that was refused.</param>
+    /// <param name="connectionId">The connection Id the data store names.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 31770, Level = LogLevel.Error,
+        Message = "Data store '{dataStoreName}' names connection {connectionId}, which is not a connection, so it was not saved",
+        ClientMessage = "The data store names a connection that does not exist")]
+    public static partial IGenericMessage ConnectionNotFound(ILogger logger, string dataStoreName, Guid connectionId);
 }

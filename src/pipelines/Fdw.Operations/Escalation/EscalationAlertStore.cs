@@ -76,10 +76,10 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
             : GenericResult<EscalationAlertRow?>.Success(found.Value.Count > 0 ? found.Value[0] : null);
     }
 
-    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfThreshold(
-        Guid tenantId, string subjectKind, string subjectName, string thresholdName, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+        Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default)
     {
-        var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = Equal("ThresholdName", thresholdName) }, cancellationToken).ConfigureAwait(false);
+        var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = Equal("EvaluationName", evaluationName) }, cancellationToken).ConfigureAwait(false);
         return found.IsFailure || found.Value is null
             ? found
             : GenericResult<IReadOnlyList<EscalationAlertRow>>.Success(

@@ -545,6 +545,13 @@ public static partial class UserLog
         Message = "Failed to update the lockout counter for user {userId}")]
     public static partial IGenericMessage LockoutCounterUpdateFailed(ILogger logger, Guid userId);
 
+    /// <summary>Logs that a sign-in left a failed-attempt count or a lockout alone, because it is newer than the one the sign-in saw.</summary>
+    [MessageLogging(
+        EventId = 11029,
+        Level = LogLevel.Debug,
+        Message = "The failed-attempt count or lockout of user {userId} is newer than the one this sign-in saw, so it is not cleared")]
+    public static partial IGenericMessage LockoutNewerThanSignIn(ILogger logger, Guid userId);
+
     /// <summary>Logs that the user record (or its salt) was absent — the decoy KDF ran for uniform timing.</summary>
     [MessageLogging(
         EventId = 11028,
@@ -565,4 +572,16 @@ public static partial class UserLog
         Level = LogLevel.Critical,
         Message = "Password policy is misconfigured: {detail}")]
     public static partial IGenericMessage PasswordPolicyInvalid(ILogger logger, string detail);
+
+    /// <summary>Logged when a store declares the users table without its audience column (FDW-8366). The host does not start.</summary>
+    [MessageLogging(EventId = 61004, Level = LogLevel.Critical,
+        Message = "The data store '{dataStore}' declares '{container}' and does not declare its column '{column}' (a nullable unique identifier), so every user would be read as having no audience; once the database has the column, declare it on that table in the store's schema file; the host does not start",
+        ClientMessage = "The host's schema does not declare the users' audience, so the host does not start")]
+    public static partial IGenericMessage AudienceColumnNotDeclared(ILogger logger, string dataStore, string container, string column);
+
+    /// <summary>Logged when the gateway provider answers no gateway for the store the users are in, so what it declares could not be checked (FDW-8366). The host does not start.</summary>
+    [MessageLogging(EventId = 61005, Level = LogLevel.Critical,
+        Message = "The configuration gateway provider answered no gateway for the data store '{dataStore}', where the users are, so whether it declares their audience could not be checked; the host does not start",
+        ClientMessage = "The host could not read the store its users are in, so it does not start")]
+    public static partial IGenericMessage UsersStoreUnanswered(ILogger logger, string dataStore);
 }

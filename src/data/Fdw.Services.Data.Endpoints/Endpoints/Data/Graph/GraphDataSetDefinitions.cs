@@ -45,7 +45,7 @@ internal static class GraphDataSetDefinitions
             if (filterable.IsFailure) return filterable;
         }
 
-        var mapped = DataSetQueryHelper.MapFields([.. fields.Select(AsField)], graph.Fields, values);
+        var mapped = DataSetQueryHelper.MapFields([.. fields.Select(AsField)], graph.Fields, values, keepsUnsent: false);
         if (mapped.IsFailure) return mapped;
 
         if (fields.FirstOrDefault(f => (f.FedByComponent is null) != (f.FedByField is null)) is { } half)

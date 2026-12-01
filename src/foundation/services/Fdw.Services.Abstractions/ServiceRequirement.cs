@@ -9,7 +9,7 @@ namespace Fdw.Services.Abstractions;
 /// </summary>
 /// <remarks>
 /// Why the message is a method and not text: each missing service is its own failure with its own code and client text, so the declaration names the
-/// <c>[MessageLogging]</c> method (<c>Requires&lt;IThresholdEvaluator&gt;(RunThresholdLog.EvaluatorNotRegistered)</c>) and the check calls it with the owner's logger.
+/// <c>[MessageLogging]</c> method (<c>Requires&lt;IEvaluator&gt;(RunEvaluationLog.EvaluatorNotRegistered)</c>) and the check calls it with the owner's logger.
 /// </remarks>
 public sealed class ServiceRequirement
 {

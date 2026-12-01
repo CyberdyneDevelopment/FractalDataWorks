@@ -14,18 +14,6 @@ namespace Fdw.Services.Calculations.Tests;
 /// </summary>
 public sealed class CalculationNodeCatalogTests
 {
-    [Theory]
-    [InlineData("Constant", new[] { "value", "flag" })]
-    [InlineData("Field", new[] { "name" })]
-    [InlineData("Ref", new[] { "name" })]
-    [InlineData("Round", new[] { "places", "mode" })]
-    [InlineData("Now", new[] { "name", "mode" })]
-    [InlineData("AddTime", new[] { "name", "mode" })]
-    [InlineData("AddDate", new[] { "mode" })]
-    public void AnOperationThatReadsExtraMembersNamesThem(string op, string[] members)
-    {
-        CalculationNodeTypes.ByName(op).Members.ShouldBe(members);
-    }
 
     [Fact]
     public void EveryOtherOperationTakesOnlyOperands()

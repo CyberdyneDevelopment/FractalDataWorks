@@ -31,8 +31,6 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IUserCredentialService _credentialService;
     private readonly IExternalIdentityConfigurationProvider _externalIdentities;
-    private readonly IPersonalAccessTokenService _tokenService;
-    private readonly IAgentKeyService _agentKeyService;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetSignInMethodsEndpointBase"/> class.</summary>
@@ -40,16 +38,12 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
         ILogger logger,
         IUserConfigurationProvider userProvider,
         IUserCredentialService credentialService,
-        IExternalIdentityConfigurationProvider externalIdentities,
-        IPersonalAccessTokenService tokenService,
-        IAgentKeyService agentKeyService)
+        IExternalIdentityConfigurationProvider externalIdentities)
     {
         _logger = logger;
         _userProvider = userProvider;
         _credentialService = credentialService;
         _externalIdentities = externalIdentities;
-        _tokenService = tokenService;
-        _agentKeyService = agentKeyService;
     }
 
     /// <summary>Gets the RBAC policy required by this endpoint. Defaults to "users:read".</summary>
@@ -124,25 +118,17 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
         };
 
         if (response.CanBind)
-        {
-            // The values a binding may name come from the same read that decides whether the caller
-            // may bind at all, so a console cannot be told "yes, you may" and left to guess with what.
-            var issuers = await Resolve<IExternalIssuerCatalog>().Read(ct).ConfigureAwait(false);
-            if (issuers.IsSuccess && issuers.Value is not null)
-            {
-                response.BindableIssuers = [.. issuers.Value.Issuers];
-                response.BindableIssuersComplete = issuers.Value.IsComplete;
-            }
-            else
-            {
-                // The read itself failed rather than one authority within it: nothing is known, and
-                // saying so is different from saying this deployment federates with nobody.
-                response.BindableIssuersComplete = false;
-            }
-        }
+            await AddBindableIssuers(response, ct).ConfigureAwait(false);
 
         await AddExternalIdentities(response, userId, ct).ConfigureAwait(false);
-        await AddKeys(response, userId, ct).ConfigureAwait(false);
+
+        var keys = await AddKeys(response, userId, ct).ConfigureAwait(false);
+        if (keys.IsFailure)
+        {
+            UserEndpointLog.SignInMethodsReadFailed(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(keys, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         await Send.OkAsync(response, ct).ConfigureAwait(false);
     }
@@ -194,6 +180,24 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
             : "Whether this account may sign in with a password could not be decided.";
     }
 
+    private async Task AddBindableIssuers(SignInMethodsResponse response, CancellationToken ct)
+    {
+        // The values a binding may name come from the same read that decides whether the caller
+        // may bind at all, so a console cannot be told "yes, you may" and left to guess with what.
+        var issuers = await Resolve<IExternalIssuerCatalog>().Read(ct).ConfigureAwait(false);
+        if (issuers.IsSuccess && issuers.Value is not null)
+        {
+            response.BindableIssuers = [.. issuers.Value.Issuers];
+            response.BindableIssuersComplete = issuers.Value.IsComplete;
+        }
+        else
+        {
+            // The read itself failed rather than one authority within it: nothing is known, and
+            // saying so is different from saying this deployment federates with nobody.
+            response.BindableIssuersComplete = false;
+        }
+    }
+
     private async Task AddExternalIdentities(SignInMethodsResponse response, Guid userId, CancellationToken ct)
     {
         var bindings = await _externalIdentities
@@ -219,42 +223,16 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
         }
     }
 
-    private async Task AddKeys(SignInMethodsResponse response, Guid userId, CancellationToken ct)
+    // Every kind's keys, or the failure of the kind that could not list its own: an answer without them would say the account holds none.
+    private async Task<IGenericResult> AddKeys(SignInMethodsResponse response, Guid userId, CancellationToken ct)
     {
-        var tokens = await _tokenService.ListTokens(userId, ct).ConfigureAwait(false);
-        if (tokens.IsSuccess && tokens.Value is not null)
-        {
-            foreach (var token in tokens.Value)
-            {
-                response.Keys.Add(new ApiKeyState
-                {
-                    KeyId = token.TokenId,
-                    Kind = ApiKeyKinds.User,
-                    Label = token.Label,
-                    Prefix = token.Prefix,
-                    CreatedAt = token.CreatedAt,
-                    ExpiresAt = token.ExpiresAt,
-                    LastUsedAt = token.LastUsedAt,
-                });
-            }
-        }
+        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, userId, ct).ConfigureAwait(false);
+        if (keys.IsFailure || keys.Value is null)
+            return keys;
 
-        var keys = await _agentKeyService.ListKeys(userId, ct).ConfigureAwait(false);
-        if (keys.IsSuccess && keys.Value is not null)
-        {
-            foreach (var key in keys.Value)
-            {
-                response.Keys.Add(new ApiKeyState
-                {
-                    KeyId = key.KeyId,
-                    Kind = ApiKeyKinds.Agent,
-                    Label = key.Label,
-                    Prefix = key.Prefix,
-                    CreatedAt = key.CreatedAt,
-                    ExpiresAt = key.ExpiresAt,
-                    LastUsedAt = key.LastUsedAt,
-                });
-            }
-        }
+        foreach (var key in keys.Value)
+            response.Keys.Add(key);
+
+        return GenericResult.Success();
     }
 }

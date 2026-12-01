@@ -70,6 +70,28 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
     /// </summary>
     static PipelineServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ScriptConfigurationProvider>();
+        AttachesAtStart<WebhookTriggerConfigurationProvider>();
+
+        var initializeOptions = InitializationFunc;
+
+        // The stored script and webhook trigger lists search the descriptions and read each member's own in their one query (FDW-8145): a store that holds either
+        // table and declares no descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var queries = host.Services.GetRequiredService<IDescriptionQueries>();
+            var declared = queries.DeclaredBeside(ConfigurationConnection, "Script");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(ConfigurationConnection, "WebhookTrigger");
+
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
+
         Registration((builder, loggerFactory) =>
         {
             // The pipe.Pipeline configuration provider is the Pipeline domain's own and is registered by PipelineTypes (FDW-6244).
@@ -95,7 +117,7 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                     sp.GetRequiredService<ILogger<ScriptConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     PipelineServiceTypes.ConfigurationConnection, "pipe", "Script",
-                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("Sql", sp.GetRequiredService<SqlScriptConfigurationProvider>());
                 return domain;
             });
@@ -116,7 +138,7 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                     sp.GetRequiredService<ILogger<WebhookTriggerConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     PipelineServiceTypes.ConfigurationConnection, "pipe", "WebhookTrigger",
-                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("Webhook", sp.GetRequiredService<WebhookTriggerImplementationProvider>());
                 return domain;
             });

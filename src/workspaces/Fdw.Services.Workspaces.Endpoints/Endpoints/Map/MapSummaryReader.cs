@@ -120,7 +120,7 @@ internal static class MapSummaryReader
     private static async Task<IGenericResult<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, CancellationToken ct)
         where TDomain : DomainConfiguration
     {
-        var page = await records.Get(new DomainQuery(null, null, 0, 1, true), ct).ConfigureAwait(false);
+        var page = await records.Get(new DomainQuery(null, null, 0, 1, true, null), ct).ConfigureAwait(false);
         return page.IsFailure
             ? page.ToNewResult<int?>()
             : GenericResult<int?>.Success(page.Value!.Total);

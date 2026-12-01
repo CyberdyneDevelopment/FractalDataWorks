@@ -39,8 +39,6 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     private readonly IUserRoleConfigurationProvider _userRoleProvider;
     private readonly IRoleConfigurationProvider _roleProvider;
     private readonly IUserCredentialService _credentialService;
-    private readonly IPersonalAccessTokenService _tokenService;
-    private readonly IAgentKeyService _agentKeyService;
     private readonly IExternalIdentityConfigurationProvider _externalIdentities;
 
     /// <summary>
@@ -54,8 +52,6 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         IUserRoleConfigurationProvider userRoleProvider,
         IRoleConfigurationProvider roleProvider,
         IUserCredentialService credentialService,
-        IPersonalAccessTokenService tokenService,
-        IAgentKeyService agentKeyService,
         IExternalIdentityConfigurationProvider externalIdentities)
     {
         EndpointLogger = logger;
@@ -64,8 +60,6 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         _userRoleProvider = userRoleProvider;
         _roleProvider = roleProvider;
         _credentialService = credentialService;
-        _tokenService = tokenService;
-        _agentKeyService = agentKeyService;
         _externalIdentities = externalIdentities;
     }
 
@@ -388,9 +382,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         if (methods.Password is null && methods.External is null && methods.ApiKey is null)
             return GenericResult.Failure(UserResultCodes.ByName("NoSignInMethod"));
 
-        if (methods.ApiKey is not null
-            && !string.Equals(methods.ApiKey.Kind, ApiKeyKinds.User, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(methods.ApiKey.Kind, ApiKeyKinds.Agent, StringComparison.OrdinalIgnoreCase))
+        if (methods.ApiKey is not null && ReferenceEquals(ApiKeyKinds.ByNameInAnyCase(methods.ApiKey.Kind), ApiKeyKinds.NotFound))
         {
             return GenericResult.Failure(UserResultCodes.ByName("UnknownApiKeyKind"));
         }
@@ -500,38 +492,12 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     private async Task<IGenericResult<ApiKeyIssued>> MintApiKey(
         Guid userId, string username, ApiKeySignInMethod method, CancellationToken ct)
     {
-        if (string.Equals(method.Kind, ApiKeyKinds.Agent, StringComparison.OrdinalIgnoreCase))
-        {
-            var agent = await _agentKeyService
-                .CreateKey(userId, username, method.Label, method.ExpiresAt, ct).ConfigureAwait(false);
-            if (!agent.IsSuccess || agent.Value is null)
-                return agent.ToNewResult<ApiKeyIssued>();
-
-            return GenericResult<ApiKeyIssued>.Success(new ApiKeyIssued
-            {
-                KeyId = agent.Value.KeyId,
-                Kind = ApiKeyKinds.Agent,
-                Label = agent.Value.Label,
-                RawKey = agent.Value.RawKey,
-                Prefix = agent.Value.Prefix,
-                ExpiresAt = method.ExpiresAt,
-            });
-        }
-
-        var token = await _tokenService
-            .CreateToken(userId, method.Label, method.ExpiresAt, ct).ConfigureAwait(false);
-        if (!token.IsSuccess || token.Value is null)
-            return token.ToNewResult<ApiKeyIssued>();
-
-        return GenericResult<ApiKeyIssued>.Success(new ApiKeyIssued
-        {
-            KeyId = token.Value.TokenId,
-            Kind = ApiKeyKinds.User,
-            Label = token.Value.Label,
-            RawKey = token.Value.RawToken,
-            Prefix = token.Value.Prefix,
-            ExpiresAt = method.ExpiresAt,
-        });
+        var kind = ApiKeyKinds.ByNameInAnyCase(method.Kind);
+        return ReferenceEquals(kind, ApiKeyKinds.NotFound)
+            ? GenericResult<ApiKeyIssued>.Failure(UserResultCodes.ByName("UnknownApiKeyKind"))
+            : await ApiKeyIssuance.Mint(
+                kind, HttpContext.RequestServices,
+                new ApiKeyMint { UserId = userId, UserName = username, Label = method.Label, ExpiresAt = method.ExpiresAt }, ct).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult> AssignRole(Guid userId, string roleName, Guid tenantId, CancellationToken ct)

@@ -31,7 +31,7 @@ public sealed class IdentityDescriptionsTests
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
 
     private IdentityServiceConfigurationProvider Provider()
-        => new(NullLogger<IdentityServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "sec", "Identity", _writer.Object);
+        => new(NullLogger<IdentityServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "sec", "Identity", _writer.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private void ExpectDescribe(string text)
         => _writer

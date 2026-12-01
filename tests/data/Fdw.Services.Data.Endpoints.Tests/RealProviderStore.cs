@@ -7,6 +7,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -73,6 +74,12 @@ internal sealed class RealProviderStore<TProvider, TContract, TDomain>
             .Setup(g => g.Execute<IEnumerable<TDomain>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<TDomain>>.Success(store.Matching(command)));
 
+        // A list read of a domain that reads each member's description joins it to the domain rows, and the store answers those rows by column (FDW-8146).
+        gateway
+            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
+                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(store.Matching(command).Select(Columns).ToList()));
+
         // The implementation provider the domain dispatches to answers a record by the id of its domain row, singly and as a set.
         var implementations = new Mock<IImplementationConfigurationProvider<TContract>>();
         implementations
@@ -120,6 +127,9 @@ internal sealed class RealProviderStore<TProvider, TContract, TDomain>
 
         return rows;
     }
+
+    private static Dictionary<string, object?> Columns(TDomain row)
+        => new(PocoMapperCollection.ByName(typeof(TDomain).Name).MapToParameters(row), StringComparer.Ordinal);
 
     private static IEnumerable<IFilterCondition> ConditionsOf(IDataCommand command)
         => command is IQueryCommand { Filter.Root: { } root } ? Conditions(root) : [];

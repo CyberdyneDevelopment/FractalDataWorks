@@ -178,6 +178,37 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
     public void AFilterNodeThatIsNeitherAConditionNorAGroupIsRefused()
         => Should.Throw<InvalidOperationException>(() => Key(Base() with { Filter = new FilterExpression { Root = new OtherNode() } }));
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void TwoLanguagesOfAGatheredJoinOrARelatedRowsConditionGetDifferentKeys()
+    {
+        Key(Base() with { Joins = [GatheredDescriptions("en-US")] }).ShouldNotBe(Key(Base() with { Joins = [GatheredDescriptions("fr-FR")] }));
+        Key(Base() with { Filter = RelatedDescriptions("en-US", negated: false) })
+            .ShouldNotBe(Key(Base() with { Filter = RelatedDescriptions("fr-FR", negated: false) }));
+        Key(Base() with { Filter = RelatedDescriptions("en-US", negated: false) })
+            .ShouldNotBe(Key(Base() with { Filter = RelatedDescriptions("en-US", negated: true) }));
+    }
+
+    private static JoinExpression GatheredDescriptions(string language) => new()
+    {
+        TargetContainerName = "Description",
+        JoinType = "Left",
+        JoinConditions = [("Id", "ThingId")],
+        Gathered = new GatheredRows { Alias = "OwnDescription", OrderField = "Ordinal", TextField = "Text", Filter = Where("Language", language).Root },
+    };
+
+    private static FilterExpression RelatedDescriptions(string language, bool negated) => new()
+    {
+        Root = new RelatedRowsFilter
+        {
+            TargetContainerName = "Description",
+            KeyConditions = [("Id", "ThingId")],
+            TargetFilter = Where("Language", language).Root,
+            Negated = negated,
+        },
+    };
+
     /// <summary>A filter node the key cannot describe.</summary>
     private sealed class OtherNode : IFilterNode
     {

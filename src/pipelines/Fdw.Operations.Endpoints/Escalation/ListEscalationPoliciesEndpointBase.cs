@@ -4,10 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Configuration;
 using Fdw.Operations.Abstractions.Escalation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Pagination;
 using Fdw.Results;
 
 namespace Fdw.Operations.Endpoints.Escalation;
@@ -38,7 +40,12 @@ public abstract class ListEscalationPoliciesEndpointBase : EndpointWithoutReques
     {
         Get("/escalation/policies");
         Policies("datasets:write");
-        Summary(s => s.Summary = "List escalation policies");
+        Summary(s =>
+        {
+            s.Summary = "List escalation policies";
+            s.Description = "Every escalation policy, enabled or not. ?q= finds text in the name only, as ?match= says: this list's permission does not read " +
+                "escalation policy descriptions and the list shows none; ?id= keeps those ids.";
+        });
         ConfigureEndpoint();
     }
 
@@ -52,7 +59,7 @@ public abstract class ListEscalationPoliciesEndpointBase : EndpointWithoutReques
 
         try
         {
-            var result = await _escalationService.GetAllPolicies(ct).ConfigureAwait(false);
+            var result = await Selected(ct).ConfigureAwait(false);
 
             if (!result.IsSuccess)
             {
@@ -77,5 +84,15 @@ public abstract class ListEscalationPoliciesEndpointBase : EndpointWithoutReques
             OperationsEndpointLog.ListEscalationPoliciesFailed(_logger, ex.Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListEscalationPoliciesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
+    }
+
+    // The policies the request selects: ?q= finds text in a policy's name only, since this list's permission does not read escalation policy descriptions and
+    // the list shows none (FDW-8147); ?match= says how; ?id= keeps those ids. A search the request states wrongly is refused before anything is read.
+    private async Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> Selected(CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, _logger);
+        return search.IsFailure || search.Value is not { } asked
+            ? search.ToNewResult<IReadOnlyList<IEscalationPolicy>>()
+            : await _escalationService.GetPolicies(asked.Filter([nameof(DomainConfiguration.Name)], nameof(DomainConfiguration.Id)), ct).ConfigureAwait(false);
     }
 }

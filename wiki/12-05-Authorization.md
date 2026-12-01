@@ -143,6 +143,89 @@ Policies("myresource:read");
 | `authz.RolePermission` | authz | Maps roles to permissions |
 | `authz.UserRole` | authz | Maps users to roles |
 
+## Owned Data Store Paths and Containers
+
+A workspace can own a path or a container of a shared data store (`POST` gives an owner and `DELETE` releases it, on the item's owner routes). A write of an owned item (change, add, delete, and giving or releasing an owner on those routes) is decided in one place, `IDataStoreItemOwnership`, in this order:
+
+| # | Caller | Outcome | Recorded |
+|---|--------|---------|----------|
+| 1 | The owner of the workspace, or a member of it whose role writes | Allowed | No |
+| 2 | Signed in to the global tenant and holds `datastores:override-owner` (the platform administrator's override) | Allowed, after the store's cross-tenant check | Always |
+| 3 | Anyone the workspace's write rule refuses | Refused | No |
+| 4 | Anyone else the workspace's write rule admits without membership (a holder of `workspaces:write`, such as a tenant's Administrator, Operator or Data Writer) | The setting `DataStoreOwnerNonMemberWrite` decides | Per the setting |
+
+The same decision covers every other way of changing who holds what a workspace owns:
+
+| Change | Route | A member, for this change, is |
+|--------|-------|-------------------------------|
+| Detach an owned path or container from the workspace | detach on `/workspaces/{Name}/resources` | the owner, or a membership that writes |
+| Close the workspace, which releases what it owns | `PATCH /workspaces/{Name}` | the owner, or a membership that writes |
+| Delete the workspace, which releases what it owns | `DELETE /workspaces/{Name}` | the owner, or a membership that writes |
+| Add a member | `POST /workspaces/{Name}/members` | the owner, or a membership that writes or manages members |
+| Raise a member's role | `PATCH /workspaces/{Name}/members/{MemberId}` | the same |
+| Approve a request to join | `POST /workspaces/{Name}/membership-requests/{RequestId}/approve` | the same |
+| Open joining without an approval, or change the role it gives | `PATCH /workspaces/{Name}` (join policy `AutoApprove`) | the same |
+
+Each is asked after the route's own rule, and only for a workspace that owns a path or a container; a workspace that owns none is unchanged. A release is decided for every owned item before anything changes: if one is refused, nothing is released and the workspace is neither closed nor deleted. A detach, a close and a delete are each one write: if it fails, nothing is released and the workspace is neither closed nor deleted. A write whose answer is lost on the way back, by a dropped connection for one, is reported as failed although the database may have applied it: read the workspace to see what it holds. What the audit shows for a change that failed, and what an entry does not prove, is under "The record" below. Adding a member passes the decision whatever the role, a role that neither writes nor manages included. A request to join is not itself asked; see what this does not cover, below.
+
+**A workspace left with no members, under `Refuse`:** the workspace's owner user always keeps standing and that membership cannot be removed. If that account is gone and no other member writes or manages, only the platform administrator's override can change, release or add a member, each use is recorded, and the items stay owned. A workspace whose join policy is `AutoApprove` still takes whoever asks to join (below).
+
+`datastores:write` alone never writes an owned item. A path or container nobody owns is decided by the store's rule (`datastores:write` and the cross-tenant check). Who may read an item is not affected.
+
+Every path and container answer states the `owner` and what the caller may do about it (`maySetOwner`, `mayReleaseOwner`, `ownerChangeByOverride`, `ownerChangeRecorded`), asked of the same decision: under `Record` and `Allow` a non-member the workspace rule admits is answered `true`, under `Refuse` `false`. `ownerChangeRecorded` says before the person acts that the change will be in the audit: for the override, and for a non-member under `Record`. When the caller's rights cannot be decided, the read fails with `DATA-71763`.
+
+**What this does not cover:** giving a user a role that is already a member of the workspace, or a per-workspace permission, is done in role management under its own permissions. That is a limit and not a gap in the setting, because whoever manages roles can also give themselves the override permission.
+
+**Nor does it cover a request to join a workspace that approves by itself.** A request to join a workspace whose join policy is `AutoApprove` is approved without this decision, whoever set the policy: it may have been set before the workspace was given a path or a container, or by someone who was no member while the setting was `Record` or `Allow`. Setting that policy, or changing the role it gives, on a workspace that already owns one is asked (the table above). So look at a workspace's join policy before giving it ownership, and under `Refuse` review the join policy of the workspaces that already own data.
+
+### Where to find the permission, the setting and the record
+
+| What | Where |
+|------|-------|
+| The override permission, `datastores:override-owner` ("Override Data Store Owners") | Role management: the permissions of a role. The Admin role holds it; it acts only for a caller signed in to the global tenant. |
+| The setting | The platform settings and the tenant settings (below) |
+| The record | `GET /audit/changes` |
+
+### The setting `DataStoreOwnerNonMemberWrite`
+
+| Value | A non-member's write (row 4) | When to choose it |
+|-------|------------------------------|-------------------|
+| `Record` (default) | Is made and recorded in the administrative audit. If the record cannot be kept, the write is not made. The other changes in the table above are made and recorded the same way. | Nobody loses access, and every change from outside a workspace is on the record. |
+| `Allow` | Is made. Nothing records it. | You do not need to know who changed a workspace's data from outside it. |
+| `Refuse` | Is refused with a message that states the setting, and so is every other change in the table above. Only members and the platform override change an owned item or release it, and make the changes in the table above that give standing in its workspace. | What a workspace owns is for its members. Standing can still be given in the two ways the setting does not cover, above. |
+
+The value is written exactly as above. Any other text fails the write and the message lists the choices.
+
+### Where to set it
+
+The first of these that states a value applies, for the tenant of the workspace that owns the item:
+
+| Level | How | Who |
+|-------|-----|-----|
+| Tenant | `PATCH /tenants/{TenantId}/settings/DataStoreOwnerNonMemberWrite` with `{"value": "Refuse", "locked": false}` | `tenants:write` in that tenant, or a platform administrator. Needs a platform value to exist, and is ignored while the platform's is locked. |
+| Platform | Acting in the global tenant. Create the record first, since none is seeded and `PATCH /platform/settings` answers 404 `SETTINGS-32900` until one exists: `POST /settings/server` with `{"settingName": "DataStoreOwnerNonMemberWrite", "settingValue": "Record", "dataType": "String"}` (`settings/server:write`). Then `PATCH /platform/settings/DataStoreOwnerNonMemberWrite` with `{"value": "Record", "locked": false}` changes it; `"locked": true` stops every tenant from changing it | Platform administrators (a named tenant's administrator is refused, `SETTINGS-102950`) |
+| Host | `ServiceTypeDefaults.Override(DataStoreOwnerWriteOption.Instance, SettingDefinitions.DataStoreOwnerNonMemberWrite, "Refuse")` while the host registers its services; applies where no platform value is set | Whoever builds the host |
+| Default | `Record`, declared by `DataStoreOwnerWriteOption` | Applies where none of the above states a value |
+
+No seed row is needed. The settings lists show a setting only once the platform has a value for it, so this one appears there after its record is created (`POST /settings/server`, above), and without a description unless one is added.
+
+An organization's value of this setting is not read. A change takes effect on the next write; no restart is needed. A setting that cannot be read fails the write: the default is never used in place of a value that could not be read.
+
+### The record
+
+Recorded writes appear at `GET /audit/changes`, one entry for each path or container, written before the change: the actor, the time, the store, path, container, owning workspace, and the definition before and after.
+
+| Write | Change kinds (`Add`, `Change`, `Delete`, `Assign`, `Release`) | Level |
+|-------|--------------------------------------------------------------|-------|
+| Platform override | `DataStoreOwnerOverride…` | Platform |
+| Non-member under `Record` | `DataStoreNonMemberWrite…` | Tenant |
+| Standing given by the platform override (`MemberAdd`, `RoleRaise`, `RequestApprove`, `AutoApproveOpen`) | `WorkspaceOwnerOverrideGrant…` | Platform |
+| Standing given by a non-member under `Record` | `WorkspaceNonMemberGrant…` | Tenant |
+
+A release by a detach, a close or a delete is recorded as `Release`, one entry for each path or container. An entry for standing states the workspace, who was given it and the role.
+
+An entry whose change then answered a failure is followed by a second entry with `Failed` on the end of the kind. Where that second entry cannot itself be written, this is logged, the change still answers its own failure, and the first entry stands alone. A change that ends by throwing instead of answering gets no second entry, and a write whose answer was lost on the way back gets one although the database may have applied it: an entry with no `Failed` one after it is not proof that the change was made, nor is a `Failed` one proof that it was not.
+
 ## Plugin Architecture
 
 The authorization layer is decoupled from authentication. Any provider that populates `ClaimsPrincipal` works:

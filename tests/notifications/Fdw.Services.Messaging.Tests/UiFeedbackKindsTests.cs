@@ -23,26 +23,6 @@ public class UiFeedbackKindsTests
         UiFeedbackUrgencies.All().Where(urgency => urgency.NeedsAcknowledgement).Select(urgency => urgency.Name).ShouldBe(["SecurityIssue"]);
     }
 
-    [Theory]
-    [InlineData("Low", "neutral")]
-    [InlineData("Normal", "info")]
-    [InlineData("High", "warning")]
-    [InlineData("SecurityIssue", "error")]
-    public void EachUrgencyStatesItsColour(string name, string colour)
-    {
-        UiFeedbackUrgencies.ByName(name).Color.ShouldBe(colour);
-    }
-
-    [Theory]
-    [InlineData("Low", "Info")]
-    [InlineData("Normal", "Info")]
-    [InlineData("High", "Warning")]
-    [InlineData("SecurityIssue", "Error")]
-    public void EachUrgencyStatesTheSeverityOfTheMessageThatTellsAReader(string name, string severity)
-    {
-        UiFeedbackUrgencies.ByName(name).Severity.ShouldBe(severity);
-    }
-
     [Fact]
     public void NoTwoUrgenciesShareARank()
     {

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
+using Fdw.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -183,7 +184,7 @@ internal static class TypeCollectionResolver
     /// </summary>
     public static TypeCollectionValueSummaryDto ToSummary(ITypeOption typeOption)
     {
-        return new TypeCollectionValueSummaryDto
+        return WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
         {
             Id = IdOf(typeOption),
             Name = typeOption.Name,
@@ -194,7 +195,7 @@ internal static class TypeCollectionResolver
             RequiredProperties = GetStringListProperty(typeOption, "RequiredProperties"),
             InheritableProperties = GetStringListProperty(typeOption, "InheritableProperties"),
             Parameters = TypeCollectionParameters.For(typeOption),
-            Levels = typeOption is IWaitThresholdMode mode ? mode.Levels : null,
+            Levels = typeOption is IWaitEvaluationMode mode ? mode.Levels : null,
             AcceptsRejectedRecords = typeOption is IAcceptsRejectedRecordsShape rejects ? rejects.AcceptsRejectedRecords : null,
             ReservedColumns = typeOption is IReservedColumnsShape reserved ? reserved.ReservedColumns : null,
             Inputs = typeOption is IFlowComponentShape component ? Nodes(WithCompletion(typeOption, component.Inputs, CompletionNodes.AfterInput)) : null,
@@ -206,7 +207,28 @@ internal static class TypeCollectionResolver
             HoldsComponents = typeOption is IComponentType holder ? holder.HoldsComponents : null,
             IsDecision = typeOption is IComponentType kind ? kind is IDecisionComponentType : null,
             SummarySeparator = typeOption is IComponentType joined ? joined.SummarySeparator : null
-        };
+        });
+    }
+
+    // The facts of the data set shapes (FDW-8068), set here because the initializer above is at the complexity FDW007 allows.
+    private static TypeCollectionValueSummaryDto WithDataSetShapes(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    {
+        if (typeOption is IDataSetCompositionShape composition)
+        {
+            summary.AllowsMultipleSources = composition.AllowsMultipleSources;
+            summary.RequiresJoins = composition.RequiresJoins;
+        }
+
+        if (typeOption is IJoinShape join)
+        {
+            summary.RequiresConditions = join.RequiresConditions;
+            summary.JoinsSources = join.JoinsSources;
+        }
+
+        if (typeOption is IDataSetKeyShape key)
+            summary.AllowsDataSetKey = key.AllowsDataSetKey;
+
+        return summary;
     }
 
     // Every component kind has the completion nodes besides the row nodes it declares (FDW-3640); another shape that lists nodes does not.

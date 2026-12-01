@@ -92,6 +92,8 @@ public sealed class SortTransformType : TransformTypeBase
         var names = fields.Select(f => f.FieldName).ToList();
         foreach (var record in records)
         {
+            // Why per row (FDW-7428): this stage holds the whole input, so a cancel can land only in this loop and before and after the sort.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!RecordKeyReader.TryRead(record, names, out _, out var missing))
             {
                 return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
@@ -99,8 +101,11 @@ public sealed class SortTransformType : TransformTypeBase
             }
         }
 
+        // The sort itself is one call in the framework, over a comparer, so the token is checked before it starts and after it ends and not during it.
+        cancellationToken.ThrowIfCancellationRequested();
         var values = new OrderValueComparer();
         var ordered = Order(records, fields, values);
+        cancellationToken.ThrowIfCancellationRequested();
         if (values.Problem is { } incomparable)
         {
             return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(

@@ -4,7 +4,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Abstractions.Thresholds;
+using Fdw.Services.Etl.Abstractions.Evaluations;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -41,7 +41,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// It bounds memory against request storms. There is no default; it is at least one.
     /// </param>
     /// <param name="store">Records the request of each run the queue takes.</param>
-    /// <param name="stops">Says whether a threshold on waiting runs that stops new runs fires for a run that arrives (FDW-3161).</param>
+    /// <param name="stops">Says whether an evaluation on waiting runs that stops new runs fires for a run that arrives (FDW-3161).</param>
     /// <param name="logger">The logger a dropped trigger is written to.</param>
     public PipelineExecutionQueue(int capacity, IPipelineRunRequestStore store, IPipelineRunStopCheck stops, ILogger<PipelineExecutionQueue>? logger = null)
     {
@@ -62,7 +62,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <inheritdoc/>
     /// <remarks>
     /// A request that cannot be recorded throws: answering that the queue is full would tell the caller something that is not why the run was not taken. So does a
-    /// threshold configuration that cannot be read: a server whose thresholds are stated wrongly does not take runs it cannot judge. A request the full queue refuses
+    /// evaluation configuration that cannot be read: a server whose evaluations are stated wrongly does not take runs it cannot judge. A request the full queue refuses
     /// is forgotten before the answer, so a restart does not start it; one that cannot be forgotten is answered <see cref="PipelineEnqueueResult.NotForgotten"/>.
     /// </remarks>
     public async ValueTask<PipelineEnqueueResult> Enqueue(

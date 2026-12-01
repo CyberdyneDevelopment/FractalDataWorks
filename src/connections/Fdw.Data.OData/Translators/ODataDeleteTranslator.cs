@@ -66,6 +66,10 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
 
             ODataDeleteTranslatorLog.Translating(NullLogger<ODataDeleteTranslator>.Instance, container.Name);
 
+            // A condition on related rows would be left out of the request, and the write would reach rows it was to leave alone (FDW-8143).
+            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name) is { } refused)
+                return Task.FromResult(refused);
+
             // Get filter from metadata (REQUIRED for safety)
             if (command.Metadata == null || !command.Metadata.TryGetValue("Filter", out var filterObj))
             {

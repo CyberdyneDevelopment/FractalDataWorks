@@ -4,8 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Operations.Abstractions.Execution;
-using Fdw.Operations.Abstractions.Thresholds;
-using Fdw.Operations.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Evaluations;
 using Fdw.Operations.Commands;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Escalation;
@@ -55,17 +55,21 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             "Default Operations Services",
             "Execution tracking, escalation, and escalation-policy configuration")
     {
-        // The escalation policy and threshold providers write each description with the descriptions writer, in the unit of the write (FDW-7205): a host that registered this
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<EscalationConfigurationProvider>();
+        AttachesAtStart<EvaluationConfigurationProvider>();
+
+        // The escalation policy and evaluation providers write each description with the descriptions writer, in the unit of the write (FDW-7205): a host that registered this
         // option without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
         Requires<IDescriptionWriter>(OperationsDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
 
-        // The implementation provider is registered under every threshold type, since the Implementation of a threshold row is the type's name (FDW-3936). Done here, after
+        // The implementation provider is registered under every evaluation type, since the Implementation of an evaluation row is the type's name (FDW-3936). Done here, after
         // Build, so a type that cannot be registered stops the host with a failed result instead of throwing out of a singleton factory.
         Initialization((host, loggerFactory) =>
         {
-            var domain = host.Services.GetRequiredService<ThresholdConfigurationProvider>();
-            var implementation = host.Services.GetRequiredService<IThresholdImplementationConfigurationProvider>();
-            foreach (var type in ThresholdTypes.All())
+            var domain = host.Services.GetRequiredService<EvaluationConfigurationProvider>();
+            var implementation = host.Services.GetRequiredService<IEvaluationImplementationConfigurationProvider>();
+            foreach (var type in EvaluationTypes.All())
             {
                 var registered = domain.Register(type.Name, implementation);
                 if (registered.IsFailure)
@@ -74,7 +78,10 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            // The evaluation list searches the descriptions and reads each evaluation's own in its one query (FDW-8146): a store that holds evaluations and declares no
+            // descriptions is refused here, not at the first list.
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(OperationsServiceTypes.ConfigurationConnection, "Evaluation");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -98,25 +105,26 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             builder.Services.TryAddSingleton<IEscalationConfigurationProvider>(sp => sp.GetRequiredService<EscalationConfigurationProvider>());
 
 
-            // The thresholds (FDW-3936).
-            builder.Services.AddSingleton<IThresholdImplementationConfigurationProvider, ThresholdImplementationConfigurationProvider>(sp => new ThresholdImplementationConfigurationProvider(sp.GetRequiredService<ILogger<ThresholdImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), OperationsServiceTypes.ConfigurationConnection, "workflow", "ThresholdConfiguration"));
-            builder.Services.TryAddSingleton<ThresholdConfigurationProvider>(sp => new ThresholdConfigurationProvider(
-                sp.GetRequiredService<ILogger<ThresholdConfigurationProvider>>(),
-                sp.GetRequiredService<IConfigurationGatewayProvider>(), OperationsServiceTypes.ConfigurationConnection, "workflow", "Threshold",
-                sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>()));
-            builder.Services.TryAddSingleton<IThresholdConfigurationProvider>(sp => sp.GetRequiredService<ThresholdConfigurationProvider>());
-            builder.Services.TryAddScoped<IThresholdSource>(sp => new ThresholdSource(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<IThresholdConfigurationProvider>(),
-                OperationsServiceTypes.ConfigurationConnection, sp.GetRequiredService<ILoggerFactory>().CreateLogger<ThresholdSource>()));
+            // The evaluations (FDW-3936).
+            builder.Services.AddSingleton<IEvaluationImplementationConfigurationProvider, EvaluationImplementationConfigurationProvider>(sp => new EvaluationImplementationConfigurationProvider(sp.GetRequiredService<ILogger<EvaluationImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), OperationsServiceTypes.ConfigurationConnection, "workflow", "EvaluationConfiguration"));
+            builder.Services.TryAddSingleton<EvaluationConfigurationProvider>(sp => new EvaluationConfigurationProvider(
+                sp.GetRequiredService<ILogger<EvaluationConfigurationProvider>>(),
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), OperationsServiceTypes.ConfigurationConnection, "workflow", "Evaluation",
+                sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>()));
+            builder.Services.TryAddSingleton<IEvaluationConfigurationProvider>(sp => sp.GetRequiredService<EvaluationConfigurationProvider>());
+            builder.Services.TryAddScoped<IEvaluationSource>(sp => new EvaluationSource(
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<IEvaluationConfigurationProvider>(),
+                OperationsServiceTypes.ConfigurationConnection, sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationSource>()));
             builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
-            builder.Services.TryAddScoped<IThresholdLinks>(sp => new ThresholdLinks(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<IThresholdConfigurationProvider>(),
-                sp.GetRequiredService<ICitedConfigurations>(), OperationsServiceTypes.ConfigurationConnection, sp.GetRequiredService<ILoggerFactory>().CreateLogger<ThresholdLinks>()));
-            builder.Services.TryAddScoped<IThresholdNotifier>(sp => new ThresholdNotifier(
-                sp.GetService<INotificationServiceProvider>(), sp.GetService<INotificationRuleConfigurationProvider>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<ThresholdNotifier>()));
-            builder.Services.TryAddSingleton<ThresholdEntryTracker>();
-            builder.Services.TryAddScoped<IThresholdEvaluator>(sp => new ThresholdEvaluator(
-                sp.GetRequiredService<IThresholdSource>(), sp, sp.GetRequiredService<ThresholdEntryTracker>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<ThresholdEvaluator>()));
+            builder.Services.TryAddScoped<IEvaluationLinks>(sp => new EvaluationLinks(
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<IEvaluationConfigurationProvider>(),
+                sp.GetRequiredService<ICitedConfigurations>(), OperationsServiceTypes.ConfigurationConnection, sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationLinks>()));
+            builder.Services.TryAddScoped<IEvaluationNotifier>(sp => new EvaluationNotifier(
+                sp.GetService<INotificationServiceProvider>(), sp.GetService<INotificationRuleConfigurationProvider>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationNotifier>()));
+            builder.Services.TryAddSingleton<EvaluationEntryTracker>();
+            builder.Services.TryAddScoped<IEvaluator>(sp => new Evaluator(
+                sp.GetRequiredService<IEvaluationSource>(), sp, sp.GetRequiredService<EvaluationEntryTracker>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<Evaluator>()));
+            builder.Services.TryAddScoped(typeof(IEvaluator<>), typeof(Evaluator<>));
 
             builder.Services.TryAddScoped<IExecutionTracker>(sp =>
             {

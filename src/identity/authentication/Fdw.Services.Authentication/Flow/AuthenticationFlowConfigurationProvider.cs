@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -20,13 +22,15 @@ namespace Fdw.Services.Authentication.Flow;
 public sealed class AuthenticationFlowConfigurationProvider
     : DomainConfigurationProviderBase<IAuthenticationFlowImplementationConfiguration>,
       IAuthenticationFlowConfigurationProvider,
+      IConfigurationListSearch,
       IConfigurationWriteObserver<IAuthenticationFlowImplementationConfiguration>,
       IReferencedConfigurationProvider<IAuthenticationFlowImplementationConfiguration>
 {
-    private const string DescriptionType = AuthenticationFlowDescriptionType.OptionName;
+    private const string OwnType = AuthenticationFlowDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="AuthenticationFlowConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -35,25 +39,41 @@ public sealed class AuthenticationFlowConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each flow's description in the unit of the flow's save (FDW-6208).</param>
+    /// <param name="queries">Supplies the condition that searches the list of authentication flows by their descriptions (FDW-8147); no read of this provider reads a text.</param>
     public AuthenticationFlowConfigurationProvider(
         ILogger<AuthenticationFlowConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
         string dataStoreName,
         string pathName,
         string containerName,
-        IDescriptionWriter writer)
+        IDescriptionWriter writer,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
+        _queries = queries;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    /// <remarks>A authentication flow's own text is not read with its row: it is read where it is read today, and only the search reaches it here.</remarks>
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     /// <remarks>A save that states no text keeps the stored one; a stated blank removes it.</remarks>
     public Task<IGenericResult> Written(IAuthenticationFlowImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DescribeWhenStated(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A flow's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

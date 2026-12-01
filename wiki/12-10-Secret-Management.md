@@ -167,8 +167,13 @@ destroyed. `deploy-seeds.sh` fails loud if it isn't supplied.
 environment, never checked into source control:
 
 ```bash
-FDW_SECRET_CREDENTIAL_PEPPER=... ./scripts/populate-dev-secrets.sh [server] [configDb]
+DATABASES_CHECKOUT=/absolute/path/to/databases FDW_SECRET_CREDENTIAL_PEPPER=... ./scripts/populate-dev-secrets.sh <server> [configDb]
 ```
+
+`<server>` and `DATABASES_CHECKOUT` are required, with no default. `DATABASES_CHECKOUT` is the root folder, as an absolute path, of a git checkout of
+the `databases` repository: the script reads the SQL login passwords from the `CREATE LOGIN` lines of its `.gitlab-ci.yml`, and prints that file and the
+checkout's commit, never a value. `deploy-seeds.sh` requires the same variable for `configurationdb` on dev, develop and preview, because it runs this
+script.
 
 It generates a fresh RSA key (`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`) and every
 other environment secret, and upserts them into `sec.Secret` (existing current values are left untouched,
@@ -289,7 +294,7 @@ The `auth.JwtTokenManagerConfiguration` body is missing a required column. Each 
 ### Signing key missing
 
 `sec.Secret` has no current row for `SecretKey = 'TokenSigningKey'` (or the secret manager itself failed to
-resolve). Run `populate-dev-secrets.sh` against the target environment; it is idempotent and will not disturb an
+resolve). Run `populate-dev-secrets.sh` against the target environment, stating `DATABASES_CHECKOUT`; it is idempotent and will not disturb an
 already-present key.
 
 ### Signing key PEM parse failed

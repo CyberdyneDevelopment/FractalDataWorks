@@ -49,7 +49,7 @@ public sealed class PipelineExecutionRequest
     public string? ScheduleName { get; init; }
 
     /// <summary>
-    /// Gets the Id of the schedule that triggered this execution (FDW-3975): the schedule's domain Id, which the thresholds attached to the schedule are found by.
+    /// Gets the Id of the schedule that triggered this execution (FDW-3975): the schedule's domain Id, which the evaluations attached to the schedule are found by.
     /// Null for manual/ad-hoc executions. A scheduled execution carries both the name and the Id.
     /// </summary>
     public Guid? ScheduleId { get; init; }

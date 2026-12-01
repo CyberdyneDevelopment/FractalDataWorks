@@ -56,4 +56,18 @@ public interface IScheduleClient
     /// Toggles a schedule's enabled state.
     /// </summary>
     Task<IGenericResult<ScheduleInfoDto>> ToggleSchedule(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Fires an enabled schedule now, whatever its kind (FDW-8219). Success says the scheduler took the fire; how the run went is the schedule's history.
+    /// </summary>
+    /// <param name="name">The schedule's name.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    Task<IGenericResult> FireSchedule(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Raises a schedule event (FDW-8220): every enabled Event schedule waiting for it fires now. An event no schedule waits for fires nothing.
+    /// </summary>
+    /// <param name="eventName">The event's name, exactly as the schedules state it.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    Task<IGenericResult<ScheduleEventAnswer>> RaiseScheduleEvent(string eventName, CancellationToken cancellationToken = default);
 }

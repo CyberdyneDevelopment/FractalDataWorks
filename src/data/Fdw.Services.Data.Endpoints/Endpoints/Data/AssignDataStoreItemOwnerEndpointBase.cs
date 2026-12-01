@@ -37,7 +37,7 @@ public abstract class AssignDataStoreItemOwnerEndpointBase<TRequest> : Endpoint<
         Summary(s =>
         {
             s.Summary = "Make a workspace the owner of a data store path or container";
-            s.Description = "Records the named workspace as the owner of the path or container. The store stays shared; writes to an owned item are decided at its owner's scope.";
+            s.Description = "Records the named workspace as the owner of the path or container. The store stays shared; writes to an owned item are decided at its owner's scope, and a platform administrator's override of it is recorded.";
         });
         ConfigureEndpoint();
     }

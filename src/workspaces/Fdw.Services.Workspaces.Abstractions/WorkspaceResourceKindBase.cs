@@ -22,11 +22,13 @@ public abstract class WorkspaceResourceKindBase
     /// <param name="name">The kind name. This is the value persisted in the database.</param>
     /// <param name="canBeOwned">Whether a workspace may own this kind, not merely use it.</param>
     /// <param name="releasedOnArchive">Whether archiving the workspace that owns a resource of this kind gives it back to where it came from.</param>
-    protected WorkspaceResourceKindBase(string name, bool canBeOwned, bool releasedOnArchive)
+    /// <param name="releaseIsDecided">Whether releasing it from its owner is decided by who may change what the owner owns.</param>
+    protected WorkspaceResourceKindBase(string name, bool canBeOwned, bool releasedOnArchive, bool releaseIsDecided)
         : base(name)
     {
         CanBeOwned = canBeOwned;
         ReleasedOnArchive = releasedOnArchive;
+        ReleaseIsDecided = releaseIsDecided;
     }
 
     /// <inheritdoc />
@@ -34,4 +36,7 @@ public abstract class WorkspaceResourceKindBase
 
     /// <inheritdoc />
     public bool ReleasedOnArchive { get; }
+
+    /// <inheritdoc />
+    public bool ReleaseIsDecided { get; }
 }

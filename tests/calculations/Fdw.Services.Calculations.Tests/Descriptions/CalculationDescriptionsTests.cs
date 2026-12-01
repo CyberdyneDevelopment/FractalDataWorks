@@ -19,7 +19,7 @@ namespace Fdw.Services.Calculations.Tests.Descriptions;
 /// <summary>
 /// A calculation's and a calculation version's description live in the descriptions table and not on <c>calc.CalculationEntity</c> or
 /// <c>calc.CalculationVersion</c> (FDW-6208): each provider describes the thing in the unit of its save, fills the text once for every set of composed records
-/// and once for every page of domain records it reads, and removes it with the thing. The writer and reader are stand-ins; <c>DescriptionServiceTests</c>
+/// and removes it with the thing; the versions provider fills a page of domain records too, while a page of calculations joins its text in its query (FDW-8145). The writer and reader are stand-ins; <c>DescriptionServiceTests</c>
 /// covers what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
@@ -34,7 +34,7 @@ public sealed class CalculationDescriptionsTests
     private CalculationConfigurationProvider Calculations()
         => new(
             NullLogger<CalculationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "calc", "CalculationEntity",
-            new UnavailablePlacement(), _writer.Object, _reader.Object);
+            new UnavailablePlacement(), _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private CalculationVersionConfigurationProvider Versions()
         => new(
@@ -67,7 +67,6 @@ public sealed class CalculationDescriptionsTests
         var calculations = Calculations();
         calculations.ShouldBeAssignableTo<IConfigurationWriteObserver<ICalculationEntityImplementationConfiguration>>();
         calculations.ShouldBeAssignableTo<IConfigurationReadObserver<ICalculationEntityImplementationConfiguration>>();
-        calculations.ShouldBeAssignableTo<IConfigurationDomainReadObserver<CalculationEntityDomainConfiguration>>();
         calculations.ShouldBeAssignableTo<IReferencedConfigurationProvider<ICalculationEntityImplementationConfiguration>>();
 
         var versions = Versions();
@@ -156,20 +155,6 @@ public sealed class CalculationDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryCalculationOfAListPage()
-    {
-        var page = new List<CalculationEntityDomainConfiguration> { new() { Id = Margin, Name = "Margin" }, new() { Id = Growth, Name = "Growth" } };
-        TheReaderHolds<CalculationEntityDomainConfiguration>("Calculation", new Dictionary<Guid, string> { [Growth] = "This year over last" });
-
-        var read = await Calculations().Read(page, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        page[0].Description.ShouldBeNull();
-        page[1].Description.ShouldBe("This year over last");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
     public async Task OneFillPutsTheTextOnEveryVersionOfAPageAndOnEveryComposedVersion()
     {
         var page = new List<CalculationVersionDomainConfiguration> { new() { Id = Growth, Name = "Margin" } };
@@ -186,17 +171,17 @@ public sealed class CalculationDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheReadOfAPageAndOfComposedRecords()
+    public async Task AFailedFillFailsTheReadOfComposedRecords()
     {
-        TheReaderFails<CalculationEntityDomainConfiguration>("Calculation");
+        TheReaderFails<ICalculationEntityImplementationConfiguration>("Calculation");
         TheReaderFails<ICalculationVersionImplementationConfiguration>("CalculationVersion");
 
-        var page = await Calculations().Read([new CalculationEntityDomainConfiguration { Id = Margin, Name = "Margin" }], TestContext.Current.CancellationToken);
-        var composed = await Versions().Read([new CalculationVersionImplementationConfiguration { Id = Growth, Name = "Margin" }], null, TestContext.Current.CancellationToken);
+        var calculation = await Calculations().Read([new WindowedCalculationConfiguration { Id = Margin, Name = "Margin" }], null, TestContext.Current.CancellationToken);
+        var version = await Versions().Read([new CalculationVersionImplementationConfiguration { Id = Growth, Name = "Margin" }], null, TestContext.Current.CancellationToken);
 
-        page.IsFailure.ShouldBeTrue();
-        page.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
-        composed.IsFailure.ShouldBeTrue();
+        calculation.IsFailure.ShouldBeTrue();
+        calculation.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+        version.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -210,14 +195,8 @@ public sealed class CalculationDescriptionsTests
                 "Calculation", "Text", It.IsAny<IReadOnlyList<ICalculationEntityImplementationConfiguration>>(), It.IsAny<Func<ICalculationEntityImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<ICalculationEntityImplementationConfiguration, string>>(), cancelled.Token))
             .ReturnsAsync(GenericResult.Success());
-        _reader
-            .Setup(r => r.Fill(
-                "Calculation", "Text", It.IsAny<IReadOnlyList<CalculationEntityDomainConfiguration>>(), It.IsAny<Func<CalculationEntityDomainConfiguration, Guid>>(),
-                It.IsAny<Action<CalculationEntityDomainConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
 
         await Calculations().Read([new WindowedCalculationConfiguration { Id = Margin, Name = "Margin" }], null, cancelled.Token);
-        await Calculations().Read([new CalculationEntityDomainConfiguration { Id = Margin, Name = "Margin" }], cancelled.Token);
 
         _reader.VerifyAll();
     }

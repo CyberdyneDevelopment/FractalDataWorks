@@ -50,7 +50,10 @@ public sealed class PipelineStatusBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null)
+    // Why every method here accepts a token and uses none (FDW-7429): the typed hub client calls they make (client.OnStatusChanged and the rest) take no token, which is
+    // the stated exception to the standard, and a send to the groups of a hub is handed to the connections and not waited on across a network. The token ends the
+    // delivery of the relay, which is the one that goes over the network.
+    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null, CancellationToken cancellationToken = default)
     {
         var update = new PipelineStatusUpdate
         {
@@ -76,7 +79,8 @@ public sealed class PipelineStatusBroadcaster
         int recordsLoaded,
         int recordsFailed,
         int progressPercentage,
-        Guid? orgId = null)
+        Guid? orgId = null,
+        CancellationToken cancellationToken = default)
     {
         var update = new PipelineProgressUpdate
         {
@@ -97,7 +101,7 @@ public sealed class PipelineStatusBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null)
+    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null, CancellationToken cancellationToken = default)
     {
         return BroadcastToGroups(
             completion,
@@ -123,14 +127,14 @@ public sealed class PipelineStatusBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece)
+    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece, CancellationToken cancellationToken = default)
         => BroadcastToGroups(
             piece,
             (client, evt) => client.OnRunPiece(evt),
             HubScopes.User(piece.PersonId.ToString("D")));
 
     /// <inheritdoc/>
-    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null)
+    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null, CancellationToken cancellationToken = default)
         => BroadcastToGroups(
             update,
             (client, evt) => client.OnComponentsChanged(evt),
@@ -145,7 +149,8 @@ public sealed class PipelineStatusBroadcaster
         long recordsOut,
         long recordsDiscarded,
         long recordsHeld,
-        bool sampleBufferAtCapacity)
+        bool sampleBufferAtCapacity,
+        CancellationToken cancellationToken = default)
     {
         var coalesceKey = $"task:{executionId:N}:{taskId:N}";
 
@@ -187,7 +192,8 @@ public sealed class PipelineStatusBroadcaster
         Guid executionId,
         Guid sourceTaskId,
         Guid targetTaskId,
-        long recordsFlowed)
+        long recordsFlowed,
+        CancellationToken cancellationToken = default)
     {
         var coalesceKey = $"edge:{executionId:N}:{sourceTaskId:N}:{targetTaskId:N}";
         if (ShouldCoalesce(coalesceKey))
@@ -214,7 +220,7 @@ public sealed class PipelineStatusBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task BroadcastExecutionPaused(Guid executionId)
+    public Task BroadcastExecutionPaused(Guid executionId, CancellationToken cancellationToken = default)
     {
         return BroadcastToGroups(
             executionId,
@@ -223,7 +229,7 @@ public sealed class PipelineStatusBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task BroadcastExecutionResumed(Guid executionId)
+    public Task BroadcastExecutionResumed(Guid executionId, CancellationToken cancellationToken = default)
     {
         return BroadcastToGroups(
             executionId,

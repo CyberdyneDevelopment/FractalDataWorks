@@ -219,15 +219,10 @@ public static partial class AuthenticationValidationLog
         Message = "Opaque (non-JWT) bearer credential routed to the API key scheme for path '{path}'")]
     public static partial IGenericMessage OpaqueCredentialRouted(ILogger logger, string path);
 
-    /// <summary>Logged when an agent key authenticates.</summary>
+    /// <summary>Logged when an API key of any kind is accepted (FDW-8372): its kind's credential, how it is told, its owner and what it holds.</summary>
     [MessageLogging(EventId = 71123, Level = LogLevel.Information,
-        Message = "Agent key accepted: '{label}' acting as user '{userId}' with {permissionCount} permission(s)")]
-    public static partial IGenericMessage AgentKeyAccepted(ILogger logger, string label, string userId, int permissionCount);
-
-    /// <summary>Logged when a personal access token authenticates.</summary>
-    [MessageLogging(EventId = 71124, Level = LogLevel.Information,
-        Message = "Personal access token accepted for user '{userId}' with {permissionCount} permission(s)")]
-    public static partial IGenericMessage PersonalAccessTokenAccepted(ILogger logger, string userId, int permissionCount);
+        Message = "API key accepted ({credential} '{description}') acting as user '{userId}' with {permissionCount} permission(s)")]
+    public static partial IGenericMessage ApiKeyAccepted(ILogger logger, string credential, string description, string userId, int permissionCount);
 
     /// <summary>Logged when an opaque credential is rejected.</summary>
     [MessageLogging(EventId = 71125, Level = LogLevel.Warning,
@@ -239,12 +234,40 @@ public static partial class AuthenticationValidationLog
         Message = "{serviceName} is not registered, so a {kind} credential cannot be validated")]
     public static partial IGenericMessage CredentialServiceNotRegistered(ILogger logger, string serviceName, string kind);
 
-    /// <summary>Logged when the agent key service cannot say which kind an opaque credential is.</summary>
-    // Error: the kind is read from the credential service's configured prefix (FDW-939), so this means
-    // that configuration could not be read -- the service logs why -- and every API key is refused.
+    /// <summary>
+    /// Logged when an API key kind cannot read its own credential format (FDW-8372): its service could not read its configuration (the
+    /// service logs why), and the key is refused.
+    /// </summary>
     [MessageLogging(EventId = 71128, Level = LogLevel.Error,
-        Message = "The kind of an opaque credential could not be determined, so it is refused. The agent key service could not read its credential format")]
-    public static partial IGenericMessage CredentialKindUnresolved(ILogger logger);
+        Message = "The {credential} kind could not read its credential format, so the API key is refused")]
+    public static partial IGenericMessage CredentialKindUnresolved(ILogger logger, string credential);
+
+    /// <summary>Logged when a host takes API keys and nothing registered the users domain's provider, which every key's owner is read with (FDW-8366). The host does not start.</summary>
+    [MessageLogging(EventId = 61134, Level = LogLevel.Critical,
+        Message = "API keys are registered but nothing registered IUserConfigurationProvider, which each key's owner is read with for its audience; register the users domain (Fdw.Services.Users, UserServiceTypes), or skip the API key type; the host does not start",
+        ClientMessage = "API keys need the users domain to be registered, and it is not")]
+    public static partial IGenericMessage UsersProviderNotRegistered(ILogger logger);
+
+    /// <summary>Logged when a host takes API keys and nothing registered the context accessor, which the owner is read in the system's own context with (FDW-8366). The host does not start.</summary>
+    [MessageLogging(EventId = 61135, Level = LogLevel.Critical,
+        Message = "API keys are registered but nothing registered IAuthenticationContextAccessor, which a key's owner is read in the system's own context with; register the users domain (Fdw.Services.Users, UserServiceTypes), which registers it, or skip the API key type; the host does not start",
+        ClientMessage = "API keys need the authentication context accessor to be registered, and it is not")]
+    public static partial IGenericMessage ContextAccessorNotRegistered(ILogger logger);
+
+    /// <summary>Logged when the owner of an API key cannot be read (FDW-8366), so whom it serves is unknown and the key is refused.</summary>
+    [MessageLogging(EventId = 71129, Level = LogLevel.Error,
+        Message = "The owner '{userId}' of an API key could not be read, so its audience is unknown and the key is refused: {reason}")]
+    public static partial IGenericMessage AudienceUnreadable(ILogger logger, string userId, string reason);
+
+    /// <summary>Logged when no API key kind recognises a presented key (FDW-8372): it is no kind this host holds, and it is refused.</summary>
+    [MessageLogging(EventId = 61132, Level = LogLevel.Warning,
+        Message = "No API key kind recognises the presented key ({kinds} were asked), so it is refused")]
+    public static partial IGenericMessage ApiKeyKindNotRecognised(ILogger logger, string kinds);
+
+    /// <summary>Logged when more than one API key kind recognises a presented key (FDW-8372): their formats overlap, and it is refused rather than guessed.</summary>
+    [MessageLogging(EventId = 61133, Level = LogLevel.Error,
+        Message = "The API key kinds {kinds} each recognise the presented key, so their formats overlap and it is refused")]
+    public static partial IGenericMessage ApiKeyKindAmbiguous(ILogger logger, string kinds);
 
     /// <summary>Logged when permission resolution fails for an authenticated credential.</summary>
     [MessageLogging(EventId = 71127, Level = LogLevel.Error,

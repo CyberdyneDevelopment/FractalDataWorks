@@ -31,7 +31,7 @@ public sealed class JoinedToGraphTests
     };
 
     private static DataSetJoinConfiguration Join(int ordinal, string left, string leftField, string right, string rightField, string type) =>
-        new() { Ordinal = ordinal, LeftSourceName = left, LeftFieldName = leftField, RightSourceName = right, RightFieldName = rightField, JoinType = type };
+        new() { Ordinal = ordinal, LeftSourceName = left, RightSourceName = right, Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = leftField, RightFieldName = rightField }], JoinType = type };
 
     private static CompoundDataSetConfiguration OrdersCustomers(string type) => new()
     {
@@ -140,6 +140,40 @@ public sealed class JoinedToGraphTests
         converted.Value.FederationStrategy.ShouldBe("Sequential", "a Federated data set's stated strategy becomes the Graph data set's");
         converted.Value.FederationOptions.ShouldHaveSingleItem().OptionName.ShouldBe("OrdersSources");
         converted.Value.GraphFields.ShouldHaveSingleItem().FedByField.ShouldBe("OrderId");
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW6808")]
+    public void EveryColumnPairBecomesOneKeyOnEachSideInThePairsOrder()
+    {
+        var data = OrdersCustomers("Right");
+        data.Joins[0].Columns =
+        [
+            new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerCode", RightFieldName = "CustomerCode", Ordinal = 1 },
+            new DataSetJoinColumnConfiguration { LeftFieldName = "OrderId", RightFieldName = "CustomerName", Ordinal = 0 },
+        ];
+
+        var converted = JoinedToGraph.Convert(data, 100, NoChains, NullLogger.Instance);
+
+        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
+        var join = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
+        // A right join is turned, so each pair's sides are swapped.
+        join.Columns.Select(c => (c.SettingName, c.Ordinal, c.ColumnName)).ShouldBe(
+            [("leftKeys", 0, "CustomerName"), ("rightKeys", 0, "OrderId"), ("leftKeys", 1, "CustomerCode"), ("rightKeys", 1, "CustomerCode")]);
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW6808")]
+    public void AJoinWithNoColumnPairIsNotConverted()
+    {
+        var data = OrdersCustomers("Inner");
+        data.Joins[0].Columns = [];
+
+        var converted = JoinedToGraph.Convert(data, 100, NoChains, NullLogger.Instance);
+
+        converted.IsFailure.ShouldBeTrue();
+        converted.Code!.Code.ShouldBe("DATASETS-20040");
+        converted.CurrentMessage.ShouldNotBeNull().ShouldContain("no column pair");
     }
 
     [Fact]

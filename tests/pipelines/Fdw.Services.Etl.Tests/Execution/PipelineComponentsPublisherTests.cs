@@ -2,6 +2,7 @@ using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
@@ -45,12 +46,14 @@ public sealed class PipelineComponentsPublisherTests
     }
 
     private static (PipelineComponentsPublisher Publisher, Mock<IPipelineStatusBroadcaster> Broadcaster) Publisher(
-        PipelineRunScheduler scheduler, RunningFlows flows, IGenericResult<IPipelineImplementationConfiguration>? owner = null)
+        PipelineRunScheduler scheduler, RunningFlows flows, IGenericResult<IPipelineImplementationConfiguration>? owner = null, System.Threading.CancellationToken? expectedToken = null)
     {
         var pipelines = new Mock<IPipelineConfigurationProvider>();
-        pipelines.Setup(p => p.Get(It.IsAny<Guid>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(owner ?? Owned(Org));
+
+        // Why a token can be expected (FDW-7430): the read of the owning organization is set up only for the token the test passes, so a read made with another one finds nothing.
+        pipelines.Setup(p => p.Get(It.IsAny<Guid>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.Is<System.Threading.CancellationToken>(t => expectedToken == null || t == expectedToken.Value))).ReturnsAsync(owner ?? Owned(Org));
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
-        broadcaster.Setup(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>())).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         var services = new ServiceCollection();
         services.AddScoped(_ => broadcaster.Object);
         services.AddScoped(_ => pipelines.Object);
@@ -81,14 +84,33 @@ public sealed class PipelineComponentsPublisherTests
         var (publisher, broadcaster) = Publisher(scheduler, flows);
         var sent = new Dictionary<Guid, string>();
 
-        await publisher.PublishOnce(sent);
-        await publisher.PublishOnce(sent);
+        await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
+        await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
         counted.Rows = 9;
-        await publisher.PublishOnce(sent);
+        await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastComponents(It.Is<PipelineComponentsUpdate>(u => u.ExecutionId == run.ExecutionId && u.PipelineName == "Orders"), Org), Times.Exactly(2));
-        broadcaster.Verify(b => b.BroadcastComponents(It.Is<PipelineComponentsUpdate>(u => u.Links.Single().Rows == 9 && u.Components.Single(c => c.Name == "dst").RowsIn == 9), Org), Times.Once);
-        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), Tenant), Times.Never);
+        broadcaster.Verify(b => b.BroadcastComponents(It.Is<PipelineComponentsUpdate>(u => u.ExecutionId == run.ExecutionId && u.PipelineName == "Orders"), Org, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        broadcaster.Verify(b => b.BroadcastComponents(It.Is<PipelineComponentsUpdate>(u => u.Links.Single().Rows == 9 && u.Components.Single(c => c.Name == "dst").RowsIn == 9), Org, It.IsAny<CancellationToken>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), Tenant, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task TheHostsStopTokenReachesTheReadOfTheOwningOrganization()
+    {
+        var (scheduler, _) = await Running();
+        var flows = new RunningFlows();
+        var run = scheduler.Snapshot().Running.Single().Run;
+        using var live = flows.Begin(run.ExecutionId);
+        using var graph = live.Open([new("src", 0, true)], () => []);
+        graph.ComponentStarted("src");
+        using var stopping = new System.Threading.CancellationTokenSource();
+        var (publisher, broadcaster) = Publisher(scheduler, flows, expectedToken: stopping.Token);
+
+        await publisher.PublishOnce([], stopping.Token);
+
+        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), Org, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -104,9 +126,9 @@ public sealed class PipelineComponentsPublisherTests
         graph.ComponentStarted("src");
         var (publisher, broadcaster) = Publisher(scheduler, flows, Owned(null));
 
-        await publisher.PublishOnce([]);
+        await publisher.PublishOnce([], cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), null), Times.Once);
+        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -125,9 +147,9 @@ public sealed class PipelineComponentsPublisherTests
             scheduler, flows, GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("the pipeline could not be read")));
         var sent = new Dictionary<Guid, string>();
 
-        await publisher.PublishOnce(sent);
+        await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>()), Times.Never);
+        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         sent.ShouldBeEmpty();
     }
 
@@ -139,7 +161,7 @@ public sealed class PipelineComponentsPublisherTests
         var (scheduler, _) = await Running();
         var (publisher, broadcaster) = Publisher(scheduler, new RunningFlows());
 
-        await publisher.PublishOnce([]);
+        await publisher.PublishOnce([], cancellationToken: TestContext.Current.CancellationToken);
 
         broadcaster.VerifyNoOtherCalls();
     }
@@ -157,12 +179,12 @@ public sealed class PipelineComponentsPublisherTests
         using (var graph = live.Open([new("src", 0, true)], () => []))
         {
             graph.ComponentStarted("src");
-            await publisher.PublishOnce(sent);
+            await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         sent.ShouldContainKey(run.ExecutionId);
         var (idle, _) = Publisher(new PipelineRunScheduler(TimeProvider.System), flows);
-        await idle.PublishOnce(sent);
+        await idle.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
 
         sent.ShouldBeEmpty();
     }
@@ -178,13 +200,13 @@ public sealed class PipelineComponentsPublisherTests
         using var graph = live.Open([new("src", 0, true)], () => []);
         graph.ComponentStarted("src");
         var (publisher, broadcaster) = Publisher(scheduler, flows);
-        broadcaster.Setup(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>())).ThrowsAsync(new InvalidOperationException("down"));
+        broadcaster.Setup(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("down"));
         var sent = new Dictionary<Guid, string>();
 
-        await Should.NotThrowAsync(() => publisher.PublishOnce(sent));
-        await publisher.PublishOnce(sent);
+        await Should.NotThrowAsync(() => publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken));
+        await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);
 
         sent.ShouldBeEmpty();
-        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>()), Times.Exactly(2));
+        broadcaster.Verify(b => b.BroadcastComponents(It.IsAny<PipelineComponentsUpdate>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 }

@@ -1,0 +1,4 @@
+<Project>
+  <!-- The same targets for every project that restores this package, directly or through a package that ships database tables. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\build\Fdw.Schema.Database.Build.targets" />
+</Project>

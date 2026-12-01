@@ -30,6 +30,7 @@ public sealed class ListDataSetsLeanListTests
     private static readonly Guid OrdersId = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
 
     private readonly Mock<IDataSetConfigurationProvider> _dataSets = new(MockBehavior.Strict);
+    private readonly Mock<IDataSetRecordProvider> _records = new(MockBehavior.Strict);
     private readonly List<ConfigurationReadOptions> _asked = [];
 
     private static SimpleDataSetConfiguration Orders() => new()
@@ -57,6 +58,30 @@ public sealed class ListDataSetsLeanListTests
             .Callback<int, int, int, ConfigurationReadOptions, CancellationToken>((_, _, _, options, _) => _asked.Add(options))
             .ReturnsAsync((int skip, int take, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
                 new ConfigurationPage<IDataSetImplementationConfiguration>(skip, take, false, _ => Stream([Orders()]))));
+
+    // A list narrowed by kind selects its ids from the domain table, then composes only its page, with the options the request states (FDW-8332).
+    private void SelectionReads()
+    {
+        _records
+            .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Success(
+                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([new DataSetDomainConfiguration { Id = OrdersId, Name = "Orders" }]))));
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Callback<DomainQuery, int, ConfigurationReadOptions, CancellationToken>((_, _, options, _) => _asked.Add(options))
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
+                new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream([Orders()]))));
+    }
+
+    private static async IAsyncEnumerable<DataSetDomainConfiguration> Rows(IEnumerable<DataSetDomainConfiguration> rows)
+    {
+        foreach (var row in rows)
+        {
+            yield return row;
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
 
     private static Mock<ICategoryConfigurationProvider> NoCategories()
     {
@@ -88,7 +113,7 @@ public sealed class ListDataSetsLeanListTests
     private Probe Endpoint(string query)
         => Factory.Create<Probe>(
             (DefaultHttpContext context) => context.Request.QueryString = new QueryString(query),
-            _dataSets.Object, new Mock<IDataSetRecordProvider>(MockBehavior.Strict).Object, NoCategories().Object, Statuses().Object);
+            _dataSets.Object, _records.Object, NoCategories().Object, Statuses().Object);
 
     private async Task<(IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>> Page, DataSetSummaryResponse? Summary, Probe Endpoint)> Listed(string query)
     {
@@ -150,7 +175,7 @@ public sealed class ListDataSetsLeanListTests
     [Fact]
     public async Task ALeanListNarrowedByKindStillAsksForTheReadThatDoesNotFill()
     {
-        ProviderReads();
+        SelectionReads();
 
         var (page, summary, _) = await Listed("?kind=Simple&description=false");
 

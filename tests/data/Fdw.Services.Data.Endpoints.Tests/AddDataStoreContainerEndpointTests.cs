@@ -33,7 +33,9 @@ public class AddDataStoreContainerEndpointTests
                 new Fdw.Services.Configuration.UnavailablePlacement(),
                 Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
                 new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object,
-                new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object),
+                new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object,
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+                new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>())),
             Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionConfigurationProvider>())
         {
         }

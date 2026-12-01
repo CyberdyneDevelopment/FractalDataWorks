@@ -6,5 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\data\Fdw.Data\Fdw.Data.csproj" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Data.Serialization\Fdw.Data.Serialization.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations.Endpoints\Fdw.Operations.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\src\datasets\Fdw.Data.DataSets\Fdw.Data.DataSets.csproj" />
   </ItemGroup>
 </Project>

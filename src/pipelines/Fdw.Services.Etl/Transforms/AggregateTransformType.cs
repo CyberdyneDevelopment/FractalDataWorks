@@ -94,6 +94,8 @@ public sealed class AggregateTransformType : TransformTypeBase
 
         foreach (var group in groups)
         {
+            // Why per group (FDW-7428): this stage holds the whole input, so a cancel can land only here; the grouping itself runs in the first step of the enumeration.
+            cancellationToken.ThrowIfCancellationRequested();
             var result = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             var groupRecords = group.ToList();
             var firstRecord = groupRecords[0];

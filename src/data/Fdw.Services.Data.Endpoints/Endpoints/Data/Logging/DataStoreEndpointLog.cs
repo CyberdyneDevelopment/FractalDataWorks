@@ -32,6 +32,11 @@ public static partial class DataStoreEndpointLog
     [MessageLogging(EventId = 11025, Level = LogLevel.Debug, Message = "DataStore '{dataStoreName}' response leaves out connection '{connectionId}': {reason}")]
     public static partial IGenericMessage ConnectionNameLeftOut(ILogger logger, Guid connectionId, string dataStoreName, string reason);
 
+    /// <summary>The container list left descriptions out, and did not search them, because this caller may not read what they are read under (FDW-8144).</summary>
+    [MessageLogging(EventId = 11039, Level = LogLevel.Debug,
+        Message = "The container list neither shows nor searches descriptions for this caller, who does not pass the policy '{policy}'")]
+    public static partial IGenericMessage ContainerDescriptionsLeftOut(ILogger logger, string policy);
+
     /// <summary>Logs when the connection name in a create/update request does not match any known connection.</summary>
     [MessageLogging(EventId = 31001, Level = LogLevel.Warning, Message = "Connection '{connectionName}' not found — cannot resolve ConnectionId for data store '{dataStoreName}'")]
     public static partial IGenericMessage ConnectionNotFound(ILogger logger, string connectionName, string dataStoreName);

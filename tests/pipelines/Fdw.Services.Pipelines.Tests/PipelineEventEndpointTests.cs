@@ -48,7 +48,7 @@ public sealed class PipelineEventEndpointTests
     public async Task StatusChangedReachesTheBroadcasterWithTheOrgAndTheUpdate()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", "started", Org)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", "started", Org, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest
         {
@@ -66,7 +66,7 @@ public sealed class PipelineEventEndpointTests
     public async Task AnAbsentOrgIsPassedOnAbsentNotInvented()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", null, null)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", null, null, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest
         {
@@ -83,7 +83,7 @@ public sealed class PipelineEventEndpointTests
     public async Task ProgressReachesTheBroadcasterWithItsCounters()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastProgress("Nightly", Execution, 10, 9, 8, 1, 80, Org)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastProgress("Nightly", Execution, 10, 9, 8, 1, 80, Org, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest
         {
@@ -106,7 +106,7 @@ public sealed class PipelineEventEndpointTests
     {
         var broadcaster = Broadcaster();
         var completion = new PipelineExecutionComplete { PipelineName = "Nightly", ExecutionId = Execution, Success = true, Status = "Completed" };
-        broadcaster.Setup(b => b.BroadcastCompletion(completion, Org)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastCompletion(completion, Org, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest { Kind = "Completed", OrgId = Org, Completion = completion });
 
@@ -119,7 +119,7 @@ public sealed class PipelineEventEndpointTests
     public async Task TaskStatusReachesTheBroadcasterWithItsCounters()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastTaskStatus(Execution, TaskId, "Running", 5, 4, 1, 2, true)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastTaskStatus(Execution, TaskId, "Running", 5, 4, 1, 2, true, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest
         {
@@ -140,7 +140,7 @@ public sealed class PipelineEventEndpointTests
     public async Task EdgeFlowReachesTheBroadcasterWithBothEnds()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastEdgeFlow(Execution, TaskId, OtherTaskId, 42)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastEdgeFlow(Execution, TaskId, OtherTaskId, 42, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest
         {
@@ -158,7 +158,7 @@ public sealed class PipelineEventEndpointTests
     {
         var broadcaster = Broadcaster();
         var update = new PipelineComponentsUpdate { PipelineName = "Nightly", ExecutionId = Execution, Components = [new() { Name = "src", Rows = 3, RowsIn = 0 }] };
-        broadcaster.Setup(b => b.BroadcastComponents(update, Org)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastComponents(update, Org, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var status = await Post(broadcaster, new PipelineEventRequest { Kind = "ComponentsChanged", OrgId = Org, Components = update });
 
@@ -171,8 +171,8 @@ public sealed class PipelineEventEndpointTests
     public async Task PausedAndResumedReachTheBroadcasterWithTheExecution()
     {
         var broadcaster = Broadcaster();
-        broadcaster.Setup(b => b.BroadcastExecutionPaused(Execution)).Returns(Task.CompletedTask);
-        broadcaster.Setup(b => b.BroadcastExecutionResumed(Execution)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastExecutionPaused(Execution, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastExecutionResumed(Execution, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         (await Post(broadcaster, new PipelineEventRequest { Kind = "Paused", ExecutionId = Execution })).ShouldBe(200);
         (await Post(broadcaster, new PipelineEventRequest { Kind = "Resumed", ExecutionId = Execution })).ShouldBe(200);

@@ -6,9 +6,9 @@ namespace Fdw.Services.Abstractions;
 /// What a record that points at another domain's member says about that member: where to ask whether it exists, or why nothing asks.
 /// </summary>
 /// <remarks>
-/// A threshold link, a tag link and a variation hold the durable id of a member of another domain. A foreign key cannot check that id when the
+/// An evaluation link, a tag link and a variation hold the durable id of a member of another domain. A foreign key cannot check that id when the
 /// domain row's id is unique among current rows only (a filtered index cannot be referenced), so the owning domain asks
-/// <see cref="ICitedConfigurations"/>. Each option of <c>ThresholdSubjectKinds</c> and <c>TaggableKinds</c> states its citation as a required member, one of three statements, so an option that
+/// <see cref="ICitedConfigurations"/>. Each option of <c>EvaluationSubjectKinds</c> and <c>TaggableKinds</c> states its citation as a required member, one of three statements, so an option that
 /// forgets to state one does not compile and none is checked by accident.
 /// </remarks>
 public sealed class Citation

@@ -67,6 +67,18 @@ public static partial class ConnectionHealthMonitorWorkerLog
     [MessageLogging(EventId = 12212, Level = LogLevel.Debug, Message = "Connection health monitor worker's scan loop cancelled during host shutdown")]
     public static partial IGenericMessage WorkerCancelledDuringShutdown(ILogger logger, Exception ex);
 
+    /// <summary>Logs that a pass probed nothing because this copy of an A/B slot app is standby (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 12217, Level = LogLevel.Trace,
+        Message = "This copy is standby, so the connection health monitor probed no connection and recorded nothing in this pass; the live copy checks the connections")]
+    public static partial IGenericMessage PassSkippedStandby(ILogger logger);
+
+    /// <summary>Logs that a pass probed nothing because the role of this copy could not be read (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 12218, Level = LogLevel.Warning,
+        Message = "The role of this copy could not be read, so the connection health monitor probed no connection in this pass; the slot role's own error says why")]
+    public static partial IGenericMessage PassSkippedRoleUnknown(ILogger logger);
+
     /// <summary>Logs that this host's configuration store registers no connection container, so the monitor is idle.</summary>
     [MessageLogging(EventId = 12214, Level = LogLevel.Information, Message = "No connection container in this host's configuration store — connection health monitoring idle")]
     public static partial IGenericMessage MonitoringIdleNoConnectionContainer(ILogger logger);

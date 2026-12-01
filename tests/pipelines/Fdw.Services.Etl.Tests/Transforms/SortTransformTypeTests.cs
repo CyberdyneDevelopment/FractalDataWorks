@@ -52,6 +52,19 @@ public sealed class SortTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land.
+        var inputs = Rows(("c", 3), ("a", 1), ("b", 2));
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig(("Points", "Ascending")), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchOrdersAscendingByTheField()
     {
         // Arrange

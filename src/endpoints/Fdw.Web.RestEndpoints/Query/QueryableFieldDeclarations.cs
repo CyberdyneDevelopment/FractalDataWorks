@@ -42,7 +42,10 @@ public static class QueryableFieldDeclarations
         return GenericResult.Success();
     }
 
-    /// <summary>Refuses a query whose filter or sort names a filled field: the list's table holds no column of it, and a view cannot join it.</summary>
+    /// <summary>
+    /// Refuses a query whose filter names a filled field other than the description, or whose sort names any filled field: the list's table holds no column of it. A
+    /// filter on the description is answered over the description table in the same query (FDW-8148).
+    /// </summary>
     /// <param name="resource">The resource the route queries.</param>
     /// <param name="request">The caller's query.</param>
     /// <param name="declared">The fields the route declares.</param>
@@ -77,13 +80,13 @@ public static class QueryableFieldDeclarations
         return row;
     }
 
-    // The first filled field a filter tree names, at any depth.
+    // The first filled field other than the description a filter tree names, at any depth; the description itself is filterable (FDW-8148).
     private static QueryableField? FilledNamedBy(QueryFilterNode? node, IReadOnlyList<QueryableField> declared)
     {
         if (node is null)
             return null;
 
-        if (Filled(node.Field, declared) is { } named)
+        if (Filled(node.Field, declared) is { IsDescription: false } named)
             return named;
 
         foreach (var child in node.Nodes ?? [])

@@ -2,4 +2,9 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/data/Fdw.Data.Importers.Abstractions/Fdw.Data.Importers.Abstractions.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Why: the scenarios in Features/ run in this process; reqnroll.json asks for the Cucumber Messages file, as in Fdw.Data.Options.Tests. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
 </Project>

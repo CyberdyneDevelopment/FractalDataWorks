@@ -1,4 +1,5 @@
 using Fdw.Services.Abstractions;
+using Fdw.Services.Settings;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
@@ -80,6 +82,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         caller.SetupGet(c => c.IsAuthenticated).Returns(true);
         caller.SetupGet(c => c.Roles).Returns([]);
         caller.SetupGet(c => c.Permissions).Returns([]);
+        caller.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>());
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current, caller.Object);
 
@@ -95,6 +98,8 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         workspaces.Setup(w => w.Get(workspace.Id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace));
 
+        workspaces.HoldsWorkspaces(workspace);
+
         var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
         owners.Setup(o => o.Owned(DataPathResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([]));
@@ -103,6 +108,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
 
         return new DataStoreItemOwnership(
             stores.Object, workspaces.Object, policy, owners.Object,
-            new Mock<IFrameworkAuthorizationService>(MockBehavior.Strict).Object, accessor.Object, NullLogger<DataStoreItemOwnership>.Instance);
+            new Mock<IFrameworkAuthorizationService>(MockBehavior.Strict).Object, accessor.Object, OwnershipDoubles.Organizations(),
+            new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, new Mock<IInheritedSettings>(MockBehavior.Strict).Object, NullLogger<DataStoreItemOwnership>.Instance);
     }
 }

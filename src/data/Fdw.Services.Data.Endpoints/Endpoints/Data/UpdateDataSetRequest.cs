@@ -36,11 +36,11 @@ public class UpdateDataSetRequest
     /// <summary>Gets or sets the data set version. Left out, the stored version is kept.</summary>
     public string? Version { get; set; }
 
-    /// <summary>Gets or sets the record type name.</summary>
-    public string RecordTypeName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the record type name. Left out, the stored one stays, and an empty string clears it (FDW-8005).</summary>
+    public string? RecordTypeName { get; set; }
 
     /// <summary>Gets or sets the key field names.</summary>
-    public IList<string>? KeyFields { get; set; }
+    public IList<DataSetKeyFieldPayload>? KeyFields { get; set; }
 
     /// <summary>Gets or sets the stored filter conditions applied when querying this DataSet.</summary>
     public IList<DataSetFilterConditionPayload>? Filters { get; set; }

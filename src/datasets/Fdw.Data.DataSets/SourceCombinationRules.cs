@@ -15,7 +15,7 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// <remarks>
 /// Checked when the data set is created or updated and again before it is read, through <see cref="JoinedDataSetRules"/>, and by the
 /// runtime builder. Nothing is worked out from whether the data set has joins: a data set that states none is refused, never read as a
-/// join or stacked as a union. Whether a combination is made of joins is the option's own <see cref="IDataSetCompositionType.RequiresJoins"/>.
+/// join or stacked as a union. Whether a combination is made of joins is the option's own <see cref="IDataSetCompositionShape.RequiresJoins"/>.
 /// </remarks>
 public static class SourceCombinationRules
 {

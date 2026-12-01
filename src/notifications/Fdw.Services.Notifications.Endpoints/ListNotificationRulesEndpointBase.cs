@@ -39,14 +39,22 @@ public abstract class ListNotificationRulesEndpointBase
     protected override string EndpointSummary => "List notification rules";
 
     /// <inheritdoc />
-    protected override string EndpointDescription => "Streams one page of notification rules in name order.";
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of notification rules in name order. ?q= finds text in the name and the description, as far as the " +
+        "DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<NotificationRuleDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         NotificationEndpointLog.ListingNotificationRules(Logger);
-        return _provider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        return _provider.Get(
+            new DomainQuery(
+                Search.IdFilter(nameof(NotificationRuleDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
     }
 
     /// <inheritdoc />

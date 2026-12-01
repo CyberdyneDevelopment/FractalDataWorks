@@ -14,7 +14,7 @@ namespace Fdw.Data.MsSql;
 /// <remarks>
 /// <see cref="TSqlDialect"/> is a stateless singleton — always use <see cref="Instance"/>.
 /// </remarks>
-public sealed class TSqlDialect : ISqlDialect, IKeyListSpillDialect
+public sealed class TSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheringDialect
 {
     /// <summary>
     /// Gets the singleton instance of <see cref="TSqlDialect"/>.
@@ -105,4 +105,9 @@ public sealed class TSqlDialect : ISqlDialect, IKeyListSpillDialect
 
         return $"OFFSET {paging.Skip} ROWS FETCH NEXT {paging.Take} ROWS ONLY";
     }
+
+    /// <inheritdoc/>
+    /// <remarks>The text is cast to <c>NVARCHAR(MAX)</c>, which holds any column's text unchanged and lets the whole be longer than 8000 bytes.</remarks>
+    public string GatheredText(string textColumn, string orderColumn)
+        => $"STRING_AGG(CAST({textColumn} AS NVARCHAR(MAX)), N'') WITHIN GROUP (ORDER BY {orderColumn})";
 }

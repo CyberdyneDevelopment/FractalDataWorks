@@ -1,0 +1,29 @@
+CREATE TABLE conn.MsSqlMaxResultSize
+    (
+         RowId                          INT IDENTITY(1,1) NOT NULL
+        ,MsSqlConnectionLimitId         UNIQUEIDENTIFIER   NOT NULL
+        ,MsSqlConnectionLimitRowId      INT   NOT NULL
+        ,MaxRows                        INT                NULL
+        ,TenantId                       UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId                 UNIQUEIDENTIFIER   NULL
+        ,IsCurrent                      BIT                NOT NULL DEFAULT 1
+        ,IsDeleted                      BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate                  DATETIMEOFFSET     NULL
+        ,CreateDate                     DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy                       VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf               VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate                     DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy                       VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf               VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CONSTRAINT FK_MsSqlMaxResultSize_MsSqlConnectionLimit FOREIGN KEY (MsSqlConnectionLimitRowId) REFERENCES conn.MsSqlConnectionLimit(RowId)
+        ,CONSTRAINT PK_MsSqlMaxResultSize PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE INDEX IX_MsSqlMaxResultSize_MsSqlConnectionLimitId
+    ON conn.MsSqlMaxResultSize(MsSqlConnectionLimitId);
+GO
+
+CREATE INDEX IX_MsSqlMaxResultSize_IsCurrent
+    ON conn.MsSqlMaxResultSize(IsCurrent);
+GO

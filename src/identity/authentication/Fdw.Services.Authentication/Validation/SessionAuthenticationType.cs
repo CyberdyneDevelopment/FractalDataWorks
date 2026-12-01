@@ -85,8 +85,11 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
         // row naming "Session" names a kind the registry has never heard of.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<ISessionAuthenticationConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }

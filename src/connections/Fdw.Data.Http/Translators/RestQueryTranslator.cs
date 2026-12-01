@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Http.Results;
 using Fdw.Results;
@@ -57,6 +58,13 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
     {
         try
         {
+            if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
+            {
+                return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
+                    DataHttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    ResultDetails.Create("ContainerName", container.Name, "RelatedContainer", other)));
+            }
+
             // Why a failure and not the container's name: the path is the resource's address (FDW-3580).
             if (container.Path?.PathValue is not { Length: > 0 } path)
             {

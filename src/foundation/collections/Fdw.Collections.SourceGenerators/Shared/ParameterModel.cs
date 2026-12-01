@@ -14,4 +14,4 @@ internal readonly record struct ParameterModel(
     bool HasDefaultValue,
     string DefaultValue,
     bool IsValueType
-);
+);

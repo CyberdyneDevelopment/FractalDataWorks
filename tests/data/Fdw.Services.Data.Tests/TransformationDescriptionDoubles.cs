@@ -1,19 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Descriptions;
-using Fdw.Services.Descriptions.Abstractions;
 using Moq;
 
 namespace Fdw.Services.Data.Tests;
 
 /// <summary>
-/// A strict descriptions writer and reader that state their answers (success, no text held) and throw on any other call, for the data set tests that build the
-/// transformation provider only because a data set resolves field mappings through it: the provider describes each transformation on a save and fills it on a read
-/// (FDW-6208), and <c>TransformationDescriptionsTests</c> covers what it asks.
+/// A strict descriptions writer and description queries that state their answers (success, no text held) and throw on any other call, for the data set tests that
+/// build the transformation provider only because a data set resolves field mappings through it: the provider describes each transformation on a save and its text
+/// is read with it (FDW-6208, FDW-8146), and <c>TransformationDescriptionsTests</c> covers what it asks.
 /// </summary>
 internal static class TransformationDescriptionDoubles
 {
@@ -30,14 +28,13 @@ internal static class TransformationDescriptionDoubles
         return writer.Object;
     }
 
-    /// <summary>A reader that holds no description: every fill succeeds and leaves each transformation as it is.</summary>
-    public static IDescriptionReader Reader()
+    /// <summary>Description queries that hold no description: a read of transformations by key finds no text and leaves each as it is.</summary>
+    public static IDescriptionQueries Queries()
     {
-        var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
-        reader
-            .Setup(r => r.Fill("Transformation", "Text", It.IsAny<IReadOnlyList<ITransformationImplementationConfiguration>>(),
-                It.IsAny<Func<ITransformationImplementationConfiguration, Guid>>(), It.IsAny<Action<ITransformationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        return reader.Object;
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries
+            .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+        return queries.Object;
     }
 }

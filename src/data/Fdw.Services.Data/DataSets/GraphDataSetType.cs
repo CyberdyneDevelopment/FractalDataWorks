@@ -8,6 +8,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Results;
+using Fdw.Configuration;
 
 namespace Fdw.Services.Data;
 
@@ -53,6 +54,22 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
 
     /// <inheritdoc/>
     public override IDataQuery CreateQuery() => new DataQueryBuilder<object>(Name);
+
+    /// <inheritdoc/>
+    /// <remarks>False: a Graph data set is the form a conversion makes.</remarks>
+    public override bool ConvertsToGraph => false;
+
+    /// <inheritdoc/>
+    /// <remarks>What the graph's components and stage tools name, and nothing it only intends to read (<see cref="GraphDataSetReads.Reach"/>).</remarks>
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet)
+        => dataSet is IGraphDataSetConfiguration graph
+            ? GenericResult<DataSetReach>.Success(GraphDataSetReads.Reach(graph))
+            : DataSetExecutionHelpers.ReachKindMismatch(dataSet, Name);
+
+    /// <inheritdoc/>
+    /// <remarks>A load writes a data set through its one source (<c>LoadTargetResolver.ForDataSet</c>), and a Graph data set has none.</remarks>
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet)
+        => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a load writes a data set through its one source, and a Graph data set has none"));
 
     /// <inheritdoc/>
     public override async Task<IGenericResult<T>> Execute<T>(

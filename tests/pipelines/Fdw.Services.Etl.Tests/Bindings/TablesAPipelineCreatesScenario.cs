@@ -1,0 +1,31 @@
+using System.Collections.Generic;
+using Fdw.Results;
+using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Connections.Abstractions;
+using Fdw.Data.DataSets.Abstractions;
+using Fdw.Services.Data.Abstractions;
+using Moq;
+
+namespace Fdw.Services.Etl.Tests.Bindings;
+
+/// <summary>What one scenario of TablesAPipelineCreates.feature holds (FDW-7988): the caller's world as the start check reads it, and the start's answer.</summary>
+internal sealed class TablesAPipelineCreatesScenario
+{
+    public Mock<IRoleGrants> Grants { get; } = new();
+
+    public Mock<IDataSetConfigurationProvider> DataSets { get; } = new();
+
+    public Mock<IConnectionConfigurationProvider> Connections { get; } = new();
+
+    public Mock<IDataStoreProvider> DataStores { get; } = new();
+
+    public Mock<IUnrecordedContainerJudgment> Judgment { get; } = new();
+
+    /// <summary>Gets the nesting check the start asks for each data set it judges (FDW-8269); these scenarios judge no data set.</summary>
+    public Mock<IDataSetNestingCheck> Nesting { get; } = new();
+
+    /// <summary>Gets whether every read the start made of a container ran outside a running pipeline's held tables.</summary>
+    public List<bool> ReadsOutsideARun { get; } = [];
+
+    public IGenericResult? Answer { get; set; }
+}

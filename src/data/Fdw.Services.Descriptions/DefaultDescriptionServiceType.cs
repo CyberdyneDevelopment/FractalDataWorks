@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Results;
@@ -25,6 +27,15 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
     private const string CatalogPath = "catalog";
     private const string DomainName = "Description";
 
+    // The reach a server that states no DescriptionSearchReach has: a search looks in everything a domain declares. A host changes it at registration.
+    private static readonly IReadOnlyDictionary<string, object> Declared = new Dictionary<string, object>(StringComparer.Ordinal)
+    {
+        [SettingDefinitions.DescriptionSearchReach] = "Everything",
+    };
+
+    /// <inheritdoc />
+    public override IReadOnlyDictionary<string, object> DeclaredDefaults => Declared;
+
     /// <summary>Initializes a new instance of the <see cref="DefaultDescriptionServiceType"/> class.</summary>
     public DefaultDescriptionServiceType()
         : base(
@@ -34,6 +45,9 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
             "The descriptions providers and the service that saves, deletes and reads a description",
             "Descriptions")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<DescriptionConfigurationProvider>();
+
         Registration((builder, loggerFactory) =>
         {
             // A part of no characters holds no text: refused here, where a host sets it, and not found later as a save that never ends (FDW-6123).
@@ -72,6 +86,15 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
                 sp.GetRequiredService<ILogger<DescriptionService>>()));
             builder.Services.TryAddSingleton<IDescriptionService>(sp => sp.GetRequiredService<DescriptionService>());
             builder.Services.TryAddSingleton<IDescriptionWriter>(sp => sp.GetRequiredService<DescriptionService>());
+            builder.Services.TryAddSingleton<IDescriptionQueries>(sp => new DescriptionQueries(
+                sp.GetRequiredService<IDescriptionWriter>(),
+                sp.GetRequiredService<IDescriptionReader>(),
+                sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<IAuthenticationContextAccessor>(),
+                this,
+                DomainName,
+                sp.GetRequiredService<ILogger<DescriptionQueries>>()));
             builder.Services.TryAddSingleton<IDescriptionReader>(sp => sp.GetRequiredService<DescriptionService>());
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);

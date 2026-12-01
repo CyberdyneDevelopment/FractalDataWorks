@@ -109,12 +109,13 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
         ApplyRequestedValues(existing, request);
         existing.CategoryId = category.Value;
         existing.Version = request.Version ?? existing.Version;
-        existing.RecordTypeName = request.RecordTypeName;
+        existing.RecordTypeName = request.RecordTypeName ?? existing.RecordTypeName;
+        var storedSources = existing.Sources.ToList();
         var children = ApplyRequestedChildren(existing, request, new DataSetRequestValues(request.Name, Logger));
         if (children.IsFailure) return children.ToNewResult<DataSetDetailResponse>();
 
         // The kind follows the merged sources (FDW-6806): a data set whose sources now make another kind moves to it, carrying everything.
-        var kinded = await Kinded(existing, request, ct).ConfigureAwait(false);
+        var kinded = await Kinded(existing, storedSources, request, ct).ConfigureAwait(false);
         if (kinded.IsFailure) return kinded.ToNewResult<DataSetDetailResponse>();
 
         var updated = kinded.Value!;
@@ -136,12 +137,13 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
     }
 
     // The merged data set as the kind its sources make (FDW-6806): the same configuration when the kind is unchanged, else the configuration of
-    // the new kind carrying everything (DataSetKindMove), and in both the request's joins, statement of how the sources combine and federation
-    // strategy, which only the joined kinds have. Refused when the kind cannot carry a part (aggregates on a joined kind, joins on Simple), and for a Graph data
-// set or a Variation, whose kind its sources do not make (ImplementationChangeNotAllowed).
+    // the new kind carrying everything (DataSetKindMove). Refused for a Graph data set or a Variation, whose kind its sources do not make
+    // (ImplementationChangeNotAllowed), for a value the request states that the kind has no place for, and, in one answer, for everything
+    // the request leaves behind that the data set cannot keep (DataSetLeftoverRules, FDW-6807).
     [ApprovedFallback("an update that omits a field keeps the stored value")]
     private async Task<IGenericResult<IDataSetImplementationConfiguration>> Kinded(
-        IDataSetImplementationConfiguration existing, UpdateDataSetRequest request, CancellationToken ct)
+        IDataSetImplementationConfiguration existing, IReadOnlyCollection<DataSetSourceConfiguration> storedSources,
+        UpdateDataSetRequest request, CancellationToken ct)
     {
         var kind = await DataSetKindDerivation.Derive(
             request.Name, [.. existing.Sources.Select(source => (source.SourceName, (string?)source.DataStoreName, (string?)source.SourceKind))], _dataStores, Logger, ct)
@@ -156,31 +158,61 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
                 ResultDetails.Create("name", request.Name, "implementation", existing.Implementation, "requested", kind.Value!));
 
         var parts = DataSetQueryHelper.ValidateKindParts(
-            kind.Value!, request.Joins is { Count: > 0 }, request.Aggregates is { Count: > 0 }, request.Name, Logger);
+            kind.Value!, request.Joins is { Count: > 0 }, request.Aggregates is { Count: > 0 }, request.SourceCombination,
+            request.FederationOptions is { Count: > 0 }, request.Name, Logger);
         if (parts.IsFailure) return parts.ToNewResult<IDataSetImplementationConfiguration>();
 
         var mergedFederationStrategy = request.FederationStrategy ?? existing.FederationStrategyOrNone();
-        var strategy = DataSetQueryHelper.ValidateFederationStrategy(kind.Value!, mergedFederationStrategy, request.Name, Logger);
-        if (strategy.IsFailure) return strategy.ToNewResult<IDataSetImplementationConfiguration>();
-
-        var target = string.Equals(kind.Value, existing.Implementation, StringComparison.Ordinal)
-            ? GenericResult<IDataSetImplementationConfiguration>.Success(existing)
-            : DataSetKindMove.To(existing, kind.Value!, Logger);
-        if (target.IsFailure) return target;
-
-        ApplyKindParts(target.Value!, request, mergedFederationStrategy);
-        return target;
+        // A kind with no strategy refuses one the request states here; a stored one the request does not remove is left behind.
+        var strategy = DataSetQueryHelper.ValidateFederationStrategy(
+            kind.Value!,
+            string.Equals(kind.Value, FederatedDataSetConfiguration.ImplementationName, StringComparison.Ordinal)
+                ? mergedFederationStrategy
+                : request.FederationStrategy,
+            request.Name, Logger);
+        return strategy.IsFailure
+            ? strategy.ToNewResult<IDataSetImplementationConfiguration>()
+            : Moved(existing, storedSources, kind.Value!, request, mergedFederationStrategy);
     }
 
-    // The parts only some kinds have, on the data set as the kind its sources make: a Simple one's aggregates, a joined one's joins and statement
-    // of how the sources combine (FDW-6946), each replacing the stored ones when sent, and a Federated one's merged federation strategy.
-    private static void ApplyKindParts(IDataSetImplementationConfiguration dataSet, UpdateDataSetRequest request, string? federationStrategy)
+    // The request's parts go on the stored data set before the move, so what the request removes is not left behind, and on the moved one after
+    // it, which has the parts the stored kind had no place for.
+    private IGenericResult<IDataSetImplementationConfiguration> Moved(
+        IDataSetImplementationConfiguration existing, IReadOnlyCollection<DataSetSourceConfiguration> storedSources, string kind,
+        UpdateDataSetRequest request, string? federationStrategy)
+    {
+        var values = new DataSetRequestValues(request.Name, Logger);
+        var applied = ApplyKindParts(existing, request, federationStrategy, values);
+        if (applied.IsFailure) return applied.ToNewResult<IDataSetImplementationConfiguration>();
+
+        if (DataSetLeftoverRules.Validate(storedSources, existing, kind, Logger) is { IsFailure: true } left)
+            return left.ToNewResult<IDataSetImplementationConfiguration>();
+
+        if (string.Equals(kind, existing.Implementation, StringComparison.Ordinal))
+            return GenericResult<IDataSetImplementationConfiguration>.Success(existing);
+
+        var moved = DataSetKindMove.To(existing, kind, Logger);
+        if (moved.IsFailure) return moved;
+
+        var reapplied = ApplyKindParts(moved.Value!, request, federationStrategy, values);
+        return reapplied.IsSuccess ? moved : reapplied.ToNewResult<IDataSetImplementationConfiguration>();
+    }
+
+    // The parts only some kinds have, on a data set whose kind has them: a Simple one's aggregates, a joined one's joins and statement of how
+    // the sources combine (FDW-6946), each replacing the stored ones when sent, and a Federated one's merged federation strategy and its option
+    // values. A blank strategy removes the stated one, so the configured default applies.
+    private static IGenericResult ApplyKindParts(
+        IDataSetImplementationConfiguration dataSet, UpdateDataSetRequest request, string? federationStrategy, DataSetRequestValues values)
     {
         if (request.Aggregates is not null && dataSet is ISimpleDataSetConfiguration simple)
-            simple.Aggregates = DataSetQueryHelper.MapAggregates(request.Aggregates);
+        {
+            var aggregates = DataSetQueryHelper.MapAggregates(request.Aggregates, values);
+            if (aggregates.IsFailure) return aggregates;
+            simple.Aggregates = aggregates.Value!;
+        }
 
         if (dataSet is not IJoinedDataSetConfiguration joined)
-            return;
+            return GenericResult.Success();
 
         if (request.Joins is not null)
             joined.Joins = DataSetQueryHelper.MapJoins(request.Joins);
@@ -190,10 +222,12 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
 
         if (dataSet is IFederatedDataSetConfiguration federated)
         {
-            federated.FederationStrategy = federationStrategy;
+            federated.FederationStrategy = string.IsNullOrWhiteSpace(federationStrategy) ? null : federationStrategy;
             if (request.FederationOptions is not null)
                 federated.FederationOptions = DataSetQueryHelper.MapFederationOptions(request.FederationOptions);
         }
+
+        return GenericResult.Success();
     }
 
     // A category left out leaves the stored one; an empty name takes the data set out of its category; a name must be a category of the
@@ -230,7 +264,7 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
         if (displayNameChecked.IsFailure) return displayNameChecked;
 
         // The data set's classification when the PATCH names one and, when fields are replaced, each field's.
-        IEnumerable<int> fieldClassifications = request.Fields is null ? [] : request.Fields.Select(f => f.ClassificationId);
+        IEnumerable<int> fieldClassifications = request.Fields is null ? [] : request.Fields.Select(f => f.ClassificationId).OfType<int>();
         var classified = DataClassificationValidator.Validate(
             request.ClassificationId is { } named ? fieldClassifications.Prepend(named) : fieldClassifications, Logger);
         if (classified.IsFailure) return classified.ToNewResult<bool>();
@@ -285,14 +319,9 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
 
             if (request.KeyFields is not null)
             {
-                existing.KeyFields = request.KeyFields
-                    .Select((name, i) => new DataSetKeyFieldConfiguration
-                    {
-                        KeyName = name,
-                        KeyType = "Surrogate",
-                        Ordinal = i
-                    })
-                    .ToList();
+                var keys = DataSetQueryHelper.MapKeyFields(request.KeyFields, existing.KeyFields, values);
+                if (keys.IsFailure) return keys;
+                existing.KeyFields = keys.Value!;
             }
 
             if (request.Filters is not null)
@@ -302,14 +331,10 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
 
             if (request.Caching is not null)
             {
-                var caching = DataSetQueryHelper.MapCaching(request.Caching, existing.Implementation, values);
+                var caching = DataSetQueryHelper.MapCaching(
+                    DataSetQueryHelper.CachingToStore(request.Caching, existing.Caching), existing.Implementation, values);
                 if (caching.IsFailure) return caching;
                 existing.Caching = caching.Value;
-            }
-
-            if (request.Aggregates is not null && existing is ISimpleDataSetConfiguration simple)
-            {
-                simple.Aggregates = DataSetQueryHelper.MapAggregates(request.Aggregates);
             }
 
             return GenericResult.Success();

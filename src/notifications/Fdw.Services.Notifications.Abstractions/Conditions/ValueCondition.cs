@@ -1,6 +1,4 @@
-using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 
@@ -9,6 +7,10 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// <summary>
 /// Fires based on field value comparison.
 /// </summary>
+/// <remarks>
+/// The operator is an option of <see cref="NotificationValueOperators"/>, found by its exact name, and the option compares the values. An operator
+/// the collection does not hold and a missing input are refused; negating the rule never turns a refusal into an answer.
+/// </remarks>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(NotificationConditionTypes), "ValueCondition", RestrictToCurrentCompilation = true)]
 public sealed class ValueCondition : NotificationConditionTypeBase
@@ -24,40 +26,36 @@ public sealed class ValueCondition : NotificationConditionTypeBase
     /// <inheritdoc />
     public override IGenericResult<bool> Evaluate(NotificationContext context)
     {
-        if (string.IsNullOrEmpty(context.Operator) || context.Value is null || context.ActualValue is null)
+        if (context.Operator is not { Length: > 0 } operatorName)
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "operator"));
         }
 
-        var result = EvaluateOperator(context.ActualValue, context.Operator!, context.Value);
-        return GenericResult<bool>.Success(context.IsNegated ? !result : result);
-    }
-
-    private static bool EvaluateOperator(string actual, string op, string expected)
-    {
-        return op switch
+        if (context.Value is null)
         {
-            "Equal" => string.Equals(actual, expected, StringComparison.Ordinal),
-            "NotEqual" => !string.Equals(actual, expected, StringComparison.Ordinal),
-            "Contains" => actual.Contains(expected),
-            "StartsWith" => actual.StartsWith(expected, StringComparison.Ordinal),
-            "EndsWith" => actual.EndsWith(expected, StringComparison.Ordinal),
-            "GreaterThan" => CompareNumeric(actual, expected) > 0,
-            "LessThan" => CompareNumeric(actual, expected) < 0,
-            "GreaterThanOrEqual" => CompareNumeric(actual, expected) >= 0,
-            "LessThanOrEqual" => CompareNumeric(actual, expected) <= 0,
-            _ => false
-        };
-    }
-
-    private static int CompareNumeric(string a, string b)
-    {
-        if (double.TryParse(a, NumberStyles.Any, CultureInfo.InvariantCulture, out var aVal) &&
-            double.TryParse(b, NumberStyles.Any, CultureInfo.InvariantCulture, out var bVal))
-        {
-            return aVal.CompareTo(bVal);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "comparison value"));
         }
 
-        return string.Compare(a, b, StringComparison.Ordinal);
+        if (context.ActualValue is null)
+        {
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                ResultDetails.Create("Rule", Name, "Value", "actual value"));
+        }
+
+        var chosen = NotificationValueOperators.ByName(operatorName);
+        if (ReferenceEquals(chosen, NotificationValueOperators.NotFound))
+        {
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionOperatorUnknown"),
+                ResultDetails.Create("Rule", Name, "Operator", operatorName));
+        }
+
+        var answer = chosen.Compare(Name, context.ActualValue, context.Value);
+        return answer.IsSuccess && context.IsNegated ? GenericResult<bool>.Success(!answer.Value) : answer;
     }
 }

@@ -12,7 +12,7 @@ namespace Fdw.Services.Etl.Execution;
 /// </summary>
 public static class PipelineFailureHistory
 {
-    // How many runs one read takes. A batch size for the reads, not a rule: the thresholds the pipeline states decide what the count means.
+    // How many runs one read takes. A batch size for the reads, not a rule: the evaluations the pipeline states decide what the count means.
     private const int PageSize = 20;
 
     /// <summary>Counts the failures.</summary>

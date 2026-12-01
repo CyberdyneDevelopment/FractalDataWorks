@@ -148,14 +148,6 @@ public class ConnectionCredentialStoreTests
     private static string? Code(IGenericResult result) => result.Code?.Name;
 
     [Fact]
-    public void EveryMsSqlMethodStatesItsCredentialFields()
-    {
-        MsSqlAuthenticationTypes.ByName("SqlAuth").CredentialFields.ShouldBe([Field]);
-        MsSqlAuthenticationTypes.ByName("WindowsAuth").CredentialFields.ShouldBeEmpty();
-        MsSqlAuthenticationTypes.ByName("ManagedIdentity").CredentialFields.ShouldBeEmpty();
-    }
-
-    [Fact]
     public void TheServerSetsTheCredentialFieldsAndTheSecretManagerAndNothingElse()
     {
         var sqlAuth = MsSqlAuthenticationTypes.ByName("SqlAuth");

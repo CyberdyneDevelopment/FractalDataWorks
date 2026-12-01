@@ -3,27 +3,39 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 
 namespace Fdw.Services.Data.Search;
 
 /// <summary>
 /// The description of the fields of data sets, which is kept in the descriptions table under the description type <c>DataSetField</c> and not in a column of
-/// <c>data.DataSetField</c> (FDW-6208): the search of the fields asks it which fields a text finds and what each is described by.
+/// <c>data.DataSetField</c> (FDW-6208): the search of the fields asks it for the condition that a field's description holds a text, tested in the search's own queries (FDW-8149), and what each hit is described by.
 /// </summary>
 internal sealed class DataSetFieldDescriptions : IRowDescriptions
 {
     private const string FieldType = "DataSetField";
 
-    private readonly IDescriptionReader _reader;
+    // A field is the thing of its description by its logical Id.
+    private const string IdField = "Id";
 
-    public DataSetFieldDescriptions(IDescriptionReader reader) => _reader = reader;
+    private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
+
+    public DataSetFieldDescriptions(IDescriptionReader reader, IDescriptionQueries queries)
+    {
+        _reader = reader;
+        _queries = queries;
+    }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyCollection<Guid>>> RowsDescribedBy(string text, CancellationToken cancellationToken = default)
-        => _reader.Find(FieldType, DescriptionTextSubType.OptionName, text, cancellationToken);
+    public IGenericResult<IFilterNode> DescribedBy(string text)
+        => _queries.Describing(IdField, FieldType, new DomainSearch(text, FilterOperators.ByName("Contains")));
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)

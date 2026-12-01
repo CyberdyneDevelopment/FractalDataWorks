@@ -30,6 +30,7 @@ namespace Fdw.Services.Etl.Execution.Claims;
 /// <param name="dataSets">Resolves a data set to the table it writes, or null when the host has none.</param>
 /// <param name="dataStores">Resolves a data store, or null when the host has none.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="scheduler">The scheduler that lists the host's runs, told where each run's claim stands (FDW-8012), or null when the host has none.</param>
 public sealed class PipelineRunClaiming(
     IPipelineConfigurationProvider pipelines,
     IEffectiveSettingsProvider settings,
@@ -40,7 +41,8 @@ public sealed class PipelineRunClaiming(
     TimeProvider clock,
     IDataSetConfigurationProvider? dataSets = null,
     IDataStoreProvider? dataStores = null,
-    ILogger<PipelineRunClaiming>? logger = null)
+    ILogger<PipelineRunClaiming>? logger = null,
+    PipelineRunScheduler? scheduler = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<PipelineRunClaiming>.Instance;
 
@@ -64,6 +66,8 @@ public sealed class PipelineRunClaiming(
         if (made.IsFailure || made.Value is not { } toClaim)
             return made.ToNewResult<PipelineRunClaimHold>();
 
-        return await PipelineRunClaimHold.Acquire(claims, toClaim, claimSettings, clock, (span, token) => Task.Delay(span, clock, token), _logger, cancellationToken).ConfigureAwait(false);
+        return await PipelineRunClaimHold.Acquire(
+            scheduler is null ? claims : new ScheduledPipelineRunClaims(claims, scheduler), toClaim, claimSettings, clock, (span, token) => Task.Delay(span, clock, token), _logger,
+            cancellationToken).ConfigureAwait(false);
     }
 }

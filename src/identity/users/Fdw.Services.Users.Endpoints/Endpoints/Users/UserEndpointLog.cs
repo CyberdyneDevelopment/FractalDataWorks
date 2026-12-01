@@ -327,9 +327,9 @@ public static partial class UserEndpointLog
         ILogger logger,
         string setting);
 
-    /// <summary>Logs that the request failed: API key kind must be 'user' or 'agent'.</summary>
-    [MessageLogging(EventId = 21044, Level = LogLevel.Warning, Message = "API key kind must be 'user' or 'agent'.", ClientMessage = "API key kind must be 'user' or 'agent'.")]
-    public static partial IGenericMessage RevokeApiKeyApiKeyKindMustBe(ILogger logger);
+    /// <summary>Logs that the request failed: its API key kind is none this host holds.</summary>
+    [MessageLogging(EventId = 21044, Level = LogLevel.Warning, Message = "API key kind must be one of: {kinds}.", ClientMessage = "API key kind must be one of: {kinds}.")]
+    public static partial IGenericMessage RevokeApiKeyApiKeyKindMustBe(ILogger logger, string kinds);
 
     /// <summary>Logs that the request failed: The key could not be revoked.</summary>
     [MessageLogging(EventId = 91045, Level = LogLevel.Error, Message = "The key could not be revoked.", ClientMessage = "The key could not be revoked.")]
@@ -391,9 +391,9 @@ public static partial class UserEndpointLog
     [MessageLogging(EventId = 91050, Level = LogLevel.Error, Message = "The password could not be set.", ClientMessage = "The password could not be set.")]
     public static partial IGenericMessage SetPasswordLoginThePasswordCouldNotBe(ILogger logger);
 
-    /// <summary>Logs that the request failed: API key kind must be 'user' or 'agent'.</summary>
-    [MessageLogging(EventId = 21051, Level = LogLevel.Warning, Message = "API key kind must be 'user' or 'agent'.", ClientMessage = "API key kind must be 'user' or 'agent'.")]
-    public static partial IGenericMessage CreateApiKeyApiKeyKindMustBe(ILogger logger);
+    /// <summary>Logs that the request failed: its API key kind is none this host holds.</summary>
+    [MessageLogging(EventId = 21051, Level = LogLevel.Warning, Message = "API key kind must be one of: {kinds}.", ClientMessage = "API key kind must be one of: {kinds}.")]
+    public static partial IGenericMessage CreateApiKeyApiKeyKindMustBe(ILogger logger, string kinds);
 
     /// <summary>Logs that the request failed: The key could not be minted.</summary>
     [MessageLogging(EventId = 91052, Level = LogLevel.Error, Message = "The key could not be minted.", ClientMessage = "The key could not be minted.")]
@@ -554,4 +554,32 @@ public static partial class UserEndpointLog
     /// <summary>Logs that get user preferences failed unexpectedly.</summary>
     [MessageLogging(EventId = 91015, Level = LogLevel.Error, Message = "Get user preferences failed unexpectedly", ClientMessage = "Get user preferences failed unexpectedly")]
     public static partial IGenericMessage GetUserPreferencesFaulted(ILogger logger);
+
+    /// <summary>Logs that a caller who may not make the change asked to change a user's audience (FDW-8366, FDW-8386).</summary>
+    [MessageLogging(EventId = 100013, Level = LogLevel.Warning, Message = "The request to change the audience of user '{identifier}' was refused: the caller may not make this change", ClientMessage = "You are not allowed to make this change to the user's audience")]
+    public static partial IGenericMessage UserAudienceForbidden(ILogger logger, string identifier);
+
+    /// <summary>Logs that a request to set a user's audience gave no tenant (FDW-8366).</summary>
+    [MessageLogging(EventId = 21055, Level = LogLevel.Warning, Message = "A request to set a user's audience gave no tenant", ClientMessage = "tenantId is required; to clear the audience, send DELETE to this address")]
+    public static partial IGenericMessage UserAudienceTenantRequired(ILogger logger);
+
+    /// <summary>Logs that the user whose audience was to change was not found, or is not visible to the caller (FDW-8366).</summary>
+    [MessageLogging(EventId = 31016, Level = LogLevel.Warning, Message = "User '{identifier}' whose audience was to change was not found, or is not visible to the caller", ClientMessage = "User '{identifier}' was not found")]
+    public static partial IGenericMessage UserAudienceUserNotFound(ILogger logger, string identifier);
+
+    /// <summary>Logs that the tenant given as a user's audience was not found (FDW-8366).</summary>
+    [MessageLogging(EventId = 31017, Level = LogLevel.Warning, Message = "Tenant '{tenantId}' given as a user's audience was not found", ClientMessage = "The tenant was not found")]
+    public static partial IGenericMessage UserAudienceTenantNotFound(ILogger logger, Guid tenantId);
+
+    /// <summary>Logs that a user's audience was changed and the change could not be recorded (FDW-8366).</summary>
+    [MessageLogging(EventId = 91053, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the change could not be recorded: {reason}")]
+    public static partial IGenericMessage UserAudienceNotAudited(ILogger logger, string identifier, string? reason);
+
+    /// <summary>Logs that a user's audience was changed and the sign-ins they already had could not be ended (FDW-8366).</summary>
+    [MessageLogging(EventId = 91054, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended, so those keep the audience they were given until they expire; send the same request again to end them: {reason}")]
+    public static partial IGenericMessage UserAudienceSignInsNotEnded(ILogger logger, string identifier, string? reason);
+
+    /// <summary>Logs that a user's audience was changed (FDW-8366).</summary>
+    [MessageLogging(EventId = 10011, Level = LogLevel.Information, Message = "The audience of user '{identifier}' was changed")]
+    public static partial IGenericMessage UserAudienceChanged(ILogger logger, string identifier);
 }

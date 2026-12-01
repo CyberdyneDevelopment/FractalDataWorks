@@ -1,0 +1,51 @@
+-- The UsersService domain: Id, Name, Domain and Implementation. Everything a UsersService is lives on
+-- usr.UsersServiceConfiguration, reached through this row.
+CREATE TABLE usr.UsersService
+    (
+         RowId               INT IDENTITY(1,1) NOT NULL
+        ,Id                  UNIQUEIDENTIFIER   NOT NULL
+        ,[Name]              VARCHAR(256)      NOT NULL
+        ,Domain              VARCHAR(100)      NOT NULL
+        ,Implementation      VARCHAR(100)      NOT NULL
+        ,TenantId            UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId   UNIQUEIDENTIFIER   NULL
+        ,IsCurrent           BIT                NOT NULL DEFAULT 1
+        ,IsDeleted           BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate       DATETIMEOFFSET     NULL
+        ,CreateDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CONSTRAINT PK_UsersService PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE INDEX IX_UsersService_Id
+    ON usr.UsersService(Id);
+GO
+
+CREATE INDEX IX_UsersService_IsCurrent
+    ON usr.UsersService(IsCurrent);
+GO
+
+CREATE INDEX IX_UsersService_IsDeleted
+    ON usr.UsersService(IsDeleted);
+GO
+
+CREATE INDEX IX_UsersService_Name
+    ON usr.UsersService([Name]);
+GO
+
+CREATE UNIQUE INDEX UX_UsersService_Id_Current
+    ON usr.UsersService(Id)
+    WHERE IsCurrent = 1;
+GO
+
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'The UsersService domain -- names the implementation that holds each UsersService.',
+    @level0type = N'SCHEMA', @level0name = N'usr',
+    @level1type = N'TABLE',  @level1name = N'UsersService';
+GO

@@ -79,6 +79,16 @@ public static partial class DefaultConfigurationProviderLog
         ClientMessage = "{typeName} '{key}' was not found, so there is nothing to delete")]
     public static partial IGenericMessage DeleteTargetNotFound(ILogger logger, string typeName, string key);
 
+    /// <summary>Logs that a member which was there when a reread began could not be read whole, because another change replaced or removed it.</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The member's durable id.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 41062, Level = LogLevel.Warning,
+        Message = "{typeName} '{key}' was replaced or removed by another change while it was being read, so nothing is done with it",
+        ClientMessage = "It was changed by someone else at the same time, so nothing was done. Send it again.")]
+    public static partial IGenericMessage ChangedWhileRead(ILogger logger, string typeName, string key);
+
     /// <summary>Logs that an update named a member the provider does not hold. The update fails; an update never creates a member.</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="typeName">The implementation contract this provider composes.</param>
@@ -172,6 +182,30 @@ public static partial class DefaultConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61084, Level = LogLevel.Error, Message = "The read of every {typeName} member, made to hang a tree, returned no result")]
     public static partial IGenericMessage DomainListReturnedNoResult(ILogger logger, string typeName);
+
+    /// <summary>An implementation table a list search reaches is not declared exactly once in the domain's data store (FDW-8168).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The domain record listed.</param>
+    /// <param name="container">The implementation table its provider declares a search of.</param>
+    /// <param name="dataStore">The domain's data store.</param>
+    /// <param name="count">How many times the store declares the table.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61085, Level = LogLevel.Error,
+        Message = "The {typeName} list searches the table {container}, which the data store {dataStore} declares {count} time(s); a search finds it by name, so it must be declared exactly once",
+        ClientMessage = "The list cannot be searched: its configuration is incomplete")]
+    public static partial IGenericMessage ImplementationSearchContainerNotDeclared(ILogger logger, string typeName, string container, string dataStore, int count);
+
+    /// <summary>An implementation table a list search reaches does not declare exactly one key that references the domain table (FDW-8168).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The domain record listed.</param>
+    /// <param name="container">The implementation table its provider declares a search of.</param>
+    /// <param name="domainTable">The domain table.</param>
+    /// <param name="count">How many of its keys reference the domain table.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61086, Level = LogLevel.Error,
+        Message = "The {typeName} list searches the table {container}, which declares {count} key(s) that reference the domain table {domainTable}; exactly one is needed to join them",
+        ClientMessage = "The list cannot be searched: its configuration is incomplete")]
+    public static partial IGenericMessage ImplementationSearchKeyNotDeclared(ILogger logger, string typeName, string container, string domainTable, int count);
 
     /// <summary>A domain row was found and its implementation composed.</summary>
     /// <param name="logger">The logger to write the event to.</param>
@@ -838,6 +872,21 @@ public static partial class DefaultConfigurationProviderLog
         Message = "Cannot load the '{childType}' children of '{ownerType}': no POCO mapper is registered for the child type")]
     public static partial IGenericMessage ChildMapperMissing(ILogger logger, string childType, string ownerType);
 
+    /// <summary>Reports that the version of a stored row cannot be stated, so it is not changed (FDW-8366).</summary>
+    [MessageLogging(EventId = 61034, Level = LogLevel.Error,
+        Message = "The current row of '{containerName}' was read without a value for its Physical key field '{field}', so its version is not known and it is not changed")]
+    public static partial IGenericMessage VersionValueMissing(ILogger logger, string containerName, string field);
+
+    /// <summary>Reports a record that cannot be reread inside a unit because it holds child collections (FDW-8366).</summary>
+    [MessageLogging(EventId = 61035, Level = LogLevel.Error,
+        Message = "{typeName} holds child collections, which are not read inside a unit of work, so its stored record cannot be reread there")]
+    public static partial IGenericMessage StoredReadNeedsNoCollections(ILogger logger, string typeName);
+
+    /// <summary>Reports a domain whose stored member cannot be reread and changed in one unit (FDW-8366).</summary>
+    [MessageLogging(EventId = 61036, Level = LogLevel.Error,
+        Message = "A stored {typeName} cannot be reread inside a unit of work: its provider cannot state versions, or it fills or prepares its records from other stores, which such a read does not do")]
+    public static partial IGenericMessage StoredReadNotSupported(ILogger logger, string typeName);
+
     /// <summary>Reports a write that cannot cascade to an owner's children because the owner type has no mapper.</summary>
     [MessageLogging(EventId = 61033, Level = LogLevel.Error,
         Message = "Cannot {operation} the children of '{ownerType}': no POCO mapper is registered for it, so its child collections are unknown and nothing is written")]
@@ -1026,6 +1075,60 @@ public static partial class DefaultConfigurationProviderLog
     public static partial IGenericMessage ListFieldNotOnImplementation(ILogger logger, string domainType, string implementationType, string field);
 
     /// <summary>
+    /// Logs a domain refusing an implementation whose child lists have no save command (FDW-8295, FDW-8308): a save of their parent, and a read of
+    /// it with its children, would fail on each with SERVICES-61001.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation was to attach to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <param name="count">How many lists have no command.</param>
+    /// <param name="lists">Each list, as its parent, the list and the child type that needs a ConfigurationCommands option.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60005, Level = LogLevel.Critical,
+        Message = "{domain} refuses the implementation '{implementation}': {count} child lists have no ConfigurationCommands option: {lists}. A save of each parent, and a read of it with its children, would fail with SERVICES-61001",
+        ClientMessage = "A domain refused an implementation whose child lists cannot be saved, so the host does not start")]
+    public static partial IGenericMessage ChildCommandsMissing(ILogger logger, string domain, string implementation, int count, string lists);
+
+    /// <summary>
+    /// Logs a domain refusing an implementation provider that states no configuration type (FDW-8314), so nothing about its save and read can be
+    /// checked. A real implementation provider always states one; this is a stand-in that does not.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation was to attach to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60006, Level = LogLevel.Critical,
+        Message = "{domain} refuses the implementation '{implementation}': its provider states no configuration type, so its save and read cannot be checked",
+        ClientMessage = "A domain refused an implementation that states no configuration type, so the host does not start")]
+    public static partial IGenericMessage ConfigurationTypeNotStated(ILogger logger, string domain, string implementation);
+
+    /// <summary>
+    /// Logs a domain refusing an implementation whose configuration type, or a type in one of its child lists, has no mapper (FDW-8314): the save
+    /// cannot cascade it (CascadeMapperMissing) and the read cannot detach it (DetachMapperMissing).
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation was to attach to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <param name="types">Every walked type with no mapper.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60007, Level = LogLevel.Critical,
+        Message = "{domain} refuses the implementation '{implementation}': these configuration types have no mapper, so they can neither be saved nor read: {types}",
+        ClientMessage = "A domain refused an implementation whose configuration cannot be saved or read, so the host does not start")]
+    public static partial IGenericMessage ConfigurationTypeNotMapped(ILogger logger, string domain, string implementation, string types);
+
+    /// <summary>Logs the child lists a domain walked when it accepted an implementation (FDW-8314): what its save and read cascade through.</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation attached to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <param name="configurationType">The implementation's configuration type.</param>
+    /// <param name="count">How many lists were walked.</param>
+    /// <param name="lists">Each list walked, as its parent, the list and the child type.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60008, Level = LogLevel.Trace,
+        Message = "{domain} checked the implementation '{implementation}' ({configurationType}): {count} child lists walked, each with a mapper and a save command: {lists}")]
+    public static partial IGenericMessage ChildListsWalked(ILogger logger, string domain, string implementation, string configurationType, int count, string lists);
+
+    /// <summary>
     /// Reports a registered implementation provider that cannot retire its rows without deleting
     /// them, which a new version of the domain row needs of it.
     /// </summary>
@@ -1141,6 +1244,22 @@ public static partial class DefaultConfigurationProviderLog
         Message = "Container '{container}' hangs from its owner's durable Id and declares no Logical key of its own, so a child absent from a saved list cannot be named")]
     public static partial IGenericMessage ChildLogicalKeyNotDeclared(ILogger logger, string container);
 
+    /// <summary>A retire of a child a provider observes answered no durable Id for a row, so the removal cannot be told and the write fails (FDW-8006).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="container">The child container.</param>
+    [MessageLogging(EventId = 21070, Level = LogLevel.Error,
+        Message = "A retire of container '{container}' answered no Logical key value, so the children removed cannot be told; the container declares a Logical key that the rows referring to it reference")]
+    public static partial IGenericMessage ObservedChildIdNotAnswered(ILogger logger, string container);
+
+    /// <summary>A write left a member without children its provider observes, which are handed to it (FDW-8006).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain's implementation contract.</param>
+    /// <param name="childType">The removed children's configuration type.</param>
+    /// <param name="count">How many were removed.</param>
+    [MessageLogging(EventId = 11956, Level = LogLevel.Debug,
+        Message = "A write of a {domain} member removed {count} {childType} children; handing them to the provider")]
+    public static partial IGenericMessage ChildrenRemoved(ILogger logger, string domain, string childType, int count);
+
     /// <summary>A child collection that hangs from its owner's durable Id was left as it is when the owner's version was replaced (FDW-4240).</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="container">The child container.</param>
@@ -1165,4 +1284,62 @@ public static partial class DefaultConfigurationProviderLog
     [MessageLogging(EventId = 11955, Level = LogLevel.Debug,
         Message = "The read of {count} {typeName} member(s) stated it leaves out what is filled from other domains; they hold only their own rows")]
     public static partial IGenericMessage FillLeftOut(ILogger logger, string typeName, int count);
+
+    /// <summary>A domain list was asked to search and its provider declares nothing to search (FDW-8143).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain's record type.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 21083, Level = LogLevel.Error,
+        Message = "The '{domain}' list was asked to search, and its provider declares nothing to search",
+        ClientMessage = "The '{domain}' list cannot be searched")]
+    public static partial IGenericMessage SearchNotDeclared(ILogger logger, string domain);
+
+    /// <summary>A domain query filtered on a record's own description, and its provider declares no description (FDW-8148).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain's record type.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 21084, Level = LogLevel.Error,
+        Message = "A query of the '{domain}' list filtered on the description, and its provider declares no description",
+        ClientMessage = "The '{domain}' list cannot be filtered on its description")]
+    public static partial IGenericMessage DescriptionFilterNotDeclared(ILogger logger, string domain);
+
+    /// <summary>A domain query's conditions on the records' own description were turned into conditions over the description table (FDW-8148).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain's record type.</param>
+    /// <param name="descriptionType">The description type of the domain's records.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 11962, Level = LogLevel.Trace,
+        Message = "A query of the '{domain}' list filters on the {descriptionType} description in the same query")]
+    public static partial IGenericMessage DescriptionFiltered(ILogger logger, string domain, string descriptionType);
+
+    /// <summary>A domain list's search was turned into its filter (FDW-8143).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain's record type.</param>
+    /// <param name="fields">How many record fields are searched.</param>
+    /// <param name="descriptions">How many description conditions the search holds.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 11957, Level = LogLevel.Debug,
+        Message = "The '{domain}' list is searched in {fields} record field(s) and {descriptions} description condition(s)")]
+    public static partial IGenericMessage DomainListSearched(ILogger logger, string domain, int fields, int descriptions);
+
+    /// <summary>A current member on a list page has no implementation row, so the page is refused (FDW-8146).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The configuration contract listed.</param>
+    /// <param name="name">The member.</param>
+    /// <param name="id">The member's durable id.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 91006, Level = LogLevel.Error,
+        Message = "The {typeName} '{name}' ({id}) is current and has no implementation row, so the list page that holds it was refused",
+        ClientMessage = "The list could not be read: one of its entries is not completely configured")]
+    public static partial IGenericMessage ListedMemberWithoutImplementation(ILogger logger, string typeName, string name, Guid id);
+
+    /// <summary>A member was deleted while its list page was read, and the page leaves it out (FDW-8146).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The configuration contract listed.</param>
+    /// <param name="name">The member.</param>
+    /// <param name="id">The member's durable id.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 11958, Level = LogLevel.Debug,
+        Message = "The {typeName} '{name}' ({id}) was deleted while its list page was read and is left out")]
+    public static partial IGenericMessage ListedMemberGone(ILogger logger, string typeName, string name, Guid id);
 }

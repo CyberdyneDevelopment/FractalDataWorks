@@ -109,7 +109,13 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
 
     static ConnectionTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ConnectionConfigurationProvider>();
+        AttachesAtStart<ConnectionGrantConfigurationProvider>();
+        AttachesAtStart<ConnectionAssignmentConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
+        var initializeOptions = InitializationFunc;
         // The disabled-state service asks the cross-tenant change policy before it enables a connection, and the connection provider is built on it, so a host without the policy
         // cannot resolve a connection at all (FDW-4459). The Settings service type registers it; the requirement is checked once at Initialize, after every registration.
         Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(ConnectionRegistrationLog.CrossTenantChangePolicyNotRegistered);
@@ -119,6 +125,18 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
         Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog.DescriptionWriterNotRegistered);
 
         var providerService = typeof(IConnectionProvider).ToString();
+
+        // The connection list searches the descriptions in its one query (FDW-8146): a store that holds connections and declares no descriptions is refused here, not at
+        // the first search.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Connection");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -149,9 +167,17 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetService<ILogger<ConnectionConfigurationProvider>>()!,
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, "conn", "Connection",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>()));
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()));
 
             builder.Services.TryAddSingleton<IConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
+            // The connection domain is a cited domain (FDW-8397): an evaluation or a tag holds a connection's durable id with no foreign key, since a connection's row is versioned on write
+            // and its Id repeats across versions, so the citation check asks this provider whether it exists. One line per cited domain, written in this two-type form: TryAddEnumerable tells
+            // entries apart by their implementation type, so a factory descriptor must state it. The factory hands out the one provider instance the rest of the host reads through.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, ConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>()));
+            builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
+            // The connection list reads its page by a query on the domain table (FDW-8146).
+            builder.Services.TryAddSingleton<IDomainMemberPageProvider<IConnectionImplementationConfiguration>>(
+                sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
 
             // ConnectionGrant (FDW-1581): tenant.ConnectionGrant (domain) and tenant.ConnectionGrantConfiguration (implementation).
             builder.Services.TryAddSingleton<IConnectionGrantImplementationConfigurationProvider>(sp =>
@@ -219,7 +245,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddScoped<IConnectionHealthService, ConnectionHealthService>();
 
             // The disabled state of a connection (FDW-3951): the provider below reads it before it builds any connection, and the
-            // threshold consequence DisableConnection writes it through the disabler, which takes it from here.
+            // evaluation consequence DisableConnection writes it through the disabler, which takes it from here.
             builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp =>
                 new ConnectionDisabledStates(
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
@@ -228,7 +254,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
                     TimeProvider.System,
                     sp.GetService<ILogger<ConnectionDisabledStates>>()));
-            builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Thresholds.IConnectionDisabler>(sp =>
+            builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Evaluations.IConnectionDisabler>(sp =>
                 new ConnectionDisabler(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ITenantProvider>(),
@@ -242,6 +268,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 sp.GetRequiredService<IServiceScopeFactory>(),
                 shortestWait,
                 longestWait,
+                sp.GetRequiredService<Fdw.Services.Data.Abstractions.ISlotRole>(),
                 sp.GetService<ILogger<ConnectionHealthMonitorWorker>>()));
 
             builder.Services.TryAddSingleton<IDataConnectionProvider>(sp =>
@@ -273,7 +300,9 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 var provider = new ConnectionProvider(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionProvider>()
-                    ?? NullLogger<ConnectionProvider>.Instance);
+                    ?? NullLogger<ConnectionProvider>.Instance,
+                    // Absent where no configuration gateway is registered; a connection that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionTypes>()
                     ?? NullLogger<ConnectionTypes>.Instance;

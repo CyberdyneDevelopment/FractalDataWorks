@@ -39,7 +39,7 @@ public class CalculationConfigurationProviderTests
             NullLogger<CalculationConfigurationProvider>.Instance,
             GatewayProviderFor(gateway),
             "PlatformConfiguration", "calc", "CalculationEntity", new Fdw.Services.Configuration.UnavailablePlacement(),
-            TestSupport.DescriptionDoubles.Writer(), TestSupport.DescriptionDoubles.Reader());
+            TestSupport.DescriptionDoubles.Writer(), TestSupport.DescriptionDoubles.Reader(), TestSupport.DescriptionDoubles.Queries());
 
         // Registered exactly as DefaultCalculationServiceType registers it.
         domain.Register("Windowed", new WindowedCalculationConfigurationProvider(

@@ -10,7 +10,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Scheduling.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Services.Scheduling.Commands;
 using Fdw.Services.Scheduling.Logging;
 using Fdw.ServiceTypes.Logging;
@@ -77,10 +77,14 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static SchedulerTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ISchedulerConfigurationProvider>();
+        AttachesAtStart<ScheduleConfigurationProvider>();
+
         var providerService = typeof(ISchedulerServiceProvider).ToString();
 
-        // The failed fires of a schedule are judged by thresholds (FDW-6144), so a host that schedules runs without the evaluator is miswired and does not start.
-        Requires<IThresholdEvaluator>(ScheduleFailureLog.EvaluatorNotRegistered);
+        // The failed fires of a schedule are judged by evaluations (FDW-6144), so a host that schedules runs without the evaluator is miswired and does not start.
+        Requires<IEvaluator>(ScheduleFailureLog.EvaluatorNotRegistered);
 
         // The schedule provider writes each schedule's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
@@ -109,7 +113,9 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            // The list of schedules is searched and read with the schedules' descriptions in one query, so the store of sched.Schedule declares the descriptions (FDW-8147).
+            var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Schedule");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -126,7 +132,7 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "ScheduleConfiguration",
                     sp.GetRequiredService<IScheduleFailureReporter>(), sp.GetRequiredService<TimeProvider>()));
 
-            // The fields a fire writes back to its schedule live on this container, so the recorder is the provider that owns it (FDW-4598). The same provider pauses the schedule a threshold's rule
+            // The fields a fire writes back to its schedule live on this container, so the recorder is the provider that owns it (FDW-4598). The same provider pauses the schedule an evaluation's rule
             // fired on (FDW-6144), because the pause writes columns of the same row.
             builder.Services.TryAddSingleton<IScheduleRunRecorder>(sp => sp.GetRequiredService<ScheduleImplementationConfigurationProvider>());
             builder.Services.TryAddSingleton<ISchedulePauser>(sp => sp.GetRequiredService<ScheduleImplementationConfigurationProvider>());
@@ -139,7 +145,7 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<ILogger<ScheduleConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "Schedule",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
 
                 return domain;
             });

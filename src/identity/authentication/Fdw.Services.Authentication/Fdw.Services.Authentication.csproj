@@ -106,4 +106,10 @@
          assembly is granted access rather than widening the package's surface to suit its tests. -->
     <InternalsVisibleTo Include="Fdw.Services.Authentication.Tests" />
   </ItemGroup>
+
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
 </Project>

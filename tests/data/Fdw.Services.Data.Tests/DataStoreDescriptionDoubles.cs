@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Configuration;
@@ -17,6 +18,16 @@ namespace Fdw.Services.Data.Tests;
 /// </summary>
 internal static class DataStoreDescriptionDoubles
 {
+    /// <summary>The connection domain's answer to a data store's save (FDW-8397): the connection a store names is in the state given, whatever the Id.</summary>
+    public static Lazy<ICitedConfigurations> Cited(ICitedState state)
+    {
+        var cited = new Mock<ICitedConfigurations>(MockBehavior.Strict);
+        cited
+            .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ICitedState>.Success(state));
+        return new Lazy<ICitedConfigurations>(() => cited.Object);
+    }
+
     /// <summary>A writer whose every call succeeds.</summary>
     public static IDescriptionWriter Writer()
     {
@@ -37,6 +48,9 @@ internal static class DataStoreDescriptionDoubles
         return writer.Object;
     }
 
+    /// <summary>The description queries of the data store list, which these tests never page: every call throws.</summary>
+    public static IDescriptionQueries Queries() => new Mock<IDescriptionQueries>(MockBehavior.Strict).Object;
+
     /// <summary>A reader that holds no description: every fill succeeds and leaves each store, and each of its children, as it is.</summary>
     public static IDescriptionReader Reader()
     {
@@ -44,10 +58,6 @@ internal static class DataStoreDescriptionDoubles
         reader
             .Setup(r => r.Fill("DataStore", "Text", It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
                 It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(), It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        reader
-            .Setup(r => r.Fill("DataStore", "Text", It.IsAny<IReadOnlyList<DataStoreDomainConfiguration>>(),
-                It.IsAny<Func<DataStoreDomainConfiguration, Guid>>(), It.IsAny<Action<DataStoreDomainConfiguration, string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
         reader
             .Setup(r => r.ReadOwnedBy(It.IsAny<string>(), "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))

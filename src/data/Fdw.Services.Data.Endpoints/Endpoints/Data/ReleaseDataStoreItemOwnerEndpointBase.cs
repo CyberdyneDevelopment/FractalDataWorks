@@ -11,8 +11,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// <typeparam name="TRequest">The request of the route: <see cref="DataStoreItemOwnerRouteRequest"/> for a path, <see cref="DataStoreContainerOwnerRouteRequest"/>
 /// for a container.</typeparam>
 /// <remarks>
-/// Signed in is the only gate here: <see cref="IDataStoreItemOwnership.Release"/> decides at the owner's scope alone (FDW-6964, decision 3), so a
-/// store administrator who is not a member of the owner cannot release it.
+/// Signed in is the only gate here: <see cref="IDataStoreItemOwnership.Release"/> decides at the owner's scope, so a caller who holds only the store's
+/// permission cannot release it; the platform administrator's override releases it and is recorded (FDW-7990).
 /// <para>A path and a container each have an endpoint of their own, <see cref="ReleaseDataStorePathOwnerEndpointBase"/> and
 /// <see cref="ReleaseDataStoreContainerOwnerEndpointBase"/>, one route each: a WebMcp tool is served only for an endpoint with one route.</para>
 /// </remarks>

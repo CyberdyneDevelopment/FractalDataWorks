@@ -48,7 +48,7 @@ public sealed class DataSetVariationConfigurationProviderTests
             _dataSets.Object,
             new DataSetVariationListProvider(
                 NullLogger<DataSetVariationListProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "data", "DataSetVariationList",
-                new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
             NullLogger<DataSetVariationConfigurationProvider>.Instance);
     }
 

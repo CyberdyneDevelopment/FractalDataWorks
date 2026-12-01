@@ -158,7 +158,22 @@ internal static class CacheKeyText
                 Text(text, "l", left);
                 Text(text, "r", right);
             }
+
+            Gathered(text, join.Gathered);
         }
+    }
+
+    // What a gathered join gathers: which rows, in what order, from which field and under what name. Another filter, such as another language, is another answer.
+    private static void Gathered(StringBuilder text, IGatheredRows? gathered)
+    {
+        if (gathered is null)
+            return;
+
+        Text(text, "g", gathered.Alias);
+        Text(text, "o", gathered.OrderField);
+        Text(text, "x", gathered.TextField);
+        if (gathered.Filter is { } filter)
+            Node(text, filter);
     }
 
     // The containers a union stacks, each with its columns in order (FDW-6946): another branch, or the same columns in another order, is

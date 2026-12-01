@@ -28,6 +28,11 @@
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections.TestDouble\Fdw.Services.Connections.TestDouble.csproj" />
     <ProjectReference Include="..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.TestDouble\Fdw.Services.SecretManagers.TestDouble.csproj" />
     <ProjectReference Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Shared\SqliteStoreJoin.cs" Link="TestSupport\SqliteStoreJoin.cs" />
   </ItemGroup>
 
 </Project>

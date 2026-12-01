@@ -46,10 +46,24 @@ public class DataSetJoinConfigurationTests
         var columns = new DataSetJoinConfigurationPocoMapper().GetPropertyNames();
 
         columns.ShouldContain("LeftSourceName");
-        columns.ShouldContain("LeftFieldName");
         columns.ShouldContain("RightSourceName");
-        columns.ShouldContain("RightFieldName");
         columns.ShouldContain("JoinType");
+        columns.ShouldContain("Ordinal");
+        columns.ShouldNotContain("LeftFieldName");
+        columns.ShouldNotContain("RightFieldName");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Configuration")]
+    public void AJoinCascadesItsColumnPairs()
+    {
+        new DataSetJoinConfigurationPocoMapper().CascadeChildren.Any(c => c.ChildType == typeof(DataSetJoinColumnConfiguration)).ShouldBeTrue();
+
+        var columns = new DataSetJoinColumnConfigurationPocoMapper().GetPropertyNames();
+
+        columns.ShouldContain("LeftFieldName");
+        columns.ShouldContain("RightFieldName");
         columns.ShouldContain("Ordinal");
     }
 }

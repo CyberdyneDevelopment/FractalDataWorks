@@ -75,7 +75,9 @@ public sealed class DataSetSampleDescriptionsTests
         writer.Setup(w => w.Language()).Returns(GenericResult<string>.Failure(new GenericMessage("language not stated")));
         var provider = new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, Store, Path, "DataSet", new UnavailablePlacement(),
-            writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object);
+            writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
         var request = new DataSetSampleRequest { Name = "Orders", SampleName = "happy-path", Description = "The rows people mean" };
 
         var written = await DataSetSampleWriter.Upsert(

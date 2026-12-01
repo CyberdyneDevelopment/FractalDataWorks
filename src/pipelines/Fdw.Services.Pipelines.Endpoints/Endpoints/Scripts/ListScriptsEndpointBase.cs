@@ -1,10 +1,10 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Fdw.Services.Pipelines.Scripts;
@@ -15,7 +15,11 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>Lists the stored SQL scripts, a page at a time (FDW-1442).</summary>
-public abstract class ListScriptsEndpointBase : CrudPageEndpointBase<DomainConfiguration, ScriptSummaryPayload>
+/// <remarks>
+/// A page is one query on the scripts' domain table, which searches and reads each script's description with its row, then one read of the records of the
+/// page's scripts together (FDW-8145); no script is read by itself. A script on the page that has no record fails the page.
+/// </remarks>
+public abstract class ListScriptsEndpointBase : CrudPageEndpointBase<ISqlScriptImplementationConfiguration, ScriptSummaryPayload>
 {
     private readonly ScriptConfigurationProvider _provider;
 
@@ -31,30 +35,32 @@ public abstract class ListScriptsEndpointBase : CrudPageEndpointBase<DomainConfi
     protected override string ResourceName => "scripts";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
-        _provider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+    protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override ValueTask<bool> Include(DomainConfiguration item, CancellationToken ct) =>
+    protected override string EndpointDescription =>
+        "Streams one page of stored scripts in name order. ?q= finds text in the name and the description, as far as the DescriptionSearchReach setting " +
+        "reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether " +
+        "another page follows.";
+
+    /// <inheritdoc />
+    protected override Task<IGenericResult<ConfigurationPage<ISqlScriptImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
+        _provider.Get(
+            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ConfigurationLevels.RecordOnly,
+            ConfigurationReadOptions.Whole,
+            ct);
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> Include(ISqlScriptImplementationConfiguration item, CancellationToken ct) =>
         ValueTask.FromResult(!string.IsNullOrWhiteSpace(item.Name));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ScriptSummaryPayload>> ToSummary(DomainConfiguration item, CancellationToken ct)
-    {
-        var found = await ScriptRead.Find(_provider, item.Name, Logger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-        {
-            return found.ToNewResult<ScriptSummaryPayload>();
-        }
-
-        if (found.Value is not { } script)
-        {
-            return GenericResult<ScriptSummaryPayload>.Failure(ScriptEndpointLog.SavedButUnreadable(Logger, item.Name));
-        }
-
-        return GenericResult<ScriptSummaryPayload>.Success(new ScriptSummaryPayload
-        {
-            Name = script.Name, Description = script.Description, Connection = script.Connection, Kind = script.Kind,
-        });
-    }
+    protected override Task<IGenericResult<ScriptSummaryPayload>> ToSummary(ISqlScriptImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult<IGenericResult<ScriptSummaryPayload>>(item is SqlScriptConfiguration script
+            ? GenericResult<ScriptSummaryPayload>.Success(new ScriptSummaryPayload
+            {
+                Name = script.Name, Description = script.Description, Connection = script.DataStoreName, Kind = script.Kind,
+            })
+            : GenericResult<ScriptSummaryPayload>.Failure(ScriptEndpointLog.NotASqlScript(Logger, item.Name, item.Implementation)));
 }

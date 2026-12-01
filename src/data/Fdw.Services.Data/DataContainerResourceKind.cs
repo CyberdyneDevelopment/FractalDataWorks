@@ -26,7 +26,7 @@ public sealed class DataContainerResourceKind : WorkspaceResourceKindBase
     /// the scope its writes are decided at, so archiving the workspace gives the container back to the store (FDW-6967).
     /// </remarks>
     public DataContainerResourceKind()
-        : base(KindName, canBeOwned: true, releasedOnArchive: true)
+        : base(KindName, canBeOwned: true, releasedOnArchive: true, releaseIsDecided: true)
     {
     }
 }

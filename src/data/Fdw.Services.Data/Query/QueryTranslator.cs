@@ -168,7 +168,7 @@ public sealed class QueryTranslator
         return query.IsFailure
             ? query.ToNewResult<DomainQuery>()
             : GenericResult<DomainQuery>.Success(
-                new DomainQuery(query.Value.Filter, query.Value.Ordering, request.Skip, take, request.IncludeTotal));
+                new DomainQuery(query.Value.Filter, query.Value.Ordering, request.Skip, take, request.IncludeTotal, null));
     }
 
     /// <summary>Refuses a filter tree that names a field a caller may not filter on.</summary>
@@ -306,6 +306,8 @@ public sealed class QueryTranslator
             || FilterCalculationReference.HoldsReference(node.EndDate))
             return _refusals.Invalid<IFilterNode>(
                 $"filter condition on '{field.Name}' still holds a calculation: calculations are resolved with ResolveCalculations before a filter is translated");
+        if (field.IsDescription)
+            return Described(node, field);
         if (Composite(node, field) is { } composite)
             return composite;
         if (node.Operator is null)
@@ -320,6 +322,21 @@ public sealed class QueryTranslator
 
         return GenericResult<IFilterNode>.Success(
             new FilterCondition { PropertyName = field.Column, Operator = op, Value = value.Value });
+    }
+
+    // A condition on the record's own description (FDW-8148): a text and how it is compared, which the domain provider answers over the description table.
+    private IGenericResult<IFilterNode> Described(QueryFilterNode node, QueryableField field)
+    {
+        if (node.Operator is null)
+            return _refusals.Invalid<IFilterNode>($"filter condition on '{field.Name}' names no operator");
+
+        var op = FilterOperators.ByName(node.Operator);
+        if (ReferenceEquals(op, FilterOperators.NotFound))
+            return _refusals.Invalid<IFilterNode>($"filter operator '{node.Operator}' is not a registered operator");
+
+        return node.Value is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: > 0 } said
+            ? GenericResult<IFilterNode>.Success(new OwnDescriptionFilter(new DomainSearch(said, op)))
+            : _refusals.Invalid<IFilterNode>($"a filter on '{field.Name}' compares it with a text, and the value is none");
     }
 
     private IGenericResult<object?> Value(IFilterOperator op, JsonElement? value, QueryableField field)

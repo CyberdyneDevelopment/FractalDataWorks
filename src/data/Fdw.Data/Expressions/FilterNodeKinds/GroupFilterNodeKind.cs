@@ -44,4 +44,8 @@ public sealed class GroupFilterNodeKind : FilterNodeKindBase
             ? group.Nodes.Any(child => FilterNodeKinds.Matches(child, satisfies))
             : group.Nodes.All(child => FilterNodeKinds.Matches(child, satisfies));
     }
+
+    /// <inheritdoc />
+    public override IEnumerable<string> RelatedContainers(IFilterNode node) =>
+        ((FilterGroup)node).Nodes.SelectMany(FilterNodeKinds.RelatedContainers);
 }

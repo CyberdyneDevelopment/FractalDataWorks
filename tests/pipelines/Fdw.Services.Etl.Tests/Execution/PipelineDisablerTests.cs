@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
@@ -48,10 +48,10 @@ public sealed class PipelineDisablerTests
 
     private static EscalationFiring Firing(Guid? runId, params PipelineRunOutcome[] failures)
     {
-        var values = new Dictionary<string, object?> { [PipelineRunThresholdType.Failures] = JsonSerializer.Serialize(failures) };
+        var values = new Dictionary<string, object?> { [PipelineRunEvaluationType.Failures] = JsonSerializer.Serialize(failures) };
         return new EscalationFiring(
-            new ThresholdSubject("Pipeline", "Orders", Guid.NewGuid(), Guid.NewGuid(), runId), "Runs", 1,
-            new ThresholdRule(new Mock<IFilterNode>().Object, "DisablePipeline", null, []), values, "consecutiveFailures >= 3");
+            new EvaluationSubject("Pipeline", "Orders", Guid.NewGuid(), Guid.NewGuid(), runId), "Runs", 1,
+            new EvaluationRule(new Mock<IFilterNode>().Object, "DisablePipeline", null, []), values, "consecutiveFailures >= 3");
     }
 
     private static Mock<IPipelineDisableRecord> Record(bool succeeds = true)

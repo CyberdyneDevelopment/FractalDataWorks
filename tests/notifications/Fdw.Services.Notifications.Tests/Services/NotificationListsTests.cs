@@ -4,9 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Notifications.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -62,8 +65,12 @@ public sealed class NotificationListsTests
 
     private static NotificationLists Create(
         IReadOnlyList<NotificationListConfiguration> lists, IReadOnlyList<NotificationListMemberConfiguration> members, IDescriptionReader reader, bool membersFail = false)
+        => Create(lists, members, reader, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new Mock<IConfigurationGateway>(), membersFail);
+
+    private static NotificationLists Create(
+        IReadOnlyList<NotificationListConfiguration> lists, IReadOnlyList<NotificationListMemberConfiguration> members, IDescriptionReader reader,
+        IDescriptionQueries queries, Mock<IConfigurationGateway> gateway, bool membersFail = false)
     {
-        var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<NotificationListConfiguration>>.Success(lists));
         gateway.Setup(g => g.Execute<IEnumerable<NotificationListMemberConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -72,7 +79,7 @@ public sealed class NotificationListsTests
                 : GenericResult<IEnumerable<NotificationListMemberConfiguration>>.Success(members));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
-        return new NotificationLists(gateways.Object, "PlatformConfiguration", reader, NullLogger<NotificationLists>.Instance);
+        return new NotificationLists(gateways.Object, "PlatformConfiguration", reader, queries, NullLogger<NotificationLists>.Instance);
     }
 
     private static NotificationListMemberConfiguration Member(Guid list, bool enabled)
@@ -85,7 +92,7 @@ public sealed class NotificationListsTests
     {
         var lists = Create([], []);
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
         listed.Value!.ShouldBeEmpty();
@@ -102,7 +109,7 @@ public sealed class NotificationListsTests
             [Member(Oncall, true), Member(Oncall, true), Member(Oncall, false), Member(Finance, true)],
             Descriptions(new Dictionary<Guid, string> { [Oncall] = "pages" }));
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
         listed.Value!.Select(list => list.Name).ShouldBe(["finance", "on-call"]);
@@ -125,7 +132,7 @@ public sealed class NotificationListsTests
             .ReturnsAsync(GenericResult.Failure(new GenericMessage("language not stated")));
         var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], reader.Object);
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsFailure.ShouldBeTrue();
         listed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
@@ -145,7 +152,7 @@ public sealed class NotificationListsTests
             .ReturnsAsync(GenericResult.Success());
         var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], reader.Object);
 
-        await lists.List(cancelled.Token);
+        await lists.List([], null, cancelled.Token);
 
         reader.VerifyAll();
     }
@@ -157,8 +164,54 @@ public sealed class NotificationListsTests
     {
         var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], membersFail: true);
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ASearchIsInTheOneQueryThatReadsTheListsByTheNameAndByTheDescription()
+    {
+        var search = new DomainSearch("pager", Mock.Of<IFilterOperator>());
+        var described = Mock.Of<IFilterNode>();
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.Matching("Id", "NotificationList", It.Is<IReadOnlyList<string>>(types => types.Count == 0), search, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Success([described]));
+        var gateway = new Mock<IConfigurationGateway>();
+        IDataCommand? asked = null;
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], NoDescriptions(), queries.Object, gateway);
+        gateway.Setup(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => asked = command)
+            .ReturnsAsync(GenericResult<IEnumerable<NotificationListConfiguration>>.Success([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }]));
+
+        var listed = await lists.List([Oncall], search, TestContext.Current.CancellationToken);
+
+        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
+        var root = asked.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        root.Nodes.OfType<FilterCondition>().Select(condition => condition.PropertyName).ShouldBe(["IsCurrent", "IsDeleted", "Id"]);
+        var any = root.Nodes.OfType<FilterGroup>().ShouldHaveSingleItem();
+        any.Nodes.OfType<FilterCondition>().ShouldHaveSingleItem().PropertyName.ShouldBe("Name");
+        any.Nodes.ShouldContain(described);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ASearchWhoseDescriptionConditionCannotBeMadeFailsTheListAndReadsNoList()
+    {
+        var search = new DomainSearch("pager", Mock.Of<IFilterOperator>());
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.Matching("Id", "NotificationList", It.IsAny<IReadOnlyList<string>>(), search, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Failure(new GenericMessage("language not stated")));
+        var gateway = new Mock<IConfigurationGateway>();
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], NoDescriptions(), queries.Object, gateway);
+
+        var listed = await lists.List([], search, TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+        gateway.Verify(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

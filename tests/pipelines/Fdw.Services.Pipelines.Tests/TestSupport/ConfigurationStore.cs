@@ -104,7 +104,8 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     /// <summary>A store, empty, whose rows are written under <paramref name="implementationName"/>.</summary>
     public static ConfigurationStore<TProvider, TContract, TDomain> Empty(
         Func<IConfigurationGatewayProvider, TProvider> create,
-        string implementationName)
+        string implementationName,
+        Type configurationType)
     {
         var gateway = new Mock<IConfigurationGateway>();
         GatewayWriteTransaction.StubOn(gateway);
@@ -167,6 +168,9 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         store.ImplementationsReadSetsFromWhatIsHeld();
         store.SaveSucceeds();
 
+        // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks its child lists
+        // as it would the real one's (FDW-8314); a stand-in that states none is refused with SERVICES-60006.
+        store.Implementations.SetupGet(p => p.ConfigurationType).Returns(configurationType);
         store.Provider.Register(implementationName, store.Implementations.Object);
         return store;
     }
@@ -178,9 +182,10 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     public static ConfigurationStore<TProvider, TContract, TDomain> Holding(
         Func<IConfigurationGatewayProvider, TProvider> create,
         string implementationName,
+        Type configurationType,
         params TContract[] items)
     {
-        var store = Empty(create, implementationName);
+        var store = Empty(create, implementationName, configurationType);
         foreach (var item in items) store.Holds(item);
         return store;
     }
@@ -386,11 +391,23 @@ internal static class ConfigurationStore
     public static ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration, DataSetDomainConfiguration> DataSets(
         params IDataSetImplementationConfiguration[] items)
         => ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration, DataSetDomainConfiguration>.Holding(
-            NewDataSetProvider, DataSetsImplementation, items);
+            NewDataSetProvider, DataSetsImplementation, typeof(SimpleDataSetConfiguration), items);
 
     private static DataSetConfigurationProvider NewDataSetProvider(IConfigurationGatewayProvider gateways)
         => new(NullLogger<DataSetConfigurationProvider>.Instance, gateways, StoreName, "data", "DataSet", new Fdw.Services.Configuration.UnavailablePlacement(),
-            DescriptionWriter(), DescriptionReader());
+            DescriptionWriter(), DescriptionReader(), DescriptionQueries(),
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
+
+    // A data set read of one record reads its own description through the query parts (FDW-8143); this store holds none. A list read would join them, which these tests
+    // make none of, so the strict mock answers nothing else.
+    private static Fdw.Services.Descriptions.IDescriptionQueries DescriptionQueries()
+    {
+        var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
+        queries
+            .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+        return queries.Object;
+    }
 
     // A data set read fills each description from the descriptions table (FDW-6208); this store holds none, so the reader answers every set empty and nothing stands in for a text.
     private static Fdw.Services.Descriptions.Abstractions.IDescriptionReader DescriptionReader()

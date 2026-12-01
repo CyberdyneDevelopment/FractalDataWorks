@@ -12,6 +12,7 @@ using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
@@ -100,13 +101,31 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
             sp.GetRequiredService<DataStoreConfigurationProvider>(),
             sp.GetRequiredService<IDataStoreBuilderSelector>()));
 
+        // The judgment of a container the caller's recorded read did not find, and the lookup a pipeline run makes of one that is not recorded (FDW-7988).
+        // The policy is the settings service type's; a host without it starts, and a judgment there fails with a coded message.
+        services.TryAddSingleton<IUnrecordedContainerJudgment>(sp => new UnrecordedContainerJudgment(
+            sp.GetRequiredService<IDataStoreConfigurationProvider>(),
+            sp.GetService<IUnrecordedContainerPolicy>(),
+            sp.GetRequiredService<IAuthenticationContextAccessor>(),
+            sp.GetService<ILogger<UnrecordedContainerJudgment>>()));
+        services.TryAddSingleton<IUnrecordedContainerLookup>(sp => new UnrecordedContainerLookup(
+            sp.GetRequiredService<IUnrecordedContainerJudgment>(),
+            sp.GetRequiredService<IDataStoreConfigurationProvider>(),
+            sp.GetRequiredService<IConnectionConfigurationProvider>(),
+            sp.GetRequiredService<IConnectionProvider>(),
+            sp.GetRequiredService<ConfiguredDataStoreProvider>(),
+            sp.GetService<ILogger<UnrecordedContainerLookup>>()));
+
         services.AddSingleton<ConfigurationGatewayDataStoreProvider>(sp =>
         {
             var providerLogger = sp.GetRequiredService<ILoggerFactory>().CreateLogger<ConfigurationGatewayDataStoreProvider>();
             var coreProvider = sp.GetRequiredService<ConfiguredDataStoreProvider>();
             var configProvider = sp.GetRequiredService<DataStoreConfigurationProvider>();
             var gatewayProvider = sp.GetRequiredService<IConfigurationGatewayProvider>();
-            return new ConfigurationGatewayDataStoreProvider(providerLogger, coreProvider, configProvider, gatewayProvider);
+
+            // Lazy: the lookup is built on the connection and settings services, which the store provider must not wait on when it is first resolved.
+            return new ConfigurationGatewayDataStoreProvider(
+                providerLogger, coreProvider, configProvider, gatewayProvider, new Lazy<IUnrecordedContainerLookup?>(() => sp.GetService<IUnrecordedContainerLookup>()));
         });
         services.AddSingleton<IDataStoreProvider>(sp => sp.GetRequiredService<ConfigurationGatewayDataStoreProvider>());
 
@@ -280,19 +299,37 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
 
     private readonly IConfigurationGatewayProvider? _gatewayProvider;
 
+    private readonly Lazy<IUnrecordedContainerLookup?>? _unrecorded;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConfigurationGatewayDataStoreProvider"/> class.
     /// </summary>
+    /// <remarks>A provider built with this constructor answers recorded containers only: a pipeline run's lookup of a table that is not recorded (FDW-7988) is wired by the registration.</remarks>
     public ConfigurationGatewayDataStoreProvider(
         ILogger<ConfigurationGatewayDataStoreProvider> logger,
         ConfiguredDataStoreProvider coreProvider,
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStoreConfigProvider,
         IConfigurationGatewayProvider? gatewayProvider = null)
+        : this(logger, coreProvider, dataStoreConfigProvider, gatewayProvider, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConfigurationGatewayDataStoreProvider"/> class that looks a table that is not recorded up for a pipeline run
+    /// (FDW-7988).
+    /// </summary>
+    internal ConfigurationGatewayDataStoreProvider(
+        ILogger<ConfigurationGatewayDataStoreProvider> logger,
+        ConfiguredDataStoreProvider coreProvider,
+        IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStoreConfigProvider,
+        IConfigurationGatewayProvider? gatewayProvider,
+        Lazy<IUnrecordedContainerLookup?>? unrecorded)
     {
         _logger = logger ?? NullLogger<ConfigurationGatewayDataStoreProvider>.Instance;
         _coreProvider = coreProvider;
         _dataStoreConfigProvider = dataStoreConfigProvider;
         _gatewayProvider = gatewayProvider;
+        _unrecorded = unrecorded;
     }
 
     /// <inheritdoc/>
@@ -428,15 +465,31 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
             {
                 var names = new[] { containerName }.Concat(joinedContainers).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal);
                 var kept = string.Join("|", dataStoreName, pathName, string.Join(",", names));
-                return await derived.Derive(
+                var recorded = await derived.Derive(
                     kept,
                     () => _coreProvider.Get(dataStoreName, pathName, containerName, joinedContainers, cancellationToken),
                     _ => true,
                     cancellationToken).ConfigureAwait(false);
+                return await OrUnrecorded(dataStoreName, pathName, containerName, recorded, cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return await _coreProvider.Get(dataStoreName, pathName, containerName, joinedContainers, cancellationToken).ConfigureAwait(false);
+        var read = await _coreProvider.Get(dataStoreName, pathName, containerName, joinedContainers, cancellationToken).ConfigureAwait(false);
+        return await OrUnrecorded(dataStoreName, pathName, containerName, read, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A container the recorded read did not find is looked up for the pipeline run whose work is running here, and held for that run only (FDW-7988). Outside a
+    // run, for a store the host declared (answered above), for a read that broke and for a provider built without the lookup, the recorded answer stands.
+    private async Task<IGenericResult<IDataContainer>> OrUnrecorded(
+        string dataStoreName, string pathName, string containerName, IGenericResult<IDataContainer> recorded, CancellationToken cancellationToken)
+    {
+        if (recorded.IsSuccess || !FailureCategory.IsMissing(recorded) || RunContainers.Current is not { } run || _unrecorded?.Value is not { } lookup)
+            return recorded;
+
+        return await run.Hold(
+            string.Join("|", dataStoreName, pathName, containerName),
+            token => lookup.Resolve(run.ExecutionId, dataStoreName, pathName, containerName, recorded, token),
+            cancellationToken).ConfigureAwait(false);
     }
 
     // The container a store holds in a path, with the failure logged as it is when the whole store is walked.

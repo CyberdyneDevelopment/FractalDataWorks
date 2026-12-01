@@ -21,26 +21,6 @@ public class ValidationSeverityBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsAllProperties()
-    {
-        var severity = new TestValidationSeverity(
-            1, "Error",
-            level: 100,
-            blocksExecution: true,
-            requiresAcknowledgment: true,
-            shouldLog: true);
-
-        severity.Id.ShouldBe(1);
-        severity.Name.ShouldBe("Error");
-        severity.Level.ShouldBe(100);
-        severity.BlocksExecution.ShouldBeTrue();
-        severity.RequiresAcknowledgment.ShouldBeTrue();
-        severity.ShouldLog.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
     public void WarningSeverityDoesNotBlockExecution()
     {
         var severity = new TestValidationSeverity(

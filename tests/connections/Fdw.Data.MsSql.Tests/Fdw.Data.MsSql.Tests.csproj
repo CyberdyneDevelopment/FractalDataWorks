@@ -15,8 +15,12 @@
     <ProjectReference Include="..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
+    <ProjectReference Include="..\..\..\src\identity\users\Fdw.Services.Users\Fdw.Services.Users.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The users tables RealMsSqlUserChangeTests creates are the ones the users domain ships (FDW-8366). -->
+    <None Include="..\..\..\src\identity\users\Fdw.Services.Users\Database\usr.Users.sql" Link="UsersTables\usr.Users.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\users\Fdw.Services.Users\Database\usr.UsersConfiguration.sql" Link="UsersTables\usr.UsersConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -8,7 +8,7 @@ namespace Fdw.Operations.Escalation;
 /// Words what one level of a policy sends for an alert (FDW-3863).
 /// </summary>
 /// <remarks>
-/// A level may state a message template. It is sent as the body with these tokens replaced: {Subject}, {Message}, {Level}, {Policy}, {SubjectKind}, {SubjectName} and {Threshold}.
+/// A level may state a message template. It is sent as the body with these tokens replaced: {Subject}, {Message}, {Level}, {Policy}, {SubjectKind}, {SubjectName} and {Evaluation}.
 /// A template with none of them is sent as it is. A level that states no template sends the alert's own message.
 /// </remarks>
 internal static class EscalationMessage
@@ -37,6 +37,6 @@ internal static class EscalationMessage
                 .Replace("{Policy}", alert.PolicyName, StringComparison.Ordinal)
                 .Replace("{SubjectKind}", alert.SubjectKind, StringComparison.Ordinal)
                 .Replace("{SubjectName}", alert.SubjectName, StringComparison.Ordinal)
-                .Replace("{Threshold}", alert.ThresholdName, StringComparison.Ordinal);
+                .Replace("{Evaluation}", alert.EvaluationName, StringComparison.Ordinal);
     }
 }

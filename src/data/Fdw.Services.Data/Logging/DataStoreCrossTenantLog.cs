@@ -26,6 +26,10 @@ public static partial class DataStoreCrossTenantLog
         ClientMessage = "The data store refused the change from this tenant")]
     public static partial IGenericMessage WriteRefusedByStore(ILogger logger, Guid dataStoreId, Guid? actorTenantId);
 
+    /// <summary>Logs that the tenants of several data stores could not be read (FDW-8015).</summary>
+    [MessageLogging(EventId = 71764, Level = LogLevel.Error, Message = "The tenants of {storeCount} data store(s) could not be read: {reason}")]
+    public static partial IGenericMessage TenantsNotRead(ILogger logger, int storeCount, string reason);
+
     /// <summary>Logs that a data store write is about to ask the cross-tenant change policy.</summary>
     [MessageLogging(EventId = 11883, Level = LogLevel.Trace, Message = "Data store {dataStoreId} belongs to tenant {ownerTenantId}; asking whether the change is allowed")]
     public static partial IGenericMessage AskingPolicy(ILogger logger, Guid dataStoreId, Guid ownerTenantId);

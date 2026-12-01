@@ -94,7 +94,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
             return opened.ToNewResult<Guid>();
 
         var request = PipelineRunOpening.RequestOf(start, pipeline, run.ExecutionId, run.Values, stated.TimeoutSeconds, stated.MaxSteps, stated.Limits);
-        await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered").ConfigureAwait(false);
+        await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered", cancellationToken: cancellationToken).ConfigureAwait(false);
 
         var handle = _control.Register(run.ExecutionId, _runs.Stopping);
         var held = _runs.HoldLimits(run.ExecutionId, stated.Limits);

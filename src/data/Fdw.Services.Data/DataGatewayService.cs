@@ -79,6 +79,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     private readonly FieldMappingTransformationResolver _fieldTransformations;
     private readonly IGraphDataSetRunner? _graphRunner;
     private readonly FederationSettings? _federation;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy? _joinPolicy;
     private readonly DataGatewayResultCache? _cache;
     private readonly MainDataGatewayConfiguration? _options;
 
@@ -125,6 +126,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     /// What runs the graph of a Graph data set when one is read (FDW-5291). Without it a read of a Graph data set fails loud with
     /// <c>GraphDataSetRunnerMissing</c>; every other kind of data set is read as before.
     /// </param>
+    /// <param name="joinPolicy">How this server's joins in memory match text (FDW-8053); a join in memory run without it is refused.</param>
     public DataGatewayService(
         ILoggerFactory? loggerFactory,
         IDataConnectionProvider connectionProvider,
@@ -141,8 +143,10 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         IConnectionConfigurationProvider? connectionConfigProvider = null,
         IConfigurationGatewayProvider? configurationGateways = null,
         IGraphDataSetRunner? graphRunner = null,
-        FederationSettings? federation = null)
+        FederationSettings? federation = null,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
     {
+        _joinPolicy = joinPolicy;
         _federation = federation;
         var factory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = factory.CreateLogger<DataGatewayService>();
@@ -695,7 +699,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
 
         DataGatewayLogger.RoutingToDataSet(_logger, target.DataSet);
         return GenericResult<(IDataSetType, DataSetExecutionContext)>.Success(
-            (strategy, new DataSetExecutionContext(config, _connectionProvider, _dataStoreProvider, _predicatePushdown, _fieldTransformations, _logger, this, _graphRunner, _federation)));
+            (strategy, new DataSetExecutionContext(config, _connectionProvider, _dataStoreProvider, _predicatePushdown, _fieldTransformations, _logger, this, _graphRunner, _federation, _joinPolicy)));
     }
 
 

@@ -709,13 +709,12 @@ public static partial class DataGatewayLogger
     [MessageLogging(
         EventId = 11044,
         Level = LogLevel.Debug,
-        Message = "Joined '{leftSource}'.'{leftField}' with '{rightSource}'.'{rightField}' using {joinType} join - Result count: {count}")]
+        Message = "Joined '{leftSource}' with '{rightSource}' on {columnPairs} column pair(s) using {joinType} join - Result count: {count}")]
     public static partial IGenericMessage JoinCompleted(
         ILogger logger,
         string leftSource,
-        string leftField,
         string rightSource,
-        string rightField,
+        int columnPairs,
         string joinType,
         int count);
 
@@ -947,4 +946,15 @@ public static partial class DataGatewayLogger
         string dataSetName,
         string sourceName,
         string reason);
+
+    /// <summary>Logs a Federated join refused because the read was built without the policy that says how a join in memory matches text.</summary>
+    [MessageLogging(EventId = 91990, Level = LogLevel.Error,
+        Message = "DataSet '{dataSetName}' was not joined: the read was built without the policy that says whether a join in memory ignores case (IInMemoryJoinPolicy)")]
+    public static partial IGenericMessage JoinPolicyMissing(ILogger logger, string dataSetName);
+
+    /// <summary>Logs that the host registered the data gateway domain but nothing registered the policy a gateway is built with, which says whether a join in memory ignores case.</summary>
+    [MessageLogging(EventId = 91991, Level = LogLevel.Critical,
+        Message = "The data gateway domain is registered but nothing registered IInMemoryJoinPolicy, which says whether a join run in memory ignores case; register the Settings service type (Fdw.Services.Settings, SettingsServiceTypes), which registers it; the host does not start",
+        ClientMessage = "The data gateway domain needs the Settings service type to be registered, and it is not")]
+    public static partial IGenericMessage JoinPolicyNotRegistered(ILogger logger);
 }

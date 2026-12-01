@@ -57,7 +57,9 @@ public sealed class CrossTenantChangePolicyRegistrationTests
         var builder = Builder();
         builder.Services.AddSingleton<ICrossTenantChangePolicy, PermitEverything>();
         builder.Services.AddSingleton(new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Moq.Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(Moq.MockBehavior.Strict).Object);
+        var queries = new Moq.Mock<Fdw.Services.Descriptions.IDescriptionQueries>(Moq.MockBehavior.Strict);
+        queries.Setup(q => q.DeclaredBeside(Moq.It.IsAny<string>(), "Connection")).Returns(GenericResult.Success());
+        builder.Services.AddSingleton(queries.Object);
         ConnectionTypes.Configure(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
         ConnectionTypes.Register(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
         using var host = builder.Build();

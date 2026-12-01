@@ -25,11 +25,11 @@ public interface IRunStream
     /// <summary>Reads the pieces of a run after a sequence.</summary>
     /// <param name="tenantId">The caller's tenant.</param>
     /// <param name="person">The person who asks.</param>
-    /// <param name="claimRootId">The first run of the chain, whose pieces are read.</param>
+    /// <param name="executionId">Any run of the chain; the pieces of the whole chain are read, the first run found through the runs each one restarts (FDW-8038).</param>
     /// <param name="afterSequence">The last sequence the client has; the pieces after it are answered.</param>
     /// <param name="take">The most pieces to answer, at most the setting <c>RunStreamPageSize</c> allows.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The pieces in order (none when there are none after the sequence), or the failure: the pieces are not the caller's, or could not be read.</returns>
+    /// <returns>The pieces in order (none when there are none after the sequence), or the failure: the run is not found in the tenant, the pieces are not the caller's, or could not be read.</returns>
     Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
-        Guid tenantId, Guid person, Guid claimRootId, long afterSequence, int? take, CancellationToken cancellationToken = default);
+        Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default);
 }

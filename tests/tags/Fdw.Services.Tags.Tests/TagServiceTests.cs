@@ -97,6 +97,26 @@ public sealed class TagServiceTests
         _written.ShouldBeEmpty();
     }
 
+    // FDW-8397: conn.ConnectionTag holds no foreign key to conn.Connection, so a link to a connection Id nothing holds is refused here, by the connection domain's citation.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task LinkRefusesAConnectionThatDoesNotExistAndWritesNothing()
+    {
+        TagExists("finance");
+        LinksOfTheThing();
+        var service = Service();
+        _cited
+            .Setup(c => c.StateOf(It.Is<Citation>(citation => citation.Container == "conn.Connection"), Thing, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Absent));
+
+        var linked = await service.Link("Connection", Thing, "finance", TestContext.Current.CancellationToken);
+
+        linked.IsFailure.ShouldBeTrue();
+        linked.Code!.Name.ShouldBe("TagThingNotFound");
+        _written.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     public async Task LinkRefusesAThingThatWasRetiredForItsOwnReasonAndWritesNothing()

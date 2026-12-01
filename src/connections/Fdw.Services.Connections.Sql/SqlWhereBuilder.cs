@@ -65,6 +65,40 @@ internal static class SqlWhereBuilder
             : handler.Build(node, context);
     }
 
+    // A related rows condition is an existence test: the related table under an alias of its own, matched to the enclosing row on the key fields and narrowed by the
+    // condition's filter, whose bare column names belong to that alias. A row is selected once however many related rows meet it.
+    internal static string BuildRelatedRows(IRelatedRowsFilter related, SqlBuildContext context)
+    {
+        var tables = context.Related ?? throw new InvalidOperationException(
+            $"This statement cannot read the related container '{related.TargetContainerName}': a related rows condition is translated for a query and its count only.");
+        if (related.KeyConditions.Count == 0)
+            throw new ArgumentException($"The related rows condition on '{related.TargetContainerName}' states no key fields.", nameof(related));
+
+        var alias = $"Related{++context.RelatedCounter}";
+        var clauses = new List<string>(related.KeyConditions.Count + 1);
+        foreach (var (left, right) in related.KeyConditions)
+            clauses.Add($"{KeyColumn(alias, right, context.Dialect)} = {KeyColumn(tables.OuterName, left, context.Dialect)}");
+
+        var table = tables.TableOf(related.TargetContainerName);
+        if (related.TargetFilter is { } filter)
+        {
+            var (qualifier, enclosing) = (context.PrimaryQualifier, context.RelatedAlias);
+            (context.PrimaryQualifier, context.RelatedAlias, context.Related) = (alias, alias, tables.Within(alias));
+            var inner = BuildNode(filter, context);
+            (context.PrimaryQualifier, context.RelatedAlias, context.Related) = (qualifier, enclosing, tables);
+            if (!string.IsNullOrEmpty(inner))
+                clauses.Add(inner);
+        }
+
+        var test = related.Negated ? "NOT EXISTS" : "EXISTS";
+        return $"{test} (SELECT 1 FROM {table} AS {context.Dialect.QuoteIdentifier(alias)} WHERE {string.Join(" AND ", clauses)})";
+    }
+
+    private static string KeyColumn(string table, string column, ISqlDialect dialect) =>
+        IsValidColumnName(column)
+            ? $"{dialect.QuoteIdentifier(table)}.{dialect.QuoteIdentifier(column)}"
+            : throw new ArgumentException($"Invalid key column name '{column}'. Only alphanumeric characters and underscores allowed.", nameof(column));
+
     internal static string BuildCondition(FilterCondition condition, SqlBuildContext context)
     {
         var columnName = QualifyColumn(condition.PropertyName, context.Dialect, context.PrimaryQualifier);
@@ -123,9 +157,13 @@ internal static class SqlWhereBuilder
     // A key list with more values than the connection's setting goes to a table: one JSON parameter carries it, the dialect's form reads it back as a subquery, and
     // the condition keeps its operator (IN or NOT IN). Not spilled, so the values stay parameters: a list at or below the setting, a column of a joined table (its
     // table is not known here), a dialect with no form, and a list that holds a null (IN and NOT IN read a null as no match, which a table of values would not).
-    // The setting comes from the translation's scope, which the connection always opens (FDW-4267); outside one the scope stops the translation.
+    // A column inside a related rows condition belongs to another table too. The setting comes from the translation's scope, which the connection always opens (FDW-4267);
+    // outside one the scope stops the translation.
     private static string? TrySpillKeyList(FilterCondition condition, string columnName, List<object?> items, int conditionIndex, SqlBuildContext context)
     {
+        if (context.RelatedAlias is not null)
+            return null;
+
         var scope = KeyListSpillScope.Required;
         if (scope.SourceTable is null || items.Count <= scope.Settings.MaxParametersBeforeTempTable)
             return null;

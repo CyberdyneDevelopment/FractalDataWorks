@@ -41,7 +41,7 @@ public class CreateDataSetRequest
     public string RecordTypeName { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the key field names.</summary>
-    public IList<string> KeyFields { get; set; } = [];
+    public IList<DataSetKeyFieldPayload> KeyFields { get; set; } = [];
 
     /// <summary>Gets or sets the stored filter conditions applied when querying this DataSet.</summary>
     public IList<DataSetFilterConditionPayload> Filters { get; set; } = [];

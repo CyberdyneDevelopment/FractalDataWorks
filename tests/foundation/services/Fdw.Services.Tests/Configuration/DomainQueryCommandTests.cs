@@ -24,7 +24,7 @@ public class DomainQueryCommandTests
     [Fact]
     public void TheVersionPredicatesAreAlwaysThereWhateverTheCallerAsked()
     {
-        var command = Read(new DomainQuery(null, null, 0, 10, false), ["Id"]);
+        var command = Read(new DomainQuery(null, null, 0, 10, false, null), ["Id"]);
 
         var conditions = Conditions(command.Filter!.Root);
         conditions.ShouldContain(c => c.PropertyName == "IsCurrent" && Equals(c.Value, true));
@@ -35,7 +35,7 @@ public class DomainQueryCommandTests
     public void TheCallersFilterNarrowsTheVersionPredicatesAndIsNeverInsteadOfThem()
     {
         var asked = new FilterCondition { PropertyName = "Email", Operator = FilterOperators.ByName("IsNull"), Value = null };
-        var command = Read(new DomainQuery(new FilterExpression { Root = asked }, null, 0, 10, false), ["Id"]);
+        var command = Read(new DomainQuery(new FilterExpression { Root = asked }, null, 0, 10, false, null), ["Id"]);
 
         var root = command.Filter!.Root.ShouldBeOfType<FilterGroup>();
         root.Operator.ShouldBe(LogicalOperator.And);
@@ -46,7 +46,7 @@ public class DomainQueryCommandTests
     [Fact]
     public void WithNoOrderingAskedForTheRecordsComeInNameOrderThenKeyOrder()
     {
-        var command = Read(new DomainQuery(null, null, 0, 10, false), ["Id", "RowId"]);
+        var command = Read(new DomainQuery(null, null, 0, 10, false, null), ["Id", "RowId"]);
 
         command.Ordering!.OrderedFields.Select(f => f.PropertyName).ShouldBe(["Name", "Id", "RowId"]);
         command.Ordering.OrderedFields.ShouldAllBe(f => f.Direction == SortDirections.ByName("Ascending"));
@@ -59,7 +59,7 @@ public class DomainQueryCommandTests
         {
             OrderedFields = [new OrderedField { PropertyName = "CreatedAt", Direction = SortDirections.ByName("Descending") }],
         };
-        var command = Read(new DomainQuery(null, asked, 0, 10, false), ["Id"]);
+        var command = Read(new DomainQuery(null, asked, 0, 10, false, null), ["Id"]);
 
         command.Ordering!.OrderedFields.Select(f => f.PropertyName).ShouldBe(["CreatedAt", "Id"]);
         command.Ordering.OrderedFields[0].Direction.ShouldBe(SortDirections.ByName("Descending"));
@@ -72,7 +72,7 @@ public class DomainQueryCommandTests
         {
             OrderedFields = [new OrderedField { PropertyName = "Id", Direction = SortDirections.ByName("Descending") }],
         };
-        var command = Read(new DomainQuery(null, asked, 0, 10, false), ["Id"]);
+        var command = Read(new DomainQuery(null, asked, 0, 10, false, null), ["Id"]);
 
         command.Ordering!.OrderedFields.ShouldHaveSingleItem().Direction.ShouldBe(SortDirections.ByName("Descending"));
     }
@@ -80,7 +80,7 @@ public class DomainQueryCommandTests
     [Fact]
     public void ThePageReadsOneRowPastTheTake()
     {
-        var command = Read(new DomainQuery(null, null, 30, 10, false), ["Id"]);
+        var command = Read(new DomainQuery(null, null, 30, 10, false, null), ["Id"]);
 
         command.Paging!.Skip.ShouldBe(30);
         command.Paging.Take.ShouldBe(11);
@@ -91,7 +91,7 @@ public class DomainQueryCommandTests
     {
         var asked = new FilterCondition { PropertyName = "Email", Operator = FilterOperators.ByName("IsNull"), Value = null };
         var command = (QueryCommand<Dictionary<string, object?>>)Commands.Count(
-            "PlatformConfiguration", "usr", new DomainQuery(new FilterExpression { Root = asked }, null, 30, 10, true));
+            "PlatformConfiguration", "usr", new DomainQuery(new FilterExpression { Root = asked }, null, 30, 10, true, null));
 
         command.Aggregation!.Aggregations[ConfigurationCommandBase<DomainConfiguration>.CountColumn].ShouldBe("COUNT(*)");
         command.Aggregation.GroupByFields.ShouldBeEmpty();

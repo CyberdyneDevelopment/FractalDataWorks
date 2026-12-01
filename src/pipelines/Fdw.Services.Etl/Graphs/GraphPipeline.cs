@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -18,7 +18,7 @@ using Fdw.Services.Etl.Graphs.Logging;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Etl.Pipelines;
 using Fdw.Services.Etl.Pipelines.Loads;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.EtlGateway;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Settings;
@@ -56,9 +56,10 @@ public sealed class GraphPipeline : EtlPipelineBase
     private readonly IRuleNotifier? _notifier;
     private readonly ITransformationConfigurationProvider? _transformations;
     private readonly IEffectiveSettingsProvider? _settings;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy? _joinPolicy;
     private readonly IExecutionTracker? _tracker;
     private readonly RunningFlows? _runningFlows;
-    private readonly IThresholdEvaluator? _thresholds;
+    private readonly IEvaluator? _evaluations;
     private readonly TimeProvider? _clock;
     private readonly FlowBuildContributions? _contributions;
     private readonly IPipelineRunOutputs? _runOutputs;
@@ -83,12 +84,13 @@ public sealed class GraphPipeline : EtlPipelineBase
     /// <param name="settings">The effective settings the transformations are compiled under (optional, as above).</param>
     /// <param name="tracker">Records how the steps of a tracked run went as child executions of the run (optional: an untracked host passes none and nothing is recorded).</param>
     /// <param name="runningFlows">What the live view reads: the run is listed there, component by component, while it runs (optional: a host without the view passes none).</param>
-    /// <param name="thresholds">Judges what each component took in, passed on, rejected and how long it ran against the thresholds of the run's tenant (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
+    /// <param name="evaluations">Judges what each component took in, passed on, rejected and how long it ran against the evaluations of the run's tenant (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
     /// <param name="clock">The run's clock, which its Compute stages' calculations read the time from (optional; a Compute calculation that reads the time fails with ClockMissing without it).</param>
     /// <param name="contributions">The build contributions the host registered, which a component type from another package reads its services from (FDW-6132; optional: absent is a host that registered none).</param>
     /// <param name="runStream">Keeps the pieces the run gives the person it acts as (FDW-6140; optional: a host that keeps none writes none).</param>
     /// <param name="stepClaims">Claims a step that acts outside the run before it acts (FDW-6139; optional: a graph that has such a step refuses to build without it).</param>
     /// <param name="askServices">What an Ask component keeps its request with and judges its call by (FDW-6142; optional: a graph that has such a step refuses to build without it).</param>
+    /// <param name="joinPolicy">Says whether a merge join or lookup ignores case when it matches text (FDW-8053; optional: a graph that has such a step refuses to build without it).</param>
     /// <param name="runOutputs">Records the outputs the run gives back when it ends (FDW-6136; optional: a graph that declares outputs fails when its run ends without it, since the outputs could not be recorded).</param>
     public GraphPipeline(
         GraphPipelineConfiguration configuration,
@@ -106,15 +108,17 @@ public sealed class GraphPipeline : EtlPipelineBase
         IEffectiveSettingsProvider? settings = null,
         IExecutionTracker? tracker = null,
         RunningFlows? runningFlows = null,
-        IThresholdEvaluator? thresholds = null,
+        IEvaluator? evaluations = null,
         TimeProvider? clock = null,
         FlowBuildContributions? contributions = null,
         IPipelineRunOutputs? runOutputs = null,
         IPipelineStepClaims? stepClaims = null,
         IRunStream? runStream = null,
-        FlowAskServices? askServices = null)
+        FlowAskServices? askServices = null,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
         : base(logger)
     {
+        _joinPolicy = joinPolicy;
         _configuration = configuration;
         _logger = logger ?? NullLogger<GraphPipeline>.Instance;
         _flowExecutor = flowExecutor;
@@ -130,7 +134,7 @@ public sealed class GraphPipeline : EtlPipelineBase
         _settings = settings;
         _tracker = tracker;
         _runningFlows = runningFlows;
-        _thresholds = thresholds;
+        _evaluations = evaluations;
         _clock = clock;
         _contributions = contributions;
         _runOutputs = runOutputs;
@@ -159,9 +163,36 @@ public sealed class GraphPipeline : EtlPipelineBase
         => Execute(PipelineExecutionOptions.Production, cancellationToken);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(
+    public override Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(
         PipelineExecutionOptions options,
         CancellationToken cancellationToken = default)
+        => RunToEnd(options, null, cancellationToken);
+
+    /// <inheritdoc />
+    public override async Task<IGenericResult<Evaluated<IEtlPipelineExecutionResult>>> Evaluate(
+        PipelineExecutionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        // Why the findings are collected and not judged again: a run already judges its components' figures as they finish, so a second judging would
+        // fire every result policy twice.
+        var findings = new RunEvaluationFindings();
+        var ran = await RunToEnd(options, findings, cancellationToken).ConfigureAwait(false);
+        // Why the failure carries the findings (FDW-7477; Mike, "Failure lists them"): a rule on a result code fires mostly on a run that fails, and the caller
+        // of an Evaluate sees which fired. The failure itself is the run's, unchanged.
+        if (!ran.IsSuccess)
+        {
+            return EvaluatedFailures.Carrying<Evaluated<IEtlPipelineExecutionResult>>(ran, findings.Snapshot());
+        }
+
+        return ran.Value is null
+            ? GenericResult<Evaluated<IEtlPipelineExecutionResult>>.Failure(ran.NoValueReason())
+            : GenericResult<Evaluated<IEtlPipelineExecutionResult>>.Success(findings.Answer(ran.Value));
+    }
+
+    private async Task<IGenericResult<IEtlPipelineExecutionResult>> RunToEnd(
+        PipelineExecutionOptions options,
+        RunEvaluationFindings? findings,
+        CancellationToken cancellationToken)
     {
         // A run is the execution the executor tracks: its id is what a notification, a started pipeline, a loaded row and a load's key stage carry, so a
         // run without one is refused rather than given an id no execution record names (FDW-4956).
@@ -180,7 +211,7 @@ public sealed class GraphPipeline : EtlPipelineBase
         try
         {
             EtlLog.ExecutionStarted(_logger, Name, executionId);
-            var ran = await Run(options, result, cancellationToken).ConfigureAwait(false);
+            var ran = await Run(options, result, findings, cancellationToken).ConfigureAwait(false);
             result.Complete();
             return ran.IsSuccess
                 ? GenericResult<IEtlPipelineExecutionResult>.Success(result)
@@ -206,7 +237,8 @@ public sealed class GraphPipeline : EtlPipelineBase
         }
     }
 
-    private async Task<IGenericResult> Run(PipelineExecutionOptions options, EtlPipelineExecutionResult result, CancellationToken cancellationToken)
+    private async Task<IGenericResult> Run(
+        PipelineExecutionOptions options, EtlPipelineExecutionResult result, RunEvaluationFindings? findings, CancellationToken cancellationToken)
     {
         var supplied = PipelineRunParameterValues.Verify(_configuration.Parameters, options.Parameters, _logger);
         if (supplied.IsFailure)
@@ -225,11 +257,11 @@ public sealed class GraphPipeline : EtlPipelineBase
             return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the data gateway"));
         }
 
-        // Why a run without the evaluator or without a tenant is refused and not run unjudged (FDW-3865, ruled by the threshold base's owner): a host that runs
+        // Why a run without the evaluator or without a tenant is refused and not run unjudged (FDW-3865, ruled by the evaluation base's owner): a host that runs
         // pipelines without the evaluator is miswired, and a figure and an alert belong to a tenant, so a run that has none cannot be judged.
-        if (_thresholds is not { } evaluator)
+        if (_evaluations is not { } evaluator)
         {
-            return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the threshold evaluator"));
+            return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the evaluation evaluator"));
         }
 
         if (options.TenantId is not { } tenantId)
@@ -244,11 +276,14 @@ public sealed class GraphPipeline : EtlPipelineBase
         }
 
         using var live = _runningFlows?.Begin(result.ExecutionId);
-        return await RunSteps(options, result, _dataGateways, new ThresholdScope(evaluator, tenantId), RunOptions(options, live), cancellationToken).ConfigureAwait(false);
+
+        // The tables the run looks up because they are not recorded are held for this run only and gone when its steps end, however they end (FDW-7988).
+        using var held = RunContainers.Open(result.ExecutionId);
+        return await RunSteps(options, result, _dataGateways, new EvaluationScope(evaluator, tenantId, findings), RunOptions(options, live), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult> RunSteps(
-        PipelineExecutionOptions options, EtlPipelineExecutionResult result, IDataGatewayProvider dataGateways, ThresholdScope thresholds, FlowRunOptions flowOptions,
+        PipelineExecutionOptions options, EtlPipelineExecutionResult result, IDataGatewayProvider dataGateways, EvaluationScope evaluations, FlowRunOptions flowOptions,
         CancellationToken cancellationToken)
     {
         var variables = GraphVariables.Declare(_configuration, options.Parameters, options.RunStarted, _logger);
@@ -283,6 +318,7 @@ public sealed class GraphPipeline : EtlPipelineBase
             return unmatchedKeySample;
         }
 
+        var joinTextRule = await JoinTextRule(cancellationToken).ConfigureAwait(false);
         var context = new FlowBuildContext(
             Name,
             _configuration.Id,
@@ -296,6 +332,7 @@ public sealed class GraphPipeline : EtlPipelineBase
             _logger,
             commitReportInterval.Value,
             unmatchedKeySample.Value,
+            joinTextRule,
             _contributions is null ? FlowBuildContributions.None : _contributions,
             _etlGateway,
             _notifier,
@@ -314,27 +351,15 @@ public sealed class GraphPipeline : EtlPipelineBase
             return pipeline;
         }
 
-        var identity = IdentityOf(options, result.ExecutionId);
-        var tally = new FlowRunTally(ThresholdReporting(thresholds, result.ExecutionId));
-        var stepContext = new FlowStepContext(
-            variables.Value,
-            tally,
-            flowOptions,
-            _runStarter?.Invoke(),
-            identity,
-            ReporterOf(options),
-            null,
-            options.PauseGate,
-            options.StepLimit,
-            _runStream);
-        var ran = await pipeline.Value.Run(stepContext, cancellationToken).ConfigureAwait(false);
+        var tally = new FlowRunTally(EvaluationReporting(evaluations, result.ExecutionId));
+        var ran = await pipeline.Value.Run(StepContextOf(options, result.ExecutionId, variables.Value, tally, flowOptions), cancellationToken).ConfigureAwait(false);
         if (ran.IsFailure)
         {
             return ran;
         }
 
         RecordCounts(result, tally, context);
-        return await RecordOutputs(variables.Value, result.ExecutionId, thresholds.TenantId, cancellationToken).ConfigureAwait(false);
+        return await RecordOutputs(variables.Value, result.ExecutionId, evaluations.TenantId, cancellationToken).ConfigureAwait(false);
     }
 
     // What the run gives back (FDW-6136): written once, after the steps succeeded and before the run is recorded as ended, so a pipeline that waits for it finds them.
@@ -356,9 +381,9 @@ public sealed class GraphPipeline : EtlPipelineBase
             : await _runOutputs.Record(executionId, tenantId, collected.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    // Why the executor is always wrapped: a component's figures are judged against the thresholds of the run's tenant (FDW-3865); a run without the evaluator
+    // Why the executor is always wrapped: a component's figures are judged against the evaluations of the run's tenant (FDW-3865); a run without the evaluator
     // or a tenant was refused before it began.
-    private RunThresholdFlowExecutor ThresholdReporting(ThresholdScope thresholds, Guid executionId)
+    private RunEvaluationFlowExecutor EvaluationReporting(EvaluationScope evaluations, Guid executionId)
     {
         var componentIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         foreach (var component in _configuration.Components)
@@ -366,11 +391,13 @@ public sealed class GraphPipeline : EtlPipelineBase
             componentIds.TryAdd(component.Name, component.Id);
         }
 
-        return new RunThresholdFlowExecutor(_flowExecutor, Name, thresholds.TenantId, executionId, componentIds, thresholds.Evaluator, _logger);
+        return new RunEvaluationFlowExecutor(
+            _flowExecutor, Name, evaluations.TenantId, executionId, componentIds, evaluations.Evaluator, TimeSpan.FromSeconds(EvaluationDrainSeconds), _logger,
+            evaluations.Findings);
     }
 
-    // What a run is judged by: the evaluator and the tenant whose thresholds apply.
-    private readonly record struct ThresholdScope(IThresholdEvaluator Evaluator, Guid TenantId);
+    // What a run is judged by: the evaluator, the tenant whose evaluations apply, and what an Evaluate collects the judgements in (none for an Execute).
+    private readonly record struct EvaluationScope(IEvaluator Evaluator, Guid TenantId, RunEvaluationFindings? Findings);
 
     // Rows read are the rows that left a source; rows that reached a destination are the rows transformed on the way; rows
     // loaded are what the destinations' loads affected. Each is summed across every flow the run ran.
@@ -440,6 +467,12 @@ public sealed class GraphPipeline : EtlPipelineBase
     }
 
     /// <summary>
+    /// Gets how long, in seconds, the end of a run waits for its component figures to be judged against evaluations (FDW-7424): the limit the graph pipeline
+    /// type declares, handed over by the factory. At least 1.
+    /// </summary>
+    public required int EvaluationDrainSeconds { get; init; }
+
+    /// <summary>
     /// Gets how often, in seconds, a destination writes what it has committed when the settings state no interval (FDW-4957): the default the graph
     /// pipeline type declares, handed over by the factory. 0 writes after every commit.
     /// </summary>
@@ -491,6 +524,17 @@ public sealed class GraphPipeline : EtlPipelineBase
         options.ExecutionId is not null && options.TenantId is { } tenantId && options.RunRoles is { } roles
             ? new FlowRunIdentity(executionId, tenantId, roles) { PersonId = options.PersonId, ContinuesRun = options.ContinuesRun }
             : null;
+
+    // Whether this run's merge joins and lookups ignore case (FDW-8053), as the answer it is: only those steps refuse to build on a failed one.
+    private async Task<IGenericResult<bool>> JoinTextRule(CancellationToken cancellationToken) =>
+        _joinPolicy is null
+            ? GenericResult<bool>.Failure(GraphLog.JoinPolicyMissing(_logger, Name))
+            : await _joinPolicy.IgnoresCase(cancellationToken).ConfigureAwait(false);
+
+    // What the run's steps run with: its variables and tally, who it is for, and what pauses, limits and streams it.
+    private FlowStepContext StepContextOf(
+        PipelineExecutionOptions options, Guid executionId, FlowVariables variables, FlowRunTally tally, FlowRunOptions flowOptions) =>
+        new(variables, tally, flowOptions, _runStarter?.Invoke(), IdentityOf(options, executionId), ReporterOf(options), null, options.PauseGate, options.StepLimit, _runStream);
 
     private static int Saturate(long value) => value > int.MaxValue ? int.MaxValue : (int)value;
 }

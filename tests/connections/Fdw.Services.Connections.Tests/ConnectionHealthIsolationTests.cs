@@ -110,7 +110,7 @@ public sealed class ConnectionHealthIsolationTests
     {
         var (services, broken, working, health) = TwoConnections();
         var worker = new ConnectionHealthMonitorWorker(
-            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5),
+            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), ScriptedSlotRole.AlwaysLive(),
             NullLogger<ConnectionHealthMonitorWorker>.Instance);
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
@@ -136,7 +136,7 @@ public sealed class ConnectionHealthIsolationTests
                 It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("history store unavailable"));
         var worker = new ConnectionHealthMonitorWorker(
-            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5),
+            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), ScriptedSlotRole.AlwaysLive(),
             NullLogger<ConnectionHealthMonitorWorker>.Instance);
 
         await worker.StartAsync(TestContext.Current.CancellationToken);

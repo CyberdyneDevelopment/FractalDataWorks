@@ -105,7 +105,7 @@ public class GetDataSetLineageDownstreamConsumersTests
 
         var provider = new PipelineServiceConfigurationProvider(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "pipe", "Pipeline", new Fdw.Services.Configuration.UnavailablePlacement(),
-            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader());
+            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, []);
         provider.Register("Graph", implementations.Object);
 
         // A data set read fills its descriptions from the descriptions table (FDW-6208); this store holds none.
@@ -117,7 +117,9 @@ public class GetDataSetLineageDownstreamConsumersTests
 
         var dataSets = new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new Fdw.Services.Configuration.UnavailablePlacement(),
-            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, descriptions.Object);
+            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, descriptions.Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
 
         // Calculation consumers are read through the composed calculations; this store holds none.
         var calculations = new Mock<ICalculationConfigurationProvider>();

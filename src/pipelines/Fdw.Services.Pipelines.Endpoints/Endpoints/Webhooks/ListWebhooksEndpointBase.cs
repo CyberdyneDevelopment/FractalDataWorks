@@ -1,10 +1,10 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Fdw.Services.Pipelines.Webhooks;
@@ -15,7 +15,11 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>Lists the webhook triggers, a page at a time (FDW-1884). A row never carries the secret or its hash.</summary>
-public abstract class ListWebhooksEndpointBase : CrudPageEndpointBase<DomainConfiguration, WebhookSummaryPayload>
+/// <remarks>
+/// A page is one query on the triggers' domain table, which searches and reads each trigger's description with its row, then one read of the records of the
+/// page's triggers together (FDW-8145); no trigger is read by itself. A trigger on the page that has no record fails the page.
+/// </remarks>
+public abstract class ListWebhooksEndpointBase : CrudPageEndpointBase<IWebhookTriggerImplementationConfiguration, WebhookSummaryPayload>
 {
     private readonly WebhookTriggerConfigurationProvider _provider;
 
@@ -31,24 +35,29 @@ public abstract class ListWebhooksEndpointBase : CrudPageEndpointBase<DomainConf
     protected override string ResourceName => "webhooks";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
-        _provider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+    protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override ValueTask<bool> Include(DomainConfiguration item, CancellationToken ct) =>
+    protected override string EndpointDescription =>
+        "Streams one page of webhook triggers in name order. ?q= finds text in the name and the description, as far as the DescriptionSearchReach setting " +
+        "reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether " +
+        "another page follows.";
+
+    /// <inheritdoc />
+    protected override Task<IGenericResult<ConfigurationPage<IWebhookTriggerImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
+        _provider.Get(
+            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ConfigurationLevels.RecordOnly,
+            ConfigurationReadOptions.Whole,
+            ct);
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> Include(IWebhookTriggerImplementationConfiguration item, CancellationToken ct) =>
         ValueTask.FromResult(!string.IsNullOrWhiteSpace(item.Name));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WebhookSummaryPayload>> ToSummary(DomainConfiguration item, CancellationToken ct)
-    {
-        var read = await _provider.Get(item.Name, ct).ConfigureAwait(false);
-        if (read.IsFailure)
-        {
-            return read.ToNewResult<WebhookSummaryPayload>();
-        }
-
-        return read.Value is WebhookTriggerConfiguration trigger
+    protected override Task<IGenericResult<WebhookSummaryPayload>> ToSummary(IWebhookTriggerImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult<IGenericResult<WebhookSummaryPayload>>(item is WebhookTriggerConfiguration trigger
             ? GenericResult<WebhookSummaryPayload>.Success(WebhookPayloadWriter.Summarize(trigger))
-            : GenericResult<WebhookSummaryPayload>.Failure(WebhookEndpointLog.SavedButUnreadable(Logger, item.Name));
-    }
+            : GenericResult<WebhookSummaryPayload>.Failure(WebhookEndpointLog.SavedButUnreadable(Logger, item.Name)));
 }

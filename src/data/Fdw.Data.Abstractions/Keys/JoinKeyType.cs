@@ -19,7 +19,8 @@ public sealed class JoinKeyType : KeyTypeBase
             isPrimaryKey: false,
             hasConstraint: false,
             isReference: true,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 

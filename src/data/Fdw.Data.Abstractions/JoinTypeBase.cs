@@ -45,4 +45,7 @@ public abstract class JoinTypeBase : TypeOptionBase<JoinTypeBase>, IJoinType
 
     /// <inheritdoc />
     public bool IncludesAllRight { get; }
+
+    /// <inheritdoc />
+    public bool JoinsSources => RequiresConditions || (IncludesAllLeft && IncludesAllRight);
 }

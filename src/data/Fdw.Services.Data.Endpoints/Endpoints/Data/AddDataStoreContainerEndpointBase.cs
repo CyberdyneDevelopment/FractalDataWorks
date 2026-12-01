@@ -40,7 +40,8 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// <see cref="IDataStoreWrites"/> decides (FDW-6968): a path or container a workspace owns at its owner's scope alone, so a member of the owner who
+    /// <see cref="IDataStoreWrites"/> decides (FDW-6968): a path or container a workspace owns at its owner's scope (or by the platform
+    /// administrator's recorded override), so a member of the owner who
     /// holds no store permission may change it; everything else by the store's rule, the <c>datastores:write</c> permission it asks as before.
     /// </remarks>
     protected override bool ResourceDecidesAccess => true;
@@ -99,6 +100,15 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         if (paged.IsFailure)
             return paged.ToNewResult<DataStoreContainerResponse>();
 
+        // Asked before the write, so a container is never made and then answered as a failure: it has no owner of its own yet, and what the caller
+        // may do about it is decided at the scope its path gives it.
+        var response = BuildResponse(container);
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(),
+            [DataStoreItemOwnerReads.Container(store.Id, store.Name, path.Id, path.Name, container.Id, container.Name, response)], ct).ConfigureAwait(false);
+        if (shown.IsFailure)
+            return shown.ToNewResult<DataStoreContainerResponse>();
+
         path.Containers.Add(container);
 
         var addResult = await Resolve<IDataStoreWrites>()
@@ -109,7 +119,7 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
 
         DataStoreEndpointLog.ContainerAdded(Logger, request.ContainerName, request.PathName, request.Name);
 
-        return GenericResult<DataStoreContainerResponse>.Success(BuildResponse(container));
+        return GenericResult<DataStoreContainerResponse>.Success(response);
     }
 
     // The store a container is added to, once the caller's tenant has been asked: before anything is said about the store, so a refusal that names its paths, its type or

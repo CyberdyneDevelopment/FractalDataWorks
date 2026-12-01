@@ -8,6 +8,8 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Logging;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -175,7 +177,9 @@ public sealed class OrganizationRoles : IOrganizationRoles
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, CancellationToken cancellationToken = default)
+    /// <remarks>The search is in the one query that reads the roles, with each role's own description (FDW-8147); the organization is kept after the read, as
+    /// it is a field of the role's own row.</remarks>
+    public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, DomainSearch? search, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Read, organizationId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure)
@@ -183,7 +187,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
             return tenant.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
         }
 
-        var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
+        var all = await _roles.ReadEvery([], search, ConfigurationLevels.Children, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
         {
             return GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(

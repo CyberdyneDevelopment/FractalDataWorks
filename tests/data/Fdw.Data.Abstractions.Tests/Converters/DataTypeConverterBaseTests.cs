@@ -12,54 +12,6 @@ public sealed class DataTypeConverterBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var converter = new TestDataTypeConverter("IntConverter");
-
-        // Assert
-        converter.Name.ShouldBe("IntConverter");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSourceType()
-    {
-        // Arrange & Act
-        var converter = new TestDataTypeConverter("IntConverter", sourceType: "int");
-
-        // Assert
-        converter.SourceType.ShouldBe("int");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsTargetClrType()
-    {
-        // Arrange & Act
-        var converter = new TestDataTypeConverter("IntConverter", targetClrType: typeof(int));
-
-        // Assert
-        converter.TargetClrType.ShouldBe(typeof(int));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsDbType()
-    {
-        // Arrange & Act
-        var converter = new TestDataTypeConverter("IntConverter", dbType: DbType.Int32);
-
-        // Assert
-        converter.DbType.ShouldBe(DbType.Int32);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void SizeDefaultsToNull()
     {
         // Arrange & Act

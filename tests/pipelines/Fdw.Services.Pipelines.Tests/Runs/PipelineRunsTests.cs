@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Logging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Pipelines.Abstractions;
@@ -211,5 +212,33 @@ public sealed class PipelineRunsTests
         followed.IsSuccess.ShouldBeTrue(followed.CurrentMessage);
         followed.Value.ShouldNotBeNull().LiveGroup.ShouldBe("execution:33333333-0000-0000-0000-000000000003");
         followed.Value.State.ShouldBe(ExecutionStateTypes.Running.Name);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "FDW8038")]
+    public async Task FollowingARunThatIsNotThereSaysItIsNotReadable()
+    {
+        _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, Execution)));
+
+        var followed = await Sut(_queued.Object).Follow(Execution, TestContext.Current.CancellationToken);
+
+        followed.IsFailure.ShouldBeTrue();
+        followed.Messages.ShouldHaveSingleItem().Code.ShouldBe("PIPELINERUNS-30831");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "FDW8038")]
+    public async Task FollowingARunThatCannotBeReadAnswersTheReadsFailure()
+    {
+        _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(new GenericMessage("the database is away")));
+
+        var followed = await Sut(_queued.Object).Follow(Execution, TestContext.Current.CancellationToken);
+
+        followed.IsFailure.ShouldBeTrue();
+        followed.Messages.ShouldHaveSingleItem().Message.ShouldBe("the database is away");
     }
 }

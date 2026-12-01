@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
     <ProjectReference Include="..\..\transformations\Fdw.Services.Transformations.Abstractions\Fdw.Services.Transformations.Abstractions.csproj" />
     <ProjectReference Include="..\Fdw.Orchestration.Abstractions\Fdw.Orchestration.Abstractions.csproj" />
+    <ProjectReference Include="..\Fdw.Operations.Abstractions\Fdw.Operations.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

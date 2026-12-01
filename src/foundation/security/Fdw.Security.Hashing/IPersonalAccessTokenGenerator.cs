@@ -11,4 +11,12 @@ public interface IPersonalAccessTokenGenerator
 
     /// <summary>Returns the first 20 characters of the token for safe display (e.g. <c>fdx_prod_K7mN2pQrXy</c>).</summary>
     string ExtractPrefix(string token);
+
+    /// <summary>
+    /// Whether a value has the form <see cref="Generate"/> gives every token, whatever prefix and environment it was generated with
+    /// (FDW-8372): an underscore, then a suffix of exactly the generated length in base62. It says nothing about who holds the token.
+    /// </summary>
+    /// <param name="value">The value as presented.</param>
+    /// <returns>True when the value has the generated form.</returns>
+    bool HasGeneratedForm(string value);
 }

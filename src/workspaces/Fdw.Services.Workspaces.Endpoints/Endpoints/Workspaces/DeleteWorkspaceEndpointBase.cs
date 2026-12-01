@@ -101,7 +101,10 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
                 ResultDetails.Create("name", workspace.Name, "step", "deleted"));
         }
 
-        var deleted = await _provider.Delete(workspace.Id, ct).ConfigureAwait(false);
+        // Deleting the workspace releases what it owns, which passes the owned item gate (FDW-8121). The resource rows are retired by the delete
+        // itself, in its one unit of write: a caller who may not release one of them deletes nothing, and a delete that fails releases nothing.
+        var deleted = await Resolve<IWorkspaceOwnedItemGate>().Release(
+            workspace, [.. workspace.Resources], token => _provider.Delete(workspace.Id, token), ct).ConfigureAwait(false);
         if (deleted.IsFailure) return deleted;
 
         var retired = await RetireVariations(workspace, ct).ConfigureAwait(false);

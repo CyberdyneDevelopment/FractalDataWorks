@@ -28,4 +28,7 @@ public abstract class FilterNodeKindBase : TypeOptionBase<FilterNodeKindBase>, I
 
     /// <inheritdoc />
     public abstract bool Matches(IFilterNode node, Func<IFilterCondition, bool> satisfies);
+
+    /// <inheritdoc />
+    public abstract IEnumerable<string> RelatedContainers(IFilterNode node);
 }

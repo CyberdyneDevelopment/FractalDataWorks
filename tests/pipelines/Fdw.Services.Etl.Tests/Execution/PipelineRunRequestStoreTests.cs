@@ -56,7 +56,9 @@ public sealed class PipelineRunRequestStoreTests : IDisposable
         HostRowIs(ThisHost);
         _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(_tracker.Object).AddSingleton(accessor.Object)
-            .AddSingleton(environment.Object).AddSingleton(_hosts.Object).AddSingleton<IPipelineRunOrigins>(TestRunOrigins.Create(HostName)).BuildServiceProvider();
+            .AddSingleton(environment.Object).AddSingleton(_hosts.Object).AddSingleton<IPipelineRunOrigins>(TestRunOrigins.Create(HostName))
+            // A host off a slot, so recovery takes up every row of the host as it did before FDW-8432; the slot cases are AStandbyCopyTakesUpNoStoredRun.feature.
+            .AddSingleton(TestRunOrigins.Role(null)).BuildServiceProvider();
         _store = new PipelineRunRequestStore(services.GetRequiredService<IServiceScopeFactory>(), _logger.Object);
     }
 

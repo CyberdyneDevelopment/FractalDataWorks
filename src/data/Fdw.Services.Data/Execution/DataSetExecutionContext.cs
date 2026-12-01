@@ -30,6 +30,7 @@ public sealed class DataSetExecutionContext : IDataSetExecutionContext
     /// <param name="gateway">The gateway this execution runs for, which a kind that reads other data sets through it needs (optional).</param>
     /// <param name="graphRunner">What runs the graph of a Graph data set (optional; a host that does not register one cannot read a Graph data set).</param>
     /// <param name="federation">The FDW-level federation settings (optional; without them a Federated data set that states no strategy is refused).</param>
+    /// <param name="joinPolicy">How this server's joins in memory match text (FDW-8053); a join in memory run without it is refused.</param>
     public DataSetExecutionContext(
         IDataSetImplementationConfiguration config,
         IDataConnectionProvider connectionProvider,
@@ -39,8 +40,10 @@ public sealed class DataSetExecutionContext : IDataSetExecutionContext
         ILogger logger,
         IDataGateway? gateway = null,
         IGraphDataSetRunner? graphRunner = null,
-        FederationSettings? federation = null)
+        FederationSettings? federation = null,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
     {
+        JoinPolicy = joinPolicy;
         Federation = federation;
         FieldTransformations = fieldTransformations;
         Config = config;
@@ -69,6 +72,9 @@ public sealed class DataSetExecutionContext : IDataSetExecutionContext
 
     /// <summary>Gets the FDW-level federation settings, or null when the host registers none (FDW-6806).</summary>
     public FederationSettings? Federation { get; }
+
+    /// <summary>Gets how this server's joins in memory match text (FDW-8053); null where the context was built without it, and a join in memory is then refused.</summary>
+    public Fdw.Data.Abstractions.IInMemoryJoinPolicy? JoinPolicy { get; }
 
     /// <summary>Gets the resolver for the transformation chains attached to a source's field mappings.</summary>
     public FieldMappingTransformationResolver FieldTransformations { get; }

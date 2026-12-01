@@ -1,6 +1,8 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Results;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -47,28 +49,50 @@ public abstract class CreateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
         });
     }
 
-    /// <summary>Creates a new theme after verifying that no theme with the same name exists.</summary>
+    /// <summary>
+    /// Creates a new theme after verifying that no theme with the same name exists. Every failure, a taken name and a refusal of the provider included,
+    /// is answered through <see cref="ResultHttpStatusMapper"/> with its own code and status (FDW-8232).
+    /// </summary>
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
-        
         var name = GetThemeName(req);
 
-        if (ThemeExists(name))
+        var exists = await ThemeExists(name, ct).ConfigureAwait(false);
+        if (exists.IsFailure)
         {
-            ThrowError($"A {ResourceName} with this name already exists", 409);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(exists, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var theme = CreateTheme(req);
+        if (exists.Value)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UIThemesAnswerLog.ThemeNameTaken(Logger, name)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var created = await CreateTheme(req, ct).ConfigureAwait(false);
+        if (created.IsFailure || created.Value is not { } theme)
+        {
+            // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(created.IsFailure ? created : GenericResult.Failure(created.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         await Send.ResponseAsync(theme, 201, ct).ConfigureAwait(false);
     }
 
     /// <summary>Extracts the theme name from the request. Override to provide the name.</summary>
     protected virtual string GetThemeName(TRequest req) => string.Empty;
 
-    /// <summary>Checks whether a theme with the given name already exists.</summary>
-    protected virtual bool ThemeExists(string name) => false;
+    /// <summary>Says whether a theme with the given name already exists.</summary>
+    /// <param name="name">The name the request asks for.</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>Whether the name is taken, or the failure the route answers with its code.</returns>
+    protected abstract Task<IGenericResult<bool>> ThemeExists(string name, CancellationToken ct);
 
-    /// <summary>Creates a new theme from the request. Override to implement creation logic.</summary>
-    protected virtual TDetail CreateTheme(TRequest req) => default!;
+    /// <summary>Creates a new theme from the request and saves it.</summary>
+    /// <param name="req">The create request.</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>The created theme, or the failure the route answers with its code.</returns>
+    protected abstract Task<IGenericResult<TDetail>> CreateTheme(TRequest req, CancellationToken ct);
 }

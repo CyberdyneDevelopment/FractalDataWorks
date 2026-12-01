@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Services.Data.Clients.Models;
 
 namespace Fdw.Services.Data.Endpoints;
@@ -10,11 +11,20 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 public class CreateDataSetSourceRequest
 {
+    /// <summary>The member <see cref="Clear"/> states to clear <see cref="ContainerId"/>.</summary>
+    public const string ContainerIdMember = "containerId";
+
+    /// <summary>The member <see cref="Clear"/> states to clear <see cref="SourceDataSetId"/>.</summary>
+    public const string SourceDataSetIdMember = "sourceDataSetId";
+
+    /// <summary>The members <see cref="Clear"/> may hold: they have no empty value that could mean "clear".</summary>
+    public static IReadOnlyList<string> ClearableMembers { get; } = [ContainerIdMember, SourceDataSetIdMember];
+
     /// <summary>Gets or sets the source name.</summary>
     public string SourceName { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the DataStore name.</summary>
-    public string DataStoreName { get; set; } = string.Empty;
+    public string? DataStoreName { get; set; }
 
     /// <summary>Gets or sets the connection name.</summary>
     public string? ConnectionName { get; set; }
@@ -28,16 +38,16 @@ public class CreateDataSetSourceRequest
     /// the declaring type, so <c>Path.Combine(...)</c> there resolves to this value and fails to
     /// compile in a way that reads as nonsense.
     /// </remarks>
-    public string PathValue { get; set; } = string.Empty;
+    public string? PathValue { get; set; }
 
     /// <summary>Gets or sets the container name.</summary>
-    public string ContainerName { get; set; } = string.Empty;
+    public string? ContainerName { get; set; }
 
     /// <summary>Gets or sets whether predicate pushdown is supported.</summary>
     public bool? SupportsPredicatePushdown { get; set; }
 
     /// <summary>Gets or sets whether this is the primary source.</summary>
-    public bool IsPrimary { get; set; }
+    public bool? IsPrimary { get; set; }
 
     /// <summary>Gets or sets the priority.</summary>
     public int? Priority { get; set; }
@@ -77,4 +87,20 @@ public class CreateDataSetSourceRequest
     /// so no API call could create a mapping and nothing could be attached to one (FDW-877).
     /// </remarks>
     public IList<DataSetFieldMappingPayload>? FieldMappings { get; set; }
+
+    /// <summary>Gets or sets the members to clear on a source the data set already has: any of <see cref="ClearableMembers"/>.</summary>
+    public IList<string>? Clear { get; set; }
+
+    /// <summary>Whether <see cref="Clear"/> states a member.</summary>
+    /// <param name="member">One of <see cref="ClearableMembers"/>.</param>
+    /// <returns>True when the member is to be cleared.</returns>
+    public bool Clears(string member) => Clear is not null && Clear.Contains(member, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The clearable members this request also sends a value for.</summary>
+    /// <returns>Those members.</returns>
+    public IEnumerable<string> SentClearableMembers()
+    {
+        if (ContainerId is not null) yield return ContainerIdMember;
+        if (SourceDataSetId is not null) yield return SourceDataSetIdMember;
+    }
 }

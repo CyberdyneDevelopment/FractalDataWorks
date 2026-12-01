@@ -1,0 +1,100 @@
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Etl.Abstractions.Execution;
+using Fdw.Services.Etl.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Fdw.Services.Etl.Execution;
+
+/// <summary>
+/// The runs the host accepted before it last stopped, taken up when the run executor starts (FDW-3216), and only by the live copy of an A/B
+/// slot app (FDW-8432).
+/// </summary>
+/// <remarks>
+/// The stored runs are this host's by its application name, which both copies of a slot app share, so a standby copy that took them up
+/// would start the live copy's runs again and close the ones it is running as interrupted. A copy that is standby, or whose role cannot be
+/// read, as the executor starts takes up nothing and says so; the runs stay stored for the copy that accepted them. A copy swapped live
+/// later does not take them up either: that copy keeps running after a swap. A host with no slot file is not gated.
+/// </remarks>
+internal sealed class StoredRunsAtStart
+{
+    private readonly IPipelineRunRequestStore _requests;
+    private readonly IPipelineRunHolds _holds;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly ISlotRole _role;
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="StoredRunsAtStart"/> class.</summary>
+    /// <param name="requests">The store the runs were kept in.</param>
+    /// <param name="holds">The approval holds the runs waiting for approval go back into.</param>
+    /// <param name="scopes">The scopes the runs that were cut off are started again in.</param>
+    /// <param name="role">The role of this copy, asked once, as the executor starts.</param>
+    /// <param name="logger">The executor's logger.</param>
+    public StoredRunsAtStart(IPipelineRunRequestStore requests, IPipelineRunHolds holds, IServiceScopeFactory scopes, ISlotRole role, ILogger logger)
+    {
+        _requests = requests;
+        _holds = holds;
+        _scopes = scopes;
+        _role = role;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The runs the host accepted before it last stopped and did not start, oldest first, each held run with the time it was held until (FDW-3216); none on a
+    /// copy that is not live. A host that cannot read them starts without them and says so: their records stay as they are, and the next start reads them again.
+    /// </summary>
+    /// <param name="stoppingToken">The host's stopping token.</param>
+    /// <returns>The runs to start, the ones that were cut off first.</returns>
+    public async Task<IReadOnlyList<PipelineExecutionRequest>> TakeUp(CancellationToken stoppingToken = default)
+    {
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (mayRun.IsFailure)
+        {
+            PipelineRunRecoveryLog.RoleUnknownTakesUpNoStoredRun(_logger);
+            return [];
+        }
+
+        if (mayRun.Value is not true)
+        {
+            PipelineRunRecoveryLog.StandbyTakesUpNoStoredRun(_logger);
+            return [];
+        }
+
+        var recovery = await _requests.Recover(stoppingToken).ConfigureAwait(false);
+        if (recovery.IsFailure || recovery.Value is null)
+        {
+            PipelineRunRecoveryLog.RecoveryFailed(_logger, recovery.CurrentMessage);
+            return [];
+        }
+
+        PipelineRunRecoveryLog.RunsRecovered(
+            _logger, recovery.Value.Requests.Count, recovery.Value.Requests.Count(request => request.HeldUntil is not null), recovery.Value.Approvals.Count,
+            recovery.Value.WithoutRequest);
+        if (recovery.Value.Interrupted.Count > 0)
+        {
+            PipelineRunRecoveryLog.RunsWereRunning(_logger, recovery.Value.Interrupted.Count);
+        }
+
+        foreach (var approval in recovery.Value.Approvals)
+        {
+            if (_holds.Hold(approval))
+            {
+                PipelineRunRecoveryLog.ApprovalWaitsAgain(_logger, approval.ExecutionId, approval.PipelineName);
+            }
+        }
+
+        foreach (var request in recovery.Value.Requests)
+        {
+            PipelineRunRecoveryLog.RunTakenUp(
+                _logger, request.ExecutionId, request.PipelineName, request.HeldUntil is { } until ? "held until " + until.ToString("O", CultureInfo.InvariantCulture) : "waiting for its turn");
+        }
+
+        var again = await new PipelineCutOffRuns(_requests, _scopes, _logger).StartAgain(recovery.Value.Interrupted, stoppingToken).ConfigureAwait(false);
+        return [.. again, .. recovery.Value.Requests];
+    }
+}

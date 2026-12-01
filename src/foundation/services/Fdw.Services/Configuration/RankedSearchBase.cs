@@ -49,8 +49,7 @@ public abstract class RankedSearchBase : IRankedSearch
         _gateways = gateways;
         _descriptions = descriptions;
         _readers = name => new ConfigurationRowReader(gateways, dataStoreName, pathName, name, logger);
-        _ranked = new RankedRowSearch(
-            _readers(container), "Name", descriptions is null ? "Description" : null, "RowId", logger, descriptions, "Id", gateways.KeyChunkSize);
+        _ranked = new RankedRowSearch(_readers(container), "Name", descriptions is null ? "Description" : null, "RowId", logger, descriptions);
     }
 
     /// <inheritdoc />

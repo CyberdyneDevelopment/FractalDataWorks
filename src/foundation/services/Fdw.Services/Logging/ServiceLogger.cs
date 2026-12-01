@@ -39,6 +39,15 @@ public static partial class ServiceLogger
     public static partial IGenericMessage ValidatingServiceConfiguration(ILogger logger, string serviceTypeName);
 
     /// <summary>
+    /// Logs that the slot placeholders of a configuration's declared fields were filled on a copy before it was built (FDW-8433).
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="identifier">The configuration's name or id.</param>
+    /// <returns>A generic message containing the trace information.</returns>
+    [MessageLogging(EventId = 11095, Level = LogLevel.Trace, Message = "Filled the slot placeholders of '{identifier}' on a copy of its configuration")]
+    public static partial IGenericMessage SlotFieldsFilled(ILogger logger, string identifier);
+
+    /// <summary>
     /// Logs when a fast generic service is successfully created.
     /// </summary>
     /// <param name="logger">The logger instance.</param>

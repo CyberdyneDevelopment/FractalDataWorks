@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Logging;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,19 +23,22 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     private readonly PipelineAtOnceRecovery _recovery;
     private readonly IServiceScopeFactory _scopes;
     private readonly PipelineRunClaimSettings _settings;
+    private readonly ISlotRole _role;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineAtOnceRecoveryService"/> class.</summary>
     /// <param name="recovery">Judges the lapsed claims.</param>
     /// <param name="scopes">Gives each sweep a scope of its own, since the claim service is scoped.</param>
     /// <param name="settings">The four numbers of the claim: the renewal interval is the sweep's.</param>
+    /// <param name="role">The role of this copy of an A/B slot app, asked before every sweep: a standby copy sweeps and settles nothing (FDW-8432).</param>
     /// <param name="logger">The logger.</param>
     public PipelineAtOnceRecoveryService(
-        PipelineAtOnceRecovery recovery, IServiceScopeFactory scopes, PipelineRunClaimSettings settings, ILogger<PipelineAtOnceRecoveryService>? logger = null)
+        PipelineAtOnceRecovery recovery, IServiceScopeFactory scopes, PipelineRunClaimSettings settings, ISlotRole role, ILogger<PipelineAtOnceRecoveryService>? logger = null)
     {
         _recovery = recovery;
         _scopes = scopes;
         _settings = settings;
+        _role = role;
         _logger = logger ?? NullLogger<PipelineAtOnceRecoveryService>.Instance;
     }
 
@@ -60,6 +64,14 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     {
         try
         {
+            // Why both are gated (FDW-8432): the sweep deletes every lapsed claim row in the store, and every claim call answers every lapsed
+            // row of any copy, so settling would close runs another copy claimed. A standby copy does neither; the claims its own calls were
+            // answered wait in memory and are settled once it is live (a copy that restarts first forgets them: the recovery's known limit).
+            if (!MaySweep())
+            {
+                return;
+            }
+
             await Sweep(cancellationToken).ConfigureAwait(false);
             await _recovery.Settle(cancellationToken).ConfigureAwait(false);
         }
@@ -67,6 +79,26 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
         {
             _ = PipelineAtOnceRecoveryLog.SweepFailed(_logger, ex.Message);
         }
+    }
+
+    // Read before every sweep, not once at start: a swap changes a running copy's role. A role that cannot be read is not live, and the gate
+    // has said why. A host with no slot file is not gated.
+    private bool MaySweep()
+    {
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (mayRun.IsFailure)
+        {
+            SlotRoleLog.PassSkippedRoleUnknown(_logger, nameof(PipelineAtOnceRecoveryService));
+            return false;
+        }
+
+        if (mayRun.Value is not true)
+        {
+            SlotRoleLog.PassSkippedStandby(_logger, nameof(PipelineAtOnceRecoveryService));
+            return false;
+        }
+
+        return true;
     }
 
     // A renewal of no run: it renews nothing, deletes the rows whose lease has passed and answers them, and the claim service gives them to the recovery.

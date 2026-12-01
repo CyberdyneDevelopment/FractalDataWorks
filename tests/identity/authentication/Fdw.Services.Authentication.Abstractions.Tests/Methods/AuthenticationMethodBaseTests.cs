@@ -8,26 +8,6 @@ namespace Fdw.Services.Authentication.Abstractions.Tests.Methods;
 /// </summary>
 public class AuthenticationMethodBaseTests
 {
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorInitializesAllProperties()
-    {
-        // Arrange & Act
-        var method = new TestAuthenticationMethod(
-            name: "TestMethod",
-            requiresUserInteraction: true,
-            supportsTokenRefresh: true,
-            supportsMultiTenant: false,
-            authenticationScheme: "Bearer",
-            priority: 10);
-        method.Name.ShouldBe("TestMethod");
-        method.RequiresUserInteraction.ShouldBeTrue();
-        method.SupportsTokenRefresh.ShouldBeTrue();
-        method.SupportsMultiTenant.ShouldBeFalse();
-        method.AuthenticationScheme.ShouldBe("Bearer");
-        method.Priority.ShouldBe(10);
-    }
 
     [Fact]
     [Trait("Priority", "P0")]

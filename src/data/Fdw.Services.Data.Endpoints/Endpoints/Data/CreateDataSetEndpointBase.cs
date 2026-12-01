@@ -94,7 +94,8 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
         if (federationValidation.IsFailure) return federationValidation.ToNewResult<DataSetDetailResponse>();
 
         var partsValidation = DataSetQueryHelper.ValidateKindParts(
-            kind.Value!, request.Joins.Count > 0, request.Aggregates.Count > 0, request.Name, Logger);
+            kind.Value!, request.Joins.Count > 0, request.Aggregates.Count > 0, request.SourceCombination,
+            request.FederationOptions.Count > 0, request.Name, Logger);
         if (partsValidation.IsFailure) return partsValidation.ToNewResult<DataSetDetailResponse>();
 
         var aggregatesValidation = DataSetQueryHelper.ValidateAggregates(request.Aggregates, request.Name, Logger);
@@ -104,7 +105,7 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
         if (mappingsValidation.IsFailure) return mappingsValidation.ToNewResult<DataSetDetailResponse>();
 
         // The data set's classification and each field's, before anything is written.
-        var classified = DataClassificationValidator.Validate(request.Fields.Select(f => f.ClassificationId).Prepend(request.ClassificationId), Logger);
+        var classified = DataClassificationValidator.Validate(request.Fields.Select(f => f.ClassificationId).OfType<int>().Prepend(request.ClassificationId), Logger);
         if (classified.IsFailure) return classified.ToNewResult<DataSetDetailResponse>();
 
         // Each field's datum type and data type.

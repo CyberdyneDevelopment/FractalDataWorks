@@ -85,7 +85,7 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
                         Value = byId ? (object)userId : req.IdOrName,
                     },
                 },
-                null, 0, 1, false),
+                null, 0, 1, false, null),
             ct).ConfigureAwait(false);
 
         if (page.IsFailure)

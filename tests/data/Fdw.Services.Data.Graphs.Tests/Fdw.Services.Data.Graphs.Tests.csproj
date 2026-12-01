@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Why: the scenarios in Features/ run in this process (the Reqnroll pilot of Fdw.Data.Options.Tests); the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -18,6 +20,7 @@
          inherited from tests/Directory.Build.props — not repeated here. -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>

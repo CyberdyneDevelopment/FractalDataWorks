@@ -29,4 +29,7 @@ public sealed class JoinExpression : IJoinExpression
 
     /// <inheritdoc/>
     public string? SourceContainerName { get; init; }
+
+    /// <inheritdoc/>
+    public IGatheredRows? Gathered { get; init; }
 }

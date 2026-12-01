@@ -164,6 +164,8 @@ internal static class PipelineRunPerson
 
     // The claims an acting credential carries (ApiKeyAuthenticationHandler.ResolveActingAs): the person, the tenant, globalTenant for the global tenant,
     // each permission and each role, the role under both `roles` and the standard role claim. The roles are the run's, the permissions what they carry.
+    // Why no audience (FDW-8366): it says which tenant a credential presented to a host serves, and a run presents none. A run acts in its process
+    // with its roles' permissions. Without the claim, nothing that reaches a caller through its audience reaches a run.
     private static List<Claim> Claims(Guid personId, Guid tenantId, bool isGlobal, IReadOnlyList<string> runRoles, IReadOnlyCollection<string> permissions)
     {
         var claims = new List<Claim>

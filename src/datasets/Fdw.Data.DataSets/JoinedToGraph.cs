@@ -41,7 +41,10 @@ public static class JoinedToGraph
     /// <param name="batchSize">How many rows each component reads or joins in a batch: the caller's choice, at least one.</param>
     /// <param name="chains">Each source's stored chain links, by source name and then by logical field, in chain order.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    /// <returns>The Graph configuration, the data set's own combination refusal (FDW-6946), or <c>DataSetConversionRefused</c> naming every part.</returns>
+    /// <returns>
+    /// The Graph configuration, the data set's own combination refusal (FDW-6946), or <c>DataSetConversionRefused</c> naming every part, its kind
+    /// among them when the kind does not convert (<see cref="IDataSetType.ConvertsToGraph"/>).
+    /// </returns>
     public static IGenericResult<GraphDataSetConfiguration> Convert(
         IJoinedDataSetConfiguration stored,
         int batchSize,
@@ -129,10 +132,14 @@ public static class JoinedToGraph
     private static List<string> Refusals(IJoinedDataSetConfiguration stored, int batchSize)
     {
         var refused = new List<string>();
+        // Whether a data set converts is its kind's own statement (FDW-7986), the one GET /datasets/types answers.
+        if (!DataSetTypes.ByName(stored.Implementation).ConvertsToGraph)
+            refused.Add($"its kind {stored.Implementation}");
         if (batchSize < 1)
             refused.Add($"batch size {batchSize} (at least one)");
         refused.AddRange(stored.Sources.Where(source => source.FieldMappings.Count == 0).Select(source => $"source '{source.SourceName}' (it maps no fields, so the graph cannot name them)"));
         refused.AddRange(SimpleToGraph.FieldParts(stored.Fields));
+        refused.AddRange(stored.Joins.Where(join => JoinKinds.ContainsKey(join.JoinType) && join.Columns.Count == 0).Select(join => $"join {join.Ordinal} of type '{join.JoinType}' (it states no column pair)"));
         if (!SimpleToGraph.KeysInFieldOrder(stored))
             refused.Add($"key fields {string.Join(", ", stored.KeyFields.OrderBy(key => key.Ordinal).Select(key => key.KeyName))} in an order other than their fields'");
         return refused;
@@ -170,9 +177,9 @@ public static class JoinedToGraph
 
             var name = $"join{index + 1}";
             var merge = Component(name, "MergeJoin", batchSize);
-            var (leftSource, leftField, rightSource, rightField) = kind.Turned
-                ? (join.RightSourceName, join.RightFieldName, join.LeftSourceName, join.LeftFieldName)
-                : (join.LeftSourceName, join.LeftFieldName, join.RightSourceName, join.RightFieldName);
+            var (leftSource, rightSource) = kind.Turned
+                ? (join.RightSourceName, join.LeftSourceName)
+                : (join.LeftSourceName, join.RightSourceName);
             if (!first && !string.Equals(rightSource, newSource, StringComparison.OrdinalIgnoreCase))
             {
                 refused.Add($"join {join.Ordinal} of type '{join.JoinType}' (its turned sides would put the sources joined before it on the right)");
@@ -181,7 +188,7 @@ public static class JoinedToGraph
 
             merge.JoinKind = kind.Kind;
             merge.RightPrefix = $"{rightSource}_";
-            merge.Columns = [Column("leftKeys", first ? leftField : StreamName(stream, leftField)), Column("rightKeys", rightField)];
+            merge.Columns = [.. KeyColumns(join, kind.Turned, first ? null : stream)];
 
             if (first)
             {
@@ -220,6 +227,19 @@ public static class JoinedToGraph
     }
 
     private static string StreamName(Dictionary<string, string> stream, string field) => stream.TryGetValue(field, out var name) ? name : field;
+
+    // The merge join's two key lists, one entry of each for every column pair, in the pairs' order (FDW-6808). A turned join swaps the sides of
+    // every pair. After the first join the left key is read from the stream so far, under the name the stream gives it.
+    private static IEnumerable<GraphDataSetComponentColumnConfiguration> KeyColumns(DataSetJoinConfiguration join, bool turned, Dictionary<string, string>? stream) =>
+        join.OrderedColumns().SelectMany((pair, position) =>
+        {
+            var (left, right) = turned ? (pair.RightFieldName, pair.LeftFieldName) : (pair.LeftFieldName, pair.RightFieldName);
+            return new[]
+            {
+                Column("leftKeys", position, stream is null ? left : StreamName(stream, left)),
+                Column("rightKeys", position, right),
+            };
+        });
 
     // The logical fields a source carries into the graph: those its mappings name.
     private static IEnumerable<string> MappedFields(DataSetSourceConfiguration source) => source.FieldMappings.Keys;
@@ -273,8 +293,8 @@ public static class JoinedToGraph
     private static GraphDataSetComponentConfiguration Component(string name, string type, int batchSize) =>
         new() { Id = Guid.CreateVersion7(), Name = name, ComponentType = type, BatchSize = batchSize };
 
-    private static GraphDataSetComponentColumnConfiguration Column(string setting, string column) =>
-        new() { Id = Guid.CreateVersion7(), SettingName = setting, Ordinal = 0, ColumnName = column };
+    private static GraphDataSetComponentColumnConfiguration Column(string setting, int ordinal, string column) =>
+        new() { Id = Guid.CreateVersion7(), SettingName = setting, Ordinal = ordinal, ColumnName = column };
 
     private static GraphDataSetLinkConfiguration Link(string from, string to, string input) =>
         new() { Id = Guid.CreateVersion7(), FromComponent = from, FromOutput = SourceOutput, ToComponent = to, ToInput = input };

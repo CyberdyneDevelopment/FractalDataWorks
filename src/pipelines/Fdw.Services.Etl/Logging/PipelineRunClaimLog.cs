@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Logging;
 /// <summary>
 /// MessageLogging for the durable claim of a pipeline run (FDW-6629): the keys a run claims, the lease its holder fences itself with, the four settings and the answers of the claim procedures.
 /// Every refusal is logged and returned in the failure result, and none is completed with a guess.
-/// EventId range: 60860-60877; the refusals a caller meets through the hold routes carry the number of the category whose HTTP status fits them (the number divided by 10000 picks the status): 20876 and 20879 answer 400, 30875 answers 404, 40874 answers 409, 50878 answers 401.
+/// EventId range: 60860-60882; the refusals a caller meets through the hold routes carry the number of the category whose HTTP status fits them (the number divided by 10000 picks the status): 20876, 20879, 20880 and 20881 answer 400, 30875 answers 404, 40874 answers 409, 50878 answers 401.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUNCLAIM")]
 public static partial class PipelineRunClaimLog
@@ -95,4 +95,22 @@ public static partial class PipelineRunClaimLog
     /// <summary>A hold placed or released by a caller that acts in no tenant: a hold is for the tenant of the caller and none is assumed (FDW-6939).</summary>
     [MessageLogging(EventId = 20879, Level = LogLevel.Error, Message = "The caller of the hold on a key acts in no tenant, so the hold is not placed or released and no tenant is assumed")]
     public static partial IGenericMessage HoldCallerHasNoTenant(ILogger logger);
+
+    /// <summary>A list of the held keys asked by a caller that acts in no tenant: the holds listed are the caller's tenant's and none is assumed (FDW-8012).</summary>
+    [MessageLogging(EventId = 20880, Level = LogLevel.Error, Message = "The caller of the list of held keys acts in no tenant, so no hold is listed and no tenant is assumed")]
+    public static partial IGenericMessage HoldsCallerHasNoTenant(ILogger logger);
+
+    /// <summary>The read of the held keys answered nothing that can be used (FDW-8012).</summary>
+    [MessageLogging(EventId = 60881, Level = LogLevel.Error, Message = "The held keys could not be read: {reason}")]
+    public static partial IGenericMessage HoldsNotRead(ILogger logger, string reason);
+
+    /// <summary>A stored claim key of a tenant that does not begin with the tenant's id, so the key it holds cannot be told (FDW-8012).</summary>
+    [MessageLogging(EventId = 60882, Level = LogLevel.Error, Message = "The stored claim key '{claimKey}' of tenant {tenantId} does not begin with the tenant's id, so the key it holds cannot be told and is not assumed")]
+    public static partial IGenericMessage StoredKeyNotTenants(ILogger logger, string claimKey, Guid tenantId);
+
+    /// <summary>A hold whose reason is longer than the column that holds it: it would be cut and the person's words lost, so the hold is refused (FDW-8052).</summary>
+    [MessageLogging(EventId = 20881, Level = LogLevel.Error,
+        Message = "A hold's reason of {length} characters is refused, so the hold is not placed: a reason holds at most {limit}",
+        ClientMessage = "A hold's reason of {length} characters is refused, so the hold is not placed: a reason holds at most {limit}")]
+    public static partial IGenericMessage HoldReasonTooLong(ILogger logger, int length, int limit);
 }

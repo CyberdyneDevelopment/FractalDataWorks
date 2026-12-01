@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -12,6 +13,8 @@ using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,7 +42,7 @@ namespace Fdw.Services.Authentication.Flow;
 /// including several gates or a gate this host cannot configure, stays for configuration to express.
 /// </para>
 /// </remarks>
-public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdministration
+public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdministration, IAuthenticationFlowSearch
 {
     private const string FlowDomain = "AuthenticationFlow";
 
@@ -94,9 +97,18 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default)
+    public Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default)
+        => Get([], null, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The search is in the one query that reads the flows; the texts of the flows found are then read once for them. The flow rows carry no text of their own:
+    /// sign-in reads them too, and a sign-in reads no description.
+    /// </remarks>
+    public async Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(
+        IReadOnlyCollection<Guid> ids, DomainSearch? search, CancellationToken cancellationToken = default)
     {
-        var rows = await _rows.Get(cancellationToken).ConfigureAwait(false);
+        var rows = await _rows.ReadEvery(ids, search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure || rows.Value is null)
             return GenericResult<IReadOnlyList<AuthenticationFlowState>>.Failure(FlowAdministrationLog.FlowsUnreadable(_logger));
 

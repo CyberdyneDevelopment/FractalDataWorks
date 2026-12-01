@@ -83,16 +83,19 @@ public abstract class ApproveWorkspaceMembershipRequestEndpointBase : Endpoint<A
 
         var found = lookup.Value!;
         var now = DateTimeOffset.UtcNow;
-        found.Status = "Approved";
-        found.ReviewedByUserId = reviewedByUserId;
-        found.ReviewedAt = now;
-        found.ReviewNotes = req.ReviewNotes;
-
-        // The request and the membership it grants are children of the workspace aggregate: one save
-        // writes both under the workspace's current row.
-        WorkspaceMembershipGrant.Grant(workspace.Value, found, grantedRole.Name, reviewedByUserId, now);
-        var saved = await _workspaces.Update(
-            workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
+        // An approval gives standing, which passes the owned item gate, asked of the workspace before the member is on it (FDW-8121). The request
+        // and the membership it grants are children of the workspace aggregate: one save writes both under the workspace's current row.
+        var saved = await Resolve<IWorkspaceOwnedItemGate>().Admit(
+            workspace.Value, WorkspaceStandingGrant.RequestApproved(found.SubjectType, found.SubjectId, grantedRole.Name), async token =>
+            {
+                found.Status = "Approved";
+                found.ReviewedByUserId = reviewedByUserId;
+                found.ReviewedAt = now;
+                found.ReviewNotes = req.ReviewNotes;
+                WorkspaceMembershipGrant.Grant(workspace.Value, found, grantedRole.Name, reviewedByUserId, now);
+                return await _workspaces.Update(
+                    workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, token).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
         if (saved.IsFailure) { await SendError(saved, ct).ConfigureAwait(false); return; }
 
         await Send.OkAsync(WorkspaceMembershipRequestDtos.From(found), ct).ConfigureAwait(false);

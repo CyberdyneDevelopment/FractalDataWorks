@@ -16,6 +16,14 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <!-- Why: the scenarios in Features/ run in this process (the Reqnroll pilot of Fdw.Data.Options.Tests); the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Why linked: the execution item store held in memory is shared with Fdw.Services.Etl.Tests, so both run the real tracker over the same fake (FDW-7989). -->
+    <Compile Include="..\..\Shared\ExecutionItemMemoryStore.cs" Link="TestSupport\ExecutionItemMemoryStore.cs" />
   </ItemGroup>
 
 </Project>

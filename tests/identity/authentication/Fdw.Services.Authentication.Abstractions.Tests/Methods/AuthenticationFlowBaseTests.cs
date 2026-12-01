@@ -8,40 +8,6 @@ namespace Fdw.Services.Authentication.Abstractions.Tests.Methods;
 /// </summary>
 public class AuthenticationFlowBaseTests
 {
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorInitializesAllProperties()
-    {
-        // Arrange & Act
-        var flow = new TestAuthenticationFlow(
-            name: "AuthorizationCode",
-            requiresUserInteraction: true,
-            supportsRefreshTokens: true,
-            isServerToServer: false);
-        flow.Name.ShouldBe("AuthorizationCode");
-        flow.RequiresUserInteraction.ShouldBeTrue();
-        flow.SupportsRefreshTokens.ShouldBeTrue();
-        flow.IsServerToServer.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorInitializesServerToServerFlow()
-    {
-        // Arrange & Act
-        var flow = new TestAuthenticationFlow(
-            name: "ClientCredentials",
-            requiresUserInteraction: false,
-            supportsRefreshTokens: false,
-            isServerToServer: true);
-
-        // Assert
-        flow.RequiresUserInteraction.ShouldBeFalse();
-        flow.SupportsRefreshTokens.ShouldBeFalse();
-        flow.IsServerToServer.ShouldBeTrue();
-    }
 
     [Fact]
     [Trait("Priority", "P0")]

@@ -55,7 +55,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     internal const string CancelledCode = "Cancelled";
     internal const string CancelledReason = "Execution was cancelled";
     private const string TimedOutCode = "TimedOut";
-    private const string ThresholdStoppedCode = "ThresholdStopped";
+    private const string EvaluationStoppedCode = "EvaluationStopped";
 
     private readonly IPipelineRunRequestStore _requests;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -152,7 +152,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             {
                 var unhandled = EtlLog.ExecutionExceptionInBackground(_logger, ex, request.PipelineName, request.ExecutionId);
 
-                // Why recorded too (FDW-3862): an unhandled exception is a failure of the Internal category (the logged message's own code), which a threshold counts and does not treat as transient.
+                // Why recorded too (FDW-3862): an unhandled exception is a failure of the Internal category (the logged message's own code), which an evaluation counts and does not treat as transient.
                 await RecordFailureKind(executionTracker, request, GenericResult.Failure(unhandled)).ConfigureAwait(false);
                 await CompleteWithMetrics(dataGateways, executionTracker, broadcaster, _completionSignaler, _logger,
                     request.ExecutionId, request.PipelineName, orgId,
@@ -307,7 +307,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
 
         await broadcaster.BroadcastStatusChange(
-            request.PipelineName, request.ExecutionId, "Running", orgId: orgId).ConfigureAwait(false);
+            request.PipelineName, request.ExecutionId, "Running", orgId: orgId, cancellationToken: stoppingToken).ConfigureAwait(false);
     }
 
     // Why here and not at enqueue: the metrics row is written when the run is queued, and a queued run
@@ -572,7 +572,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 : tenantRun.ToNewResult<IAuthenticationContext>();
         }
 
-        if (request.TenantId is not { } tenantId)
+        // The empty tenant is no tenant (FDW-7989): a run acts in the tenant it runs for, and none is assumed.
+        if (request.TenantId is not { } tenantId || tenantId == Guid.Empty)
         {
             return GenericResult<IAuthenticationContext>.Failure(
                 EtlLog.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
@@ -584,14 +585,14 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // The identity a run with no person acts as (FDW-1087): the pipeline's tenant and the roles that tenant recorded
     // for the pipeline, resolved now so a role change applies to the next run. A run with no tenant, a
     // pipeline with no roles in it, or a recorded role that no longer exists is refused -- never run as
-    // the system, never as someone else.
+    // the system, never as someone else. The empty tenant is no tenant: refused here with its code, where the context would throw (FDW-7989).
     internal static async Task<IGenericResult<TenantRunAuthenticationContext>> ResolveTenantRun(
         IServiceProvider services,
         PipelineExecutionRequest request,
         ILogger logger,
         CancellationToken stoppingToken)
     {
-        if (request.TenantId is not { } tenantId)
+        if (request.TenantId is not { } tenantId || tenantId == Guid.Empty)
         {
             return GenericResult<TenantRunAuthenticationContext>.Failure(
                 EtlLog.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
@@ -613,7 +614,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             request.PipelineId, request.PipelineName, tenantId, request.RunRoles, [.. granted.Value]));
     }
 
-    // Why the kind of failure is recorded on the run (FDW-3862): a threshold counts the failures that are not transient, and reads them from the run, not from its text. A record that
+    // Why the kind of failure is recorded on the run (FDW-3862): an evaluation counts the failures that are not transient, and reads them from the run, not from its text. A record that
     // cannot be written is logged and the run ends all the same.
     private async Task RecordFailureKind(IExecutionTracker executionTracker, PipelineExecutionRequest request, IGenericResult failure)
     {
@@ -673,12 +674,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
     }
 
-    // Why a stopped run is told apart in this order (FDW-3865): a time limit that passed is the run's own, a threshold that fired is a stated rule, and anything else is
-    // a person's cancel. A threshold stop is recorded only when nothing had ended the run before it (PipelineRunHandle.StopForThreshold).
-    private static string CodeOfStop(PipelineRunHandle run) => run.IsTimedOut ? TimedOutCode : run.IsThresholdStopped ? ThresholdStoppedCode : CancelledCode;
+    // Why a stopped run is told apart in this order (FDW-3865): a time limit that passed is the run's own, an evaluation that fired is a stated rule, and anything else is
+    // a person's cancel. An evaluation stop is recorded only when nothing had ended the run before it (PipelineRunHandle.StopForEvaluation).
+    private static string CodeOfStop(PipelineRunHandle run) => run.IsTimedOut ? TimedOutCode : run.IsEvaluationStopped ? EvaluationStoppedCode : CancelledCode;
 
     private static string ReasonOfStop(PipelineRunHandle run, PipelineExecutionRequest request) =>
-        run.IsTimedOut ? PipelineRunTimeLimit.Reason(request) : run.ThresholdReason is { } reason ? reason : CancelledReason;
+        run.IsTimedOut ? PipelineRunTimeLimit.Reason(request) : run.EvaluationReason is { } reason ? reason : CancelledReason;
 
     // Ends a run that was cancelled (or timed out, FDW-3784): the run and every open record under it are closed with the state the stop names, with the code and a message
     // that says how far it got, the run's row in the metrics table is closed the same way, and anyone watching it is told. A run that passed its time limit ends TimedOut

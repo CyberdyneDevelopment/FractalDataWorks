@@ -9,7 +9,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,8 +20,8 @@ using Xunit;
 namespace Fdw.Services.Pipelines.Tests;
 
 /// <summary>
-/// FDW-6135: deleting a pipeline retires its offers, after its thresholds are released and before the pipeline itself goes; an offer that cannot be retired stops the delete, so a pipeline is never left
-/// gone with offers still standing. The fakes state their answers: the configuration gateway holds no wait threshold level, and every call the delete is not expected to make is a strict mock's failure.
+/// FDW-6135: deleting a pipeline retires its offers, after its evaluations are released and before the pipeline itself goes; an offer that cannot be retired stops the delete, so a pipeline is never left
+/// gone with offers still standing. The fakes state their answers: the configuration gateway holds no wait evaluation level, and every call the delete is not expected to make is a strict mock's failure.
 /// </summary>
 public sealed class DeletePipelineEndpointOffersTests
 {
@@ -49,8 +49,8 @@ public sealed class DeletePipelineEndpointOffersTests
             return Task.FromResult<IGenericResult>(GenericResult.Success());
         });
         var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
-        gateway.Setup(g => g.Execute<IEnumerable<WaitThresholdLevelRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<WaitThresholdLevelRecord>>.Success([]));
+        gateway.Setup(g => g.Execute<IEnumerable<WaitEvaluationLevelRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Success([]));
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
         gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
         return new Probe(_provider.Object, gateways.Object, _offers.Object);

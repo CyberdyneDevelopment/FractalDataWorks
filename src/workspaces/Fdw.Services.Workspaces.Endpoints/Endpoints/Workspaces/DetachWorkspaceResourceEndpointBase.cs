@@ -94,7 +94,10 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
 
         // Retired by its Id through the workspace service, never by saving the workspace without it: the resource list is upsert-only and its
         // rows hang from the workspace's durable Id, so that save kept the row current and answered 204 for nothing (FDW-7024).
-        var detached = await Resolve<IWorkspaceChildRetirement>().DetachResource(workspace.Value, found[0], ct).ConfigureAwait(false);
+        // Detaching what the workspace owns releases it, which passes the owned item gate (FDW-8121).
+        var retirement = Resolve<IWorkspaceChildRetirement>();
+        var detached = await Resolve<IWorkspaceOwnedItemGate>().Release(
+            workspace.Value, [found[0]], token => retirement.DetachResource(workspace.Value, found[0], token), ct).ConfigureAwait(false);
         if (detached.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(detached, HttpContext)).ConfigureAwait(false);

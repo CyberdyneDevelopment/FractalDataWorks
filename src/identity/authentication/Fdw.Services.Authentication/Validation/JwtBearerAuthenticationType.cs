@@ -52,8 +52,11 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
         // read fails at the point a token arrives rather than at startup.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IJwtBearerAuthenticationConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }

@@ -144,7 +144,7 @@ internal sealed class GlossaryTermSearch : IRankedSearch
         IFilterNode? condition, int take, bool includeTotal, CancellationToken cancellationToken)
     {
         var filter = condition is null ? null : new FilterExpression { Root = condition };
-        var page = await _terms.Get(new DomainQuery(filter, ByName(), 0, take, includeTotal), cancellationToken).ConfigureAwait(false);
+        var page = await _terms.Get(new DomainQuery(filter, ByName(), 0, take, includeTotal, null), cancellationToken).ConfigureAwait(false);
         if (page.IsFailure)
         {
             return page.ToNewResult<TermsRead>();

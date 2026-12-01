@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -21,14 +22,14 @@ public sealed class TagConfigurationProvider
     : DomainConfigurationProviderBase<ITagImplementationConfiguration, TagDomainConfiguration>,
       ITagConfigurationProvider,
       IConfigurationWriteObserver<ITagImplementationConfiguration>,
-      IConfigurationReadObserver<ITagImplementationConfiguration>,
+      IConfigurationOwnText<ITagImplementationConfiguration>,
       IReferencedConfigurationProvider<ITagImplementationConfiguration>
 {
-    private const string DescriptionType = TagDescriptionType.OptionName;
+    private const string OwnType = TagDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
-    private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes the provider.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -37,7 +38,7 @@ public sealed class TagConfigurationProvider
     /// <param name="pathName">The schema the rows live in.</param>
     /// <param name="containerName">The domain table.</param>
     /// <param name="writer">Writes each tag's description in the unit of the tag's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the tags a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Supplies the parts of the one query that searches the list of tags and reads each one's own description with its row (FDW-8147).</param>
     public TagConfigurationProvider(
         ILogger<TagConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -45,25 +46,36 @@ public sealed class TagConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
-        _reader = reader;
+        _queries = queries;
     }
 
     /// <inheritdoc />
     /// <remarks>A tag that carries no text removes the description it had; nothing is invented.</remarks>
     public Task<IGenericResult> Written(ITagImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     /// <remarks>A tag with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<ITagImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, tag => tag.Id, (tag, text) => tag.Description = text, cancellationToken);
+    public void SetOwnText(ITagImplementationConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
     /// <remarks>A tag's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

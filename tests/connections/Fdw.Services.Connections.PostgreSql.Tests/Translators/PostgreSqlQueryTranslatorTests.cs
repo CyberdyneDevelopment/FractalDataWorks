@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
@@ -547,6 +548,67 @@ public sealed class PostgreSqlQueryTranslatorTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldEndWith("ORDER BY \"customers\".\"name\" DESC, \"orders\".\"id\" ASC LIMIT 2 OFFSET 4");
+    }
+
+    private static readonly (string LeftField, string RightField)[] ThreePairs = [("customer_code", "code"), ("region", "home_region"), ("year", "joined_year")];
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    [InlineData(2, "INNER JOIN \"public\".\"customers\" ON \"orders\".\"customer_code\" = \"customers\".\"code\" AND \"orders\".\"region\" = \"customers\".\"home_region\"")]
+    [InlineData(3, "INNER JOIN \"public\".\"customers\" ON \"orders\".\"customer_code\" = \"customers\".\"code\" AND \"orders\".\"region\" = \"customers\".\"home_region\" AND \"orders\".\"year\" = \"customers\".\"joined_year\"")]
+    public async Task AJoinOfSeveralPairsIsOneJoinWithEveryConditionAnded(int pairs, string clause)
+    {
+        var query = new QueryCommand<object>
+        {
+            Joins = [new JoinExpression { TargetContainerName = "customers", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(pairs)] }],
+        };
+
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var sql = result.Value!.CommandText;
+        sql.ShouldContain(clause, Case.Sensitive);
+        sql.Split("JOIN").Length.ShouldBe(2, "one join, however many pairs");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task AChainedJoinOfPairsQualifiesEveryLeftColumnWithTheContainerItContinuesFrom()
+    {
+        var query = new QueryCommand<object>
+        {
+            Joins =
+            [
+                new JoinExpression { TargetContainerName = "customers", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(2)] },
+                new JoinExpression { SourceContainerName = "customers", TargetContainerName = "regions", JoinType = "Left", JoinConditions = [("region_code", "code"), ("country", "country_code")] },
+            ],
+        };
+
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.CommandText.ShouldContain(
+            "LEFT JOIN \"public\".\"regions\" ON \"customers\".\"region_code\" = \"regions\".\"code\" AND \"customers\".\"country\" = \"regions\".\"country_code\"", Case.Sensitive);
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    [InlineData("Cross", 2)]
+    [InlineData("Inner", 0)]
+    public async Task AJoinWhoseConditionsDoNotFitItsTypeIsRefused(string joinType, int pairs)
+    {
+        var query = new QueryCommand<object>
+        {
+            Joins = [new JoinExpression { TargetContainerName = "customers", JoinType = joinType, JoinConditions = [.. ThreePairs.Take(pairs)] }],
+        };
+
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22032", StringComparison.Ordinal));
     }
 
     [Fact]

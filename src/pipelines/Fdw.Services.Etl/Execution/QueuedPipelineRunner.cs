@@ -123,7 +123,7 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         try
         {
             // The run that waits hands its place back, so the pipeline it started can run; it takes the place again when that ends.
-            var handedBack = _scheduler.Yield();
+            var handedBack = _scheduler.Yield(cancellationToken);
             await using (handedBack.ConfigureAwait(false))
             {
                 return GenericResult<bool>.Success(await signaler.Await(executionId, cancellationToken).ConfigureAwait(false));
@@ -142,7 +142,7 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         var signaler = start.AwaitCompletion ? _signaler : null;
         signaler?.Register(executionId);
 
-        await _broadcaster.BroadcastRunStatus(pipeline, executionId, "Triggered").ConfigureAwait(false);
+        await _broadcaster.BroadcastRunStatus(pipeline, executionId, "Triggered", cancellationToken: ct).ConfigureAwait(false);
         await _opening.RecordGivenParameters(start, planned, executionId, ct).ConfigureAwait(false);
 
         var enqueued = await _queue.Enqueue(PipelineRunOpening.RequestOf(start, pipeline, executionId, planned.Values, start.TimeoutSeconds, maxSteps: null), ct).ConfigureAwait(false);

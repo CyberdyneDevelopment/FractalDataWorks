@@ -32,20 +32,32 @@ public sealed class DataStoreItemOwners
     /// <param name="path">The path.</param>
     /// <param name="container">The container; null for the path itself.</param>
     /// <returns>The owner; null when the item has no owner row of its own.</returns>
-    public DataStoreItemOwner? OwnOf(DataPathConfiguration path, DataContainerConfiguration? container) =>
-        container is null ? Find(_paths, path.Id) : Find(_containers, container.Id);
+    public DataStoreItemOwner? OwnOf(DataPathConfiguration path, DataContainerConfiguration? container) => OwnOf(path.Id, container?.Id);
+
+    /// <summary>The owner recorded on the item itself, the item given by its Ids.</summary>
+    /// <param name="pathId">The path's Id.</param>
+    /// <param name="containerId">The container's Id; null for the path itself.</param>
+    /// <returns>The owner; null when the item has no owner row of its own.</returns>
+    public DataStoreItemOwner? OwnOf(Guid pathId, Guid? containerId) =>
+        containerId is { } id ? Find(_containers, id) : Find(_paths, pathId);
 
     /// <summary>The owner whose scope decides a write of the item: the container's own, else its path's.</summary>
     /// <param name="path">The path.</param>
     /// <param name="container">The container; null for the path itself.</param>
     /// <returns>The owner; null when the item is the store's.</returns>
-    public DataStoreItemOwner? Of(DataPathConfiguration path, DataContainerConfiguration? container)
+    public DataStoreItemOwner? Of(DataPathConfiguration path, DataContainerConfiguration? container) => Of(path.Id, container?.Id);
+
+    /// <summary>The owner whose scope decides a write of the item, the item given by its Ids.</summary>
+    /// <param name="pathId">The path's Id.</param>
+    /// <param name="containerId">The container's Id; null for the path itself.</param>
+    /// <returns>The owner; null when the item is the store's.</returns>
+    public DataStoreItemOwner? Of(Guid pathId, Guid? containerId)
     {
-        if (container is not null && Find(_containers, container.Id) is { } own)
+        if (containerId is { } id && Find(_containers, id) is { } own)
             return own;
 
-        return Find(_paths, path.Id) is { } pathOwner
-            ? pathOwner with { ThroughPath = container is not null }
+        return Find(_paths, pathId) is { } pathOwner
+            ? pathOwner with { ThroughPath = containerId is not null }
             : null;
     }
 

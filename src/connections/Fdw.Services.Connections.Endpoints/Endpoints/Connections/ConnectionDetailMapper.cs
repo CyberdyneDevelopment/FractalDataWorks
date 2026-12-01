@@ -47,6 +47,8 @@ public static class ConnectionDetailMapper
             Id = connection.Id,
             Name = connection.Name,
             ServiceType = connectionType.Name,
+            Description = connection.Description,
+            Environment = connection.Environment,
             Server = legacy.Text("server"),
             Port = legacy.Number("port"),
             Database = legacy.Text("database"),

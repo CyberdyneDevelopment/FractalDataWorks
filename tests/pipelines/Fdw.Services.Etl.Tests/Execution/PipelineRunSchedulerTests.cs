@@ -187,11 +187,80 @@ public sealed class PipelineRunSchedulerTests
         var child = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
         (await StillWaiting(child)).ShouldBeTrue();
 
-        var handedBack = scheduler.Yield();
+        var handedBack = scheduler.Yield(cancellationToken: TestContext.Current.CancellationToken);
 
         (await Started(child)).ShouldBeTrue();
         scheduler.Release(await child);
         await handedBack.DisposeAsync();
+        scheduler.Running.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ARunCancelledWhileItWaitsToTakeItsPlaceBackLeavesTheWaitingListAtOnce()
+    {
+        // FDW-7431: a run that yielded its place and waits to take it back is cancelled, and does not wait for the runs ahead of it only to end.
+        var scheduler = new PipelineRunScheduler(TimeProvider.System);
+        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        scheduler.Hold(parent);
+        using var cancel = new CancellationTokenSource();
+        var handedBack = scheduler.Yield(cancel.Token);
+        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var takingAgain = handedBack.DisposeAsync().AsTask();
+        scheduler.Waiting.ShouldBe(1);
+
+        await cancel.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => takingAgain);
+        scheduler.Waiting.ShouldBe(0);
+        scheduler.Release(other);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ReleasingAPlaceThatWasWithdrawnWhileTakingItBackStartsNoSecondRun()
+    {
+        // The invariant the old "not cancellable" comment protected: a run releases only a place it holds. A withdrawn place is in neither list, so releasing it
+        // changes nothing and does not start the run behind another one that is still running.
+        var scheduler = new PipelineRunScheduler(TimeProvider.System);
+        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        scheduler.Hold(parent);
+        using var cancel = new CancellationTokenSource();
+        var handedBack = scheduler.Yield(cancel.Token);
+        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var behind = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var takingAgain = handedBack.DisposeAsync().AsTask();
+        await cancel.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => takingAgain);
+
+        scheduler.Release(parent);
+
+        (await StillWaiting(behind)).ShouldBeTrue();
+        scheduler.Running.ShouldBe(1);
+        scheduler.Release(other);
+        (await Started(behind)).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ARunThatIsNotCancelledStillTakesItsPlaceBackInItsTurn()
+    {
+        var scheduler = new PipelineRunScheduler(TimeProvider.System);
+        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        scheduler.Hold(parent);
+        using var cancel = new CancellationTokenSource();
+        var handedBack = scheduler.Yield(cancel.Token);
+        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var takingAgain = handedBack.DisposeAsync().AsTask();
+        await Task.Delay(Short, TestContext.Current.CancellationToken);
+        takingAgain.IsCompleted.ShouldBeFalse();
+
+        scheduler.Release(other);
+
+        await takingAgain.WaitAsync(Guard, TestContext.Current.CancellationToken);
         scheduler.Running.ShouldBe(1);
     }
 
@@ -203,7 +272,7 @@ public sealed class PipelineRunSchedulerTests
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
 
-        var handle = scheduler.Yield();
+        var handle = scheduler.Yield(cancellationToken: TestContext.Current.CancellationToken);
         var other = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
         await handle.DisposeAsync();
 

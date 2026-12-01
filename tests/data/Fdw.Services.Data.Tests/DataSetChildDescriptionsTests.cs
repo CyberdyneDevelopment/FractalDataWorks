@@ -39,7 +39,9 @@ public sealed class DataSetChildDescriptionsTests
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
         return new DataSetConfigurationProvider(
-            NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object);
+            NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
     }
 
     private static SimpleDataSetConfiguration Simple(params (Guid Id, string Column, string? Description)[] aggregates)
@@ -57,7 +59,7 @@ public sealed class DataSetChildDescriptionsTests
             Id = DataSetId,
             Name = "Orders",
             Description = "Orders placed",
-            Joins = [new DataSetJoinConfiguration { Id = JoinA, LeftSourceName = "Orders", LeftFieldName = "CustomerId", RightSourceName = "Customers", RightFieldName = "Id", JoinType = "Inner", Description = joinDescription }],
+            Joins = [new DataSetJoinConfiguration { Id = JoinA, LeftSourceName = "Orders", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerId", RightFieldName = "Id" }], JoinType = "Inner", Description = joinDescription }],
         };
 
     private void LanguageIs(string? language)
@@ -114,7 +116,7 @@ public sealed class DataSetChildDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task ASavedDataSetHandsItsJoinsOverNamedByWhatTheyMatchOn()
+    public async Task ASavedDataSetHandsItsJoinsOverFiledUnderTheirSourcesAndType()
     {
         LanguageIs(Language);
         WritesSucceed();
@@ -126,7 +128,7 @@ public sealed class DataSetChildDescriptionsTests
             "DataSetJoin", "Text", It.Is<DescriptionOwner>(o => o.Id == DataSetId),
             It.Is<IReadOnlyList<OwnedDescription>>(things => things.SequenceEqual(new[]
             {
-                new OwnedDescription(JoinA, "Orders.CustomerId Inner Customers.Id", "Customers of an order"),
+                new OwnedDescription(JoinA, "Orders Inner Customers", "Customers of an order"),
             })),
             It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -187,10 +189,6 @@ public sealed class DataSetChildDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task AReadOfTheSetFillsEachAggregateFromOneReadOfTheDescriptionsTheDataSetsOwn()
     {
-        IReadOnlyDictionary<Guid, DescriptionEntry> none = new Dictionary<Guid, DescriptionEntry>();
-        _reader
-            .Setup(r => r.ReadMany("DataSet", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(none));
         ReaderHolds("DataSetAggregate", (AggregateA, "Sales summed by state"));
         var dataSet = Simple((AggregateA, "TotalSales", null), (AggregateB, "Orders", null));
 
@@ -223,10 +221,6 @@ public sealed class DataSetChildDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task AFailedReadOfTheAggregateDescriptionsFailsTheSetRead()
     {
-        IReadOnlyDictionary<Guid, DescriptionEntry> none = new Dictionary<Guid, DescriptionEntry>();
-        _reader
-            .Setup(r => r.ReadMany("DataSet", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(none));
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAggregate", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));

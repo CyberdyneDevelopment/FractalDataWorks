@@ -104,7 +104,7 @@ public sealed class PipelineFailureCounterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void ARunThatTimedOutIsPassedOverUnlessTheThresholdCountsIt()
+    public void ARunThatTimedOutIsPassedOverUnlessTheEvaluationCountsIt()
     {
         var runs = NewestFirst(TimedOut(3), Failed(2), Failed(1));
 

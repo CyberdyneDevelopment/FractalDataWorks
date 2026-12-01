@@ -12,6 +12,7 @@ using Fdw.Services.Data.DataOptionRows;
 using Fdw.Services.Data.Abstractions.ColumnValues;
 using Fdw.Services.Data.ColumnValues;
 using Fdw.Services.Data.Limits;
+using Fdw.Services.Workspaces;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Data.Logging;
 
@@ -56,8 +58,11 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
         // registered here. Without it the domain record names a kind the registry never heard of.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IDataGatewayConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IDataGatewayConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IMainDataGatewayConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
 
@@ -83,7 +88,9 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // provider before it can dispatch to it -- Initialization does the same call against the
             // real host later, for the real request-serving container. This one only lives as long
             // as `built`.
-            domainProvider.Register(Name, built.GetRequiredService<IMainDataGatewayConfigurationProvider>());
+            var attached = domainProvider.Register(Name, built.GetRequiredService<IMainDataGatewayConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHostApplicationBuilder>();
 
             // The elevation is opened and closed around this read. Note this one is in the REGISTER
             // phase, before Build() -- a host that brackets only its post-Build Initialize calls never
@@ -134,10 +141,20 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // FDW-6967: the owner of a path or a container of a shared store, and whose scope decides a write of one. Scoped: it reads the caller.
             builder.Services.TryAddScoped<IDataStoreItemOwnership, DataStoreItemOwnership>();
             // FDW-6968: the one way to change or delete a data store that exists, each path and container decided at its owner's scope or the store's.
+            // FDW-7990: a write past an owner that is to be recorded is recorded in the administrative audit before it is made.
             builder.Services.TryAddScoped<IDataStoreWrites>(sp => new DataStoreWrites(
                 sp.GetRequiredService<DataStoreConfigurationProvider>(),
                 sp.GetRequiredService<IDataStoreItemOwnership>(),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreWrites>>()),
                 sp.GetService<ILogger<DataStoreWrites>>()));
+            // FDW-8121: a detach, a close or a delete of a workspace that releases a path or container it owns passes the same decision as a write of
+            // it. Add, not TryAdd: it replaces the workspaces package's gate, which refuses what nobody decides.
+            builder.Services.AddScoped<IWorkspaceOwnedItemGate>(sp => new DataStoreOwnedItemGate(
+                sp.GetRequiredService<IDataStoreConfigurationProvider>(),
+                sp.GetRequiredService<IDataStoreItemOwnership>(),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreOwnedItemGate>>()),
+                sp.GetRequiredService<IAuthenticationContextAccessor>(),
+                sp.GetService<ILogger<DataStoreOwnedItemGate>>()));
             DataStoreItemOwnershipLog.Registered(loggerFactory?.CreateLogger<DataStoreItemOwnership>() ?? NullLogger<DataStoreItemOwnership>.Instance);
 
             // FDW-5666: the column values search reads containers through this gateway, with the page sizes this option declares.

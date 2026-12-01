@@ -80,6 +80,9 @@ public partial class HealthMonitorTypes : ServiceTypeCollectionBase<
 
     static HealthMonitorTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<HealthMonitorConfigurationProvider>();
+
         var providerService = typeof(IHealthMonitorProvider).ToString();
 
         Registration((builder, loggerFactory) =>

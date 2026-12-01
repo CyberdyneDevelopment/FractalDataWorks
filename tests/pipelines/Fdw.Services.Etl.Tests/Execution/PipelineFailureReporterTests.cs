@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
@@ -16,7 +16,7 @@ using Xunit;
 namespace Fdw.Services.Etl.Tests.Execution;
 
 /// <summary>
-/// What the ETL host reports to the threshold evaluator after a run (FDW-3864): the failures in a row that count, from the pipeline's last change, with the newest category and the
+/// What the ETL host reports to the evaluation evaluator after a run (FDW-3864): the failures in a row that count, from the pipeline's last change, with the newest category and the
 /// counted failures; nothing for a pipeline that is disabled; and the consequence of a rule that fires is the evaluator's, so a failed consequence fails the report.
 /// </summary>
 public sealed class PipelineFailureReporterTests
@@ -48,20 +48,20 @@ public sealed class PipelineFailureReporterTests
 
     private static readonly Guid PipelineId = new("cccccccc-0000-0000-0000-000000000001");
 
-    private sealed class Source(params IThresholdDefinition[] attached) : IThresholdSource
+    private sealed class Source(params IEvaluationDefinition[] attached) : IEvaluationSource
     {
-        public Task<IGenericResult<IReadOnlyList<IThresholdDefinition>>> For(ThresholdSubject subject, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<IThresholdDefinition>>>(GenericResult<IReadOnlyList<IThresholdDefinition>>.Success(attached));
+        public Task<IGenericResult<IReadOnlyList<IEvaluationDefinition>>> For(EvaluationSubject subject, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyList<IEvaluationDefinition>>>(GenericResult<IReadOnlyList<IEvaluationDefinition>>.Success(attached));
     }
 
-    private static Threshold<PipelineRunThresholdType> Threshold(string name, params string[] countedOutcomes) =>
-        new Threshold<PipelineRunThresholdType>(
-            new PipelineRunThresholdType(), name, true, false,
-            new Dictionary<string, object?> { [PipelineRunThresholdType.CountedOutcomes] = countedOutcomes.Cast<object?>().ToList() }, []);
+    private static Evaluation<PipelineRunEvaluationType> Evaluation(string name, params string[] countedOutcomes) =>
+        new Evaluation<PipelineRunEvaluationType>(
+            new PipelineRunEvaluationType(), name, true, false,
+            new Dictionary<string, object?> { [PipelineRunEvaluationType.CountedOutcomes] = countedOutcomes.Cast<object?>().ToList() }, []);
 
-    // The usual pipeline: one threshold that counts failed runs only.
-    private static PipelineFailureReporter NewReporter(IPipelineFailureConfigurations pipelines, IPipelineRunHistory history, IThresholdEvaluator evaluator) =>
-        new(pipelines, history, new Source(Threshold("Runs", "Failed")), evaluator);
+    // The usual pipeline: one evaluation that counts failed runs only.
+    private static PipelineFailureReporter NewReporter(IPipelineFailureConfigurations pipelines, IPipelineRunHistory history, IEvaluator evaluator) =>
+        new(pipelines, history, new Source(Evaluation("Runs", "Failed")), evaluator);
 
     private static PipelineRunOutcome TimedOut(int minutes) =>
         new(Guid.NewGuid(), Changed.AddMinutes(minutes), false, false, null, "TimedOut", null, true);
@@ -73,22 +73,22 @@ public sealed class PipelineFailureReporterTests
 
     private static PipelineRunOutcome Succeeded(int minutes) => new(Guid.NewGuid(), Changed.AddMinutes(minutes), true, false, null, null, null);
 
-    private static (Mock<IThresholdEvaluator> Evaluator, List<(ThresholdSubject Subject, IReadOnlyDictionary<string, object?> Values)> Seen) Capturing()
+    private static (Mock<IEvaluator> Evaluator, List<(EvaluationSubject Subject, IReadOnlyDictionary<string, object?> Values)> Seen) Capturing()
     {
-        var seen = new List<(ThresholdSubject, IReadOnlyDictionary<string, object?>)>();
-        var evaluator = new Mock<IThresholdEvaluator>();
-        evaluator.Setup(e => e.Judge(It.IsAny<ThresholdSubject>(), It.IsAny<IReadOnlyList<IThresholdDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
-            .Callback((ThresholdSubject subject, IReadOnlyList<IThresholdDefinition> _, IReadOnlyDictionary<string, object?> values, CancellationToken _) => seen.Add((subject, values)))
-            .ReturnsAsync(GenericResult<ThresholdReport>.Success(new ThresholdReport(1, [], [])));
+        var seen = new List<(EvaluationSubject, IReadOnlyDictionary<string, object?>)>();
+        var evaluator = new Mock<IEvaluator>();
+        evaluator.Setup(e => e.Judge(It.IsAny<EvaluationSubject>(), It.IsAny<IReadOnlyList<IEvaluationDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
+            .Callback((EvaluationSubject subject, IReadOnlyList<IEvaluationDefinition> _, IReadOnlyDictionary<string, object?> values, CancellationToken _) => seen.Add((subject, values)))
+            .ReturnsAsync(GenericResult<EvaluationReport>.Success(new EvaluationReport(1, [], [])));
         return (evaluator, seen);
     }
 
-    private static Mock<IThresholdEvaluator> Evaluator(IGenericResult? consequence = null)
+    private static Mock<IEvaluator> Evaluator(IGenericResult? consequence = null)
     {
-        var fired = consequence is null ? [] : new List<ThresholdFired> { new("Runs", 1, "DisablePipeline", "consecutiveFailures >= 3", consequence) };
-        var evaluator = new Mock<IThresholdEvaluator>();
-        evaluator.Setup(e => e.Judge(It.IsAny<ThresholdSubject>(), It.IsAny<IReadOnlyList<IThresholdDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ThresholdReport>.Success(new ThresholdReport(1, fired, [])));
+        var fired = consequence is null ? [] : new List<EvaluationFired> { new("Runs", 1, "DisablePipeline", "consecutiveFailures >= 3", consequence) };
+        var evaluator = new Mock<IEvaluator>();
+        evaluator.Setup(e => e.Judge(It.IsAny<EvaluationSubject>(), It.IsAny<IReadOnlyList<IEvaluationDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<EvaluationReport>.Success(new EvaluationReport(1, fired, [])));
         return evaluator;
     }
 
@@ -104,10 +104,10 @@ public sealed class PipelineFailureReporterTests
 
         result.IsSuccess.ShouldBeTrue();
         var (subject, values) = seen.ShouldHaveSingleItem();
-        subject.ShouldBe(new ThresholdSubject("Pipeline", "Orders", PipelineId, Tenant, Run));
-        values[PipelineRunThresholdType.ConsecutiveFailures].ShouldBe(2);
-        values[PipelineRunThresholdType.LastFailureCategory].ShouldBe("Missing");
-        var carried = values[PipelineRunThresholdType.Failures].ShouldBeOfType<string>();
+        subject.ShouldBe(new EvaluationSubject("Pipeline", "Orders", PipelineId, Tenant, Run));
+        values[PipelineRunEvaluationType.ConsecutiveFailures].ShouldBe(2);
+        values[PipelineRunEvaluationType.LastFailureCategory].ShouldBe("Missing");
+        var carried = values[PipelineRunEvaluationType.Failures].ShouldBeOfType<string>();
         JsonSerializer.Deserialize<List<PipelineRunOutcome>>(carried, (JsonSerializerOptions?)null).ShouldNotBeNull().Count.ShouldBe(2);
     }
 
@@ -122,8 +122,8 @@ public sealed class PipelineFailureReporterTests
         await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken);
 
         var (_, values) = seen.ShouldHaveSingleItem();
-        values.ContainsKey(PipelineRunThresholdType.LastFailureCategory).ShouldBeFalse();
-        values[PipelineRunThresholdType.ConsecutiveFailures].ShouldBe(1);
+        values.ContainsKey(PipelineRunEvaluationType.LastFailureCategory).ShouldBeFalse();
+        values[PipelineRunEvaluationType.ConsecutiveFailures].ShouldBe(1);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class PipelineFailureReporterTests
         await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken);
 
         var (_, values) = seen.ShouldHaveSingleItem();
-        values[PipelineRunThresholdType.LastFailureConnectionId].ShouldBe(connection.ToString());
+        values[PipelineRunEvaluationType.LastFailureConnectionId].ShouldBe(connection.ToString());
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class PipelineFailureReporterTests
         await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken);
 
         var (_, values) = seen.ShouldHaveSingleItem();
-        values.ContainsKey(PipelineRunThresholdType.LastFailureConnectionId).ShouldBeFalse();
+        values.ContainsKey(PipelineRunEvaluationType.LastFailureConnectionId).ShouldBeFalse();
     }
 
     [Fact]
@@ -201,11 +201,11 @@ public sealed class PipelineFailureReporterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ThresholdsThatCouldNotBeJudgedFailTheReport()
+    public async Task EvaluationsThatCouldNotBeJudgedFailTheReport()
     {
-        var evaluator = new Mock<IThresholdEvaluator>();
-        evaluator.Setup(e => e.Judge(It.IsAny<ThresholdSubject>(), It.IsAny<IReadOnlyList<IThresholdDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ThresholdReport>.Failure(new GenericMessage("the thresholds could not be read")));
+        var evaluator = new Mock<IEvaluator>();
+        evaluator.Setup(e => e.Judge(It.IsAny<EvaluationSubject>(), It.IsAny<IReadOnlyList<IEvaluationDefinition>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<EvaluationReport>.Failure(new GenericMessage("the evaluations could not be read")));
         var reporter = NewReporter(new Configurations(Graph()), new History(Failed(30)), evaluator.Object);
 
         (await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
@@ -214,28 +214,28 @@ public sealed class PipelineFailureReporterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task AThresholdThatCountsTimeoutsCountsARunThatTimedOutAndOneThatDoesNotPassesItOver()
+    public async Task AnEvaluationThatCountsTimeoutsCountsARunThatTimedOutAndOneThatDoesNotPassesItOver()
     {
         var (evaluator, seen) = Capturing();
         var reporter = new PipelineFailureReporter(
-            new Configurations(Graph()), new History(TimedOut(30), Failed(20)), new Source(Threshold("Counts", "Failed", "TimedOut"), Threshold("Skips", "Failed")), evaluator.Object);
+            new Configurations(Graph()), new History(TimedOut(30), Failed(20)), new Source(Evaluation("Counts", "Failed", "TimedOut"), Evaluation("Skips", "Failed")), evaluator.Object);
 
         var result = await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         seen.Count.ShouldBe(2);
-        seen[0].Values[PipelineRunThresholdType.ConsecutiveFailures].ShouldBe(2);
-        seen[1].Values[PipelineRunThresholdType.ConsecutiveFailures].ShouldBe(1);
+        seen[0].Values[PipelineRunEvaluationType.ConsecutiveFailures].ShouldBe(2);
+        seen[1].Values[PipelineRunEvaluationType.ConsecutiveFailures].ShouldBe(1);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task AnOutcomeThatIsNeitherFailedNorTimedOutRefusesTheThresholdAndNothingIsJudged()
+    public async Task AnOutcomeThatIsNeitherFailedNorTimedOutRefusesTheEvaluationAndNothingIsJudged()
     {
         var evaluator = Evaluator();
         var reporter = new PipelineFailureReporter(
-            new Configurations(Graph()), new History(Failed(30)), new Source(Threshold("Runs", "Cancelled")), evaluator.Object);
+            new Configurations(Graph()), new History(Failed(30)), new Source(Evaluation("Runs", "Cancelled")), evaluator.Object);
 
         var result = await reporter.Report("Orders", Run, Tenant, TestContext.Current.CancellationToken);
 
@@ -246,7 +246,7 @@ public sealed class PipelineFailureReporterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task APipelineWithNoThresholdAttachedIsNotJudged()
+    public async Task APipelineWithNoEvaluationAttachedIsNotJudged()
     {
         var evaluator = Evaluator();
         var reporter = new PipelineFailureReporter(new Configurations(Graph()), new History(Failed(30)), new Source(), evaluator.Object);

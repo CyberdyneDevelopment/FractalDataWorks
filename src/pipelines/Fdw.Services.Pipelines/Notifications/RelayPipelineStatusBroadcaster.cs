@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -30,16 +31,16 @@ public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
     }
 
     /// <inheritdoc />
-    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null)
+    public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null, CancellationToken cancellationToken = default)
         => Send(new PipelineEventRequest
         {
             Kind = PipelineEventKinds.StatusChanged.Name,
             OrgId = orgId,
             Status = new PipelineStatusUpdate { PipelineName = pipelineName, ExecutionId = executionId, Status = status, Message = message },
-        });
+        }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastProgress(string pipelineName, Guid executionId, int recordsExtracted, int recordsTransformed, int recordsLoaded, int recordsFailed, int progressPercentage, Guid? orgId = null)
+    public Task BroadcastProgress(string pipelineName, Guid executionId, int recordsExtracted, int recordsTransformed, int recordsLoaded, int recordsFailed, int progressPercentage, Guid? orgId = null, CancellationToken cancellationToken = default)
         => Send(new PipelineEventRequest
         {
             Kind = PipelineEventKinds.Progress.Name,
@@ -50,14 +51,14 @@ public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
                 RecordsTransformed = recordsTransformed, RecordsLoaded = recordsLoaded, RecordsFailed = recordsFailed,
                 ProgressPercentage = progressPercentage,
             },
-        });
+        }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null)
-        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Completed.Name, OrgId = orgId, Completion = completion });
+    public Task BroadcastCompletion(PipelineExecutionComplete completion, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Completed.Name, OrgId = orgId, Completion = completion  }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastTaskStatus(Guid executionId, Guid taskId, string status, long recordsIn, long recordsOut, long recordsDiscarded, long recordsHeld, bool sampleBufferAtCapacity)
+    public Task BroadcastTaskStatus(Guid executionId, Guid taskId, string status, long recordsIn, long recordsOut, long recordsDiscarded, long recordsHeld, bool sampleBufferAtCapacity, CancellationToken cancellationToken = default)
         => Send(new PipelineEventRequest
         {
             Kind = PipelineEventKinds.TaskStatus.Name,
@@ -66,41 +67,45 @@ public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
                 ExecutionId = executionId, TaskId = taskId, Status = status, RecordsIn = recordsIn, RecordsOut = recordsOut,
                 RecordsDiscarded = recordsDiscarded, RecordsHeld = recordsHeld, SampleBufferAtCapacity = sampleBufferAtCapacity,
             },
-        });
+        }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastEdgeFlow(Guid executionId, Guid sourceTaskId, Guid targetTaskId, long recordsFlowed)
+    public Task BroadcastEdgeFlow(Guid executionId, Guid sourceTaskId, Guid targetTaskId, long recordsFlowed, CancellationToken cancellationToken = default)
         => Send(new PipelineEventRequest
         {
             Kind = PipelineEventKinds.EdgeFlow.Name,
             EdgeFlow = new PipelineEdgeFlowUpdate { ExecutionId = executionId, SourceTaskId = sourceTaskId, TargetTaskId = targetTaskId, RecordsFlowed = recordsFlowed },
-        });
+        }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null)
-        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.ComponentsChanged.Name, OrgId = orgId, Components = update });
+    public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null, CancellationToken cancellationToken = default)
+        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.ComponentsChanged.Name, OrgId = orgId, Components = update  }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece)
-        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.RunPiece.Name, RunPiece = piece });
+    public Task BroadcastRunPiece(PipelineRunPieceUpdate piece, CancellationToken cancellationToken = default)
+        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.RunPiece.Name, RunPiece = piece  }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastExecutionPaused(Guid executionId)
-        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Paused.Name, ExecutionId = executionId });
+    public Task BroadcastExecutionPaused(Guid executionId, CancellationToken cancellationToken = default)
+        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Paused.Name, ExecutionId = executionId  }, cancellationToken);
 
     /// <inheritdoc />
-    public Task BroadcastExecutionResumed(Guid executionId)
-        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Resumed.Name, ExecutionId = executionId });
+    public Task BroadcastExecutionResumed(Guid executionId, CancellationToken cancellationToken = default)
+        => Send(new PipelineEventRequest { Kind = PipelineEventKinds.Resumed.Name, ExecutionId = executionId  }, cancellationToken);
 
-    private async Task Send(PipelineEventRequest request)
+    private async Task Send(PipelineEventRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await _client.Relay(request).ConfigureAwait(false);
+            var result = await _client.Relay(request, cancellationToken).ConfigureAwait(false);
             if (result.IsFailure)
             {
                 PipelineEventRelayLog.RelayFailed(_logger, request.Kind);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Why nothing is logged (FDW-7429): the caller cancelled, so the delivery ended on purpose; it is not a failed relay and it never fails the run.
         }
         catch (Exception exception)
         {

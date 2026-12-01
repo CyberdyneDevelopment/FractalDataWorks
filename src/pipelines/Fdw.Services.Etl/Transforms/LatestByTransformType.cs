@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -88,7 +89,7 @@ public sealed class LatestByTransformType : TransformTypeBase
                 TransformLog.TransformParamsInvalid(context.Logger, config.Name, Kind, problem)));
         }
 
-        return Task.FromResult(Latest(inputs, config, keyFields, context));
+        return Task.FromResult(Latest(inputs, config, keyFields, context, cancellationToken));
     }
 
     /// <inheritdoc />
@@ -162,14 +163,17 @@ public sealed class LatestByTransformType : TransformTypeBase
         IEnumerable<IDictionary<string, object?>> inputs,
         PipelineTransformConfiguration config,
         List<string> keyFields,
-        ITransformContext context)
+        ITransformContext context,
+        CancellationToken cancellationToken)
     {
         var rule = KeepRules.ByName(config.KeepRule!);
         var order = new OrderValueComparer();
-        var kept = new Dictionary<object?[], (int Position, IDictionary<string, object?> Record, object? OrderValue)>(new KeyValuesComparer());
+        var kept = new Dictionary<object?[], (int Position, IDictionary<string, object?> Record, object? OrderValue)>(new KeyValuesComparer(ignoreCase: true));
         var inCount = 0;
         foreach (var record in inputs)
         {
+            // Why per row (FDW-7428): this stage holds the whole input, so a cancel can land only in this loop.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!RecordKeyReader.TryRead(record, keyFields, out var key, out var missing))
             {
                 return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(

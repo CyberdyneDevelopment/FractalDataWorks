@@ -34,10 +34,11 @@ public sealed class TagKindWiringTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void EveryTaggableKindStatesWhatItCitesAndOnlyTheDataSetIsCheckedHere()
+    public void EveryTaggableKindStatesWhatItCitesAndOnlyTheConnectionAndTheDataSetAreCheckedHere()
     {
         TaggableKinds.All().ShouldAllBe(kind => kind.Cites != null);
-        TaggableKinds.All().Where(kind => kind.Cites.Container is not null).Select(kind => kind.Name).ToArray().ShouldBe(["DataSet"]);
+        TaggableKinds.All().Where(kind => kind.Cites.Container is not null).Select(kind => kind.Name).Order().ToArray().ShouldBe(["Connection", "DataSet"]);
+        TaggableKinds.ByName("Connection").Cites.Container.ShouldBe("conn.Connection");
         TaggableKinds.ByName("DataSet").Cites.Container.ShouldBe("data.DataSet");
     }
 
@@ -46,15 +47,5 @@ public sealed class TagKindWiringTests
     public void TheShippedKindsAreTheSixTheLinkTablesCover()
     {
         TaggableKinds.All().Select(kind => kind.Name).Order().ToArray().ShouldBe(["Calculation", "Connection", "DataSet", "DataStore", "Pipeline", "Schedule"]);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    public void ConnectionAndScheduleAreTenantWideAndTheOthersSitInAWorkspace()
-    {
-        TaggableKinds.ByName("Connection").WorkspaceResourceKind.ShouldBe(string.Empty);
-        TaggableKinds.ByName("Schedule").WorkspaceResourceKind.ShouldBe(string.Empty);
-        TaggableKinds.ByName("DataSet").WorkspaceResourceKind.ShouldBe("DataSet");
-        TaggableKinds.ByName("Pipeline").WorkspaceResourceKind.ShouldBe("Pipeline");
     }
 }

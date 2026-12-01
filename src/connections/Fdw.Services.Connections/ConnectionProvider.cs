@@ -14,6 +14,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Logging;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Connections.Abstractions.DocumentRecords;
 using Fdw.Services.Results;
 using Fdw.Services.Connections.Logging;
@@ -55,14 +56,20 @@ public sealed class ConnectionProvider
     /// </summary>
     /// <param name="disabledStates">Where a connection's disabled state is read from (FDW-3951).</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="slotValues">What fills the slot placeholders a connection's declared fields state (FDW-8433); without it such a connection is refused.</param>
     public ConnectionProvider(
         IConnectionDisabledStates disabledStates,
-        ILogger<ConnectionProvider> logger)
+        ILogger<ConnectionProvider> logger,
+        ISlotValues? slotValues = null)
         : base(logger ?? NullLogger<ConnectionProvider>.Instance)
     {
         _disabledStates = disabledStates;
         _logger = logger ?? NullLogger<ConnectionProvider>.Instance;
+        SlotValues = slotValues;
     }
+
+    /// <inheritdoc />
+    protected override ISlotValues? SlotValues { get; }
 
     /// <summary>
     /// Refuses a disabled connection before any factory is chosen and before anything the factory would fetch (FDW-3951).

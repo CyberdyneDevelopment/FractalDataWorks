@@ -100,6 +100,51 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     }
 
     /// <inheritdoc />
+    public async Task<IGenericResult<bool>> WritesAsMember(
+        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+    {
+        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return undetermined
+            ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
+            : GenericResult<bool>.Success(held is { WritesByStanding: true });
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<bool>> StandsAsMember(
+        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+    {
+        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return undetermined
+            ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
+            : GenericResult<bool>.Success(held is { StandsAsMember: true });
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>> WriteStandings(
+        IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, CancellationToken cancellationToken = default)
+    {
+        var answers = new Dictionary<Guid, WorkspaceWriteStanding>();
+        if (workspaces.Count == 0)
+            return GenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>.Success(answers);
+
+        var caller = await Caller(cancellationToken).ConfigureAwait(false);
+        if (caller.Undetermined)
+        {
+            return Deny("WorkspaceAccessUndetermined", workspaces[0].Name, caller.Unresolved)
+                .ToNewResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>();
+        }
+
+        foreach (var workspace in workspaces)
+        {
+            var held = caller.Resolved is { } resolved ? StandingIn(workspace, resolved) : null;
+            answers[workspace.Id] = new WorkspaceWriteStanding(
+                held is { WritesByStanding: true }, held is not null && WorkspaceQuestions.Write.Grants(held));
+        }
+
+        return GenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>.Success(answers);
+    }
+
+    /// <inheritdoc />
     public Task<IGenericResult> MayRead(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
@@ -199,6 +244,15 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     private async Task<(WorkspaceStanding? Held, string Unresolved, bool Undetermined)> StandingOf(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
     {
+        var caller = await Caller(cancellationToken).ConfigureAwait(false);
+        return caller.Resolved is { } resolved
+            ? (StandingIn(workspace, resolved), string.Empty, false)
+            : (null, caller.Unresolved, caller.Undetermined);
+    }
+
+    // Who is asking, with the ids of their roles, read once however many workspaces the answer is about.
+    private async Task<(ResolvedCaller? Resolved, string Unresolved, bool Undetermined)> Caller(CancellationToken cancellationToken)
+    {
         // Who the caller is decides a refusal; what could not be read decides nothing. A missing
         // context or a non-Guid principal (a service identity) is simply not a member. An unreadable
         // role store is an outage, and answering it as "no access" would hide it (FDW-937).
@@ -211,15 +265,18 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         if (callerRoleIds.IsFailure || callerRoleIds.Value is null)
             return (null, "the caller's roles could not be read", true);
 
-        return (new WorkspaceStanding(
-            workspace.Id,
-            workspace.OwnerUserId == callerUserId,
-            [.. caller.Permissions],
-            [.. workspace.Members
-                .Where(m => InEffectFor(m, callerUserId, callerRoleIds.Value))
-                .Select(m => (IWorkspaceMemberRole)WorkspaceMemberRoles.ByName(m.MemberRole))],
-            VisibilityOf(workspace)), string.Empty, false);
+        return (new ResolvedCaller(callerUserId, [.. caller.Permissions], callerRoleIds.Value), string.Empty, false);
     }
+
+    private static WorkspaceStanding StandingIn(IWorkspaceImplementationConfiguration workspace, ResolvedCaller caller)
+        => new(
+            workspace.Id,
+            workspace.OwnerUserId == caller.UserId,
+            caller.Permissions,
+            [.. workspace.Members
+                .Where(m => InEffectFor(m, caller.UserId, caller.RoleIds))
+                .Select(m => (IWorkspaceMemberRole)WorkspaceMemberRoles.ByName(m.MemberRole))],
+            VisibilityOf(workspace));
 
     // A membership counts only while current, undeleted, in a state that grants membership, and held
     // by this caller -- directly or through a role they hold. Its role is judged by the question; an
@@ -262,4 +319,7 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         => GenericResult.Failure(
             WorkspacesResultCodes.ByName(refusalCode), _logger,
             ResultDetails.Create("name", workspaceName, "reason", reason));
+
+    // A caller who could be resolved: their user Id, their token's permissions and the ids of the roles they hold.
+    private sealed record ResolvedCaller(Guid UserId, IReadOnlyCollection<string> Permissions, IReadOnlyCollection<Guid> RoleIds);
 }

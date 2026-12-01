@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -14,6 +15,7 @@ using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Moq;
@@ -380,11 +382,23 @@ public class AuthenticationFlowAdministrationTests
 
         public AuthenticationFlowAdministration Administration => _administration ??= Build();
 
+        private static async IAsyncEnumerable<IAuthenticationFlowImplementationConfiguration> Stream(IReadOnlyList<IAuthenticationFlowImplementationConfiguration> rows)
+        {
+            foreach (var row in rows)
+                yield return row;
+
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
+
         private AuthenticationFlowAdministration Build()
         {
             var configuration = new Mock<IAuthenticationFlowConfigurationProvider>();
             configuration.Setup(c => c.Get(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(_rows));
+            // The listing reads every flow its search selects through the provider's one query (FDW-8147); the stand-in answers every row it holds.
+            configuration.Setup(c => c.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => GenericResult<ConfigurationPage<IAuthenticationFlowImplementationConfiguration>>.Success(
+                    new ConfigurationPage<IAuthenticationFlowImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(_rows))));
             configuration.Setup(c => c.Update(
                     It.IsAny<AuthenticationFlowImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback<AuthenticationFlowImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => Saved = saved)

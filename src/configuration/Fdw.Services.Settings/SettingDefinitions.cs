@@ -277,6 +277,49 @@ public static class SettingDefinitions
     public const string CrossTenantDataStoreWrite = Fdw.Services.Multitenancy.Abstractions.CrossTenantChangeOption.DataStoreWrite;
 
     /// <summary>
+    /// What happens when someone who is no member of the workspace that owns a data store path or container, and whom that workspace's write rule
+    /// admits (a holder of <c>workspaces:write</c>), writes it or releases its owner (FDW-7990). DataType: String; one of <c>Record</c>,
+    /// <c>Allow</c> or <c>Refuse</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>Record</c>: the write is made and recorded in the administrative audit; where the record cannot be kept, the write is not made.
+    /// <c>Allow</c>: the write is made and nothing records it. <c>Refuse</c>: the write is refused with a message that states this setting; only
+    /// members of the owner, and a platform administrator holding <c>datastores:override-owner</c>, write the item. A member's write, the
+    /// platform administrator's override (always recorded) and a path or container nobody owns are not governed by it. Neither is a change of the
+    /// owning workspace itself (its members, detaching a resource, archiving it), which that workspace's own write rule decides alone.
+    /// </para>
+    /// <para>
+    /// Read for the owning workspace's tenant: the tenant's value (<c>PATCH /tenants/{TenantId}/settings/DataStoreOwnerNonMemberWrite</c>) wins
+    /// over the platform's (<c>PATCH /platform/settings/DataStoreOwnerNonMemberWrite</c>) unless the platform locked it; a tenant can set one
+    /// only once the platform defines the setting. An organization's value is not read. Where the platform sets none, the value
+    /// <c>DataStoreOwnerWriteOption</c> declares applies (<c>Record</c>), which a host overrides at registration. A read that fails, or a value
+    /// that is none of the three, fails the write.
+    /// </para>
+    /// </remarks>
+    public const string DataStoreOwnerNonMemberWrite = "DataStoreOwnerNonMemberWrite";
+
+    /// <summary>
+    /// How far a domain list's search reaches into descriptions (FDW-8143). DataType: String, one of <c>Names</c> (names only), <c>Own</c> (names and
+    /// the thing's own description) or <c>Everything</c> (names, the thing's own description and the descriptions of what it contains).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Not set: the value the descriptions service type declares applies (<c>Everything</c>), which a host overrides at registration. A read of it that fails,
+    /// or a value that is none of the three, fails the search.
+    /// </para>
+    /// <para>
+    /// Read for the caller's tenant: the tenant's value wins over the server's unless the server locked it. No seed states it, so a database holds no record
+    /// of it: <c>PATCH /settings/server/DescriptionSearchReach</c> with <c>{ "settingValue": "Names", "isActive": true }</c>, acting in the global tenant, creates the
+    /// server's record, active, and later changes it and makes it active. A record that is not active is skipped by every reader (the declared value applies), and a PATCH
+    /// that omits <c>isActive</c> keeps the stored flag. Until an active record exists, <c>PATCH /platform/settings/DescriptionSearchReach</c> and
+    /// <c>PATCH /tenants/{TenantId}/settings/DescriptionSearchReach</c> answer 404 (<c>SETTINGS-32900</c>), also for a record that is switched off (FDW-8356); after it,
+    /// the tenant route states a tenant's own value and the platform route can lock the server's.
+    /// </para>
+    /// </remarks>
+    public const string DescriptionSearchReach = "DescriptionSearchReach";
+
+    /// <summary>
     /// Whether founding a tenant or an organization makes a default workspace (FDW-4599). DataType: Boolean.
     /// </summary>
     /// <remarks>
@@ -284,6 +327,30 @@ public static class SettingDefinitions
     /// registration. Off, a tenant is founded with no workspace and a new data store, data set or pipeline is placed in none.
     /// </remarks>
     public const string FoundingMakesDefaultWorkspace = Fdw.Services.Multitenancy.Abstractions.WorkspaceFoundingOption.FoundingMakesDefaultWorkspace;
+
+    /// <summary>
+    /// Whether a join run in memory ignores case when it matches text (FDW-8053). DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// The platform states it for the server (<c>PATCH /platform/settings/InMemoryJoinIgnoresCase</c>); a tenant's or an organization's value is not read. Where the platform
+    /// states none, the value <c>InMemoryJoinOption</c> declares applies (true), which a host overrides at registration. A read that fails, or a value that is not a boolean,
+    /// fails the join.
+    /// It governs the Federated data set's join, the Graph's merge join and lookup and a row reader's joins. A join a database runs follows that database's collation and is
+    /// not changed by it; distinct, latest-by, grouping and filters are not joins and are not changed by it either.
+    /// </remarks>
+    public const string InMemoryJoinIgnoresCase = Fdw.Data.Abstractions.InMemoryJoinOption.InMemoryJoinIgnoresCase;
+
+    /// <summary>
+    /// Whether a pipeline run may use a table that is not a recorded container of its data store (FDW-7988). DataType: String, <c>Allowed</c> or <c>Refused</c>.
+    /// </summary>
+    /// <remarks>
+    /// The server's row states it (<c>PATCH /platform/settings/UnrecordedContainersInRuns</c>, locked to keep tenants from stating their own), and a tenant's row
+    /// states its own where the server has not locked it. Where no row states it, the value <c>UnrecordedContainerOption</c> declares applies (<c>Allowed</c>),
+    /// which a host overrides at registration. Allowed, a run looks a table that is not recorded up on its store's connection when a step first needs it and holds
+    /// it for that run only; Refused, a run uses recorded containers only, as before 1.7.0. A read that fails, or any other value, fails the run's start.
+    /// Whether the connection can look a table up is the connection's own discovery choice: one set to None cannot, whatever this says.
+    /// </remarks>
+    public const string UnrecordedContainersInRuns = Fdw.Data.Abstractions.UnrecordedContainerOption.UnrecordedContainersInRuns;
 
     /// <summary>
     /// How often, in seconds, the ETL host publishes the components of the runs in flight (FDW-3778). DataType: Int32. Must be positive.
@@ -578,9 +645,13 @@ public static class SettingDefinitions
             [UiFeedbackQuestionAnswerers] = new("String", "Who can answer a question left on a screen: a JSON array of { routePrefix, permission }; the longest prefix that matches the route wins, and the permission's holders are told of the question and may open and answer it. Not set, or no prefix matches: only the comment readers are told."),
             [LiveViewRefreshSeconds] =new("Int32", "How often, in seconds, the console reads the run queue again while the queue tab is open. Not set: the tab does not read again by itself."),
             [PipelineEventRelayEnabled] = new("Boolean", "Whether a host that serves no real-time hub relays its pipeline events to the host that does."),
+            [InMemoryJoinIgnoresCase] = new("Boolean", "Whether a join FDW runs in memory (a Federated data set, a Graph merge join or lookup, a file connection) ignores case when it matches text. A join a database runs follows the database's collation and is not changed by this. Not set: the value the host or the framework declares (it ignores case)."),
+            [UnrecordedContainersInRuns] = new("String", "Whether a pipeline run may use a table that is not a recorded container of its data store: Allowed (the run looks it up on the store's connection when a step first needs it, and holds it for that run only) or Refused (recorded containers only). A tenant may state its own value unless the server locks it. Not set: the value the host or the framework declares applies (Allowed). Any other value fails the run's start."),
             [CrossTenantConnectionEnable] = new("Boolean", "Whether an administrator of one tenant may enable a disabled connection that belongs to another tenant when they can see it. Not set: the value the host or the service type declares applies."),
             [FoundingMakesDefaultWorkspace] = new("Boolean", "Whether founding a tenant or an organization makes a default workspace. Not set: the value the host or the service type declares applies (true)."),
             [CrossTenantDataStoreWrite] = new("Boolean", "Whether an administrator of one tenant may change a data store that belongs to another tenant when they can see it. Not set: the value the host or the service type declares applies."),
+            [DataStoreOwnerNonMemberWrite] = new("String", "What happens when someone who is no member of the workspace that owns a data store path or container, but may change any workspace, writes it: Record (made and recorded in the administrative audit), Allow (made, not recorded) or Refuse (only members and the platform administrator's override). Not set: the value the host or the service declares applies (Record)."),
+            [DescriptionSearchReach] = new("String", "How far a domain list's search reaches into descriptions: Names (names only), Own (names and the thing's own description) or Everything (names, the thing's own description and the descriptions of what it contains). Not set: the value the host or the service type declares applies (Everything). Any other value fails the search."),
             [EscalationAlertsRefreshSeconds] = new("Int32", "How often, in seconds, the console reads the escalation alerts again while the alerts page is open. Not set: the page does not read again by itself."),
             [EscalationAdvanceIntervalSeconds] = new("Int32", "How often, in seconds, the host looks at its open escalation alerts and sends the levels that have fallen due. Not set: the host does not start the escalation timer and says so."),
             [EscalationNotificationPriority] = new("String", "The notification priority an escalation level is sent with: the name of a notification priority such as Normal, High or Critical. Not set, or naming no priority: the level is not sent, and the next pass tries again."),

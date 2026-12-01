@@ -81,6 +81,12 @@ public static partial class ConfigurationWriteLog
         Message = "[{commandType}] write to '{container}' has no value for field '{field}', which it matches the current row on")]
     public static partial IGenericMessage MatchValueMissing(ILogger logger, string commandType, string container, string field);
 
+    /// <summary>Logs that the version a retire expected was replaced by another change first, so it retired nothing (FDW-8366).</summary>
+    [MessageLogging(EventId = 42023, Level = LogLevel.Warning,
+        Message = "[{commandType}] the row to retire is no longer the version that was read: another change replaced it first, so this change is not made",
+        ClientMessage = "It was changed by someone else at the same time, so your change was not made. Send it again.")]
+    public static partial IGenericMessage ExpectedVersionReplaced(ILogger logger, string commandType);
+
     /// <summary>Logs a configuration write against a container that does not declare the columns a version is written with.</summary>
     [MessageLogging(EventId = 62022, Level = LogLevel.Error,
         Message = "[{commandType}] container '{container}' does not declare the version column '{column}', so a version of a row cannot be written")]

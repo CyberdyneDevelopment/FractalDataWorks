@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -20,8 +21,9 @@ public sealed class PipelineRunClaimsTests
     private static readonly PipelineRunLimitValues Limits = new(8, 8);
     private static readonly LoadTargetResolver NoTargets = new(null, null);
 
-    private static PipelineExecutionRequest Request(Guid pipelineId, int? testRows = null) => new()
+    private static PipelineExecutionRequest Request(Guid pipelineId, int? testRows = null, IReadOnlyDictionary<string, object?>? parameters = null) => new()
     {
+        Parameters = parameters,
         ExecutionId = Guid.NewGuid(),
         PipelineId = pipelineId,
         PipelineName = "Monthly",
@@ -77,6 +79,36 @@ public sealed class PipelineRunClaimsTests
             Request(pipelineId, testRows: 1), Graph(1, "Queue"), NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         claim.Value!.Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 1, false));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AClaimCarriesTheKeyThePipelinesTemplateStatesOverTheRunsParameters()
+    {
+        var pipeline = new GraphPipelineConfiguration { Name = "Monthly", MaxParallelRuns = 1, OverflowBehavior = "Queue", ClaimKeyTemplate = "chat:{{conversation}}" };
+
+        var claim = await PipelineRunClaims.For(
+            Request(Guid.NewGuid(), testRows: 1, new Dictionary<string, object?> { ["conversation"] = "c-9" }), pipeline, NoTargets, Limits, NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        claim.Value.ShouldNotBeNull().StatedKey.ShouldBe("chat:c-9");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    [InlineData(null)]
+    [InlineData("{{conversation}}")]
+    public async Task AClaimCarriesNoKeyWhenThePipelineStatesNoneOrTheRunStatesNoTextForItsTemplate(string? template)
+    {
+        var pipeline = new GraphPipelineConfiguration { Name = "Monthly", MaxParallelRuns = 1, OverflowBehavior = "Queue", ClaimKeyTemplate = template };
+
+        var claim = await PipelineRunClaims.For(
+            Request(Guid.NewGuid(), testRows: 1), pipeline, NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
+        claim.Value.ShouldNotBeNull().StatedKey.ShouldBeNull();
     }
 
     [Theory]

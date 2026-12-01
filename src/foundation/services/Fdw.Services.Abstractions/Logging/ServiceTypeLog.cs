@@ -1526,4 +1526,58 @@ public static partial class ServiceTypeLog
         ILogger logger,
         string typeName,
         string field);
+
+    /// <summary>
+    /// Logs a domain configuration provider a collection declared to attach at start (FDW-8314) that the built host has no registration for.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11066,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] declares that it builds the domain provider '{service}', which the host has no registration for, so the host does not start",
+        ClientMessage = "A domain the host declares is not registered, so the host does not start")]
+    public static partial IGenericMessage DomainProviderNotRegistered(
+        ILogger logger,
+        string collectionName,
+        string service);
+
+    /// <summary>
+    /// Logs a declared domain configuration provider whose registration could not build it at start (FDW-8314): the factory threw, usually
+    /// because a service it needs is not registered.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11067,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] could not build the domain provider '{service}' at start: {reason}. The host does not start",
+        ClientMessage = "A domain the host declares could not be built, so the host does not start")]
+    public static partial IGenericMessage DomainProviderCannotBeBuilt(
+        ILogger logger,
+        string collectionName,
+        string service,
+        string reason);
+
+    /// <summary>
+    /// Logs a service declared to attach at start (FDW-8314) whose registration does not build a domain configuration provider.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11068,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] declares '{service}' to attach at start, but its registration builds '{builtType}', which is not a domain configuration provider. The host does not start",
+        ClientMessage = "A service the host declares as a domain is not one, so the host does not start")]
+    public static partial IGenericMessage DeclaredServiceNotADomainProvider(
+        ILogger logger,
+        string collectionName,
+        string service,
+        string builtType);
+
+    /// <summary>
+    /// Logs a declared domain configuration provider that was built at start and whose every attach was accepted (FDW-8314).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11069,
+        Level = LogLevel.Trace,
+        Message = "[{collectionName}] built the domain provider '{service}' at start; every implementation it attached was accepted")]
+    public static partial IGenericMessage DomainProviderAttachedAtStart(
+        ILogger logger,
+        string collectionName,
+        string service);
 }

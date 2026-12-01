@@ -30,8 +30,9 @@ namespace Fdw.Operations.Audit;
 /// unaudited. The table is append only: this service inserts and reads, and has no update and no delete.
 /// </para>
 /// <para>
-/// A read is scoped like an execution read (<see cref="ExecutionTenantScope"/>): the platform and the system see every tenant,
-/// anyone else sees only the tenant they act in, and a filter can only narrow that.
+/// A read is scoped as a change to an execution is (<see cref="ExecutionTenantScope.For"/>): the platform and the system see every tenant,
+/// anyone else sees only the tenant they act in, and a filter can only narrow that. It is not the wider scope of an execution read
+/// (<see cref="ExecutionTenantScope.ForReading"/>, FDW-7989): a run acting in the global tenant reads only that tenant's changes here.
 /// </para>
 /// </remarks>
 public sealed class AdministrativeAuditService : IAdministrativeAudit

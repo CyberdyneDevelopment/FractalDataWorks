@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Conventions;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Limits;
 using Fdw.Services.Connections.Http.Paging;
@@ -30,7 +31,7 @@ namespace Fdw.Services.Connections.Http;
 /// and <c>ServiceType = "Http"</c>.
 /// </para>
 /// </remarks>
-public abstract class HttpConnectionConfigurationBase : IConnectionImplementationConfiguration
+public abstract class HttpConnectionConfigurationBase : IConnectionImplementationConfiguration, ISlotPlaceholderConfiguration
 {
     /// <inheritdoc/>
     // Why [NotStored]: a connection's description is a row of the descriptions table under the description type Connection, filled by the connection provider once for every
@@ -104,9 +105,16 @@ public abstract class HttpConnectionConfigurationBase : IConnectionImplementatio
 
 
     /// <summary>
-    /// Gets or sets the base URL for the HTTP connection.
+    /// Gets or sets the base URL for the HTTP connection. May state slot placeholders <c>${name}</c>, filled where the connection is built (FDW-8433).
     /// </summary>
     public string BaseUrl { get; set; } = string.Empty;
+
+    // Why explicit and [NotStored]: this declares which field may state a slot placeholder (FDW-8433); it is not a column of the row.
+    [NotStored]
+    IReadOnlyList<SlotPlaceholderField> ISlotPlaceholderConfiguration.SlotPlaceholderFields =>
+        [new SlotPlaceholderField(nameof(BaseUrl), () => BaseUrl, value => BaseUrl = value)];
+
+    ISlotPlaceholderConfiguration ISlotPlaceholderConfiguration.CopyForSlotValues() => (HttpConnectionConfigurationBase)MemberwiseClone();
 
     /// <summary>
     /// Gets or sets the HTTP protocol type name.

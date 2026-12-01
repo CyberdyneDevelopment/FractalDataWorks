@@ -97,6 +97,9 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
         // rebuilt from the payload alone, so without this every save through the API cleared the owner that the run events and the organization's map are keyed on.
         graph.Value.OrgId = original.Value.OrgId;
 
+        // Why: a graph write states no component id, so a component that stays takes the stored one by its name, and what refers to it stays on it (FDW-8120).
+        GraphComponentIdentity.Keep(original.Value, graph.Value);
+
         // An update cannot move a pipeline to another organization (FDW-4573): naming the one it already belongs to, or none, is fine.
         var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, original.Value.OrgId, request.OrgId);
         if (unchanged.IsFailure)

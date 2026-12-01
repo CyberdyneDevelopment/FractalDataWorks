@@ -32,11 +32,38 @@ public static class GraphDataSetNesting
     /// <param name="logger">The logger a failure is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success; or the cycle (DATA-21407), the depth exceeded (DATA-21411), or the failure of a read.</returns>
-    public static async Task<IGenericResult> Check(
+    public static Task<IGenericResult> Check(
         IGraphDataSetConfiguration dataSet, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken = default)
+        => Judge(dataSet.Name, GraphDataSetNestedReads.Of(dataSet), sources, maxDepth, logger, cancellationToken);
+
+    /// <summary>
+    /// Checks, by its name, that a data set of any kind a run is about to reach reads no cycle and nests no deeper than stated (FDW-8269): the same rule
+    /// the read applies, so the start of a run and the read cannot disagree.
+    /// </summary>
+    /// <param name="dataSetName">The data set; one the caller cannot see reads nothing, and so nests nothing.</param>
+    /// <param name="sources">Reads the data set, the data sets it reads, and the ones they read in turn.</param>
+    /// <param name="maxDepth">The most levels of data sets that may sit below the data set; positive.</param>
+    /// <param name="logger">The logger a failure is written to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success; or the cycle (DATA-21407), the depth exceeded (DATA-21411), or the failure of a read.</returns>
+    public static async Task<IGenericResult> Check(
+        string dataSetName, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken = default)
+    {
+        var own = await Reads(sources, [dataSetName], cancellationToken).ConfigureAwait(false);
+        if (own.IsFailure || own.Value is not { } reads)
+        {
+            return own;
+        }
+
+        return await Judge(dataSetName, reads.TryGetValue(dataSetName, out var first) ? first : [], sources, maxDepth, logger, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The walk from a data set's own reads, and the answer: a cycle, a depth past the limit, or success.
+    private static async Task<IGenericResult> Judge(
+        string dataSetName, IReadOnlyList<string> startReads, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken)
     {
         var found = await GraphDataSetCycles.Find(
-            dataSet.Name, GraphDataSetNestedReads.Of(dataSet), (names, token) => Reads(sources, names, token), cancellationToken).ConfigureAwait(false);
+            dataSetName, startReads, (names, token) => Reads(sources, names, token), cancellationToken).ConfigureAwait(false);
         if (found.IsFailure || found.Value is not { } result)
         {
             return found;
@@ -46,13 +73,13 @@ public static class GraphDataSetNesting
         {
             return GenericResult.Failure(
                 DataServiceResultCodes.ByName("GraphDataSetCycle"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name, "cycle", string.Join(" -> ", result.Cycle)));
+                ResultDetails.Create("dataSet", dataSetName, "cycle", string.Join(" -> ", result.Cycle)));
         }
 
         return result.Depth > maxDepth
             ? GenericResult.Failure(
                 DataServiceResultCodes.ByName("GraphDataSetDepthExceeded"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name, "depth", result.Depth, "limit", maxDepth))
+                ResultDetails.Create("dataSet", dataSetName, "depth", result.Depth, "limit", maxDepth))
             : GenericResult.Success();
     }
 

@@ -13,8 +13,8 @@ public class ApiKeySignInMethod
     public string Label { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the kind of key: <see cref="ApiKeyKinds.User"/> or <see cref="ApiKeyKinds.Agent"/>.
-    /// Required -- the two kinds authenticate as different principals, so neither is assumed.
+    /// Gets or sets the kind of key, by the name of its <c>ApiKeyKinds</c> option (user, agent).
+    /// Required -- the kinds authenticate as different principals, so none is assumed.
     /// </summary>
     public string Kind { get; set; } = string.Empty;
 

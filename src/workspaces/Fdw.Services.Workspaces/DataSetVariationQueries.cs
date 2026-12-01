@@ -34,7 +34,7 @@ public static class DataSetVariationQueries
                         Value = workspaceId,
                     },
                 },
-                null, 0, AllRows, false),
+                null, 0, AllRows, false, null),
             ct);
 
     /// <summary>Every variation, as domain rows, whoever owns it.</summary>
@@ -42,7 +42,7 @@ public static class DataSetVariationQueries
     /// <param name="ct">The cancellation token.</param>
     public static Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> All(
         IDataSetVariationConfigurationProvider variations, CancellationToken ct)
-        => Read(variations, new DomainQuery(null, null, 0, AllRows, false), ct);
+        => Read(variations, new DomainQuery(null, null, 0, AllRows, false, null), ct);
 
     /// <summary>The variation the workspace owns under this name, or nothing when it owns none.</summary>
     /// <param name="variations">The variation provider.</param>
@@ -81,7 +81,7 @@ public static class DataSetVariationQueries
                         ],
                     },
                 },
-                null, 0, 1, false),
+                null, 0, 1, false, null),
             ct).ConfigureAwait(false);
         if (page.IsFailure) return page.ToNewResult<DataSetVariationDomainConfiguration?>();
 

@@ -77,6 +77,23 @@ public static partial class OperationsLog
     public static partial IGenericMessage ExecutionTenantNotCallers(ILogger logger, string name, Guid tenantId);
 
     /// <summary>
+    /// Logs when an execution item states the empty tenant (FDW-7989): an item belongs to a tenant, and no tenant is assumed in place of the one missing.
+    /// </summary>
+    [MessageLogging(EventId = 21007, Level = LogLevel.Error, Message = "Execution item '{name}' states the empty tenant; an execution item is recorded only in the tenant it runs for")]
+    public static partial IGenericMessage ExecutionTenantEmpty(ILogger logger, string name);
+
+    /// <summary>
+    /// Logs when an execution item would be recorded under a parent that was recorded with the empty tenant (FDW-7989): its tenant is not guessed, so
+    /// nothing new is recorded under it.
+    /// </summary>
+    /// <remarks>
+    /// Internal (9), not Validation: no caller states the parent's tenant. The item was recorded so by a host's trigger before 1.7.0, so it is the host
+    /// owner's to correct, and a route that reaches it answers 500, never a 400 that tells a caller to change a request it cannot change.
+    /// </remarks>
+    [MessageLogging(EventId = 91003, Level = LogLevel.Error, Message = "Execution item '{name}' is not recorded under '{parentId}': that item was recorded without a tenant, so its run must be triggered again")]
+    public static partial IGenericMessage ExecutionParentHasNoTenant(ILogger logger, string name, Guid parentId);
+
+    /// <summary>
     /// Logs that the store the execution tracker reads and writes was never named by the host.
     /// </summary>
     /// <remarks>

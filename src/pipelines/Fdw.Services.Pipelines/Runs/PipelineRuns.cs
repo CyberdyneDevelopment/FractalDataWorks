@@ -114,6 +114,11 @@ public sealed class PipelineRuns : IPipelineRuns
     public async Task<IGenericResult<PipelineRunFollow>> Follow(Guid executionId, CancellationToken cancellationToken = default)
     {
         var read = await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
+
+        // A run that could not be read is not one that is not there (FDW-8038).
+        if (read.IsFailure && !FailureCategory.IsMissing(read))
+            return read.ToNewResult<PipelineRunFollow>();
+
         return read.IsFailure || read.Value is not { } item
             ? GenericResult<PipelineRunFollow>.Failure(PipelineRunsLog.RunNotReadable(_logger, executionId, read.CurrentMessage))
             : GenericResult<PipelineRunFollow>.Success(new PipelineRunFollow(

@@ -16,7 +16,7 @@ namespace Fdw.Services.Etl.Execution;
 /// so the run and the caller are told the same thing about the same failure.
 /// </para>
 /// <para>
-/// A failure that carries no coded failure message, or a code in no known category, is unclassified: it is not transient and not known to be anything else, and a threshold counts it
+/// A failure that carries no coded failure message, or a code in no known category, is unclassified: it is not transient and not known to be anything else, and an evaluation counts it
 /// on its own. Nothing is guessed from the message text.
 /// </para>
 /// </remarks>
@@ -24,7 +24,7 @@ namespace Fdw.Services.Etl.Execution;
 /// <param name="Category">The category's name; none when the failure is unclassified.</param>
 /// <param name="Code">The failure message's code, in the "PREFIX-NNNNN" form; none when the failure is unclassified.</param>
 /// <param name="Transient">Whether the category is one the platform retries; false when the failure is unclassified.</param>
-/// <param name="Refused">Whether the failure's category does not count toward a failure threshold (<see cref="IResultCategory.CountsTowardFailureThresholds"/>): a refusal by the state of something the run uses, such as a connection that is disabled. It is not the pipeline's own fault, so a threshold neither counts it nor resets on it (FDW-4005).</param>
+/// <param name="Refused">Whether the failure's category does not count toward a failure threshold (<see cref="IResultCategory.CountsTowardFailureThresholds"/>): a refusal by the state of something the run uses, such as a connection that is disabled. It is not the pipeline's own fault, so an evaluation neither counts it nor resets on it (FDW-4005).</param>
 /// <param name="ConnectionId">The Id of the connection that raised the failure (FDW-4192, FDW-4279), read from the failure itself; none when no connection raised it.</param>
 public sealed record RunFailureClassification(bool Classified, string? Category, string? Code, bool Transient, bool Refused, Guid? ConnectionId)
 {

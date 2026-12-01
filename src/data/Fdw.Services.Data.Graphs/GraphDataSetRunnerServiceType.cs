@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.Abstractions;
 
 namespace Fdw.Services.Data.Graphs;
 
@@ -71,6 +72,10 @@ public sealed class GraphDataSetRunnerServiceType : PipelineServiceTypeBase
             builder.Services.TryAddSingleton(new GraphDataSetReadOptions(rows.Value, seconds.Value, capacity.Value));
             builder.Services.TryAddSingleton(new GraphDataSetNestingOptions(depth.Value));
             builder.Services.TryAddSingleton<IGraphDataSetSources, GraphDataSetSources>();
+
+            // Why the runner's service type registers the start's check (FDW-8269): it holds the limit the read keeps, so the start of a run refuses exactly
+            // what the read would refuse.
+            builder.Services.TryAddSingleton<IDataSetNestingCheck, GraphDataSetNestingCheck>();
             builder.Services.TryAddSingleton<GraphDataSetRunner>();
             builder.Services.TryAddSingleton(new GraphDataSetPreviewOptions(preview.Value));
             builder.Services.TryAddSingleton<IGraphDataSetPreview, GraphDataSetPreviewer>();

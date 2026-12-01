@@ -23,6 +23,8 @@ public sealed class CreateDataSetPayload
     public string? RecordTypeName { get; set; }
     /// <summary>Gets or sets the fields.</summary>
     public IList<CreateDataSetFieldRequest> Fields { get; set; } = [];
+    /// <summary>Gets or sets the keys of the data set, each stating its key type.</summary>
+    public IList<DataSetKeyFieldPayload> KeyFields { get; set; } = [];
     /// <summary>Gets or sets the sources.</summary>
     public IList<CreateDataSetSourcePayload> Sources { get; set; } = [];
     /// <summary>Gets or sets the joins.</summary>

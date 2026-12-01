@@ -45,9 +45,9 @@ public sealed class PipelineEventBatchEndpointTests
     {
         var order = new System.Collections.Generic.List<string>();
         var broadcaster = new Mock<IPipelineStatusBroadcaster>(MockBehavior.Strict);
-        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, It.IsAny<string>(), null, Org))
-            .Callback<string, Guid, string, string?, Guid?>((_, _, s, _, _) => order.Add(s)).Returns(Task.CompletedTask);
-        broadcaster.Setup(b => b.BroadcastExecutionPaused(Execution)).Callback(() => order.Add("Paused")).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, It.IsAny<string>(), null, Org, It.IsAny<CancellationToken>()))
+            .Callback<string, Guid, string, string?, Guid?, CancellationToken>((_, _, s, _, _, _) => order.Add(s)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastExecutionPaused(Execution, It.IsAny<CancellationToken>())).Callback(() => order.Add("Paused")).Returns(Task.CompletedTask);
 
         var (status, response) = await Post(
             broadcaster, Status("Running"), new PipelineEventRequest { Kind = "Paused", ExecutionId = Execution }, Status("Completed"));
@@ -75,13 +75,13 @@ public sealed class PipelineEventBatchEndpointTests
     public async Task AnUnknownKindStopsTheBatchThereAndTheEventsBeforeItWereBroadcast()
     {
         var broadcaster = new Mock<IPipelineStatusBroadcaster>(MockBehavior.Strict);
-        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", null, Org)).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastStatusChange("Nightly", Execution, "Running", null, Org, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         var (status, _) = await Post(
             broadcaster, Status("Running"), new PipelineEventRequest { Kind = "Exploded", ExecutionId = Execution }, Status("Completed"));
 
         status.ShouldBe(400);
-        broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

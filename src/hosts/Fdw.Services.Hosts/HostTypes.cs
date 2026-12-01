@@ -58,6 +58,9 @@ public partial class HostTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static HostTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<HostConfigurationProvider>();
+
         // Why this replaces the base's default rather than appending onto it: this class owns its own
         // phase body (the STC001 analyzer enforces that distinction), so the cascade every option's
         // Register() runs as part of has to be reproduced here explicitly, the same way

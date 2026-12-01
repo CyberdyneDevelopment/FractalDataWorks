@@ -12,6 +12,7 @@ FDW060 | Design | Disabled | EndpointConstructorAllowlistAnalyzer - an endpoint 
 FDW061 | Design | Disabled | RuntimeServiceLocatorAnalyzer - a runtime service locator (IServiceProvider/IServiceScopeFactory member, GetService/GetRequiredService/CreateScope, HttpContext.RequestServices, FastEndpoints Resolve) outside a hosted worker, a registration body, an sp => lambda or [ServiceLocatorAllowed("reason")]; also an empty reason (FDW-4641 B; ships disabled)
 FDW062 | Design | Disabled | RegistrationSurgeryAnalyzer - BuildServiceProvider; Remove/RemoveAt/RemoveAll/Replace/Clear/Insert on an IServiceCollection; reading ServiceDescriptor.Implementation*; an Add* extension on IServiceCollection/IHostApplicationBuilder (FDW-4641 C; ships disabled)
 STC001 | Design | Error | PhaseFuncCompositionAnalyzer - service type or service type collection composes onto a phase body it already owns via Append*/Prepend* instead of setting its own func with Configuration/Registration/Initialization
+FDW077 | Design | Error | DomainAttachedAtStartAnalyzer - a service type, service type collection or endpoint collection builds a domain configuration provider (a type deriving DomainConfigurationProviderBase) without declaring it with AttachesAtStart<T>(), so a refused attach would surface at the domain's first save or read instead of at start (FDW-8314)
 STC002 | Design | Error | PhaseFuncCompositionAnalyzer - a base class between ServiceTypeBase and the declared service type sets a phase func; wiring every option needs belongs in the collection's Register
 
 ### Removed Rules

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -26,4 +27,21 @@ public interface IPipelineKeyHolds
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>Who had placed it and the runs promoted, or a coded refusal when the key is not held.</returns>
     Task<IGenericResult<PipelineKeyHoldReleased>> Release(Guid tenantId, string key, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists the holds that stand in a tenant (FDW-8012), the oldest first, a page at a time.</summary>
+    /// <param name="tenantId">The tenant of the caller.</param>
+    /// <param name="skip">How many holds to skip.</param>
+    /// <param name="take">The most holds to answer.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The page and how many holds stand, or a coded failure: the holds could not be read, or a stored key is not the tenant's.</returns>
+    Task<IGenericResult<PipelineKeyHoldPage>> List(Guid tenantId, int skip, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the holds that stand on keys, each in its own tenant, in one read for all of them (FDW-8012).</summary>
+    /// <param name="keys">The keys to look up.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>
+    /// The hold of every key asked for that is held, a key that is not held having no entry; or a coded failure: the holds could not be read, or a stored row cannot be told apart by the keys asked for. A key
+    /// is compared without regard to case or trailing spaces, as the operational database compares it.
+    /// </returns>
+    Task<IGenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>> Standing(IReadOnlyCollection<PipelineTenantKey> keys, CancellationToken cancellationToken = default);
 }

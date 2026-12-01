@@ -96,7 +96,7 @@ public sealed class PipelineRunStarterTests : IDisposable
             .Callback<PipelineExecutionRequest, CancellationToken>((request, _) => _enqueued.Add(request))
             .Returns(new ValueTask<PipelineEnqueueResult>(PipelineEnqueueResult.Accepted));
         _broadcaster
-            .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>()))
+            .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
     }
 
@@ -160,8 +160,8 @@ public sealed class PipelineRunStarterTests : IDisposable
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        _broadcaster.Verify(b => b.BroadcastStatusChange("Consolidate", Child, "Triggered", null, Organization), Times.Once);
-        _broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), "Triggered", It.IsAny<string?>(), It.IsAny<Guid?>()), Times.Once);
+        _broadcaster.Verify(b => b.BroadcastStatusChange("Consolidate", Child, "Triggered", null, Organization, It.IsAny<CancellationToken>()), Times.Once);
+        _broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), "Triggered", It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class PipelineRunStarterTests : IDisposable
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        _broadcaster.Verify(b => b.BroadcastStatusChange("Consolidate", Child, "Triggered", null, null), Times.Once);
+        _broadcaster.Verify(b => b.BroadcastStatusChange("Consolidate", Child, "Triggered", null, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -526,12 +526,12 @@ public sealed class PipelineRunStarterTests : IDisposable
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task ARunAThresholdStopsClosesTheItemItOpenedAsServerBusyNamingTheThresholdAndReleasesTheCompletion()
+    public async Task ARunAEvaluationStopsClosesTheItemItOpenedAsServerBusyNamingTheEvaluationAndReleasesTheCompletion()
     {
         Pipeline();
         _queue
             .Setup(q => q.Enqueue(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<PipelineEnqueueResult>(PipelineEnqueueResult.Stopped("The server is not taking new runs: the threshold 'Queue full' fires")));
+            .Returns(new ValueTask<PipelineEnqueueResult>(PipelineEnqueueResult.Stopped("The server is not taking new runs: the evaluation 'Queue full' fires")));
 
         var result = await Sut().Start(Start(awaitCompletion: true), TestContext.Current.CancellationToken);
 

@@ -45,7 +45,7 @@ namespace Fdw.Services.Configuration;
 /// </remarks>
 public abstract class ImplementationProviderBase<TConfiguration, TContract>
     : IImplementationConfigurationProvider<TContract>,
-      IConfigurationSupersedeParticipant<TContract>
+      IConfigurationVersionParticipant<TContract>
     where TConfiguration : class, TContract, new()
     where TContract : IImplementationConfiguration
 {
@@ -458,7 +458,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         IReadOnlyDictionary<string, object?> domainKeyValues,
         ConfigurationWriteScope unit,
         CancellationToken cancellationToken)
-        => Retire(domain, domainKeyValues, markDeleted: true, unit, cancellationToken);
+        => Retire(domain, domainKeyValues, markDeleted: true, unit, expectedVersion: null, cancellationToken);
 
     /// <summary>Retires the row under its domain row and every child under it, leaving them in history, inside the domain provider's unit of work.</summary>
     /// <remarks>
@@ -470,13 +470,74 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         IReadOnlyDictionary<string, object?> domainKeyValues,
         ConfigurationWriteScope unit,
         CancellationToken cancellationToken)
-        => Retire(domain, domainKeyValues, markDeleted: false, unit, cancellationToken);
+        => Retire(domain, domainKeyValues, markDeleted: false, unit, expectedVersion: null, cancellationToken);
+
+    /// <summary>Retires the row under its domain row only while it is still the expected version (FDW-8366).</summary>
+    internal Task<IGenericResult> SupersedeVersion(
+        IDataContainer domain,
+        IReadOnlyDictionary<string, object?> domainKeyValues,
+        IReadOnlyDictionary<string, object?> expectedVersion,
+        ConfigurationWriteScope unit,
+        CancellationToken cancellationToken)
+        => Retire(domain, domainKeyValues, markDeleted: false, unit, expectedVersion, cancellationToken);
+
+    /// <summary>Reads, in the unit, the declared Physical key and its value of the member's current row (FDW-8366).</summary>
+    internal async Task<IGenericResult<IReadOnlyDictionary<string, object?>?>> ReadVersion(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        var own = unit.Container(PathName, _commands.TableName);
+        if (own.IsFailure) return own.ToNewResult<IReadOnlyDictionary<string, object?>?>();
+
+        var physical = ConfigurationKeys.FieldOf(own.Value!.Keys, "Physical");
+        if (physical is null)
+            return GenericResult<IReadOnlyDictionary<string, object?>?>.Failure(
+                DefaultConfigurationProviderLog.ContainerKeyNotDeclared(_logger, own.Value.Name, "Physical"));
+
+        var join = DomainJoin();
+        if (join.IsFailure) return join.ToNewResult<IReadOnlyDictionary<string, object?>?>();
+        var (foreignKey, domainContainer, joinColumn, keyColumn) = join.Value!;
+
+        var rows = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
+            _commands.GetByParentJoin(DataStoreName, PathName, foreignKey, domainContainer, joinColumn, keyColumn, domainId),
+            Target,
+            cancellationToken).ConfigureAwait(false);
+        if (rows.IsFailure) return rows.ToNewResult<IReadOnlyDictionary<string, object?>?>();
+        if (rows.Value?.FirstOrDefault() is not { } row)
+            return GenericResult<IReadOnlyDictionary<string, object?>?>.Success(null);
+
+        return row.TryGetValue(physical, out var version) && version is not null
+            ? GenericResult<IReadOnlyDictionary<string, object?>?>.Success(
+                new Dictionary<string, object?>(StringComparer.Ordinal) { [physical] = version })
+            : GenericResult<IReadOnlyDictionary<string, object?>?>.Failure(
+                DefaultConfigurationProviderLog.VersionValueMissing(_logger, own.Value.Name, physical));
+    }
+
+    /// <summary>Reads the member's current record in the unit. One that holds child collections is refused (FDW-8366).</summary>
+    internal async Task<IGenericResult<TConfiguration?>> ReadStored(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        var mapper = PocoMapperCollection.ByName(typeof(TConfiguration).Name);
+        if (mapper == PocoMapperCollection.NotFound)
+            return GenericResult<TConfiguration?>.Failure(
+                DefaultConfigurationProviderLog.DetachMapperMissing(_logger, typeof(TConfiguration).Name));
+
+        // Compose reads children through the gateway, so they could be old; a save would write them back over newer ones.
+        if (mapper.CascadeChildren.Count > 0)
+            return GenericResult<TConfiguration?>.Failure(
+                DefaultConfigurationProviderLog.StoredReadNeedsNoCollections(_logger, typeof(TConfiguration).Name));
+
+        var rows = await Read(domainId, null, ConfigurationLevels.RecordOnly, cancellationToken, unit).ConfigureAwait(false);
+        return rows.IsFailure
+            ? rows.ToNewResult<TConfiguration?>()
+            : GenericResult<TConfiguration?>.Success(rows.Value?.FirstOrDefault());
+    }
 
     private async Task<IGenericResult> Retire(
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
         bool markDeleted,
         ConfigurationWriteScope unit,
+        IReadOnlyDictionary<string, object?>? expectedVersion,
         CancellationToken cancellationToken)
     {
         var own = unit.Container(PathName, _commands.TableName);
@@ -486,7 +547,11 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         if (foreignKey.IsFailure) return foreignKey;
 
         var retired = await unit.Write(
-            _commands.Retire(DataStoreName, PathName, foreignKey.Value!, markDeleted), Target, cancellationToken).ConfigureAwait(false);
+            expectedVersion is null
+                ? _commands.Retire(DataStoreName, PathName, foreignKey.Value!, markDeleted)
+                : _commands.RetireVersion(DataStoreName, PathName, foreignKey.Value!, expectedVersion),
+            Target,
+            cancellationToken).ConfigureAwait(false);
         if (retired.IsFailure) return retired;
 
         DefaultConfigurationProviderLog.ImplementationUnderDomain(
@@ -647,6 +712,8 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
                 DefaultConfigurationProviderLog.UntypedSaveTypeMismatch(
                     _logger, typeof(TConfiguration).Name, record?.GetType().Name ?? LogPlaceholders.Null));
 
+    Type IConfigurationWriteParticipant<TContract>.ConfigurationType => typeof(TConfiguration);
+
     void IConfigurationWriteParticipant<TContract>.AttachDomain(string domainContainerName)
     {
         _domainContainer = domainContainerName;
@@ -666,6 +733,27 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         ConfigurationWriteScope unit,
         CancellationToken cancellationToken) =>
         Supersede(domain, domainKeyValues, unit, cancellationToken);
+
+    Task<IGenericResult<IReadOnlyDictionary<string, object?>?>> IConfigurationVersionParticipant<TContract>.ReadVersion(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken) =>
+        ReadVersion(domainId, unit, cancellationToken);
+
+    async Task<IGenericResult<TContract?>> IConfigurationVersionParticipant<TContract>.ReadStored(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        var found = await ReadStored(domainId, unit, cancellationToken).ConfigureAwait(false);
+        return found.IsSuccess
+            ? GenericResult<TContract?>.Success(found.Value)
+            : found.ToNewResult<TContract?>();
+    }
+
+    Task<IGenericResult> IConfigurationVersionParticipant<TContract>.SupersedeVersion(
+        IDataContainer domain,
+        IReadOnlyDictionary<string, object?> domainKeyValues,
+        IReadOnlyDictionary<string, object?> expectedVersion,
+        ConfigurationWriteScope unit,
+        CancellationToken cancellationToken) =>
+        SupersedeVersion(domain, domainKeyValues, expectedVersion, unit, cancellationToken);
 
     // ── the child cascade ───────────────────────────────────────────────────
     // An implementation's children hang from its row. The generated mapper lists each child collection;
@@ -690,9 +778,14 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
 
             // The gateway owns its cached rows. Domain composition replaces Id with the domain Id;
             // doing that on the cached implementation makes later child joins use the wrong owner Id.
-            var detached = new TConfiguration();
-            foreach (var parameter in mapper.MapToParameters(row))
-                mapper.SetValue(detached, parameter.Key, parameter.Value);
+            // The copy is built by the mapper and not by SetValue, which cannot set an init-only property: it would lose those values, and a
+            // change that saves the record it read (ChangeStored) would write the loss back (FDW-8366).
+            var copy = mapper.MapFromDictionary(
+                mapper.MapToParameters(row).ToDictionary(parameter => parameter.Key, parameter => parameter.Value, StringComparer.Ordinal));
+            if (copy.IsFailure) return copy.ToNewResult<IReadOnlyList<TConfiguration>>();
+            if (copy.Value is not TConfiguration detached)
+                return GenericResult<IReadOnlyList<TConfiguration>>.Failure(
+                    DefaultConfigurationProviderLog.SetRowNotBuilt(_logger, _commands.TableName));
 
             var children = await LoadChildrenInto(detached, mapper, _commands.TableName, asOf, levels, ct, owner).ConfigureAwait(false);
             if (children.IsFailure)
@@ -1008,7 +1101,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     }
 
     private static IConfigurationCommands? ChildCommand(Type childType)
-        => ConfigurationCommands.All().FirstOrDefault(c => c.ConfigType == childType);
+        => ConfigurationChildCommands.For(childType);
 
     // The Foreign key the child's container declares to the owner's container, from the owner's configured
     // ReferencingKeys: its column on the child, and the owner field it references.
@@ -1244,9 +1337,41 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     {
         var match = new Dictionary<string, object?>(foreignKey, StringComparer.Ordinal) { [logical] = childId };
         var result = await unit.Write(new ConfigurationRetireCommand(match, markDeleted: false), ContainerTarget(child), ct).ConfigureAwait(false);
-        return result.IsFailure
-            ? result
-            : await RetireCollections(descriptor.ChildType, child, result.Value!.Retired, markDeleted: false, unit, ct).ConfigureAwait(false);
+        if (result.IsFailure) return result;
+
+        unit.Removals?.Retired(descriptor.ChildType, childId);
+        return await RetireCollections(descriptor.ChildType, child, result.Value!.Retired, markDeleted: false, unit, ct).ConfigureAwait(false);
+    }
+
+    // What follows the retire of one owner's children: they are recorded for a provider that observes them, then their own children are retired.
+    private async Task<IGenericResult> FollowRetired(
+        Type childType, IDataContainer child, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, bool markDeleted,
+        ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var recorded = RecordRetired(childType, child, rows, unit);
+        return recorded.IsSuccess
+            ? await RetireCollections(childType, child, rows, markDeleted, unit, ct).ConfigureAwait(false)
+            : recorded;
+    }
+
+    // Records, for a write whose provider observes the child's type, the durable Id of each row a retire answered (FDW-8006). A row that answers
+    // none fails the write: a removal that cannot be told is not one that did not happen.
+    private IGenericResult RecordRetired(
+        Type childType, IDataContainer child, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ConfigurationWriteScope unit)
+    {
+        if (unit.Removals is not { } removals || !removals.Observes(childType))
+            return GenericResult.Success();
+
+        var logical = ConfigurationKeys.FieldOf(child.Keys, "Logical");
+        foreach (var row in rows)
+        {
+            if (logical is null || !row.TryGetValue(logical, out var value) || value is not Guid childId)
+                return GenericResult.Failure(DefaultConfigurationProviderLog.ObservedChildIdNotAnswered(_logger, child.Name));
+
+            removals.Retired(childType, childId);
+        }
+
+        return GenericResult.Success();
     }
 
     // The current, undeleted rows of a child container that hang from one owner.
@@ -1297,6 +1422,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         if (written.Value?.Written is not { } keys)
             return GenericResult.Failure(DefaultConfigurationProviderLog.WriteReturnedNoRow(_logger, command.ContainerName));
 
+        unit.Removals?.Wrote(childCfg.GetType(), childCfg.Id);
         DefaultConfigurationProviderLog.ChildWritten(
             _logger, childCfg.GetType().Name, command.ContainerName, ownerContainer.Name, ConfigurationWriteScope.Describe(foreignKey.Value!));
         return await CascadeCollections(childCfg, childContainer.Value!, keys, unit, ct).ConfigureAwait(false);
@@ -1413,8 +1539,8 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
                 _logger, childContainerName, ownerContainer.Name, ConfigurationWriteScope.Describe(foreignKey.Value!), retired.Value!.Retired.Count, markDeleted);
 
             if (descriptor.IsPropertyCollection) continue;
-            var nested = await RetireCollections(descriptor.ChildType, childContainer.Value!, retired.Value.Retired, markDeleted, unit, ct).ConfigureAwait(false);
-            if (!nested.IsSuccess) return nested;
+            var followed = await FollowRetired(descriptor.ChildType, childContainer.Value!, retired.Value.Retired, markDeleted, unit, ct).ConfigureAwait(false);
+            if (!followed.IsSuccess) return followed;
         }
 
         return GenericResult.Success();

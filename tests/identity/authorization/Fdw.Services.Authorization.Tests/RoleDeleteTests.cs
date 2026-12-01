@@ -64,6 +64,8 @@ public sealed class RoleDeleteTests
             .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(
                 new ConfigurationWriteResult([new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7 }], null)));
 
+        // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
+        _roleBody.SetupGet(p => p.ConfigurationType).Returns(typeof(RoleImplementationConfiguration));
         _roleBody
             .Setup(p => p.Delete(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope unit, CancellationToken _) =>
@@ -81,7 +83,7 @@ public sealed class RoleDeleteTests
         gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
 
         _roles = new RoleConfigurationProvider(
-            NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "TestStore", "authz", "Role", _userRoles.Object, _rolePermissions.Object, new NoDescriptions(), new NoDescriptions());
+            NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "TestStore", "authz", "Role", _userRoles.Object, _rolePermissions.Object, new NoDescriptions(), new NoDescriptions(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         _roles.Register("Role", _roleBody.Object).IsSuccess.ShouldBeTrue();
     }
 

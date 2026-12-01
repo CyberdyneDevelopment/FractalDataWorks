@@ -444,6 +444,80 @@ public sealed class RecursiveCascadeSaveTests
         gateway.Transaction.RolledBack.ShouldBeFalse();
     }
 
+    // FDW-8232: a provider's gate decides whether the caller may write before anything else happens, on every write and removal.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGateThatRefusesTheWriteFailsTheSaveBeforeItIsPreparedOrAnyUnitIsOpened()
+    {
+        var events = new List<string>();
+        var gateway = new RecordingGateway { Events = events };
+        var domain = new TestGatedRootDomainProvider(GatewayProviderFor(gateway), events, admits: false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(new TestRootConfiguration(), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("gate refused");
+        events.ShouldBe(["gate"]);
+        gateway.SavedConfigs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGateThatRefusesTheWriteFailsASaveIntoTheCallersUnitAndWritesNothing()
+    {
+        var events = new List<string>();
+        var gateway = new RecordingGateway { Events = events };
+        var domain = new TestGatedRootDomainProvider(GatewayProviderFor(gateway), events, admits: false);
+        domain.Register("Default", ImplementationProvider(gateway));
+        var unit = await domain.OpenUnit(TestContext.Current.CancellationToken);
+        await using var scope = unit.Value!;
+
+        var result = await domain.Save(new TestRootConfiguration(), "TestRoot", "Default", "Root", scope, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("gate refused");
+        events.ShouldNotContain("prepare");
+        gateway.SavedConfigs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGateThatRefusesTheRemovalFailsTheDeleteAndRemovesNothing()
+    {
+        var events = new List<string>();
+        var gateway = new RecordingGateway { Events = events };
+        var domain = new TestGatedRootDomainProvider(GatewayProviderFor(gateway), events, admits: false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Delete(Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("gate refused");
+        events.ShouldContain("gate-removal");
+        gateway.Transaction.Committed.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGateThatAdmitsTheWriteLetsTheSaveGoOnAsBefore()
+    {
+        var events = new List<string>();
+        var gateway = new RecordingGateway { Events = events };
+        var domain = new TestGatedRootDomainProvider(GatewayProviderFor(gateway), events, admits: true);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(new TestRootConfiguration(), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        events[0].ShouldBe("gate");
+        events.ShouldContain("begin");
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -577,15 +651,18 @@ public sealed class RecursiveCascadeSaveTests
     public async Task SaveFailsWhenTheImplementationTypeHasNoMapper()
     {
         // FDW-3587: with no mapper the cascade cannot know the type's child collections. It answered
-        // success with no children written, while a read of the same type fails.
+        // success with no children written, while a read of the same type fails. Since FDW-8314 the domain
+        // refuses the implementation when it attaches (SERVICES-60007), and a save of it answers that refusal.
         var gateway = new RecordingGateway();
         var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
-        domain.Register("Unmapped", new TestUnmappedRootImplementationProvider(GatewayProviderFor(gateway)));
+        var attached = domain.Register("Unmapped", new TestUnmappedRootImplementationProvider(GatewayProviderFor(gateway)));
 
         var result = await domain.Save(
             new TestUnmappedRootConfiguration(), "TestRoot", "Unmapped", "Root", TestContext.Current.CancellationToken);
 
+        attached.Messages[^1].Code.ShouldBe("SERVICES-60007");
         result.IsSuccess.ShouldBeFalse();
+        result.Messages[^1].Code.ShouldBe("SERVICES-60007");
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain(nameof(TestUnmappedRootConfiguration));
     }
@@ -596,17 +673,192 @@ public sealed class RecursiveCascadeSaveTests
     public async Task SaveOverAPriorVersionFailsWhenTheImplementationTypeHasNoMapper()
     {
         // FDW-3587: retiring the replaced version's children needs the owner's mapper. Without one the
-        // retire answered success and left the old children current under a retired row.
+        // retire answered success and left the old children current under a retired row. Since FDW-8314 the
+        // domain refuses the implementation when it attaches (SERVICES-60007), so a save over a prior version
+        // never reaches the retire: it answers the refusal and writes nothing.
         var gateway = new RecordingGateway { ReplacesUnmappedVersion = true };
         var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
-        domain.Register("Unmapped", new TestUnmappedRootImplementationProvider(GatewayProviderFor(gateway)));
+        var attached = domain.Register("Unmapped", new TestUnmappedRootImplementationProvider(GatewayProviderFor(gateway)));
 
         var result = await domain.Save(
             new TestUnmappedRootConfiguration(), "TestRoot", "Unmapped", "Root", TestContext.Current.CancellationToken);
 
+        attached.Messages[^1].Code.ShouldBe("SERVICES-60007");
         result.IsSuccess.ShouldBeFalse();
-        result.CurrentMessage.ShouldNotBeNull();
-        result.CurrentMessage.ShouldContain("Cannot retire the children of");
+        result.Messages[^1].Code.ShouldBe("SERVICES-60007");
+        gateway.SavedConfigs.ShouldBeEmpty();
+    }
+
+    // ========================================================================
+    // Children a write removes (FDW-8006)
+    // ========================================================================
+
+    private static readonly Guid ObservedOp = Guid.Parse("80060000-0000-0000-0000-000000000001");
+    private static readonly Guid KeptMap = Guid.Parse("80060000-0000-0000-0000-000000000002");
+    private static readonly Guid GoneMap = Guid.Parse("80060000-0000-0000-0000-000000000003");
+
+    private static DomainConfiguration StoredMember() =>
+        new() { Id = Guid.CreateVersion7(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
+
+    // A store that holds one member with one operation of two mappings: what each retire answers, by container.
+    private static RecordingGateway StoredAggregate(DomainConfiguration stored) => new()
+    {
+        StoredRow = stored,
+        DataStores = [RecordingGateway.TestRootStoreWithChildren()],
+        RetiredRows = new(StringComparer.Ordinal)
+        {
+            ["TestRoot"] = [new(StringComparer.Ordinal) { ["RowId"] = 1 }],
+            ["TestOp"] = [new(StringComparer.Ordinal) { ["RowId"] = 2, ["Id"] = ObservedOp }],
+            ["TestMap"] = [new(StringComparer.Ordinal) { ["RowId"] = 3, ["Id"] = KeptMap }, new(StringComparer.Ordinal) { ["RowId"] = 4, ["Id"] = GoneMap }],
+        },
+    };
+
+    private static TestRootConfiguration RootWith(Guid id, params Guid[] mappings) => new()
+    {
+        Id = id,
+        Operations = [new TestOpConfiguration { Id = ObservedOp, Mappings = [.. mappings.Select(mapping => new TestMapConfiguration { Id = mapping })] }],
+    };
+
+    private static TestRemovalObservingRootDomainProvider Observing(IConfigurationGateway gateway, bool fails = false)
+    {
+        var domain = new TestRemovalObservingRootDomainProvider(GatewayProviderFor(gateway), fails);
+        domain.Register("Default", ImplementationProvider(gateway));
+        domain.Register("Moved", ImplementationProvider(gateway));
+        return domain;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASaveHandsTheObserverTheChildrenItNoLongerWritesAndNoOthers()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        var domain = Observing(gateway);
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var removal = domain.Removals.ShouldHaveSingleItem();
+        removal.ChildType.ShouldBe(typeof(TestMapConfiguration));
+        removal.ChildIds.ShouldBe([GoneMap]);
+        gateway.Transaction.Committed.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("Default")]
+    [InlineData("Moved")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AWriteThatKeepsEveryChildHandsTheObserverNothing(string implementation)
+    {
+        var stored = StoredMember();
+        var domain = Observing(StoredAggregate(stored));
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap, GoneMap), "TestRoot", implementation, "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        domain.Removals.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASaveThatRemovesAParentChildHandsTheObserverItsChildren()
+    {
+        var stored = StoredMember();
+        var domain = Observing(StoredAggregate(stored));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = stored.Id, Operations = [] }, "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        domain.Removals.ShouldHaveSingleItem().ChildIds.ShouldBe([KeptMap, GoneMap], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AMoveToAnotherImplementationThatDropsAChildHandsItOver()
+    {
+        var stored = StoredMember();
+        var domain = Observing(StoredAggregate(stored));
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Moved", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        domain.Removals.ShouldHaveSingleItem().ChildIds.ShouldBe([GoneMap]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADomainThatDeclaresNothingIssuesTheSameCommandsAsBefore()
+    {
+        var stored = StoredMember();
+        var undeclared = StoredAggregate(stored);
+        var plain = new TestRootDomainProvider(GatewayProviderFor(undeclared));
+        plain.Register("Default", ImplementationProvider(undeclared));
+        var declared = StoredAggregate(stored);
+        var observing = Observing(declared);
+
+        var saved = await plain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+        var observed = await observing.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        saved.IsSuccess.ShouldBeTrue(saved.CurrentMessage);
+        observed.IsSuccess.ShouldBeTrue(observed.CurrentMessage);
+        // The replaced version's operation and its mappings are retired; the implementation, the operation and the kept mapping are written.
+        undeclared.Retires.Count.ShouldBe(2);
+        undeclared.SavedConfigs.Count.ShouldBe(3);
+        declared.Issued.ShouldBe(undeclared.Issued);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADeleteHandsTheObserverEveryChild()
+    {
+        var stored = StoredMember();
+        var domain = Observing(StoredAggregate(stored));
+
+        var result = await domain.Delete(stored.Id, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        domain.Removals.ShouldHaveSingleItem().ChildIds.ShouldBe([KeptMap, GoneMap], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnObserverThatFailsRollsTheWholeWriteBack()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        var domain = Observing(gateway, fails: true);
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        gateway.Transaction.RolledBack.ShouldBeTrue();
+        gateway.Transaction.Committed.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARetireOfAnObservedChildThatAnswersNoIdFailsTheWrite()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        gateway.RetiredRows["TestMap"] = [new(StringComparer.Ordinal) { ["RowId"] = 3 }];
+        var domain = Observing(gateway);
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("answered no Logical key value");
+        domain.Removals.ShouldBeEmpty();
+        gateway.Transaction.RolledBack.ShouldBeTrue();
     }
 
     private static TestRootImplementationProvider ImplementationProvider(IConfigurationGateway gateway)
@@ -799,6 +1051,35 @@ public sealed class RecursiveCascadeSaveTests
         public bool Needs(ITestRootImplementationConfiguration record) => _needs(record);
     }
 
+    /// <summary>The domain provider declared hearing of removed mappings (FDW-8006): it notes what each write hands it.</summary>
+    public sealed class TestRemovalObservingRootDomainProvider
+        : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>,
+          IConfigurationChildRemovalObserver<ITestRootImplementationConfiguration>
+    {
+        private readonly bool _fails;
+
+        public TestRemovalObservingRootDomainProvider(IConfigurationGatewayProvider gatewayProvider, bool fails)
+            : base(
+                NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
+                gatewayProvider,
+                "PlatformConfiguration",
+                "pipe",
+                "TestRootDomain")
+        {
+            _fails = fails;
+        }
+
+        public IReadOnlyCollection<Type> ObservedChildTypes { get; } = [typeof(TestMapConfiguration)];
+
+        public List<(Type ChildType, IReadOnlyCollection<Guid> ChildIds)> Removals { get; } = [];
+
+        public Task<IGenericResult> Removed(Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        {
+            Removals.Add((childType, childIds));
+            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("removal refused")) : GenericResult.Success());
+        }
+    }
+
     /// <summary>The domain provider declared observing (FDW-6121): it is told of every member it writes, in the unit that wrote it.</summary>
     public sealed class TestObservedRootDomainProvider
         : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>,
@@ -870,6 +1151,41 @@ public sealed class RecursiveCascadeSaveTests
     }
 
     /// <summary>A placement that records what it was asked to place, and refuses when told to.</summary>
+    public sealed class TestGatedRootDomainProvider
+        : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>,
+          IConfigurationWriteGate<ITestRootImplementationConfiguration>
+    {
+        private readonly List<string> _events;
+        private readonly bool _admits;
+
+        public TestGatedRootDomainProvider(IConfigurationGatewayProvider gatewayProvider, List<string> events, bool admits)
+            : base(
+                NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
+                gatewayProvider,
+                "PlatformConfiguration",
+                "pipe",
+                "TestRootDomain")
+        {
+            _events = events;
+            _admits = admits;
+        }
+
+        public IGenericResult Admits(ITestRootImplementationConfiguration record)
+        {
+            _events.Add("gate");
+            return _admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("gate refused"));
+        }
+
+        // A unit the test opens, as a caller that writes several members into one would.
+        public Task<IGenericResult<ConfigurationWriteScope>> OpenUnit(CancellationToken cancellationToken) => BeginWriteScope(cancellationToken);
+
+        public IGenericResult AdmitsRemoval(Guid id)
+        {
+            _events.Add("gate-removal");
+            return _admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("gate refused"));
+        }
+    }
+
     private sealed class RecordingPlacement : IConfigurationPlacement
     {
         public List<PlacementRequest> Placed { get; } = [];
@@ -926,9 +1242,15 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>Every retire command the provider issued, in call order.</summary>
         public List<ConfigurationRetireCommand> Retires { get; } = [];
 
+        /// <summary>The kind of every command the provider issued, reads included, in call order (FDW-8006).</summary>
+        public List<string> Issued { get; } = [];
+
         // The domain container owns the implementation container through the Foreign key the
         // implementation declares against the domain's Physical key, as the DDL would.
-        public IReadOnlyList<IDataStore> DataStores { get; } = [TestRootStore()];
+        public IReadOnlyList<IDataStore> DataStores { get; init; } = [TestRootStore()];
+
+        /// <summary>The rows each container's retire answers, and the version a write of the root replaces, by container (FDW-8006).</summary>
+        public Dictionary<string, List<Dictionary<string, object?>>> RetiredRows { get; init; } = new(StringComparer.Ordinal);
 
         /// <summary>The field values each save command carried, by the record it saved.</summary>
         public Dictionary<object, IReadOnlyDictionary<string, object?>> SavedFields { get; } = new(ReferenceEqualityComparer.Instance);
@@ -946,6 +1268,8 @@ public sealed class RecursiveCascadeSaveTests
 
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
+            Issued.Add(command.GetType().Name);
+
             // A read asks for a sequence: the stored member's domain row, as a record or as its column values, or nothing when the record is new.
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))
                 return Task.FromResult(GenericResult<T>.Success((T)Stored(typeof(T).GetGenericArguments()[0])));
@@ -960,7 +1284,9 @@ public sealed class RecursiveCascadeSaveTests
                         return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult([StoredKeys()], null)));
                 }
 
-                return Retired<T>();
+                return typeof(T) == typeof(ConfigurationWriteResult) && target is not null && RetiredRows.TryGetValue(target.Container, out var rows)
+                    ? Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult([.. rows], null)))
+                    : Retired<T>();
             }
 
             if (RefuseImplementation && command is IConfigurationSaveCommand { InputData: TestRootConfiguration })
@@ -1004,6 +1330,8 @@ public sealed class RecursiveCascadeSaveTests
             IReadOnlyList<IReadOnlyDictionary<string, object?>> retired = ReplacesUnmappedVersion && data is TestUnmappedRootConfiguration
                 ? [new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 0 }]
                 : [];
+            if (data is TestRootConfiguration && RetiredRows.TryGetValue("TestRoot", out var replaced))
+                retired = [.. replaced];
             return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult(retired, written)));
         }
 
@@ -1013,8 +1341,24 @@ public sealed class RecursiveCascadeSaveTests
                 [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootDomainRowId")]);
             var domain = Container("TestRootDomain", [Owns(implementation, "TestRootDomainRowId")],
                 [Key("Physical", "RowId"), Key("Logical", "Id")]);
-            IReadOnlyList<IDataContainer> containers = [domain, implementation];
+            return Store([domain, implementation]);
+        }
 
+        // The same store with the operation and mapping containers the cascade writes under the implementation (FDW-8006).
+        internal static IDataStore TestRootStoreWithChildren()
+        {
+            var map = Container("TestMap", [], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestOpRowId")]);
+            var op = Container("TestOp", [Owns(map, "TestOpRowId")], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootRowId")]);
+            var implementation = Container("TestRoot", [Owns(op, "TestRootRowId")],
+                [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootDomainRowId")]);
+            var domain = Container("TestRootDomain", [Owns(implementation, "TestRootDomainRowId")],
+                [Key("Physical", "RowId"), Key("Logical", "Id")]);
+
+            return Store([domain, implementation, op, map]);
+        }
+
+        private static IDataStore Store(IReadOnlyList<IDataContainer> containers)
+        {
             var path = new Mock<IDataNodePath>();
             path.Setup(p => p.Name).Returns("pipe");
             path.Setup(p => p.Containers).Returns(containers);
@@ -1022,9 +1366,12 @@ public sealed class RecursiveCascadeSaveTests
                 containers.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal)) is { } found
                     ? GenericResult<IDataContainer>.Success(found)
                     : GenericResult<IDataContainer>.Failure(new GenericMessage($"No container '{name}'")));
+            foreach (var container in containers)
+                Mock.Get(container).Setup(c => c.Parent).Returns(path.Object);
             var store = new Mock<IDataStore>();
             store.Setup(s => s.Name).Returns("PlatformConfiguration");
             store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Paths).Returns([path.Object]);
             return store.Object;
         }
 

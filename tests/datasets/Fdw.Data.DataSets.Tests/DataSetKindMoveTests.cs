@@ -69,7 +69,7 @@ public sealed class DataSetKindMoveTests
         var moved = DataSetKindMove.To(simple, "Compound", NullLogger.Instance);
 
         moved.IsFailure.ShouldBeTrue();
-        moved.Code!.Code.ShouldBe("DATASETS-20014");
+        moved.Code!.Code.ShouldBe("DATASETS-20042");
     }
 
     [Theory]
@@ -84,13 +84,13 @@ public sealed class DataSetKindMoveTests
             Name = "Orders",
             Implementation = "Compound",
             SourceCombination = combination,
-            Joins = joined ? [new DataSetJoinConfiguration { LeftSourceName = "A", LeftFieldName = "Id", RightSourceName = "B", RightFieldName = "AId", JoinType = "Inner" }] : [],
+            Joins = joined ? [new DataSetJoinConfiguration { LeftSourceName = "A", RightSourceName = "B", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "Id", RightFieldName = "AId" }], JoinType = "Inner" }] : [],
         };
 
         var moved = DataSetKindMove.To(compound, "Simple", NullLogger.Instance);
 
         moved.IsFailure.ShouldBeTrue();
-        moved.Code!.Code.ShouldBe("DATASETS-20013");
+        moved.Code!.Code.ShouldBe("DATASETS-20042");
     }
 
     [Fact]
@@ -102,9 +102,8 @@ public sealed class DataSetKindMoveTests
             Id = DataSetId,
             Name = "Orders",
             Implementation = "Federated",
-            FederationStrategy = "Parallel",
             SourceCombination = "Join",
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "A", LeftFieldName = "Id", RightSourceName = "B", RightFieldName = "AId", JoinType = "Left" }],
+            Joins = [new DataSetJoinConfiguration { LeftSourceName = "A", RightSourceName = "B", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "Id", RightFieldName = "AId" }], JoinType = "Left" }],
         };
 
         var moved = DataSetKindMove.To(federated, "Compound", NullLogger.Instance);

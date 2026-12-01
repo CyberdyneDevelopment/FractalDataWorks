@@ -162,6 +162,35 @@ public static partial class PipelineRunRecoveryLog
         Message = "The Host row named '{hostName}' could not be used, so this host has no identity to stamp a run's request with or to find its own runs by; no run is accepted or taken up: {reason}")]
     public static partial IGenericMessage HostRowUnavailable(ILogger logger, string hostName, string? reason);
 
+    /// <summary>Logs that the run executor, starting on a standby copy, takes up no stored run (FDW-8432). Information, so a standby proof can read it in the journal.</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 22726, Level = LogLevel.Information,
+        Message = "This copy is standby as the run executor starts, so it takes up no stored run: it reads none, starts none again and closes none; the stored runs stay for the copy that accepted them")]
+    public static partial IGenericMessage StandbyTakesUpNoStoredRun(ILogger logger);
+
+    /// <summary>Logs that the run executor takes up no stored run because this copy's role cannot be read (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 22727, Level = LogLevel.Warning,
+        Message = "The role of this copy could not be read as the run executor starts, so it takes up no stored run; the slot role's own error says why")]
+    public static partial IGenericMessage RoleUnknownTakesUpNoStoredRun(ILogger logger);
+
+    /// <summary>Logs a stored run that another slot's copy accepted, which this copy leaves as it is (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="acceptedSlot">The slot whose copy accepted it.</param>
+    /// <param name="slot">This copy's slot.</param>
+    [MessageLogging(EventId = 22724, Level = LogLevel.Warning,
+        Message = "The stored run {executionId} was accepted by the copy on slot '{acceptedSlot}', so this copy on slot '{slot}' leaves it as it is: it does not start it again or close it; the copy that accepted it takes it up")]
+    public static partial IGenericMessage RunOfAnotherSlotLeft(ILogger logger, Guid executionId, string acceptedSlot, string slot);
+
+    /// <summary>Logs a stored run whose slot is not recorded, which a copy on a slot leaves as it is (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="slot">This copy's slot.</param>
+    [MessageLogging(EventId = 22725, Level = LogLevel.Error,
+        Message = "The stored run {executionId} has no slot recorded on its metrics row (accepted by a host off a slot, or the row was not written), so this copy on slot '{slot}' cannot tell whose it is and leaves it as it is; a person decides whether to start it again or close it")]
+    public static partial IGenericMessage RunWithoutSlotLeft(ILogger logger, Guid executionId, string slot);
+
     /// <summary>Logs stored requests that name no host, which no host takes up (FDW-4084).</summary>
     [MessageLogging(EventId = 22722, Level = LogLevel.Error,
         Message = "{requests} stored pipeline run request(s) name no host (written before the HostId column existed), so no host takes them up and their runs stay as they are; give them a host as scripts/migrations/FDW-4084.md says")]

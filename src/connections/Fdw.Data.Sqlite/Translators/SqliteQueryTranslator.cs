@@ -93,11 +93,11 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
 
             if (command.Joins is { Count: > 0 })
             {
-                return Task.FromResult(BuildJoinedSelectStatement(container, dbPath, dialect, command, returnedFieldNames));
+                return Task.FromResult(BuildJoinedSelectStatement(dataContainer, dbPath, dialect, command, returnedFieldNames));
             }
 
             return Task.FromResult(
-                BuildSelectStatement(container, dbPath, dialect, command.Filter, command.Projection, command.Ordering, command.Paging, returnedFieldNames));
+                BuildSelectStatement(dataContainer, dbPath, dialect, command.Filter, command.Projection, command.Ordering, command.Paging, returnedFieldNames));
         }
         catch (Exception ex)
         {
@@ -112,7 +112,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
     // A paged read orders its rows by the primary key the container declares; a container that declares none is refused (FDW-3454).
     [ConventionOverride(MaxCyclomaticComplexity = 20)]
     private static IGenericResult<SqliteCommand> BuildSelectStatement(
-        IStorageContainer container,
+        IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IFilterExpression? filter,
@@ -133,7 +133,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
 
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v));
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), related: new SqlRelatedTables(container, dbPath));
             command.CommandText += $" WHERE {whereClause}";
         }
 
@@ -161,7 +161,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
 
     [ConventionOverride(MaxCyclomaticComplexity = 20)]
     private static IGenericResult<SqliteCommand> BuildJoinedSelectStatement(
-        IStorageContainer container,
+        IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IQueryCommand query,
@@ -182,22 +182,37 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         if (JoinRefusal(joins, container.Name) is { } joinRefusal)
             return GenericResult<SqliteCommand>.Failure(joinRefusal);
 
+        if (GatheredRefusal(joins, dialect, container.Name) is { } gatheredRefusal)
+            return GenericResult<SqliteCommand>.Failure(gatheredRefusal);
+
+        var related = new SqlRelatedTables(container, dbPath);
+        var gatheredParameters = new List<(string Name, object? Value)>();
         var sql = new StringBuilder();
         sql.Append(BuildSelectClause(container, query.Projection, returnedFieldNames, primaryTable, dialect));
+        sql.Append(GatheredColumns(joins, dialect));
         sql.Append(" FROM ");
         sql.Append(BuildQualifiedTableName(dbPath));
 
-        foreach (var join in joins)
+        for (var ordinal = 0; ordinal < joins.Count; ordinal++)
         {
+            var join = joins[ordinal];
+            if (join.Gathered is { } gathered)
+            {
+                sql.Append(GatheredJoinClause(join, gathered, related, dialect, (n, v) => gatheredParameters.Add((n, v)), ordinal));
+                continue;
+            }
+
             var targetQuoted = dialect.QuoteIdentifier(join.TargetContainerName);
             sql.Append(JoinClause(join, targetQuoted, primaryTable, dialect));
         }
 
         var command = CreateCommand(sql.ToString());
+        foreach (var (name, value) in gatheredParameters)
+            AddParameter(command, name, value);
 
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), primaryTable);
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), primaryTable, related: related);
             command.CommandText += $" WHERE {whereClause}";
         }
 

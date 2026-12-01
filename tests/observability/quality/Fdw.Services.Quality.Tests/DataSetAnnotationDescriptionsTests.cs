@@ -20,8 +20,8 @@ namespace Fdw.Services.Quality.Tests;
 
 /// <summary>
 /// A data set annotation's description, and the description it gives each field, live in the descriptions table and in neither catalog table (FDW-6208): the provider describes the
-/// annotation in the unit of its save with its field descriptions owned by it, fills both once for the set it reads, and removes them with the annotation. The writer and reader are
-/// strict stand-ins.
+/// annotation in the unit of its save with its field descriptions owned by it, fills the fields' texts once for the set it reads, and removes them with the annotation; the
+/// domain provider's base reads the annotation's own text with its row (FDW-8147). The writer, reader and query parts are strict stand-ins.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class DataSetAnnotationDescriptionsTests
@@ -32,11 +32,12 @@ public sealed class DataSetAnnotationDescriptionsTests
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
     private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
+    private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
 
     private DataSetAnnotationConfigurationProvider Provider()
         => new(
             NullLogger<DataSetAnnotationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "catalog", "DataSetAnnotation",
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, _queries.Object);
 
     private static DataSetAnnotationImplementationConfiguration Annotation(string? description, params (Guid Id, string Field, string Text)[] fields)
         => new()
@@ -50,13 +51,30 @@ public sealed class DataSetAnnotationDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void TheProviderDeclaresTheWriteAndReadObserversAndTheRemovalSoEveryPathOfTheBaseCallsThem()
+    public void TheProviderDeclaresTheWriteAndReadObserversTheOwnTextAndTheRemovalSoEveryPathOfTheBaseCallsThem()
     {
         var provider = Provider();
 
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IDataSetAnnotationImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IConfigurationReadObserver<IDataSetAnnotationImplementationConfiguration>>();
+        provider.ShouldBeAssignableTo<IConfigurationOwnText<IDataSetAnnotationImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IDataSetAnnotationImplementationConfiguration>>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheProviderReadsItsOwnTextWithItsRowAndItsListSearchesTheNameThatTextAndWhatItContains()
+    {
+        var provider = Provider();
+        var record = new DataSetAnnotationImplementationConfiguration { Id = Guid.NewGuid(), Name = "described" };
+
+        provider.SetOwnText(record, "The text the row read");
+
+        record.Description.ShouldBe("The text the row read");
+        provider.DescriptionType.ShouldBe("DataSetAnnotation");
+        provider.SearchedFields.ShouldBe(["Name"]);
+        provider.ContainedDescriptionTypes.ShouldBe(["DataSetAnnotationField"]);
+        provider.Descriptions.ShouldBeSameAs(_queries.Object);
     }
 
     [Theory]
@@ -105,19 +123,12 @@ public sealed class DataSetAnnotationDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AReadFillsTheAnnotationAndItsFieldsFromTwoReadsAndAFieldWithNoTextKeepsNone()
+    public async Task AReadFillsTheFieldsFromOneReadAndAFieldWithNoTextKeepsNoneAndLeavesTheAnnotationsOwnTextToItsRow()
     {
         IReadOnlyDictionary<Guid, DescriptionEntry> held = new Dictionary<Guid, DescriptionEntry>
         {
             [FieldA] = new(new DescriptionKey("DataSetAnnotationField", "Text", FieldA, "en-US"), "Total", new DescriptionOwner(AnnotationId, "Orders"), "The order total"),
         };
-        _reader
-            .Setup(r => r.Fill(
-                "DataSetAnnotation", "Text", It.IsAny<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>(), It.IsAny<Func<IDataSetAnnotationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IDataSetAnnotationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, IReadOnlyList<IDataSetAnnotationImplementationConfiguration>, Func<IDataSetAnnotationImplementationConfiguration, Guid>, Action<IDataSetAnnotationImplementationConfiguration, string>, CancellationToken>(
-                (_, _, annotations, _, fill, _) => fill(annotations.Single(), "Orders placed"))
-            .ReturnsAsync(GenericResult.Success());
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAnnotationField", "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { AnnotationId })), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
@@ -126,7 +137,7 @@ public sealed class DataSetAnnotationDescriptionsTests
         var read = await Provider().Read([annotation], null, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        annotation.Description.ShouldBe("Orders placed");
+        annotation.Description.ShouldBeNull();
         annotation.FieldDescriptions[0].Description.ShouldBe("The order total");
         annotation.FieldDescriptions[1].Description.ShouldBe(string.Empty);
         _reader.VerifyAll();
@@ -136,11 +147,6 @@ public sealed class DataSetAnnotationDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task AnAnnotationThatHoldsNoFieldDescriptionCostsNoReadOfFieldTexts()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "DataSetAnnotation", "Text", It.IsAny<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>(), It.IsAny<Func<IDataSetAnnotationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IDataSetAnnotationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
 
         var read = await Provider().Read([Annotation(null)], null, TestContext.Current.CancellationToken);
 
@@ -152,11 +158,6 @@ public sealed class DataSetAnnotationDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task AFailedReadOfTheFieldTextsFailsTheRead()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "DataSetAnnotation", "Text", It.IsAny<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>(), It.IsAny<Func<IDataSetAnnotationImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IDataSetAnnotationImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAnnotationField", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));

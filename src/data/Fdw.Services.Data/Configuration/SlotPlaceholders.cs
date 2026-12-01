@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -26,7 +27,7 @@ namespace Fdw.Services.Data.Configuration;
 public static partial class SlotPlaceholders
 {
     [GeneratedRegex(
-        @"\$\{(?<name>[A-Za-z_][A-Za-z0-9_]*)\}",
+        SlotPlaceholderText.Pattern,
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex Placeholder();

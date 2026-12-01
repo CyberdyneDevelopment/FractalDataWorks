@@ -28,7 +28,7 @@ public sealed class FlowRelationalTests
             [
                 FromRows("left", left),
                 FromRows("right", right),
-                new FlowMergeJoin("join", ["PersonId"], ["PersonId"], kind, prefix, batchSize: 3),
+                new FlowMergeJoin("join", ["PersonId"], ["PersonId"], kind, prefix, batchSize: 3, ignoreCase: true),
                 sink
             ],
             [Link("left", "join", input: "left"), Link("right", "join", input: "right"), Link("join", "dst")]);
@@ -123,7 +123,7 @@ public sealed class FlowRelationalTests
             [
                 Source("src", 500, batchSize: 5),
                 Mapped("map", FlowFieldMap.From("Id", "Id")),
-                new FlowMergeJoin("join", ["Id"], ["Id"], JoinKinds.ByName("Inner"), "r_", batchSize: 50),
+                new FlowMergeJoin("join", ["Id"], ["Id"], JoinKinds.ByName("Inner"), "r_", batchSize: 50, ignoreCase: true),
                 sink
             ],
             [Link("src", "map"), Link("map", "join", input: "left"), Link("map", "join", input: "right"), Link("join", "dst")]);
@@ -143,7 +143,7 @@ public sealed class FlowRelationalTests
         var (matched, matchedRows) = Sink("matched");
         var (missing, missingRows) = Sink("missing");
         var lookup = new FlowLookup(
-            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.SendTo("nomatch"), batchSize: 2);
+            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.SendTo("nomatch"), batchSize: 2, ignoreCase: true);
         var graph = Graph(
             [FromRows("orders", Order(1, 10), Order(2, 99)), FromRows("people", Person(10, "Ada")), lookup, matched, missing],
             [
@@ -168,7 +168,7 @@ public sealed class FlowRelationalTests
     {
         var (matched, _) = Sink("matched");
         var lookup = new FlowLookup(
-            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.Fail, batchSize: 2);
+            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.Fail, batchSize: 2, ignoreCase: true);
         var graph = Graph(
             [FromRows("orders", Order(2, 99)), FromRows("people", Person(10, "Ada")), lookup, matched],
             [Link("orders", "lookup", input: "input"), Link("people", "lookup", input: "reference"), Link("lookup", "matched")]);
@@ -186,7 +186,7 @@ public sealed class FlowRelationalTests
     {
         var (matched, _) = Sink("matched");
         var lookup = new FlowLookup(
-            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.Fail, batchSize: 2);
+            "lookup", ["PersonId"], ["PersonId"], [FlowFieldMap.From("PersonName", "Name")], FlowUnmatched.Fail, batchSize: 2, ignoreCase: true);
         var graph = Graph(
             [FromRows("orders", Order(1, 10)), FromRows("people", Person(10, "Ada"), Person(10, "Ada Again")), lookup, matched],
             [Link("orders", "lookup", input: "input"), Link("people", "lookup", input: "reference"), Link("lookup", "matched")]);

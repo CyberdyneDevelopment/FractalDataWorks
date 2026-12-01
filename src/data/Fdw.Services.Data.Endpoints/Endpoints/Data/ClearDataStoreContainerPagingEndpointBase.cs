@@ -32,7 +32,8 @@ public abstract class ClearDataStoreContainerPagingEndpointBase : CrudDeleteEndp
 
     /// <inheritdoc />
     /// <remarks>
-    /// <see cref="IDataStoreWrites"/> decides (FDW-6968): a path or container a workspace owns at its owner's scope alone, so a member of the owner who
+    /// <see cref="IDataStoreWrites"/> decides (FDW-6968): a path or container a workspace owns at its owner's scope (or by the platform
+    /// administrator's recorded override), so a member of the owner who
     /// holds no store permission may change it; everything else by the store's rule, the <c>datastores:write</c> permission it asks as before.
     /// </remarks>
     protected override bool ResourceDecidesAccess => true;

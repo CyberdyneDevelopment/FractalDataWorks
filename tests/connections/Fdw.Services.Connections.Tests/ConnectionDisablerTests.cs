@@ -1,4 +1,4 @@
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
@@ -13,8 +13,8 @@ using Xunit;
 namespace Fdw.Services.Connections.Tests;
 
 /// <summary>
-/// FDW-3951: the DisableConnection consequence disables the connection the threshold fired on, with the firing's sentence as the
-/// reason and the threshold and rule as the author, and fails when the state cannot be recorded.
+/// FDW-3951: the DisableConnection consequence disables the connection the evaluation fired on, with the firing's sentence as the
+/// reason and the evaluation and rule as the author, and fails when the state cannot be recorded.
 /// </summary>
 public sealed class ConnectionDisablerTests
 {
@@ -24,11 +24,11 @@ public sealed class ConnectionDisablerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public async Task AFiringOnAConnectionDisablesItWithTheFiringsReasonAndTheThresholdAsAuthor()
+    public async Task AFiringOnAConnectionDisablesItWithTheFiringsReasonAndTheEvaluationAsAuthor()
     {
         var states = new Mock<IConnectionDisabledStates>();
         states
-            .Setup(s => s.Disable(ConnectionId, TenantId, false, "3 failures in 10 minutes", "threshold 'SalesDbFailures' rule 2", It.IsAny<CancellationToken>()))
+            .Setup(s => s.Disable(ConnectionId, TenantId, false, "3 failures in 10 minutes", "evaluation 'SalesDbFailures' rule 2", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConnectionDisabledRecord>.Success(new ConnectionDisabledRecord(ConnectionId, DateTimeOffset.UnixEpoch, "x", "y")));
         var disabler = new ConnectionDisabler(states.Object, Tenants(false).Object, new ConnectionDisablingOption(), NullLogger<ConnectionDisabler>.Instance);
 
@@ -75,7 +75,7 @@ public sealed class ConnectionDisablerTests
         var failedOn = Guid.Parse("99999999-9999-9999-9999-999999999999");
         var states = new Mock<IConnectionDisabledStates>();
         states
-            .Setup(s => s.Disable(failedOn, TenantId, false, "3 failures in 10 minutes", "threshold 'SalesDbFailures' rule 2", It.IsAny<CancellationToken>()))
+            .Setup(s => s.Disable(failedOn, TenantId, false, "3 failures in 10 minutes", "evaluation 'SalesDbFailures' rule 2", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConnectionDisabledRecord>.Success(new ConnectionDisabledRecord(failedOn, DateTimeOffset.UnixEpoch, "x", "y")));
         var disabler = new ConnectionDisabler(states.Object, Tenants(false).Object, new ConnectionDisablingOption(), NullLogger<ConnectionDisabler>.Instance);
         var values = new Dictionary<string, object?> { [FailedConnectionValue.Name] = failedOn.ToString() };
@@ -205,10 +205,10 @@ public sealed class ConnectionDisablerTests
 
     private static EscalationFiring Firing(string subjectKind, IReadOnlyDictionary<string, object?>? values = null)
         => new(
-            new ThresholdSubject(subjectKind, "SalesDb", ConnectionId, TenantId, null),
+            new EvaluationSubject(subjectKind, "SalesDb", ConnectionId, TenantId, null),
             "SalesDbFailures",
             2,
-            new ThresholdRule(new Mock<Fdw.Data.Abstractions.IFilterNode>().Object, "DisableConnection", null, []),
+            new EvaluationRule(new Mock<Fdw.Data.Abstractions.IFilterNode>().Object, "DisableConnection", null, []),
             values ?? new Dictionary<string, object?>(),
             "3 failures in 10 minutes");
 }

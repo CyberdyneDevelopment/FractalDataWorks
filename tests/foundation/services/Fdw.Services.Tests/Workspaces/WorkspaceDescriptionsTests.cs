@@ -1,3 +1,7 @@
+using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -18,8 +22,8 @@ namespace Fdw.Services.Tests.Workspaces;
 
 /// <summary>
 /// A workspace's description lives in the descriptions table and not in <c>workspace.WorkspaceConfiguration</c> (FDW-6208): the workspace provider describes the
-/// workspace in the unit of its save, fills the text once for every set it reads, and removes it with the workspace; the list and detail routes map the filled text.
-/// The writer and reader are stand-ins; <c>DescriptionServiceTests</c> covers what they do.
+/// workspace in the unit of its save, declares the description a read takes with the workspace and a list searches (FDW-8146), and removes it with the workspace;
+/// the list and detail routes map the text. The writer and the query parts are stand-ins; <c>DescriptionServiceTests</c> and <c>DescriptionQueriesTests</c> cover what they do.
 /// </summary>
 [Collection(nameof(ServicesTestCollection))]
 [Trait("Category", "Descriptions")]
@@ -29,41 +33,41 @@ public sealed class WorkspaceDescriptionsTests
     private static readonly Guid Floods = Guid.Parse("00000000-0000-0000-0000-0000000000c2");
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
-    private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
+    private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
 
     private WorkspaceConfigurationProvider Provider()
         => new(
             NullLogger<WorkspaceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "workspace", "Workspace",
-            _writer.Object, _reader.Object);
+            _writer.Object, _queries.Object);
 
     private static WorkspaceImplementationConfiguration Workspace(Guid id, string name, string? description = null)
         => new() { Id = id, Name = name, Description = description, OrganizationId = Guid.Parse("00000000-0000-0000-0000-0000000000e1") };
 
-    // The reader answers with the texts it holds, put on each workspace through the provider's own Id and fill delegates.
-    private void TheReaderHolds(Dictionary<Guid, string> texts)
-        => _reader
-            .Setup(r => r.Fill(
-                "Workspace", "Text", It.IsAny<IReadOnlyList<IWorkspaceImplementationConfiguration>>(), It.IsAny<Func<IWorkspaceImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IWorkspaceImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, IReadOnlyList<IWorkspaceImplementationConfiguration>, Func<IWorkspaceImplementationConfiguration, Guid>, Action<IWorkspaceImplementationConfiguration, string>, CancellationToken>(
-                (_, _, workspaces, idOf, fill, _) =>
-                {
-                    foreach (var workspace in workspaces)
-                    {
-                        if (texts.TryGetValue(idOf(workspace), out var text)) fill(workspace, text);
-                    }
-                })
-            .ReturnsAsync(GenericResult.Success());
-
     [Fact]
     [Trait("Priority", "P0")]
-    public void TheProviderDeclaresTheWriteAndReadObserversAndTheRemovalSoEveryPathOfTheBaseCallsThem()
+    public void TheProviderDeclaresTheWriteObserverTheListSearchAndTheRemovalSoEveryPathOfTheBaseCallsThem()
     {
         var provider = Provider();
 
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IWorkspaceImplementationConfiguration>>();
-        provider.ShouldBeAssignableTo<IConfigurationReadObserver<IWorkspaceImplementationConfiguration>>();
+        var declared = provider.ShouldBeAssignableTo<IConfigurationOwnText<IWorkspaceImplementationConfiguration>>().ShouldNotBeNull();
+        declared.DescriptionType.ShouldBe("Workspace");
+        declared.SearchedFields.ShouldBe(["Name"]);
+        declared.ContainedDescriptionTypes.ShouldBeEmpty();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IWorkspaceImplementationConfiguration>>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheImplementationProviderDeclaresTheDisplayNameAndPurposeOfItsTableForTheListSearch()
+    {
+        var declared = new WorkspaceImplementationConfigurationProvider(
+                NullLogger<WorkspaceImplementationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "workspace",
+                "WorkspaceConfiguration")
+            .ShouldBeAssignableTo<IImplementationListSearch>().ShouldNotBeNull();
+
+        declared.ContainerName.ShouldBe("WorkspaceConfiguration");
+        declared.SearchedFields.ShouldBe(["DisplayName", "Purpose"]);
     }
 
     [Theory]
@@ -97,51 +101,54 @@ public sealed class WorkspaceDescriptionsTests
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
     }
 
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryWorkspaceOfTheSetAndAWorkspaceWithNoneStaysEmpty()
+    // A real provider over a store that holds one domain row, and the implementation read that answers its record: the read the base makes for one member by id.
+    private WorkspaceConfigurationProvider Holding(WorkspaceImplementationConfiguration record)
     {
-        var workspaces = new List<IWorkspaceImplementationConfiguration> { Workspace(Quakes, "Quakes"), Workspace(Floods, "Floods") };
-        TheReaderHolds(new Dictionary<Guid, string> { [Quakes] = "Where the earthquake data lives" });
-
-        var read = await Provider().Read(workspaces, null, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        workspaces[0].Description.ShouldBe("Where the earthquake data lives");
-        workspaces[1].Description.ShouldBeNull();
+        PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway
+            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
+                [new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Workspace", Implementation = "Held" }]));
+        var gateways = new Mock<IConfigurationGatewayProvider>();
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        var implementation = new Mock<IImplementationConfigurationProvider<IWorkspaceImplementationConfiguration>>();
+        implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(record));
+        var provider = new WorkspaceConfigurationProvider(
+            NullLogger<WorkspaceConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "workspace", "Workspace", _writer.Object, _queries.Object);
+        provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
+        return provider;
     }
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheWorkspaceRead()
+    public async Task AReadOfOneWorkspaceByIdTakesItsOwnDescription()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "Workspace", "Text", It.IsAny<IReadOnlyList<IWorkspaceImplementationConfiguration>>(), It.IsAny<Func<IWorkspaceImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IWorkspaceImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+        var record = Workspace(Quakes, "Quakes");
+        _queries
+            .Setup(q => q.OwnTexts("Workspace", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [record.Id] = "Where the earthquake data lives" }));
 
-        var read = await Provider().Read([Workspace(Quakes, "Quakes")], null, TestContext.Current.CancellationToken);
+        var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull().Description.ShouldBe("Where the earthquake data lives");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AFailedDescriptionReadFailsTheReadOfOneWorkspace()
+    {
+        var record = Workspace(Quakes, "Quakes");
+        _queries
+            .Setup(q => q.OwnTexts("Workspace", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+
+        var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    public async Task TheReadPassesTheCallersTokenToTheFill()
-    {
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        _reader
-            .Setup(r => r.Fill(
-                "Workspace", "Text", It.IsAny<IReadOnlyList<IWorkspaceImplementationConfiguration>>(), It.IsAny<Func<IWorkspaceImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IWorkspaceImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
-
-        await Provider().Read([Workspace(Quakes, "Quakes")], null, cancelled.Token);
-
-        _reader.VerifyAll();
     }
 
     [Fact]

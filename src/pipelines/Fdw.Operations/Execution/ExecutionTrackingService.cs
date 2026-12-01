@@ -56,7 +56,8 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     /// </summary>
     /// <param name="dataGateways">The data gateway for persistence.</param>
     /// <param name="loggerFactory">Logger factory.</param>
-    /// <param name="authContext">Supplies the caller, whose tenant scopes every read and control (see <see cref="ExecutionTenantScope"/>).</param>
+    /// <param name="authContext">Supplies the caller, whose tenant scopes every read and control (see <see cref="ExecutionTenantScope"/>: a read takes
+    /// <see cref="ExecutionTenantScope.ForReading"/>, a change <see cref="ExecutionTenantScope.For"/>).</param>
     /// <param name="dataStoreName">
     /// The store the tracker reads and writes, or null when the host has not named one. Null is
     /// accepted rather than rejected here because every host registers the Operations option as part
@@ -174,11 +175,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // Why the read's own failure is passed up (FDW-7989): a store that could not be read is not an item that is not there.
+        var itemResult = await GetItemInternal(executionItemId, ChangeScope(), cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult;
         }
 
         var item = itemResult.Value!;
@@ -227,12 +228,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IExecutionEvent>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        // Verify item exists
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // The item must be one the caller may change; a read that failed is passed up as it failed (FDW-7989).
+        var itemResult = await GetItemInternal(executionItemId, ChangeScope(), cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult<IExecutionEvent>.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult.ToNewResult<IExecutionEvent>();
         }
 
         var sequenceNumber = await GetNextSequenceNumber(executionItemId, cancellationToken).ConfigureAwait(false);
@@ -303,11 +303,10 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         string? resultMessage,
         CancellationToken cancellationToken)
     {
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        var itemResult = await GetItemInternal(executionItemId, ChangeScope(), cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult;
         }
 
         var item = itemResult.Value!;
@@ -362,14 +361,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IExecutionItem>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var result = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-        {
-            return GenericResult<IExecutionItem>.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
-        }
-
-        return GenericResult<IExecutionItem>.Success(new ExecutionItemRecord(result.Value!));
+        // Why the failure is passed up as it is (FDW-8038): a read that failed says so, and only a read that found no item the caller reaches says not found.
+        var result = await GetItemInternal(executionItemId, ReadScope(), cancellationToken).ConfigureAwait(false);
+        return !result.IsSuccess || result.Value is not { } item
+            ? result.ToNewResult<IExecutionItem>()
+            : GenericResult<IExecutionItem>.Success(new ExecutionItemRecord(item));
     }
 
     /// <inheritdoc />
@@ -384,10 +380,13 @@ public sealed class ExecutionTrackingService : IExecutionTracker
 
         // Why the item is read first: events carry no tenant of their own; they are the item's, so an
         // item the caller does not reach has no events for them -- the same answer as an unknown id.
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // A read that failed is not such an item, so its failure is passed up (FDW-7989).
+        var itemResult = await GetItemInternal(executionItemId, ReadScope(), cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<IExecutionEvent>>.Success(new List<IExecutionEvent>());
+            return FailureCategory.IsMissing(itemResult)
+                ? GenericResult<IReadOnlyList<IExecutionEvent>>.Success(new List<IExecutionEvent>())
+                : itemResult.ToNewResult<IReadOnlyList<IExecutionEvent>>();
         }
 
         var queryCommand = new QueryCommand<ExecutionEvent>
@@ -437,7 +436,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var scope = ReadScope();
         if (scope.ReachesNothing)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Success(new List<IExecutionItem>());
 
@@ -485,7 +484,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var scope = ReadScope();
         if (scope.ReachesNothing)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Success(new List<IExecutionItem>());
 
@@ -547,7 +546,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IPagedResponse<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var scope = ReadScope();
         if (scope.ReachesNothing)
         {
             return GenericResult<IPagedResponse<IExecutionItem>>.Success(
@@ -605,7 +604,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (pipelineNames.Any(string.IsNullOrWhiteSpace))
             return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Failure(OperationsLog.LatestRunsNameBlank(_logger));
 
-        var scope = CallerScope();
+        var scope = ReadScope();
         var names = pipelineNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (scope.ReachesNothing || names.Count == 0)
             return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase));
@@ -668,7 +667,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     {
         var conditions = new List<FilterCondition>();
 
-        if (TenantCondition(scope) is { } tenant)
+        if (scope.TenantTerm() is { } tenant)
             conditions.Add(tenant);
 
         if (itemType != null)
@@ -738,12 +737,15 @@ public sealed class ExecutionTrackingService : IExecutionTracker
             return GenericResult<(Guid, Guid?)>.Success((Guid.NewGuid(), null));
         }
 
-        // Scoped like every other read: a parent the caller does not reach is a parent not found.
-        var domainResult = await GetItemInternal(parentId.Value, cancellationToken).ConfigureAwait(false);
+        // Scoped like every other read: a parent the caller does not reach is a parent not found. The read may reach further than the caller
+        // may change (a run of the global tenant reads every tenant's items), so ResolveTenant judges the tenant the child takes. A read that
+        // failed is passed up as it failed (FDW-7989).
+        var domainResult = await GetItemInternal(parentId.Value, ReadScope(), cancellationToken).ConfigureAwait(false);
         if (!domainResult.IsSuccess)
         {
-            return GenericResult<(Guid, Guid?)>.Failure(
-                OperationsLog.ParentExecutionItemNotFound(_logger, parentId.Value, name));
+            return FailureCategory.IsMissing(domainResult)
+                ? GenericResult<(Guid, Guid?)>.Failure(OperationsLog.ParentExecutionItemNotFound(_logger, parentId.Value, name))
+                : domainResult.ToNewResult<(Guid, Guid?)>();
         }
 
         var parentItem = domainResult.Value!;
@@ -758,41 +760,53 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         return GenericResult<(Guid, Guid?)>.Success((parentItem.RootExecutionItemId, parentItem.TenantId));
     }
 
-    // The tenant a new item belongs to. A child is its parent's; a root states its own, and a caller
-    // confined to one tenant may state only that one. Nothing is assumed when the tenant is missing.
+    // The tenant a new item belongs to. A child is its parent's; a root states its own. Either way the tenant is one the caller may change, so a
+    // caller that reads further than it changes (a run of the global tenant) records nothing in another tenant's run. Nothing is assumed when the
+    // tenant is missing or empty, and nothing is recorded under a parent that was recorded with the empty tenant (FDW-7989).
     private IGenericResult<Guid> ResolveTenant(string name, Guid? tenantId, Guid? parentId, Guid? parentTenantId)
     {
         if (parentId is { } parent && parentTenantId is { } inherited)
-        {
-            return tenantId is { } stated && stated != inherited
-                ? GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, name, stated, parent, inherited))
-                : GenericResult<Guid>.Success(inherited);
-        }
+            return ResolveChildTenant(name, tenantId, parent, inherited);
 
         if (tenantId is not { } rootTenant)
             return GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantRequired(_logger, name));
 
-        return CallerScope().Reaches(rootTenant)
-            ? GenericResult<Guid>.Success(rootTenant)
-            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantNotCallers(_logger, name, rootTenant));
+        return OneTheCallerChanges(name, rootTenant);
     }
 
-    private ExecutionTenantScope CallerScope() => ExecutionTenantScope.For(_authContext.Current);
+    private IGenericResult<Guid> ResolveChildTenant(string name, Guid? tenantId, Guid parent, Guid inherited)
+    {
+        if (inherited == Guid.Empty)
+            return GenericResult<Guid>.Failure(OperationsLog.ExecutionParentHasNoTenant(_logger, name, parent));
 
-    // The tenant term every list read carries, or none when the caller reaches every tenant.
-    private static FilterCondition? TenantCondition(ExecutionTenantScope scope)
-        => scope.ReachesAll
-            ? null
-            : new FilterCondition
-            {
-                PropertyName = "TenantId",
-                Operator = FilterOperators.ByName("Equal"),
-                Value = scope.TenantId
-            };
+        if (tenantId is { } stated && stated != inherited)
+        {
+            return stated == Guid.Empty
+                ? GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantEmpty(_logger, name))
+                : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, name, stated, parent, inherited));
+        }
+
+        return OneTheCallerChanges(name, inherited);
+    }
+
+    private IGenericResult<Guid> OneTheCallerChanges(string name, Guid tenant)
+    {
+        if (tenant == Guid.Empty)
+            return GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantEmpty(_logger, name));
+
+        return ChangeScope().Reaches(tenant)
+            ? GenericResult<Guid>.Success(tenant)
+            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantNotCallers(_logger, name, tenant));
+    }
+
+    // The tenants whose items the caller reads, and the narrower set whose items it changes (FDW-7989).
+    private ExecutionTenantScope ReadScope() => ExecutionTenantScope.ForReading(_authContext.Current);
+
+    private ExecutionTenantScope ChangeScope() => ExecutionTenantScope.For(_authContext.Current);
 
     private static FilterExpression Scoped(FilterCondition condition, ExecutionTenantScope scope)
     {
-        if (TenantCondition(scope) is not { } tenant)
+        if (scope.TenantTerm() is not { } tenant)
             return new FilterExpression { Root = condition };
 
         return new FilterExpression
@@ -890,6 +904,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
 
     private async Task<IGenericResult<ExecutionItem>> GetItemInternal(
         Guid executionItemId,
+        ExecutionTenantScope scope,
         CancellationToken cancellationToken)
     {
         var queryCommand = new QueryCommand<ExecutionItem>
@@ -915,7 +930,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         // An item of a tenant the caller does not reach answers exactly as one that does not exist, so no
         // read, transition, event or completion can touch another tenant's execution.
         var item = result.Value?.FirstOrDefault();
-        if (item == null || !CallerScope().Reaches(item.TenantId))
+        if (item == null || !scope.Reaches(item.TenantId))
         {
             return GenericResult<ExecutionItem>.Failure(
                 OperationsLog.ExecutionItemNotFound(_logger, executionItemId));

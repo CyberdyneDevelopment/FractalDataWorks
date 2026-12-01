@@ -101,10 +101,10 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     /// </remarks>
     protected IReadOnlyList<string> TaggedWith { get; set; } = [];
 
-    /// <summary>Gets the names of the members of each item this request asked to leave out; none stated when it asked for none (FDW-6124).</summary>
+    /// <summary>Gets the names of the members left out of each item of this request's page; none stated when none was (FDW-6124).</summary>
     /// <remarks>
-    /// A list that can leave a member out sets this while it loads the page, from what the request asked; the page is written with it, so a client can tell a
-    /// member left out from one that has none. Null is the request that asked for nothing to be left out, and the page then says nothing.
+    /// A list that can leave a member out sets this while it loads the page, from what the request asked or what the caller may read; the page is written with
+    /// it, so a client can tell a member left out from one that has none. Null is a page that left nothing out, and the page then says nothing.
     /// </remarks>
     protected IReadOnlyList<string>? LeftOut { get; set; }
 

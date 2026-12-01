@@ -8,7 +8,10 @@ using Fdw.Services.Quality;
 using Fdw.Services.Quality.Configuration;
 using Microsoft.AspNetCore.Http;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Pagination;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Quality.Endpoints;
 
@@ -42,14 +45,16 @@ public abstract class ListQualityRulesEndpointBase : Endpoint<DataSetQueryReques
         Summary(s =>
         {
             s.Summary = "List quality rules";
-            s.Description = "Returns all quality rules, optionally filtered by DataSet name.";
+            s.Description = "Returns the quality rules, optionally of one DataSet. ?q= finds text in the name, the description and the descriptions of the " +
+                "reference values, as far as the DescriptionSearchReach setting reaches, in the one query that reads the rules; ?match= says how the text is " +
+                "compared; ?id= keeps those ids.";
         });
     }
 
     /// <summary>Retrieves all quality rules, optionally filtering by DataSet name when provided.</summary>
     public override async Task HandleAsync(DataSetQueryRequest req, CancellationToken ct)
     {
-        var result = await _provider.Get(ct).ConfigureAwait(false);
+        var result = await Selected(ct).ConfigureAwait(false);
 
         if (result.IsFailure)
         {
@@ -92,5 +97,15 @@ public abstract class ListQualityRulesEndpointBase : Endpoint<DataSetQueryReques
             Expression = config.Expression,
             CreatedAt = config.CreateDate
         };
+    }
+
+    // The rules the request's search selects, with their own descriptions, in the one query that reads them (FDW-8147); the DataSet is kept after the read, as it
+    // is a field of the rule's own row. A search the request states wrongly is refused before anything is read.
+    private async Task<IGenericResult<IReadOnlyList<IQualityRuleImplementationConfiguration>>> Selected(CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, Logger);
+        return search.IsFailure || search.Value is not { } asked
+            ? search.ToNewResult<IReadOnlyList<IQualityRuleImplementationConfiguration>>()
+            : await _provider.ReadEvery(asked.Ids, asked.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
     }
 }

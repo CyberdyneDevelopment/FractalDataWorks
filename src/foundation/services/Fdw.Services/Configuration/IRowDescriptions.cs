@@ -2,25 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 
 namespace Fdw.Services.Configuration;
 
 /// <summary>
 /// Where the description of the rows of a container is stored when it is not a column of the container's own table (FDW-6208): the search of such a
-/// container asks it which rows a text finds, and the text of the rows it returns.
+/// container asks it for the condition that a row's description holds a text, and for the text of the rows it returns.
 /// </summary>
 /// <remarks>
-/// The rows are named by their logical Id, the key the descriptions table keeps for the thing described. An answer is whole: a search that names the rows a
-/// text finds in chunks of the gateway's key chunk size loses none, and no list is cut or refused.
+/// The condition is tested by the database in the query that reads or counts the container's rows (FDW-8149), so no query lists the rows a description
+/// finds. The rows are named by their logical Id, the key the descriptions table keeps for the thing described.
 /// </remarks>
 public interface IRowDescriptions
 {
-    /// <summary>Finds the rows whose description contains a text.</summary>
+    /// <summary>Answers the condition on the container's rows that holds when a row's description contains a text (FDW-8149).</summary>
     /// <param name="text">The text to find.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The logical Ids of the rows described by a text that contains it, or the failure of the read.</returns>
-    Task<IGenericResult<IReadOnlyCollection<Guid>>> RowsDescribedBy(string text, CancellationToken cancellationToken = default);
+    /// <returns>The condition, or the failure when a description cannot be compared, such as on a host that states no description language.</returns>
+    IGenericResult<IFilterNode> DescribedBy(string text);
 
     /// <summary>Reads the description of some rows.</summary>
     /// <param name="ids">The logical Ids of the rows.</param>

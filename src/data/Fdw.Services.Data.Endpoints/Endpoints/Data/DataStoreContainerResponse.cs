@@ -6,7 +6,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// <summary>
 /// Summary DTO for a data container within a path.
 /// </summary>
-public class DataStoreContainerResponse
+public class DataStoreContainerResponse : IDataStoreItemOwnerAnswer
 {
     /// <summary>Gets or sets the container identifier.</summary>
     public Guid Id { get; set; }
@@ -100,6 +100,18 @@ public class DataStoreContainerResponse
     /// <summary>Gets or sets the fields within the container.</summary>
     public IList<DataStoreFieldResponse> Fields { get; set; } = [];
 
-    /// <summary>Gets or sets the workspace that owns it (FDW-6967); null when it is the data store's.</summary>
+    /// <inheritdoc />
     public DataStoreItemOwnerResponse? Owner { get; set; }
+
+    /// <inheritdoc />
+    public bool MaySetOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool MayReleaseOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeByOverride { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeRecorded { get; set; }
 }

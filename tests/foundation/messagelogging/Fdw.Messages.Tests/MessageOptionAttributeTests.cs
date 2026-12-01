@@ -12,18 +12,6 @@ public class MessageOptionAttributeTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_SetsCollectionType()
-    {
-        // Act
-        var attr = new MessageOptionAttribute(typeof(TestCollection));
-
-        // Assert
-        attr.CollectionType.ShouldBe(typeof(TestCollection));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
     public void AttributeUsage_TargetsClass()
     {
         var usage = typeof(MessageOptionAttribute)

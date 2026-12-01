@@ -42,6 +42,9 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
         ["MaxMemberships"] = 1000,
         ["SignInPageMaxTake"] = 200,
         ["SignInPageDefaultTake"] = 50,
+
+        // Whether a tenant's administrator may use its own tenant as the audience of its users (FDW-8386); a platform administrator always may.
+        ["TenantAdministratorsSetOwnAudience"] = false,
     };
 
     /// <inheritdoc />
@@ -57,6 +60,12 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             "Default User Services",
             "Default user management services with credential validation and role-based access control")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<UsersServiceConfigurationProvider>();
+        AttachesAtStart<UserConfigurationProvider>();
+        AttachesAtStart<UserTenantConfigurationProvider>();
+        AttachesAtStart<UserPreferenceConfigurationProvider>();
+
         Registration((builder, loggerFactory) =>
         {
             var limitsLogger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultUserServiceType>();
@@ -72,6 +81,11 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             if (!signInDefaultTake.IsSuccess)
                 return signInDefaultTake.ToNewResult<IHostApplicationBuilder>();
 
+            var ownAudience = DeclaredSetting.ConfiguredFlag(builder, ConfigurationKey, this, "TenantAdministratorsSetOwnAudience", limitsLogger);
+            if (!ownAudience.IsSuccess)
+                return ownAudience.ToNewResult<IHostApplicationBuilder>();
+
+            builder.Services.AddSingleton(new UserAudiencePolicy(ownAudience.Value));
             builder.Services.TryAddSingleton(new UserSignInPaging(signInDefaultTake.Value, signInMaxTake.Value));
             builder.Services.AddSingleton<IUsersServiceImplementationConfigurationProvider, UsersServiceImplementationConfigurationProvider>(sp => new UsersServiceImplementationConfigurationProvider(sp.GetRequiredService<ILogger<UsersServiceImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "usr", "UsersServiceConfiguration"));
             builder.Services.TryAddSingleton<UsersServiceConfigurationProvider>(sp =>
@@ -160,6 +174,15 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
 
+        // Every API key carries its user's audience (FDW-8366), read from the users table: a store that declares the users table without the audience column is
+        // refused here with a coded message. Read without it, every user would look like one with no audience.
+        Initialization((host, loggerFactory) =>
+        {
+            var declared = UserAudienceColumn.Check(
+                host.Services.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "usr", "UsersConfiguration",
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultUserServiceType>());
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
     }
 
 }

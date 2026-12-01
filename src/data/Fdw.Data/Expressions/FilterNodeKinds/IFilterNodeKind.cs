@@ -29,4 +29,9 @@ public interface IFilterNodeKind : ITypeOption<int, FilterNodeKindBase>
     /// <param name="satisfies">Tells whether one condition is satisfied.</param>
     /// <returns>True when the node is satisfied: a group by its operator, a condition by <paramref name="satisfies"/>.</returns>
     bool Matches(IFilterNode node, Func<IFilterCondition, bool> satisfies);
+
+    /// <summary>Lists the containers a node reads other than the one being filtered, outermost first.</summary>
+    /// <param name="node">A node this kind <see cref="Holds"/>.</param>
+    /// <returns>The container names; none for a node that reads only the filtered container.</returns>
+    IEnumerable<string> RelatedContainers(IFilterNode node);
 }

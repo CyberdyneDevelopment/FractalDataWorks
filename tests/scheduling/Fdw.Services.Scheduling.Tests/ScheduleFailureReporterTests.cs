@@ -6,8 +6,8 @@ using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
-using Fdw.Operations.Abstractions.Thresholds;
-using Fdw.Operations.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Scheduling;
@@ -20,7 +20,7 @@ using Xunit;
 namespace Fdw.Services.Scheduling.Tests;
 
 /// <summary>
-/// The failed fires of a schedule are judged by the thresholds of the schedule and of its tenant (FDW-6144), each schedule as itself: a tenant-wide rule pauses exactly the schedule whose fires failed, one
+/// The failed fires of a schedule are judged by the evaluations of the schedule and of its tenant (FDW-6144), each schedule as itself: a tenant-wide rule pauses exactly the schedule whose fires failed, one
 /// schedule's success never ends another's count, and a schedule that is not the tenant's problem is left running.
 /// </summary>
 public sealed class ScheduleFailureReporterTests
@@ -40,32 +40,32 @@ public sealed class ScheduleFailureReporterTests
         }
     }
 
-    private sealed class Source(IReadOnlyList<IThresholdDefinition> schedule, IReadOnlyList<IThresholdDefinition> server, bool fails = false) : IThresholdSource
+    private sealed class Source(IReadOnlyList<IEvaluationDefinition> schedule, IReadOnlyList<IEvaluationDefinition> server, bool fails = false) : IEvaluationSource
     {
-        public Task<IGenericResult<IReadOnlyList<IThresholdDefinition>>> For(ThresholdSubject subject, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<IThresholdDefinition>>>(fails
-                ? GenericResult<IReadOnlyList<IThresholdDefinition>>.Failure(new GenericMessage("the thresholds are unreadable"))
-                : GenericResult<IReadOnlyList<IThresholdDefinition>>.Success(string.Equals(subject.Kind, "Server", StringComparison.Ordinal) ? server : schedule));
+        public Task<IGenericResult<IReadOnlyList<IEvaluationDefinition>>> For(EvaluationSubject subject, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyList<IEvaluationDefinition>>>(fails
+                ? GenericResult<IReadOnlyList<IEvaluationDefinition>>.Failure(new GenericMessage("the evaluations are unreadable"))
+                : GenericResult<IReadOnlyList<IEvaluationDefinition>>.Success(string.Equals(subject.Kind, "Server", StringComparison.Ordinal) ? server : schedule));
     }
 
     private readonly Pauser _pauser = new();
 
-    // One tenant-wide threshold: pause a schedule at two failed fires in a row. The number is the rule's, stated here as the seed states it.
-    private static Threshold<ServerScheduleFailsThresholdType> TenantWide(long atLeast) => new(
-        new ServerScheduleFailsThresholdType(), "ScheduleFailureLimit", true, true, new Dictionary<string, object?>(),
-        [new ThresholdRule(new FilterCondition { PropertyName = "consecutiveFailures", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = atLeast }, "PauseSchedule", null, [])]);
+    // One tenant-wide evaluation: pause a schedule at two failed fires in a row. The number is the rule's, stated here as the seed states it.
+    private static Evaluation<ServerScheduleFailsEvaluationType> TenantWide(long atLeast) => new(
+        new ServerScheduleFailsEvaluationType(), "ScheduleFailureLimit", true, true, new Dictionary<string, object?>(),
+        [new EvaluationRule(new FilterCondition { PropertyName = "consecutiveFailures", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = atLeast }, "PauseSchedule", null, [])]);
 
-    private ScheduleFailureReporter Sut(IReadOnlyList<IThresholdDefinition> schedule, IReadOnlyList<IThresholdDefinition> server, bool sourceFails = false)
+    private ScheduleFailureReporter Sut(IReadOnlyList<IEvaluationDefinition> schedule, IReadOnlyList<IEvaluationDefinition> server, bool sourceFails = false)
     {
         var source = new Source(schedule, server, sourceFails);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var services = new ServiceCollection();
         services.AddSingleton(accessor.Object);
-        services.AddSingleton<IThresholdSource>(source);
+        services.AddSingleton<IEvaluationSource>(source);
         services.AddSingleton<ISchedulePauser>(_pauser);
-        services.AddSingleton<ThresholdEntryTracker>();
-        services.AddSingleton<IThresholdEvaluator>(provider => new ThresholdEvaluator(source, provider, provider.GetRequiredService<ThresholdEntryTracker>()));
+        services.AddSingleton<EvaluationEntryTracker>();
+        services.AddSingleton<IEvaluator>(provider => new Evaluator(source, provider, provider.GetRequiredService<EvaluationEntryTracker>()));
         var provider = services.BuildServiceProvider();
         return new ScheduleFailureReporter(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ScheduleFailureReporter>.Instance);
     }
@@ -130,11 +130,11 @@ public sealed class ScheduleFailureReporterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Scheduling")]
-    public async Task AThresholdOfAnotherTypeAttachedToTheTenantIsNotJudgedAsFailedFires()
+    public async Task AnEvaluationOfAnotherTypeAttachedToTheTenantIsNotJudgedAsFailedFires()
     {
-        var waits = new Threshold<ServerWaitsThresholdType>(
-            new ServerWaitsThresholdType(), "Waits", true, false, new Dictionary<string, object?>(),
-            [new ThresholdRule(new FilterCondition { PropertyName = "waitingRuns", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = 1L }, "PauseSchedule", null, [])]);
+        var waits = new Evaluation<ServerWaitsEvaluationType>(
+            new ServerWaitsEvaluationType(), "Waits", true, false, new Dictionary<string, object?>(),
+            [new EvaluationRule(new FilterCondition { PropertyName = "waitingRuns", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = 1L }, "PauseSchedule", null, [])]);
         var sut = Sut([], [waits]);
 
         (await Report(sut, Nightly, "Nightly", 5)).IsSuccess.ShouldBeTrue();
@@ -159,7 +159,7 @@ public sealed class ScheduleFailureReporterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Scheduling")]
-    public async Task ThresholdsThatCannotBeReadFailTheReportAndNothingIsPaused()
+    public async Task EvaluationsThatCannotBeReadFailTheReportAndNothingIsPaused()
     {
         var sut = Sut([], [TenantWide(2)], sourceFails: true);
 

@@ -801,6 +801,23 @@ public sealed class UiFeedbackServiceTests
         result.Value.AuthorName.ShouldBe("Ben");
     }
 
+    // A run acting in the global tenant reads executions of every tenant (FDW-7989); a comment is not an execution, so such a run reaches only its own
+    // tenant's comments, as before.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARunOfTheGlobalTenantDoesNotReachAnotherTenantsComment()
+    {
+        var fixture = new Fixture();
+        var theirs = fixture.Add(TenantB, Ben);
+        fixture.Accessor.Current = new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"), ["etl-runner"], []);
+
+        var result = await fixture.Service.Get(theirs.Id, Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+    }
+
     // ── Edit and delete are the author's ────────────────────────────────────
 
     [Fact]

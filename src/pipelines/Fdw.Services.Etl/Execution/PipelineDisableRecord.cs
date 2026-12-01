@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
-/// <summary>Keeps the record of a failure-rule disable as an event of the run that passed the threshold (FDW-3864).</summary>
+/// <summary>Keeps the record of a failure-rule disable as an event of the run that passed the evaluation (FDW-3864).</summary>
 public sealed class PipelineDisableRecord : IPipelineDisableRecord
 {
     /// <summary>The event type the record is kept under.</summary>

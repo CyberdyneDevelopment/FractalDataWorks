@@ -69,9 +69,9 @@ public class ScheduleSummaryDto
     /// <summary>Gets or sets the grant the schedule's runs act under (FDW-6144); none when they act as the schedule's tenant.</summary>
     public Guid? RunGrantId { get; set; }
 
-    /// <summary>Gets or sets when a threshold paused the schedule (FDW-6144); none for a schedule none paused. Together with <see cref="PausedReason"/> it tells a person the rule paused it, not a colleague.</summary>
+    /// <summary>Gets or sets when an evaluation paused the schedule (FDW-6144); none for a schedule none paused. Together with <see cref="PausedReason"/> it tells a person the rule paused it, not a colleague.</summary>
     public DateTimeOffset? PausedAt { get; set; }
 
-    /// <summary>Gets or sets why a threshold paused the schedule: the threshold, its rule and the values it matched on; none when <see cref="PausedAt"/> is none.</summary>
+    /// <summary>Gets or sets why an evaluation paused the schedule: the evaluation, its rule and the values it matched on; none when <see cref="PausedAt"/> is none.</summary>
     public string? PausedReason { get; set; }
 }

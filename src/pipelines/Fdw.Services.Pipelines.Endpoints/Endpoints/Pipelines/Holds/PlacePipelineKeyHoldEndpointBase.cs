@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>
-/// Places a hold on a key (FDW-6939): <c>POST /pipeline-keys/{Key}/hold</c>. A hold stops the waiting runs on that key (one conversation) from starting until it is released, and survives a restart.
+/// Places a hold on a key (FDW-6939): <c>POST /pipeline-keys/hold</c>. A hold stops the waiting runs on that key (one conversation) from starting until it is released, and survives a restart.
 /// </summary>
 /// <remarks>
 /// The person is the signed-in caller and the tenant the caller's own active tenant (its token's claim: the ETL host resolves no tenant per request, so ITenantContext is null there), never read from the request: who placed a hold is a fact about the caller. The permission is <c>pipelines:hold</c>, its own and not
@@ -41,7 +41,7 @@ public abstract class PlacePipelineKeyHoldEndpointBase : Endpoint<PlacePipelineK
     /// <inheritdoc />
     public override void Configure()
     {
-        Post("/pipeline-keys/{Key}/hold");
+        Post("/pipeline-keys/hold");
 #if DEVELOP
         AllowAnonymous();
 #else
@@ -51,7 +51,7 @@ public abstract class PlacePipelineKeyHoldEndpointBase : Endpoint<PlacePipelineK
         Summary(s =>
         {
             s.Summary = "Hold a key";
-            s.Description = "Stops the waiting runs on a key from starting until the hold is released. The hold is the signed-in person's, in their tenant, and states why. A key that is already held is refused naming who holds it.";
+            s.Description = "Stops the waiting runs on a key from starting until the hold is released. The body states the key, exactly as a run states it, and why. The hold is the signed-in person's, in their tenant, and states why. A key that is already held is refused naming who holds it.";
         });
     }
 

@@ -36,6 +36,17 @@ public sealed class ThemeServiceType : SettingsServiceTypeBase
             "UI Theme",
             "UI theme configuration read by ScalarDocumentation and the theme endpoints")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ThemeConfigurationProvider>();
+
+        // The theme list is searched by the themes' descriptions in its one query (FDW-8147): a store that holds the theme table and declares no descriptions is
+        // refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(SettingsServiceTypes.ConfigurationConnection, "Theme");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
+
         Registration((builder, loggerFactory) =>
         {
             builder.Services.AddSingleton<IThemeImplementationConfigurationProvider, ThemeImplementationConfigurationProvider>(sp => new ThemeImplementationConfigurationProvider(
@@ -49,7 +60,10 @@ public sealed class ThemeServiceType : SettingsServiceTypeBase
                     sp.GetRequiredService<ILogger<ThemeConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     SettingsServiceTypes.ConfigurationConnection, "settings", "Theme",
-                    sp.GetRequiredService<IDescriptionWriter>());
+                    sp.GetRequiredService<IDescriptionWriter>(),
+                    sp.GetRequiredService<IDescriptionQueries>(),
+                    // Who may set the default theme is judged from the caller (FDW-8232); without an accessor the provider refuses every default write.
+                    sp.GetService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>());
                 domain.Register("Theme", sp.GetRequiredService<IThemeImplementationConfigurationProvider>());
                 return domain;
             });

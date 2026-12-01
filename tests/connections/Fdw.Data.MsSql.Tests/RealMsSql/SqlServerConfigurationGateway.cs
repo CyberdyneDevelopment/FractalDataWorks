@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Abstractions;
+using Fdw.Commands.Data.Abstractions;
+using Fdw.Data.Abstractions;
+using Fdw.Data.DataContainers.Abstractions;
+using Fdw.Data.RowSources.Abstractions;
+using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
+using Microsoft.Data.SqlClient;
+
+namespace Fdw.Data.MsSql.Tests.RealMsSql;
+
+/// <summary>
+/// A configuration gateway over a real SQL Server, for one host of a test (FDW-8366). It caches nothing. A test can have the host wait, or
+/// do something else, just before it retires a version or commits.
+/// </summary>
+internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, IConfigurationGatewayProvider
+{
+    private readonly Func<Task<SqlConnection>> _open;
+
+    /// <summary>Initializes a new instance of the <see cref="SqlServerConfigurationGateway"/> class.</summary>
+    /// <param name="store">The store.</param>
+    /// <param name="open">Opens a connection to the store's database.</param>
+    internal SqlServerConfigurationGateway(IDataStore store, Func<Task<SqlConnection>> open)
+    {
+        DataStores = [store];
+        _open = open;
+    }
+
+    /// <summary>Gets or sets what happens just before this host retires a version; it runs once.</summary>
+    internal Func<Task>? OnRetiring { get; set; }
+
+    /// <summary>Gets or sets what happens just before this host commits; it runs once.</summary>
+    internal Func<Task>? OnCommitting { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a statement is translated with the connection's setting, as a connection does.</summary>
+    internal bool BindsSettings { get; set; } = true;
+
+    /// <summary>Gets the statements sent to SQL Server, in order.</summary>
+    internal List<string> Statements { get; } = [];
+
+    /// <summary>Gets the number of units of work begun.</summary>
+    internal int Units { get; private set; }
+
+    /// <summary>Gets the numbers of the errors SQL Server raised.</summary>
+    internal List<int> Errors { get; } = [];
+
+    /// <inheritdoc/>
+    public string ConnectionName => UsersDatabaseFixture.StoreName;
+
+    /// <inheritdoc/>
+    public IReadOnlyList<IDataStore> DataStores { get; }
+
+    /// <inheritdoc/>
+    public int KeyChunkSize => 1000;
+
+    /// <inheritdoc/>
+    string IPlatformService.Id => nameof(SqlServerConfigurationGateway);
+
+    /// <inheritdoc/>
+    string IPlatformService.ServiceType => "DataGateway";
+
+    /// <inheritdoc/>
+    bool IPlatformService.IsAvailable => true;
+
+    /// <inheritdoc/>
+    public IGenericResult<IConfigurationGateway> Get(string connectionName) => GenericResult<IConfigurationGateway>.Success(this);
+
+    /// <inheritdoc/>
+    public IGenericResult Register(IConfigurationGateway gateway) => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public void InvalidateCachedResults(DataStoreTarget target)
+    {
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    {
+        await using var unit = await Begin(cancellationToken);
+        var answer = await unit.Execute<T>(command, target, cancellationToken);
+        await unit.Rollback(cancellationToken);
+        return answer;
+    }
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<T>> Execute<T>(
+        IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        => Execute<T>(command, target, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
+        string connectionName, CancellationToken cancellationToken = default)
+        => GenericResult<IDataGatewayTransaction>.Success(await Begin(cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IEnumerable<object>>> Execute(
+        IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<T>> Execute<T>(
+        IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+        IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+        IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        => throw new NotSupportedException();
+
+    /// <summary>The container a command is addressed to.</summary>
+    /// <param name="target">The address.</param>
+    /// <returns>The container.</returns>
+    internal IDataContainer Container(DataStoreTarget target)
+        => DataStores[0].Paths.Single(path => string.Equals(path.Name, target.Path, StringComparison.Ordinal))
+            .Containers.Single(container => string.Equals(container.Name, target.Container, StringComparison.Ordinal));
+
+    /// <summary>Runs, once, what the test has happen before a version is retired.</summary>
+    /// <returns>A task that ends when it has happened.</returns>
+    internal Task BeforeRetiring()
+    {
+        var happens = OnRetiring;
+        OnRetiring = null;
+        return happens is null ? Task.CompletedTask : happens();
+    }
+
+    /// <summary>Runs, once, what the test has happen before a commit.</summary>
+    /// <returns>A task that ends when it has happened.</returns>
+    internal Task BeforeCommitting()
+    {
+        var happens = OnCommitting;
+        OnCommitting = null;
+        return happens is null ? Task.CompletedTask : happens();
+    }
+
+    private async Task<SqlServerUnit> Begin(CancellationToken cancellationToken)
+    {
+        Units++;
+        var connection = await _open();
+        return new SqlServerUnit(this, connection, (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken));
+    }
+}

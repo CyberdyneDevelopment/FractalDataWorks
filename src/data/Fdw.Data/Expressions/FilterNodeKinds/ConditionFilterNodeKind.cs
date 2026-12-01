@@ -29,4 +29,7 @@ public sealed class ConditionFilterNodeKind : FilterNodeKindBase
 
     /// <inheritdoc />
     public override bool Matches(IFilterNode node, Func<IFilterCondition, bool> satisfies) => satisfies((IFilterCondition)node);
+
+    /// <inheritdoc />
+    public override IEnumerable<string> RelatedContainers(IFilterNode node) => [];
 }

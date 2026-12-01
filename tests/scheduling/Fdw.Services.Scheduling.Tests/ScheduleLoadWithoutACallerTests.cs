@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -11,6 +12,7 @@ using Fdw.Services.Descriptions.Configuration;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -19,7 +21,8 @@ using Xunit;
 namespace Fdw.Services.Scheduling.Tests;
 
 /// <summary>
-/// The scheduler host loads schedules with no caller (the Quartz reconciliation, the scheduled job), and a schedule's description is now filled on every such load (FDW-6208).
+/// The scheduler host loads schedules with no caller (the Quartz reconciliation, the scheduled job), and a schedule's description is read on every such load (FDW-6208):
+/// since FDW-8147 the domain provider's base reads it through the provider's description query parts, with the row or for a schedule read by itself.
 /// With nobody authenticated, <c>DescriptionService.Language()</c> asks for the <c>DescriptionLanguage</c> setting with no tenant, which the real
 /// <c>DefaultEffectiveSettingsProvider</c> answers from the SERVER setting alone: the tenant and role settings are not consulted. These tests run the real description service and the real
 /// settings provider (only the tables are stand-ins) to prove both sides: the load answers when the server setting is stated, and fails with <c>DescriptionLanguageNotStated</c> when it is not.
@@ -43,8 +46,11 @@ public sealed class ScheduleLoadWithoutACallerTests
         gateways.SetupGet(g => g.KeyChunkSize).Returns(100);
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
         var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
+        var queries = new DescriptionQueries(
+            descriptions, descriptions, gateways.Object, Mock.Of<IServiceScopeFactory>(), accessor.Object, Mock.Of<ITypeOption>(), "Description",
+            NullLogger<DescriptionQueries>.Instance);
         return new ScheduleConfigurationProvider(
-            NullLogger<ScheduleConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "sched", "Schedule", descriptions, descriptions);
+            NullLogger<ScheduleConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "sched", "Schedule", descriptions, queries);
     }
 
     private void TheServerSettingIs(ServerSettingImplementationConfiguration? setting)
@@ -83,12 +89,11 @@ public sealed class ScheduleLoadWithoutACallerTests
                         ThingId = Nightly, Language = "en-US", Ordinal = 1, ThingName = "nightly", Text = "Runs the nightly load",
                     },
                 ]))));
-        var schedules = new List<IScheduleImplementationConfiguration> { new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly" } };
 
-        var read = await Scheduler().Read(schedules, null, TestContext.Current.CancellationToken);
+        var read = await Scheduler().Descriptions.OwnTexts("Schedule", [Nightly], TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        schedules[0].Description.ShouldBe("Runs the nightly load");
+        read.Value.ShouldNotBeNull()[Nightly].ShouldBe("Runs the nightly load");
         _tenant.VerifyNoOtherCalls();
         _role.VerifyNoOtherCalls();
     }
@@ -98,13 +103,10 @@ public sealed class ScheduleLoadWithoutACallerTests
     public async Task ALoadWithNoCallerFailsWithLanguageNotStatedWhenTheServerSettingIsMissingAndReadsNoDescription()
     {
         TheServerSettingIs(null);
-        var schedules = new List<IScheduleImplementationConfiguration> { new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly" } };
-
-        var read = await Scheduler().Read(schedules, null, TestContext.Current.CancellationToken);
+        var read = await Scheduler().Descriptions.OwnTexts("Schedule", [Nightly], TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
-        schedules[0].Description.ShouldBeNull();
         _descriptions.VerifyNoOtherCalls();
         _tenant.VerifyNoOtherCalls();
     }
@@ -116,9 +118,8 @@ public sealed class ScheduleLoadWithoutACallerTests
         var inactive = Stated("en-US");
         inactive.IsActive = false;
         TheServerSettingIs(inactive);
-        var schedules = new List<IScheduleImplementationConfiguration> { new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly" } };
 
-        var read = await Scheduler().Read(schedules, null, TestContext.Current.CancellationToken);
+        var read = await Scheduler().Descriptions.OwnTexts("Schedule", [Nightly], TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Code!.Name.ShouldBe("DescriptionLanguageNotStated");

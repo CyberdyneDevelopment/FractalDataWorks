@@ -1,8 +1,11 @@
 using System;
 using System.Threading;
+using Fdw.Results;
+using Fdw.Services;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Http;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Web.Http.Authentication;
 using Fdw.Web.Http.Authentication.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,19 +62,17 @@ public static class ApiEndpointRegistration
 
         services.AddHttpClient(clientName, (sp, client) =>
         {
-            var declared = ResolveEndpoint(clientName, sp);
+            var declared = ReadEndpoint(clientName, sp);
 
-            if (string.IsNullOrEmpty(declared))
+            if (declared is null)
             {
-                ApiEndpointLog.EndpointNotDeclared(
-                    sp.GetService<ILoggerFactory>() is ILoggerFactory factory
-                        ? factory.CreateLogger(typeof(ApiEndpointRegistration))
-                        : NullLogger.Instance,
-                    clientName);
+                ApiEndpointLog.EndpointNotDeclared(Logger(sp), clientName);
                 return;
             }
 
-            client.BaseAddress = new Uri(declared);
+            // A declared endpoint that could not be filled has been reported where it was read; the client gets no base address.
+            if (declared is { IsSuccess: true, Value: { } http })
+                client.BaseAddress = new Uri(http.BaseUrl);
         }).AddBearerTokenHandler();
 
         return services;
@@ -83,7 +84,10 @@ public static class ApiEndpointRegistration
     /// </summary>
     /// <param name="clientName">The API client's name.</param>
     /// <param name="services">The scope resolving this client.</param>
-    /// <returns>The declared base URL, or null when nothing declares one.</returns>
+    /// <returns>
+    /// The declared base URL with its slot placeholders filled, or null when nothing declares one, or when it states a placeholder that cannot be filled (reported
+    /// as an error).
+    /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="clientName"/> is empty.</exception>
     /// <remarks>
     /// Null stays a real answer. A host registers a client for every package it references and calls a
@@ -96,6 +100,13 @@ public static class ApiEndpointRegistration
     {
         if (string.IsNullOrEmpty(clientName)) throw new ArgumentException("A client name is required.", nameof(clientName));
 
+        return ReadEndpoint(clientName, services) is { IsSuccess: true, Value: { } http } ? http.BaseUrl : null;
+    }
+
+    // The HTTP connection that declares the client's endpoint, its slot placeholders filled on a copy; null when nothing declares one; a failure, already logged,
+    // when a declared one cannot be filled.
+    private static IGenericResult<HttpConnectionConfigurationBase>? ReadEndpoint(string clientName, IServiceProvider? services)
+    {
         if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IConnectionConfigurationProvider connections)
             return null;
 
@@ -114,9 +125,20 @@ public static class ApiEndpointRegistration
 
         // A connection of another kind under this name declares something else, not an endpoint.
         // A read through the domain is already dispatched, so what comes back IS the implementation.
-        return result.IsSuccess && result.Value is HttpConnectionConfigurationBase http
-                && !string.IsNullOrWhiteSpace(http.BaseUrl)
-            ? http.BaseUrl
-            : null;
+        if (!result.IsSuccess || result.Value is not HttpConnectionConfigurationBase http || string.IsNullOrWhiteSpace(http.BaseUrl))
+            return null;
+
+        // Why here (FDW-8433): this reads the row's address itself and builds no connection, so it fills the placeholders the row states.
+        var filled = SlotPlaceholderFilling.FillOnACopy(
+            http, services.GetService<ISlotValues>(), clientName, nameof(ApiEndpointRegistration), Logger(services));
+        if (filled.IsFailure)
+            ApiEndpointLog.EndpointNotFilled(Logger(services), clientName, filled.CurrentMessage ?? string.Empty);
+
+        return filled;
     }
+
+    private static ILogger Logger(IServiceProvider services)
+        => services.GetService<ILoggerFactory>() is ILoggerFactory factory
+            ? factory.CreateLogger(typeof(ApiEndpointRegistration))
+            : NullLogger.Instance;
 }

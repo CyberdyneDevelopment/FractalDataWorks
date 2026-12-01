@@ -880,7 +880,7 @@ public class UserCredentialServiceTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task StoreWhenPostCreateUserLookupReturnsNullWithoutMessagesReturnsFailureWithVaultStoreFailed()
+    public async Task StoreWhenThereIsNoSuchUserAfterTheCreateFailsAsMissing()
     {
         var userId = Guid.NewGuid();
         var credentialServiceMock = new Mock<ICredentialService>();
@@ -897,7 +897,8 @@ public class UserCredentialServiceTests
         var result = await service.Store(userId, "Password", "newpassword", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71033");
+        FailureCategory.IsMissing(result).ShouldBeTrue();
+        userStore.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -978,7 +979,7 @@ public class UserCredentialServiceTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task ForcePasswordChangeWhenUserLookupReturnsNullWithoutMessagesReturnsFailure()
+    public async Task ForcePasswordChangeWhenThereIsNoSuchUserFailsAsMissing()
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
@@ -988,7 +989,8 @@ public class UserCredentialServiceTests
         var result = await service.ForcePasswordChange(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71011");
+        FailureCategory.IsMissing(result).ShouldBeTrue();
+        userStore.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1011,24 +1013,25 @@ public class UserCredentialServiceTests
     }
 
     // ── The user's row is gone after the read (FDW-3179) ─────────────────────────
-    // A database reset between the service's read and its write removes the row. The write must fail as missing; it must not create
-    // a user under the same name (the second 'admin' with no roles that a sign-in during a reset once made).
+    // A database reset between the read and the write removes the row. The write must fail; it must not create a user under the same
+    // name (the second 'admin' with no roles that a sign-in during a reset once made). The read is now the change's own first step
+    // (FDW-8366): a row gone before it is missing, and one gone after it is a conflict.
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task ForcePasswordChangeWhenTheRowIsGoneAfterTheReadFailsAsMissingAndCreatesNoUser()
+    public async Task ForcePasswordChangeWhenTheRowIsGoneAfterTheReadIsAConflictAndCreatesNoUser()
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
         SetupGetUser(userStore, userId, MakeUserConfig(userId));
-        userStore.LosesTheRowAfterItIsRead(userId);
+        userStore.AfterVersionIsRead = () => userStore.RemovedElsewhere(userId);
         var service = MakeService(new Mock<ICredentialServiceProvider>().Object, userStore.Provider);
 
         var result = await service.ForcePasswordChange(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        FailureCategory.IsMissing(result).ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "SERVICES-41062");
         userStore.Writes.ShouldBeEmpty();
         userStore.Implementations.Verify(
             p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),

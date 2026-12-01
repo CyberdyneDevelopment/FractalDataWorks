@@ -2,13 +2,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.UI.Themes.Configuration;
 
 namespace Fdw.UI.Themes;
 
 /// <summary>Supplies the configured Theme members, and the default-theme and removal rules that only themes have.</summary>
 public interface IThemeConfigurationProvider
-    : IDomainConfigurationProvider<IThemeImplementationConfiguration>
+    : IDomainConfigurationProvider<IThemeImplementationConfiguration>,
+      IDomainMemberPageProvider<IThemeImplementationConfiguration>
 {
     /// <summary>Reads the theme marked as the default.</summary>
     /// <param name="ct">A token to cancel the operation.</param>

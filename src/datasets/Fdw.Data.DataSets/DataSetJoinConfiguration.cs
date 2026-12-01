@@ -1,13 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Fdw.Configuration;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
 /// <summary>
-/// Defines one join between two sources of a DataSet: which field on the left source matches which
-/// field on the right source, and how the rows combine. Maps to the <c>data.DataSetJoin</c> table in
-/// ConfigurationDb.
+/// Defines one join between two sources of a DataSet: which pairs of fields on the two sources match,
+/// and how the rows combine. Maps to the <c>data.DataSetJoin</c> table in ConfigurationDb.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,7 +22,8 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// Joins run in ascending <see cref="Ordinal"/> order, each building on the result of the ones before
 /// it. A Compound dataset pushes them down as JOIN clauses; a Federated dataset performs them in
 /// memory. Source and field names are logical: <see cref="LeftSourceName"/> and
-/// <see cref="RightSourceName"/> name a <c>DataSetSourceConfiguration.SourceName</c> of the same dataset.
+/// <see cref="RightSourceName"/> each give a <c>DataSetSourceConfiguration.SourceName</c> of the same dataset,
+/// and every pair of <see cref="Columns"/> matches a field of the left source with a field of the right one.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage]
@@ -45,14 +47,8 @@ public sealed partial class DataSetJoinConfiguration : IGenericConfiguration
     /// </summary>
     public string LeftSourceName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the logical field name on the left source to join on.</summary>
-    public string LeftFieldName { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the name of the right source — the source being joined to the left one.</summary>
     public string RightSourceName { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the logical field name on the right source to join on.</summary>
-    public string RightFieldName { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the join type: <c>Inner</c>, <c>Left</c>, <c>Right</c>, <c>Full</c> or <c>Cross</c>.
@@ -65,6 +61,13 @@ public sealed partial class DataSetJoinConfiguration : IGenericConfiguration
     /// Unique per DataSet (enforced per owner by UX_DataSetJoin_DataSetConfigurationRowId_Ordinal_Current_Compound and _Federated).
     /// </summary>
     public int Ordinal { get; set; }
+
+    /// <summary>
+    /// Gets or sets the pairs of fields the join matches, saved to <c>data.DataSetJoinColumn</c>. Every pair must match. A join type that
+    /// matches on a condition states at least one pair; a join of every row with every row (<c>Cross</c>) states none
+    /// (<see cref="JoinedDataSetRules"/>, FDW-6808).
+    /// </summary>
+    public IList<DataSetJoinColumnConfiguration> Columns { get; set; } = [];
 
     /// <summary>Gets or sets an optional description of the join's purpose.</summary>
     // Why [NotStored]: the text of a join's description is read from the descriptions table and filled in by the data set provider once for the whole read (FDW-6208);
@@ -106,4 +109,8 @@ public sealed partial class DataSetJoinConfiguration : IGenericConfiguration
 
     /// <summary>Gets or sets the application user on whose behalf the record was last modified.</summary>
     public string ModifyOnBehalfOf { get; set; } = string.Empty;
+
+    /// <summary>The join's pairs in the order they are stated: ascending <see cref="DataSetJoinColumnConfiguration.Ordinal"/>.</summary>
+    /// <returns>The pairs, none for a join that states none.</returns>
+    public IReadOnlyList<DataSetJoinColumnConfiguration> OrderedColumns() => [.. Columns.OrderBy(column => column.Ordinal)];
 }

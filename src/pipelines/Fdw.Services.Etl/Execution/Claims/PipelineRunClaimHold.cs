@@ -173,6 +173,8 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
         var ended = _ended.Token;
         var stopped = new SemaphoreSlim(0, 1);
         _stopped = stopped;
+        // Why None on the Task.Run: the loop takes the token on its delay and its renewal, and its finally releases the semaphore EndRenewal waits on; a token on
+        // the Task.Run would skip the loop when it is already cancelled, and EndRenewal would wait for a release that never comes.
         _ = Task.Run(() => RenewWhileHeld(stopped, ended), CancellationToken.None);
     }
 

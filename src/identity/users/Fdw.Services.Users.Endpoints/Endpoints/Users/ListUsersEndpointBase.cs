@@ -54,7 +54,7 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => _userProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        => _userProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false, null), ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)

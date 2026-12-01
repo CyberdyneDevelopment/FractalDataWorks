@@ -344,7 +344,7 @@ public sealed class PipelineAtOnceRecoveryTests
             Tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([]));
             Tracker.Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult.Success());
-            Broadcaster.Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>())).Returns(Task.CompletedTask);
+            Broadcaster.Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Services = new ServiceCollection()
                 .AddSingleton(new PipelineAtOnceRecovery(Records, Pipelines, NullLogger<PipelineAtOnceRecovery>.Instance))
                 .BuildServiceProvider();
@@ -378,7 +378,7 @@ public sealed class PipelineAtOnceRecoveryTests
         ended.Name.ShouldBe("Ended");
         world.Records.Closed.ShouldHaveSingleItem().Id.ShouldBe(Run);
         world.Tracker.Verify(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>()), Times.Once);
+        world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         world.Signaler.Verify(s => s.Signal(Run, false, "Interrupted"), Times.Once);
     }
 
@@ -395,7 +395,7 @@ public sealed class PipelineAtOnceRecoveryTests
         ended.Name.ShouldBe("NotOpenAtOnce");
         world.Records.Closed.ShouldBeEmpty();
         world.Tracker.Verify(t => t.Close(Run, ExecutionStateTypes.Interrupted, "ServerStopped", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
-        world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>()), Times.Once);
+        world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         world.Signaler.Verify(s => s.Signal(Run, false, "Interrupted"), Times.Once);
     }
 
@@ -426,7 +426,7 @@ public sealed class PipelineAtOnceRecoveryTests
         ended.Name.ShouldBe("Unjudged");
         world.Records.Closed.ShouldBeEmpty();
         world.Tracker.Verify(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        world.Broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>()), Times.Never);
+        world.Broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         world.Signaler.Verify(s => s.Signal(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>()), Times.Never);
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
 using Fdw.Results;
 using System.Threading.Tasks;
 using System.Threading;
@@ -38,9 +39,18 @@ public class DataSetTypeBaseTests
             return new DataQueryBuilder<TestRecord>(Name);
         }
 
+        public override bool ConvertsToGraph => false;
+
         public override Task<IGenericResult<T>> Execute<T>(
             IDataSetExecutionContext context, IDataCommand command, CancellationToken cancellationToken = default)
             => Task.FromResult(GenericResult<T>.Success(default!));
+
+        // A test kind no run reads or writes (FDW-8269: every kind states its reads and writes).
+        public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet)
+            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
+
+        public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet)
+            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
     }
 
     private static List<IDataField> CreateTestFields()

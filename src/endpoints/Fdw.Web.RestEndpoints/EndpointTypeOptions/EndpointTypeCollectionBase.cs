@@ -32,7 +32,7 @@ namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 /// to a collection it does not own: replacing a packaged endpoint is a <c>SkipRegistration</c> on
 /// the original plus a member declared in the host's own assembly.
 /// </remarks>
-public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBase, IEndpointTypeOption>, IEndpointTypeCollection
+public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBase, IEndpointTypeOption>, IEndpointTypeCollection, IAttachesAtStart
     where TBase : EndpointTypeOptionBase, IEndpointTypeOption
 {
     private const string LogCategory = "Fdw.Web.RestEndpoints.EndpointRegistration";
@@ -47,6 +47,24 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// service type needs to cycle collections it does not name.
     /// </remarks>
     public abstract IEnumerable<IEndpointTypeOption> Members { get; }
+
+    private readonly List<Type> _attachedAtStart = new();
+
+    /// <summary>Gets the domain configuration providers this collection builds, which its Initialize builds and checks at start (FDW-8314).</summary>
+    public IReadOnlyList<Type> AttachedAtStart => _attachedAtStart;
+
+    /// <summary>
+    /// Declares a domain configuration provider this collection builds in its own phase bodies, set from its constructor. Initialize builds it
+    /// from the host, after the members' requirements and after its own and its members' Initialize, and fails with its first refusal when it cannot attach an
+    /// implementation or cannot be built (FDW-8314). Analyzer FDW077 asks for the declaration wherever a collection builds a domain provider.
+    /// </summary>
+    /// <typeparam name="TDomainProvider">The service the provider is registered as.</typeparam>
+    /// <remarks>A provider registered only on a condition is declared inside the Registration body, where it is registered, so it is asked for only when it was built.</remarks>
+    protected void AttachesAtStart<TDomainProvider>()
+        where TDomainProvider : class
+    {
+        _attachedAtStart.Add(typeof(TDomainProvider));
+    }
 
     // ── The three registration methods, at collection level ─────────────────────────────────────
     // The same shape as the option's, for the same reason one level up: something a whole resource
@@ -472,7 +490,8 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
             }
         }
 
-        return GenericResult<IHost>.Success(host);
+        // The domain providers this collection builds, built and asked for their attaches once its own Initialize and its members' have run, because a provider's factory may need what they set up (FDW-8314, FDW-8391).
+        return DomainAttachments.Check(host, loggerFactory, _attachedAtStart, GetType().Name);
     }
 
     private static IEnumerable<IEndpointTypeOption> Selected(IEnumerable<IEndpointTypeOption>? members)

@@ -24,13 +24,15 @@ public sealed class CategoryConfigurationProvider
       IConfigurationWriteObserver<ICategoryImplementationConfiguration>,
       IConfigurationReadObserver<ICategoryImplementationConfiguration>,
       IConfigurationDomainReadObserver<CategoryDomainConfiguration>,
-      IReferencedConfigurationProvider<ICategoryImplementationConfiguration>
+      IReferencedConfigurationProvider<ICategoryImplementationConfiguration>,
+      IConfigurationListSearch
 {
-    private const string DescriptionType = CategoryDescriptionType.OptionName;
+    private const string OwnType = CategoryDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="CategoryConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -40,6 +42,7 @@ public sealed class CategoryConfigurationProvider
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each category's description in the unit of the category's save (FDW-6815).</param>
     /// <param name="reader">Reads the descriptions of the categories a read has just composed or paged, once for the set (FDW-6815).</param>
+    /// <param name="queries">Supplies the condition that searches the categories by their descriptions in the query that reads them (FDW-8147).</param>
     public CategoryConfigurationProvider(
         ILogger<CategoryConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -47,30 +50,45 @@ public sealed class CategoryConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _reader = reader;
+        _queries = queries;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(CategoryDomainConfiguration.Name), nameof(CategoryDomainConfiguration.DisplayName)];
+
+    /// <inheritdoc />
+    /// <remarks>The text is filled by the read observers, as before; the search reaches it in the query (FDW-8147).</remarks>
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     /// <remarks>A category saved with no text removes the one it had; nothing invents one.</remarks>
     public Task<IGenericResult> Written(ICategoryImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A category with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public Task<IGenericResult> Read(IReadOnlyList<ICategoryImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
+        => _reader.Fill(OwnType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>The category tree reads one page of domain records, which the domain table answers without the text: it is filled here, once for the page.</remarks>
     public Task<IGenericResult> Read(IReadOnlyList<CategoryDomainConfiguration> records, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
+        => _reader.Fill(OwnType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A category's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

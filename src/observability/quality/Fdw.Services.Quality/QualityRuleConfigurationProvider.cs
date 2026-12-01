@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -24,6 +25,7 @@ public sealed class QualityRuleConfigurationProvider
       IQualityRuleConfigurationProvider,
       IConfigurationWriteObserver<IQualityRuleImplementationConfiguration>,
       IConfigurationReadObserver<IQualityRuleImplementationConfiguration>,
+      IConfigurationOwnText<IQualityRuleImplementationConfiguration>,
       IReferencedConfigurationProvider<IQualityRuleImplementationConfiguration>
 {
     private const string RuleType = QualityRuleDescriptionType.OptionName;
@@ -32,6 +34,7 @@ public sealed class QualityRuleConfigurationProvider
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="QualityRuleConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -40,7 +43,8 @@ public sealed class QualityRuleConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each rule's description, and each reference value's, in the unit of the rule's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the rules a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="reader">Reads the descriptions of the reference values of the quality rules a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Supplies the parts of the one query that searches the list of quality rules and reads each one's own description with its row (FDW-8147).</param>
     public QualityRuleConfigurationProvider(
         ILogger<QualityRuleConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -48,11 +52,13 @@ public sealed class QualityRuleConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _reader = reader;
+        _queries = queries;
     }
 
     /// <inheritdoc />
@@ -71,13 +77,25 @@ public sealed class QualityRuleConfigurationProvider
     }
 
     /// <inheritdoc />
-    /// <remarks>A rule or a value with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => RuleType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [ValueType];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    /// <remarks>A quality rule with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
+    public void SetOwnText(IQualityRuleImplementationConfiguration record, string text) => record.Description = text;
+
+    /// <inheritdoc />
+    /// <remarks>Fills the reference values' texts; the rule's own text is read with its row (FDW-8147). A value with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public async Task<IGenericResult> Read(IReadOnlyList<IQualityRuleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
-        var rules = await _reader.Fill(RuleType, DescriptionSubType, records, rule => rule.Id, (rule, text) => rule.Description = text, cancellationToken).ConfigureAwait(false);
-        if (rules.IsFailure)
-            return rules;
-
         // The reference values' texts are read only for the rules whose records hold values: a record-only read carries none, and a read of their texts would fetch rows nothing receives.
         var owners = records.Where(rule => rule.ReferenceValues.Count > 0).Select(rule => rule.Id).ToList();
         if (owners.Count == 0)

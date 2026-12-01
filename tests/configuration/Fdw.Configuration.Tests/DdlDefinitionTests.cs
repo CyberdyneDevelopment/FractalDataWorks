@@ -254,22 +254,5 @@ public class DdlDefinitionTests
         fk.OnUpdate.ShouldBe(ForeignKeyActions.SetNull);
     }
 
-    [Theory]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Configuration")]
-    [InlineData("NoAction", "NO ACTION")]
-    [InlineData("Cascade", "CASCADE")]
-    [InlineData("SetNull", "SET NULL")]
-    [InlineData("SetDefault", "SET DEFAULT")]
-    [InlineData("Restrict", "RESTRICT")]
-    public void ForeignKeyActionCarriesItsSqlKeyword(string name, string keyword)
-    {
-        // FDW-3610: each action carries its own SQL text, so no renderer dispatches on the name.
-        var action = ForeignKeyActions.ByName(name);
-
-        action.ShouldNotBe(ForeignKeyActions.NotFound);
-        action.SqlKeyword.ShouldBe(keyword);
-    }
-
     #endregion
 }

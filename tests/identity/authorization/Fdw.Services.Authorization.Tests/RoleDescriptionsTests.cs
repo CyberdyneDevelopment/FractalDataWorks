@@ -18,7 +18,7 @@ namespace Fdw.Services.Authorization.Tests;
 
 /// <summary>
 /// A role's description lives in the descriptions table and not in a column (FDW-6208): the provider describes the role in the unit of its save, fills the text once for every set of
-/// composed roles it reads, fills a page of domain records once (the lists and the queries read pages of them) and removes it with the role. The writer and reader are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
+/// composed roles it reads, removes it with the role; a page of domain records joins its text in its query (FDW-8145). The writer and reader are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class RoleDescriptionsTests
@@ -35,7 +35,7 @@ public sealed class RoleDescriptionsTests
         => new(
             NullLogger<RoleConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "authz", "Role",
             _userRoles.Object, _rolePermissions.Object,
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)
         => _reader
@@ -64,7 +64,6 @@ public sealed class RoleDescriptionsTests
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IRoleImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IConfigurationReadObserver<IRoleImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IRoleImplementationConfiguration>>();
-        provider.ShouldBeAssignableTo<IConfigurationDomainReadObserver<RoleDomainConfiguration>>();
     }
 
     [Fact]
@@ -125,31 +124,6 @@ public sealed class RoleDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryDomainRecordOfAPage()
-    {
-        var page = new List<RoleDomainConfiguration> { new() { Id = First, Name = "first" }, new() { Id = Second, Name = "second" } };
-        TheReaderHolds<RoleDomainConfiguration>(new Dictionary<Guid, string> { [Second] = "The second one" });
-
-        var read = await Provider().Read(page, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        page[0].Description.ShouldBeNull();
-        page[1].Description.ShouldBe("The second one");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheReadOfAPage()
-    {
-        TheReaderFails<RoleDomainConfiguration>();
-
-        var read = await Provider().Read([new RoleDomainConfiguration { Id = First, Name = "first" }], TestContext.Current.CancellationToken);
-
-        read.IsFailure.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
     public async Task AFailedFillFailsTheRead()
     {
         TheReaderFails<IRoleImplementationConfiguration>();
@@ -173,14 +147,10 @@ public sealed class RoleDescriptionsTests
         _writer.Setup(w => w.DeleteAbout("Role", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
         _userRoles.Setup(u => u.RemoveAssignmentsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult<int>.Success(0));
         _rolePermissions.Setup(p => p.RemoveGrantsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult<int>.Success(0));
-        _reader
-            .Setup(r => r.Fill("Role", "Text", It.IsAny<IReadOnlyList<RoleDomainConfiguration>>(), It.IsAny<Func<RoleDomainConfiguration, Guid>>(), It.IsAny<Action<RoleDomainConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
 
         await Provider().Read([new RoleImplementationConfiguration { Id = First, Name = "first" }], null, cancelled.Token);
         await Provider().Written(new RoleImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, cancelled.Token);
         await Provider().RemoveReferences(First, null!, cancelled.Token);
-        await Provider().Read([new RoleDomainConfiguration { Id = First, Name = "first" }], cancelled.Token);
 
         _reader.VerifyAll();
         _writer.VerifyAll();

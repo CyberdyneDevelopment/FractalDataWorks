@@ -14,16 +14,16 @@ namespace Fdw.Operations.Escalation;
 public static partial class EscalationAlertLog
 {
     /// <summary>Logs an alert opened.</summary>
-    [MessageLogging(EventId = 11020, Level = LogLevel.Warning, Message = "Alert {alertId} opened for threshold '{threshold}' of {subjectKind} '{subjectName}' on policy '{policy}'")]
-    public static partial IGenericMessage AlertOpened(ILogger logger, Guid alertId, string threshold, string subjectKind, string subjectName, string policy);
+    [MessageLogging(EventId = 11020, Level = LogLevel.Warning, Message = "Alert {alertId} opened for evaluation '{evaluation}' of {subjectKind} '{subjectName}' on policy '{policy}'")]
+    public static partial IGenericMessage AlertOpened(ILogger logger, Guid alertId, string evaluation, string subjectKind, string subjectName, string policy);
 
-    /// <summary>Logs a threshold that fired while its alert was open.</summary>
-    [MessageLogging(EventId = 11021, Level = LogLevel.Information, Message = "Threshold '{threshold}' of {subjectKind} '{subjectName}' fired again; alert {alertId} is already open")]
-    public static partial IGenericMessage AlertAlreadyOpen(ILogger logger, string threshold, string subjectKind, string subjectName, Guid alertId);
+    /// <summary>Logs an evaluation that fired while its alert was open.</summary>
+    [MessageLogging(EventId = 11021, Level = LogLevel.Information, Message = "Evaluation '{evaluation}' of {subjectKind} '{subjectName}' fired again; alert {alertId} is already open")]
+    public static partial IGenericMessage AlertAlreadyOpen(ILogger logger, string evaluation, string subjectKind, string subjectName, Guid alertId);
 
-    /// <summary>Logs a threshold that fired within its policy's cooldown.</summary>
-    [MessageLogging(EventId = 11022, Level = LogLevel.Information, Message = "Threshold '{threshold}' of {subjectKind} '{subjectName}' fired, but policy '{policy}' is cooling down since the last alert was resolved")]
-    public static partial IGenericMessage AlertCoolingDown(ILogger logger, string threshold, string subjectKind, string subjectName, string policy);
+    /// <summary>Logs an evaluation that fired within its policy's cooldown.</summary>
+    [MessageLogging(EventId = 11022, Level = LogLevel.Information, Message = "Evaluation '{evaluation}' of {subjectKind} '{subjectName}' fired, but policy '{policy}' is cooling down since the last alert was resolved")]
+    public static partial IGenericMessage AlertCoolingDown(ILogger logger, string evaluation, string subjectKind, string subjectName, string policy);
 
     /// <summary>Logs a level sent.</summary>
     [MessageLogging(EventId = 11023, Level = LogLevel.Warning, Message = "Alert {alertId} reached level {level} of policy '{policy}' and sent it through '{channel}'")]

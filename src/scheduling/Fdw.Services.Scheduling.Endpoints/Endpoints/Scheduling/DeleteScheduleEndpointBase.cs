@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -19,7 +19,7 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
     where TConfig : class, IScheduleImplementationConfiguration
 {
     private readonly ScheduleConfigurationProvider _provider;
-    private readonly WaitThresholdOwnerRelease _release;
+    private readonly WaitEvaluationOwnerRelease _release;
     private readonly IRunGrants _runGrants;
 
     /// <summary>Initializes a new instance of the <see cref="DeleteScheduleEndpointBase{TConfig}"/> class.</summary>
@@ -27,7 +27,7 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
         ILogger<DeleteScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider, IConfigurationGatewayProvider gateways, IRunGrants runGrants) : base(logger)
     {
         _provider = provider;
-        _release = new WaitThresholdOwnerRelease(gateways, logger);
+        _release = new WaitEvaluationOwnerRelease(gateways, logger);
         _runGrants = runGrants;
     }
 
@@ -54,7 +54,7 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
             return GenericResult.Success();
         }
 
-        // The schedule's own level of thresholds on waiting runs goes with it (FDW-3271).
+        // The schedule's own level of evaluations on waiting runs goes with it (FDW-3271).
         var released = await _release.ReleaseSchedule(request.Name, ct).ConfigureAwait(false);
         if (released.IsFailure)
         {

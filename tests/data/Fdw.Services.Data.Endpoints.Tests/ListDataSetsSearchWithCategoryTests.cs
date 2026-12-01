@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Configuration;
+using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
@@ -22,8 +23,9 @@ namespace Fdw.Services.Data.Endpoints.Tests;
 
 /// <summary>
 /// FDW-6119: on <c>GET /datasets</c>, <c>?q=</c> narrows the list the <c>?category=</c> selection makes, so a data set is kept only when its name, display name or
-/// abbreviation was found and it sits under the category (or one below it). The record provider answers the search and the data set provider the rows, both stand-ins,
-/// so what is asserted is what the list keeps and in which order.
+/// abbreviation was found and it sits under the category (or one below it). The record provider answers the query on the domain table (every data set in name
+/// order, or those the search finds), and the data set provider the set read of their categories and the page (FDW-8332), all stand-ins, so what is asserted is
+/// what the list keeps and in which order.
 /// </summary>
 [Trait("Priority", "P1")]
 [Trait("Category", "Api")]
@@ -87,28 +89,42 @@ public sealed class ListDataSetsSearchWithCategoryTests
         return statuses;
     }
 
-    // The data sets the search finds are the three that mention gas; the one about oil is not found.
+    private static readonly SimpleDataSetConfiguration[] All = [InFinance, InLoans, InSports, InFinanceNotFound];
+
+    // The query on the domain table: with no search every data set, in name order; with one, the three that mention gas, and not the one about oil.
     private static Mock<IDataSetRecordProvider> Records()
     {
-        DataSetDomainConfiguration[] found = [new() { Id = InFinance.Id, Name = InFinance.Name }, new() { Id = InLoans.Id, Name = InLoans.Name }, new() { Id = InSports.Id, Name = InSports.Name }];
         var records = new Mock<IDataSetRecordProvider>();
         records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Success(
-                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(found))));
+                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(All
+                    .Where(dataSet => query.Search is null || dataSet.Name.StartsWith("Gas", StringComparison.Ordinal))
+                    .Select(dataSet => new DataSetDomainConfiguration { Id = dataSet.Id, Name = dataSet.Name })))));
         return records;
     }
 
+    // The set read of the selected data sets' categories, and the page, each the data sets whose ids it is asked for, in the order asked.
     private static Mock<IDataSetConfigurationProvider> DataSets()
     {
-        IDataSetImplementationConfiguration[] all = [InFinance, InLoans, InFinanceNotFound, InSports];
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets
-            .Setup(p => p.Get(It.IsAny<int>(), It.IsAny<int>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int skip, int take, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
-                new ConfigurationPage<IDataSetImplementationConfiguration>(skip, take, false, _ => Stream(all))));
+            .Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
+                GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([.. Having(ids)]));
+        dataSets
+            .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
+                new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream(Having(Asked(query))))));
         return dataSets;
     }
+
+    private static IEnumerable<IDataSetImplementationConfiguration> Having(IEnumerable<Guid> ids) =>
+        ids.Select(id => All.Single(dataSet => dataSet.Id == id));
+
+    // The ids of the page's Id In condition.
+    private static IEnumerable<Guid> Asked(DomainQuery query) =>
+        query.Filter?.Root is FilterCondition { Value: IEnumerable<object?> values } ? values.OfType<Guid>() : [];
 
     private static Probe Endpoint(string query)
         => Factory.Create<Probe>(

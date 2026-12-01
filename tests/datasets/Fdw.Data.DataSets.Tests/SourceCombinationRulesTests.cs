@@ -144,7 +144,7 @@ public sealed class SourceCombinationRulesTests
         ],
         SourceCombination = combination,
         Joins = joined
-            ? [new DataSetJoinConfiguration { LeftSourceName = "Orders", LeftFieldName = "CustomerName", RightSourceName = "Customers", RightFieldName = "CustomerName", JoinType = "Inner" }]
+            ? [new DataSetJoinConfiguration { LeftSourceName = "Orders", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerName", RightFieldName = "CustomerName" }], JoinType = "Inner" }]
             : [],
     };
 

@@ -127,6 +127,14 @@ public static partial class GraphLog
         Message = "The {typeName} pipeline type declares no whole number of at least 0 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
     public static partial IGenericMessage CommittedReportSecondsNotDeclared(ILogger logger, string typeName, string field);
 
+    /// <summary>
+    /// Logs a graph pipeline type with no usable default for how long the end of a run waits for its component figures to be judged against evaluations
+    /// (FDW-7424): none declared, or below one. The number is in the Configuration category (6).
+    /// </summary>
+    [MessageLogging(EventId = 60366, Level = LogLevel.Critical,
+        Message = "The {typeName} pipeline type declares no whole number of at least 1 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
+    public static partial IGenericMessage EvaluationDrainSecondsNotDeclared(ILogger logger, string typeName, string field);
+
     /// <summary>Logs the setting for how often a destination writes what it has committed stated below zero (FDW-4957); the run does not start.</summary>
     [MessageLogging(EventId = 60352, Level = LogLevel.Error,
         Message = "The setting {setting} is {seconds}; it must be at least 0 (0 writes every commit), or not set to take the pipeline type's default")]
@@ -259,4 +267,17 @@ public static partial class GraphLog
     [MessageLogging(EventId = 60363, Level = LogLevel.Warning,
         Message = "The build contribution {contribution} is registered and no builder needs it; nothing reads it")]
     public static partial IGenericMessage ComponentContributionUnused(ILogger logger, string contribution);
+
+    /// <summary>Logs that a pipeline was made without the policy that says how a join in memory matches text, so its merge joins and lookups refuse to build (FDW-8053).</summary>
+    [MessageLogging(EventId = 60373, Level = LogLevel.Warning,
+        Message = "Pipeline '{pipelineName}' was made without the policy that says whether a join in memory ignores case (IInMemoryJoinPolicy); a merge join or lookup in it does not build")]
+    public static partial IGenericMessage JoinPolicyMissing(ILogger logger, string pipelineName);
+
+    /// <summary>
+    /// Logs a host that runs graph pipelines and holds no nesting check (FDW-8269): the start of a run judges the data sets a pipeline reaches under the
+    /// read's own nesting rule, and without it no run could be started. Configuration category (6); the host does not start.
+    /// </summary>
+    [MessageLogging(EventId = 60374, Level = LogLevel.Critical,
+        Message = "The {typeName} pipeline type runs in a host that registers no IDataSetNestingCheck; register the graph data set runner service type (GraphDataSetRunner), which holds the nesting limit; the host does not start")]
+    public static partial IGenericMessage DataSetNestingCheckMissing(ILogger logger, string typeName);
 }

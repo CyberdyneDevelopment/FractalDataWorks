@@ -46,11 +46,22 @@ public abstract class ListPermissionsEndpointBase : CrudPageEndpointBase<Permiss
     protected override string ReadPolicy => "settings/role:read";
 
     /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of permissions in name order. ?q= finds text in the stored name (without the organization prefix a name is shown with), the display " +
+        "name and the description, as far as the DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<PermissionDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         AuthorizationEndpointLog.ListingPermissions(Logger);
-        return _permissionProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        return _permissionProvider.Get(
+            new DomainQuery(
+                Search.IdFilter(nameof(PermissionDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
     }
 
     /// <inheritdoc />

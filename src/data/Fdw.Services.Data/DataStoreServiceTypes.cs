@@ -50,12 +50,22 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
     /// </summary>
     public static string ConfigurationConnection => DataStoreTypes.ConfigurationConnection;
 
+    // The tables whose lists search descriptions in their own query, each checked at start (FDW-8143, FDW-8144, FDW-8146).
+    private static readonly string[] SearchedTables = ["DataSet", "DataStore", "DataContainer", "DataSetVariationList", "Transformation", "Category"];
+
     /// <summary>
     /// Sets this collection's Register body: the option collect, then the configuration providers and
     /// the services over them.
     /// </summary>
     static DataStoreServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<DataStoreConfigurationProvider>();
+        AttachesAtStart<DataSetConfigurationProvider>();
+        AttachesAtStart<DataSetVariationListProvider>();
+        AttachesAtStart<CategoryConfigurationProvider>();
+        AttachesAtStart<TransformationConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
         var initializeOptions = InitializationFunc;
 
@@ -77,7 +87,24 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
             }
 
             var attached = DataDomainRegistrations.Attach(host.Services);
-            return attached.IsFailure ? attached.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            if (attached.IsFailure)
+            {
+                return attached.ToNewResult<IHost>();
+            }
+
+            // The data set, data store, container, data view and transformation lists search the descriptions and read each thing's own in their one query
+            // (FDW-8143, FDW-8144, FDW-8146): a store that holds one of their tables and declares no descriptions is refused here, not at the first list.
+            var descriptions = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>();
+            foreach (var table in SearchedTables)
+            {
+                var declared = descriptions.DeclaredBeside(ConfigurationConnection, table);
+                if (declared.IsFailure)
+                {
+                    return declared.ToNewResult<IHost>();
+                }
+            }
+
+            return GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -98,6 +125,8 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     DataStoreTypes.ConfigurationConnection, "data", "DataStoreConfiguration"));
             builder.Services.TryAddSingleton<IImplementationConfigurationProvider<IDataStoreImplementationConfiguration>>(
                 sp => sp.GetRequiredService<DataStoreImplementationConfigurationProvider>());
+            // The connection a store names is checked by citation, not by a foreign key (FDW-8397): the connection domain registers itself as a cited domain.
+            builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
             builder.Services.TryAddSingleton<DataStoreConfigurationProvider>(sp =>
             {
                 var domain = new DataStoreConfigurationProvider(
@@ -108,7 +137,9 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
+                    new Lazy<ICitedConfigurations>(() => sp.GetRequiredService<ICitedConfigurations>()));
                 return domain;
             });
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(
@@ -151,7 +182,9 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     DataStoreTypes.ConfigurationConnection, "data", "DataSet",
                     ConfigurationPlacementSource.From(sp),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
+                    sp.GetRequiredService<ITransformationAttachmentProvider>());
                 return domain;
             });
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IDataSetImplementationConfiguration>>(
@@ -165,7 +198,7 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<ILogger<DataSetVariationListProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     DataStoreTypes.ConfigurationConnection, "data", "DataSetVariationList",
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>()));
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()));
             builder.Services.TryAddSingleton<DataSetVariationConfigurationProvider>(sp =>
                 new DataSetVariationConfigurationProvider(
                     sp.GetRequiredService<IDataSetConfigurationProvider>(),
@@ -230,7 +263,8 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     DataStoreTypes.ConfigurationConnection, "catalog", "Category",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
                 return domain;
             });
             builder.Services.TryAddSingleton<ICategoryConfigurationProvider>(
@@ -284,26 +318,31 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     DataStoreTypes.ConfigurationConnection, "transform", "Transformation",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
                 return domain;
             });
             builder.Services.TryAddSingleton<ITransformationConfigurationProvider>(
+                sp => sp.GetRequiredService<TransformationConfigurationProvider>());
+            builder.Services.TryAddSingleton<ITransformationAttachmentProvider>(
                 sp => sp.GetRequiredService<TransformationConfigurationProvider>());
 
             // The searches for the fields of data sets and of containers: one service of the interface per kind, taken together as the
             // sources a catalog search asks (FDW-2444).
             builder.Services.AddSingleton<IRankedSearch>(sp => new DataSetFieldSearch(
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), DataStoreTypes.ConfigurationConnection, "data",
-                new DataSetFieldDescriptions(sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>()),
+                new DataSetFieldDescriptions(
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(), sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()),
                 sp.GetRequiredService<ILogger<DataSetFieldSearch>>()));
             builder.Services.AddSingleton<IRankedSearch>(sp => new ContainerFieldSearch(
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), DataStoreTypes.ConfigurationConnection, "data",
-                new ContainerFieldDescriptions(sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>()),
+                new ContainerFieldDescriptions(
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(), sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()),
                 sp.GetRequiredService<ILogger<ContainerFieldSearch>>()));
 
             // The containers of all stores, one page at a time, with the names of their paths and stores (FDW-2311).
             builder.Services.AddSingleton<IDataStoreContainerPages>(sp => new DataStoreContainerPages(
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), DataStoreTypes.ConfigurationConnection, "data",
+                sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
                 sp.GetRequiredService<ILogger<DataStoreContainerPages>>()));
 
             // What makes an attached transformation apply on a data-set read (FDW-877).

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -57,6 +59,25 @@ public sealed class ConfiguredOrganizationProvider : IOrganizationProvider
         return FirstOf(rows.Value!) is { } row
             ? GenericResult<OrganizationConfiguration>.Success(ToConfiguration(row))
             : GenericResult<OrganizationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(_logger, orgId));
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IReadOnlyList<OrganizationConfiguration>>> GetSet(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var found = new List<OrganizationConfiguration>();
+        foreach (var chunk in ids.Distinct().Chunk(_gateways.KeyChunkSize))
+        {
+            var rows = await Read(q => q.Where("Id", FilterOperators.ByName("In"), chunk.Cast<object?>().ToList()), cancellationToken).ConfigureAwait(false);
+            if (rows.IsFailure)
+            {
+                return rows.ToNewResult<IReadOnlyList<OrganizationConfiguration>>();
+            }
+
+            found.AddRange(rows.Value!.Select(ToConfiguration));
+        }
+
+        return GenericResult<IReadOnlyList<OrganizationConfiguration>>.Success(found);
     }
 
     /// <inheritdoc/>

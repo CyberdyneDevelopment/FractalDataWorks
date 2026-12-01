@@ -80,7 +80,7 @@ public sealed class PipelineStatusBroadcasterTests
         var orgId = Guid.NewGuid();
         var executionId = Guid.NewGuid();
 
-        await broadcaster.BroadcastProgress("nfl", executionId, 10, 8, 6, 2, 50, orgId);
+        await broadcaster.BroadcastProgress("nfl", executionId, 10, 8, 6, 2, 50, orgId, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain($"org:{orgId}:pipeline-updates");
         groups.ShouldContain("pipeline:nfl");
@@ -103,7 +103,7 @@ public sealed class PipelineStatusBroadcasterTests
         var (broadcaster, groups, _) = CreateBroadcaster();
         var executionId = Guid.NewGuid();
 
-        await broadcaster.BroadcastProgress("nfl", executionId, 1, 1, 1, 0, 100);
+        await broadcaster.BroadcastProgress("nfl", executionId, 1, 1, 1, 0, 100, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldNotContain(g => g.StartsWith("org:", StringComparison.Ordinal));
         groups.ShouldContain("pipeline:nfl");
@@ -135,7 +135,7 @@ public sealed class PipelineStatusBroadcasterTests
             ErrorMessage = "transform step threw",
         };
 
-        await broadcaster.BroadcastCompletion(completion);
+        await broadcaster.BroadcastCompletion(completion, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain("pipeline:nfl");
         groups.ShouldContain($"execution:{executionId}");
@@ -165,7 +165,7 @@ public sealed class PipelineStatusBroadcasterTests
         var (broadcaster, groups, client) = CreateBroadcaster();
         var executionId = Guid.NewGuid();
 
-        await broadcaster.BroadcastExecutionPaused(executionId);
+        await broadcaster.BroadcastExecutionPaused(executionId, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBe([$"execution:{executionId}"]);
         client.Verify(c => c.OnExecutionPaused(executionId), Times.Once);
@@ -179,7 +179,7 @@ public sealed class PipelineStatusBroadcasterTests
         var (broadcaster, groups, client) = CreateBroadcaster();
         var executionId = Guid.NewGuid();
 
-        await broadcaster.BroadcastExecutionResumed(executionId);
+        await broadcaster.BroadcastExecutionResumed(executionId, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBe([$"execution:{executionId}"]);
         client.Verify(c => c.OnExecutionResumed(executionId), Times.Once);
@@ -198,7 +198,7 @@ public sealed class PipelineStatusBroadcasterTests
         var executionId = Guid.NewGuid();
         var taskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 1, 1, 0, 0, false);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 1, 1, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
 
         client.Verify(c => c.OnTaskStatusChanged(It.IsAny<PipelineTaskStatusUpdate>()), Times.Once);
     }
@@ -212,8 +212,8 @@ public sealed class PipelineStatusBroadcasterTests
         var executionId = Guid.NewGuid();
         var taskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 1, 1, 0, 0, false);
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 2, 2, 0, 0, false);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 1, 1, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 2, 2, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
 
         client.Verify(c => c.OnTaskStatusChanged(It.IsAny<PipelineTaskStatusUpdate>()), Times.Once);
     }
@@ -232,8 +232,8 @@ public sealed class PipelineStatusBroadcasterTests
         var executionId = Guid.NewGuid();
         var taskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, terminalStatus, 1, 1, 0, 0, false);
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, terminalStatus, 2, 2, 0, 0, false);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, terminalStatus, 1, 1, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, terminalStatus, 2, 2, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
 
         client.Verify(c => c.OnTaskStatusChanged(It.IsAny<PipelineTaskStatusUpdate>()), Times.Exactly(2));
     }
@@ -247,7 +247,7 @@ public sealed class PipelineStatusBroadcasterTests
         var executionId = Guid.NewGuid();
         var taskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 10, 9, 1, 2, true);
+        await broadcaster.BroadcastTaskStatus(executionId, taskId, "Running", 10, 9, 1, 2, true, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBe([$"execution:{executionId}"]);
         client.Verify(c => c.OnTaskStatusChanged(It.Is<PipelineTaskStatusUpdate>(u =>
@@ -275,7 +275,7 @@ public sealed class PipelineStatusBroadcasterTests
         var sourceTaskId = Guid.NewGuid();
         var targetTaskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 100);
+        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 100, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBe([$"execution:{executionId}"]);
         client.Verify(c => c.OnEdgeFlow(It.Is<PipelineEdgeFlowUpdate>(u =>
@@ -295,8 +295,8 @@ public sealed class PipelineStatusBroadcasterTests
         var sourceTaskId = Guid.NewGuid();
         var targetTaskId = Guid.NewGuid();
 
-        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 100);
-        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 150);
+        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 100, cancellationToken: TestContext.Current.CancellationToken);
+        await broadcaster.BroadcastEdgeFlow(executionId, sourceTaskId, targetTaskId, 150, cancellationToken: TestContext.Current.CancellationToken);
 
         client.Verify(c => c.OnEdgeFlow(It.IsAny<PipelineEdgeFlowUpdate>()), Times.Once);
     }
@@ -312,8 +312,8 @@ public sealed class PipelineStatusBroadcasterTests
         var taskB = Guid.NewGuid();
         var taskC = Guid.NewGuid();
 
-        await broadcaster.BroadcastEdgeFlow(executionId, taskA, taskB, 10);
-        await broadcaster.BroadcastEdgeFlow(executionId, taskB, taskC, 20);
+        await broadcaster.BroadcastEdgeFlow(executionId, taskA, taskB, 10, cancellationToken: TestContext.Current.CancellationToken);
+        await broadcaster.BroadcastEdgeFlow(executionId, taskB, taskC, 20, cancellationToken: TestContext.Current.CancellationToken);
 
         client.Verify(c => c.OnEdgeFlow(It.IsAny<PipelineEdgeFlowUpdate>()), Times.Exactly(2));
     }

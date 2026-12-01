@@ -113,7 +113,7 @@ public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSet
                         Value = dataSet.Id,
                     },
                 },
-                null, 0, 1, true),
+                null, 0, 1, true, null),
             ct).ConfigureAwait(false);
         if (variations.IsFailure) return variations;
 

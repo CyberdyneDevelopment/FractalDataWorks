@@ -6,7 +6,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
@@ -19,7 +19,7 @@ using Xunit;
 namespace Fdw.Services.Scheduling.Tests;
 
 /// <summary>
-/// The pause a threshold's rule brings (FDW-6144): the schedule the firing's subject is, and no other, is disabled by one targeted write that keeps when and why. A firing on anything but a schedule is a
+/// The pause an evaluation's rule brings (FDW-6144): the schedule the firing's subject is, and no other, is disabled by one targeted write that keeps when and why. A firing on anything but a schedule is a
 /// coded failure and writes nothing.
 /// </summary>
 public sealed class SchedulePauserTests
@@ -49,10 +49,10 @@ public sealed class SchedulePauserTests
     }
 
     private static EscalationFiring Firing(string kind, Guid subjectId) => new(
-        new ThresholdSubject(kind, "Nightly", subjectId, Tenant, null), "ScheduleFailureLimit", 1,
-        new ThresholdRule(new FilterCondition { PropertyName = "consecutiveFailures", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = 3 }, "PauseSchedule", null, []),
+        new EvaluationSubject(kind, "Nightly", subjectId, Tenant, null), "ScheduleFailureLimit", 1,
+        new EvaluationRule(new FilterCondition { PropertyName = "consecutiveFailures", Operator = FilterOperators.ByName("GreaterThanOrEqual"), Value = 3 }, "PauseSchedule", null, []),
         new Dictionary<string, object?> { ["consecutiveFailures"] = 3L },
-        "Rule 1 of threshold 'ScheduleFailureLimit' matched on Schedule 'Nightly': consecutiveFailures = 3");
+        "Rule 1 of evaluation 'ScheduleFailureLimit' matched on Schedule 'Nightly': consecutiveFailures = 3");
 
     [Fact]
     [Trait("Priority", "P0")]

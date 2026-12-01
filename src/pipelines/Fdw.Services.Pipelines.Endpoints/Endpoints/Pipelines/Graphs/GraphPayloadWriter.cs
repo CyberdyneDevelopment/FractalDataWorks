@@ -121,6 +121,7 @@ public static class GraphPayloadWriter
 
         return new GraphComponentPayload
         {
+            Id = component.Id,
             Name = component.Name,
             Kind = component.ComponentType,
             Parent = component.ParentComponent,

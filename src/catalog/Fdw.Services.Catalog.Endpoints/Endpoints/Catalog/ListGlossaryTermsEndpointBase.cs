@@ -129,7 +129,7 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
         }
 
         var page = await _provider.Get(
-            new DomainQuery(filter.Value, ByName(), paging.Skip, paging.Take, Search.IncludeTotal), ct).ConfigureAwait(false);
+            new DomainQuery(filter.Value, ByName(), paging.Skip, paging.Take, Search.IncludeTotal, null), ct).ConfigureAwait(false);
         if (page.IsFailure || page.Value is not { } read)
         {
             return page;

@@ -53,7 +53,7 @@ public sealed class DataSetWriteScopeTests
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
 
         var config = new SimpleDataSetConfiguration
         {

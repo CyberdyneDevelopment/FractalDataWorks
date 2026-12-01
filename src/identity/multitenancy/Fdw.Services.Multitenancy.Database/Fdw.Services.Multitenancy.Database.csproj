@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>Fdw.Services.Multitenancy.Database</PackageId>
+    <Authors>Fdw</Authors>
+    <Description>The database core of row-level security: the tenant and security schemas, the membership tables the tenancy functions read, and security.fn_TenantFilter and security.fn_TenantWriteFilter</Description>
+    <PackageTags>multitenancy;database;security;sql;rls</PackageTags>
+
+    <!-- A package of database files and MSBuild files only: the files below are the package, there is no assembly to ship. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\schema\Fdw.Schema.Database.Build\Fdw.Schema.Database.Build.csproj" />
+  </ItemGroup>
+</Project>

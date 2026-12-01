@@ -372,7 +372,7 @@ public sealed class CompoundDataSetPagingTests
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
 
         var config = new CompoundDataSetConfiguration
         {
@@ -384,7 +384,7 @@ public sealed class CompoundDataSetPagingTests
                 Source("Customers", "Customer", 2, ("CustomerName", "name"), ("Code", "code")),
             ],
             SourceCombination = "Join",
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", LeftFieldName = leftJoinField, RightSourceName = "Customers", RightFieldName = "Code", JoinType = joinType, Ordinal = 1 }],
+            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = leftJoinField, RightFieldName = "Code" }], JoinType = joinType, Ordinal = 1 }],
             Fields = fields,
             Filters = [.. filters ?? []],
         };

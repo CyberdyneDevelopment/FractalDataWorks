@@ -52,6 +52,17 @@ public sealed class ListSearch
     /// <returns>The filter -- the text and the identifiers together when both were given -- or nothing when the search keeps every member.</returns>
     public IFilterExpression? Filter(string nameProperty, string idProperty) => Filter([nameProperty], idProperty);
 
+    /// <summary>
+    /// Gets the search a domain query carries (FDW-8143): the text and the way it matches, which the domain looks for in its record fields and its
+    /// descriptions; or nothing when the request asks for no text.
+    /// </summary>
+    public DomainSearch? Search => Text is null ? null : new DomainSearch(Text, Match.Operator);
+
+    /// <summary>Answers the filter that keeps the identities the request lists, or nothing when it lists none.</summary>
+    /// <param name="idProperty">The record's identity property.</param>
+    /// <returns>The filter, or nothing.</returns>
+    public IFilterExpression? IdFilter(string idProperty) => Ids.Count == 0 ? null : new FilterExpression { Root = IdCondition(idProperty) };
+
     /// <summary>Builds the filter that selects the members the search keeps, finding the text in any of several properties.</summary>
     /// <param name="textProperties">The members of the record the text is compared with; a member is kept when the text is found in any of them.</param>
     /// <param name="idProperty">The member of the record that holds its identifier.</param>
@@ -64,12 +75,7 @@ public sealed class ListSearch
             nodes.Add(TextMatch(textProperties));
 
         if (Ids.Count > 0)
-            nodes.Add(new FilterCondition
-            {
-                PropertyName = idProperty,
-                Operator = FilterOperators.ByName("In"),
-                Value = Ids.Cast<object?>().ToList(),
-            });
+            nodes.Add(IdCondition(idProperty));
 
         return nodes.Count switch
         {
@@ -78,6 +84,13 @@ public sealed class ListSearch
             _ => new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes } },
         };
     }
+
+    private FilterCondition IdCondition(string idProperty) => new()
+    {
+        PropertyName = idProperty,
+        Operator = FilterOperators.ByName("In"),
+        Value = Ids.Cast<object?>().ToList(),
+    };
 
     // One property is a condition; several are a group of which any member may hold the text.
     private IFilterNode TextMatch(IReadOnlyList<string> properties)

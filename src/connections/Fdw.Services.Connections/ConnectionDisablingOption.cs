@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Connections;
 
 /// <summary>
-/// The option that declares the defaults of disabling a connection by a threshold (FDW-4192): what the platform allows a rule to do, stated once at a higher level and changed
+/// The option that declares the defaults of disabling a connection by an evaluation (FDW-4192): what the platform allows a rule to do, stated once at a higher level and changed
 /// at registration, never hard-coded where it is used.
 /// </summary>
 /// <remarks>

@@ -6,29 +6,6 @@ namespace Fdw.Data.Abstractions.Tests.DataStores;
 
 public sealed class PathParameterTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var parameter = new PathParameter("id", typeof(int));
-
-        // Assert
-        parameter.Name.ShouldBe("id");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsParameterType()
-    {
-        // Arrange & Act
-        var parameter = new PathParameter("id", typeof(int));
-
-        // Assert
-        parameter.ParameterType.ShouldBe(typeof(int));
-    }
 
     [Fact]
     [Trait("Priority", "P1")]

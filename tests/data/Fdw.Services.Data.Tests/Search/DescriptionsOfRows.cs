@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 
@@ -20,11 +22,16 @@ internal sealed class DescriptionsOfRows : IRowDescriptions
 
     public int Asked { get; private set; }
 
-    public Task<IGenericResult<IReadOnlyCollection<Guid>>> RowsDescribedBy(string text, CancellationToken cancellationToken = default)
+    // The condition the descriptions table would answer, written as the Ids it holds for so the in-memory store can test it in the query (FDW-8149).
+    public IGenericResult<IFilterNode> DescribedBy(string text)
     {
         Asked++;
-        return Task.FromResult(GenericResult<IReadOnlyCollection<Guid>>.Success(
-            _texts.Where(pair => pair.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key).ToList()));
+        return GenericResult<IFilterNode>.Success(new FilterCondition
+        {
+            PropertyName = "Id",
+            Operator = FilterOperators.ByName("In"),
+            Value = _texts.Where(pair => pair.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Select(pair => (object?)pair.Key).ToList(),
+        });
     }
 
     public Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)

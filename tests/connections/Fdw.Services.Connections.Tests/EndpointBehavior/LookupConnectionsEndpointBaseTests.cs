@@ -1,8 +1,8 @@
-using Fdw.Configuration;
 using Fdw.Services.Connections.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Connections.Configuration;
 
 namespace Fdw.Services.Connections.Tests.EndpointBehavior;
 
@@ -30,7 +30,7 @@ public sealed class LookupConnectionsEndpointBaseTests
     [InlineData("Orders", "connection", false)]
     public void ARowIsOfferedWhenItHasANameAndAKindOtherThanTheDomain(string name, string? implementation, bool offered)
     {
-        var row = new DomainConfiguration { Name = name, Implementation = implementation };
+        var row = new ConnectionDomainConfiguration { Name = name, Implementation = implementation };
 
         new ConnectionLookup().Offers(row).ShouldBe(offered);
     }
@@ -46,6 +46,6 @@ public sealed class LookupConnectionsEndpointBaseTests
 
         public string RegisteredPolicy => ReadPolicy;
 
-        public bool Offers(DomainConfiguration row) => Includes(row);
+        public bool Offers(ConnectionDomainConfiguration row) => Includes(row);
     }
 }

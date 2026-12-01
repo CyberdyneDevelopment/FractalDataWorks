@@ -24,7 +24,9 @@ public sealed class RetryThresholdCondition : NotificationConditionTypeBase
     {
         if (context.Threshold is null)
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "threshold"));
         }
 
         var result = context.RetryCount >= context.Threshold.Value;

@@ -93,6 +93,10 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
                 return GenericResult<IHostApplicationBuilder>.Success(builder);
             }
 
+            // Declared here, where it is registered, not in the static constructor: a host with no authentication option returns above without
+            // registering the domain, and a declaration made there would stop that host at start with 11066 (FDW-8314).
+            AttachesAtStart<IAuthenticationServiceConfigurationProvider>();
+
             // The domain provider. Which issuers this host trusts is server configuration, read
             // through the gateway onto the store the host declared it on — not application settings,
             // because two hosts sharing a tenant legitimately trust different issuers, the same

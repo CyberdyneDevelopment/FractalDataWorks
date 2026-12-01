@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Fdw.Data.DataSets.Abstractions;
 
 namespace Fdw.Data.DataSets;
@@ -27,19 +28,16 @@ public sealed class JoinConfiguration
     /// <remarks>References a DataSetSource.SourceName within the same DataSet.</remarks>
     public string LeftSourceName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the logical field name in the left source to join on.</summary>
-    public string LeftFieldName { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the name of the right source in the join.</summary>
     /// <remarks>References a DataSetSource.SourceName within the same DataSet.</remarks>
     public string RightSourceName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the logical field name in the right source to join on.</summary>
-    public string RightFieldName { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the type of join operation.</summary>
     /// <value>One of: "Inner", "Left", "Right", "Full", or "Cross".</value>
     public string JoinType { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the pairs of fields the join matches: every pair must match; none for a Cross join.</summary>
+    public IList<DataSetJoinColumnConfiguration> Columns { get; set; } = [];
 
     /// <summary>Gets or sets an optional description of the join purpose and semantics.</summary>
     public string? Description { get; set; }

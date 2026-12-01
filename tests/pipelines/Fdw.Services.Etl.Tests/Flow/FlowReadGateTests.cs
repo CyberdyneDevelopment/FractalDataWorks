@@ -91,7 +91,7 @@ public sealed class FlowReadGateTests
 
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [left, right, new FlowMergeJoin("join", ["PersonId"], ["PersonId"], JoinKinds.ByName("Inner"), "p_", batchSize: 2), sink],
+            [left, right, new FlowMergeJoin("join", ["PersonId"], ["PersonId"], JoinKinds.ByName("Inner"), "p_", batchSize: 2, ignoreCase: true), sink],
             [Link("left", "join", input: "left"), Link("right", "join", input: "right"), Link("join", "dst")]);
         var result = await new FlowExecutor().Run(graph, Options(1), TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);

@@ -4,10 +4,12 @@ using System.Linq;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -337,6 +339,68 @@ public sealed class ConfigurationWriteCommandTests
 
         Conditions(steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter).ShouldBe([("Id", (object)RowId), ("IsCurrent", true)]);
     }
+
+    // FDW-8366: the version is compared in the write itself, so only one of two units that read the same version can retire it.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireOfAnExpectedVersionReadsAndClosesThatVersionOnly()
+    {
+        var steps = Steps(Expecting(Row("OwnerId", 41)).Expand(Container()));
+
+        Conditions(steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Filter)
+            .ShouldBe([("Id", (object)RowId), ("OwnerId", 41), ("IsCurrent", true)]);
+        Conditions(steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter)
+            .ShouldBe([("Id", (object)RowId), ("OwnerId", 41), ("IsCurrent", true)]);
+    }
+
+    // The read found the version and the write closed nothing: another unit replaced it in between.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatClosesNothingFailsWhenItExpectedAVersionEvenThoughTheReadFoundIt()
+    {
+        var result = Expecting(Row("OwnerId", 41)).Assemble([new ExpansionAnswer(0, [Row("OwnerId", 41)]), new ExpansionAnswer(0)]);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code != null && message.Code.EndsWith("-42023", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatClosesTheVersionItExpectedSucceeds()
+        => Expecting(Row("OwnerId", 41)).Assemble([new ExpansionAnswer(0, [Row("OwnerId", 41)]), new ExpansionAnswer(1)])
+            .IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatStatesNoVersionAndClosesNothingStillSucceeds()
+        => new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: false)
+            .Assemble([new ExpansionAnswer(0, []), new ExpansionAnswer(0)]).IsSuccess.ShouldBeTrue();
+
+    // Never an unchecked write: a version that cannot be compared is refused before any step runs.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AnExpectedVersionThatCannotBeComparedIsRefused()
+    {
+        Refusal(new Dictionary<string, object?>()).ShouldBe(ConfigurationWriteLog.NothingToMatch(NullLogger.Instance, "Setting").Code);
+        Refusal(Row("NotAField", 41)).ShouldBe(ConfigurationWriteLog.MatchFieldNotDeclared(NullLogger.Instance, "Setting", "NotAField").Code);
+        Refusal(new Dictionary<string, object?> { ["OwnerId"] = null })
+            .ShouldBe(ConfigurationWriteLog.MatchValueMissing(NullLogger.Instance, "ConfigurationRetire", "Setting", "OwnerId").Code);
+    }
+
+    private static string? Refusal(IReadOnlyDictionary<string, object?> version)
+    {
+        var expansion = Expecting(version).Expand(Container());
+        expansion.IsFailure.ShouldBeTrue();
+        return expansion.Messages.ShouldHaveSingleItem().Code;
+    }
+
+    private static ConfigurationRetireCommand Expecting(IReadOnlyDictionary<string, object?> version)
+        => new(Row("Id", RowId), markDeleted: false) { ExpectedVersion = version };
 
     [Fact]
     [Trait("Priority", "P0")]

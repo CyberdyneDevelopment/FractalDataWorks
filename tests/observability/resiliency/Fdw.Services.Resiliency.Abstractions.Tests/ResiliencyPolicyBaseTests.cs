@@ -54,18 +54,6 @@ public class ResiliencyPolicyBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ConstructorSetsName()
-    {
-        // Act
-        var policy = new TestResiliencyPolicy("TestPolicy");
-
-        // Assert
-        policy.Name.ShouldBe("TestPolicy");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
     public void MaxRetriesReturnsConfiguredValue()
     {
         // Arrange

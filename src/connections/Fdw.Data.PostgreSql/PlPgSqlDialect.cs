@@ -14,7 +14,7 @@ namespace Fdw.Data.PostgreSql;
 /// <remarks>
 /// <see cref="PlPgSqlDialect"/> is a stateless singleton — always use <see cref="Instance"/>.
 /// </remarks>
-public sealed class PlPgSqlDialect : ISqlDialect, IKeyListSpillDialect
+public sealed class PlPgSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheringDialect
 {
     /// <summary>
     /// Gets the singleton instance of <see cref="PlPgSqlDialect"/>.
@@ -98,4 +98,8 @@ public sealed class PlPgSqlDialect : ISqlDialect, IKeyListSpillDialect
 
         return $"LIMIT {paging.Take} OFFSET {paging.Skip}";
     }
+
+    /// <inheritdoc/>
+    public string GatheredText(string textColumn, string orderColumn)
+        => $"string_agg({textColumn}, '' ORDER BY {orderColumn})";
 }

@@ -77,8 +77,11 @@ public sealed class ClaimMappedProvisionerType
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
-            services.GetRequiredService<IExternalIdentityProvisionerConfigurationProvider>()
+            var attached = services.GetRequiredService<IExternalIdentityProvisionerConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<IClaimMappedExternalIdentityProvisionerConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             ExternalIdentityProvisionerLog.ProviderRegistered(
                 loggerFactory?.CreateLogger<ClaimMappedProvisionerType>() ?? NullLogger<ClaimMappedProvisionerType>.Instance, Name);
             return GenericResult<IHost>.Success(host);

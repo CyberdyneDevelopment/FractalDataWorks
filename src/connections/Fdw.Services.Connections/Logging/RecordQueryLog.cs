@@ -74,7 +74,7 @@ public static partial class RecordQueryLog
     public static partial IGenericMessage JoinedContainerNotFound(ILogger logger, string containerName, string pathName);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Validation (21010-21018) — the AND-of-equality, single-INNER-join grammar,
+    // Validation (21010-21018) — the AND-of-equality, INNER-join grammar,
     // plus the declared-schema checks (filter/join columns, required row fields).
     // ═══════════════════════════════════════════════════════════════════════════
 
@@ -100,13 +100,13 @@ public static partial class RecordQueryLog
     public static partial IGenericMessage UnknownJoinSource(ILogger logger, string sourceContainer, string targetContainer);
 
     /// <summary>
-    /// Logs that the command's single join is not a single-condition INNER join.
+    /// Logs that a join of the command is not an INNER join on at least one condition.
     /// </summary>
     /// <param name="logger">The logger used to emit the log event.</param>
     /// <param name="joinType">The join type the command requested.</param>
     /// <param name="conditionCount">The number of join conditions the command requested.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 21011, Level = LogLevel.Error, Message = "Unsupported query shape: join type '{joinType}' with {conditionCount} condition(s) — only a single-condition INNER join is supported")]
+    [MessageLogging(EventId = 21011, Level = LogLevel.Error, Message = "Unsupported query shape: join type '{joinType}' with {conditionCount} condition(s) — only an INNER join on at least one condition is supported")]
     public static partial IGenericMessage UnsupportedJoinShape(ILogger logger, string joinType, int conditionCount);
 
     /// <summary>
@@ -127,6 +127,13 @@ public static partial class RecordQueryLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 21013, Level = LogLevel.Error, Message = "Unsupported query shape: filter node type '{nodeType}' — only FilterCondition leaves and FilterGroup composites are supported")]
     public static partial IGenericMessage UnsupportedFilterNodeType(ILogger logger, string nodeType);
+
+    /// <summary>Logs that a query gathers the rows it joins, which a record query does not (FDW-8143).</summary>
+    /// <param name="logger">The logger used to emit the log event.</param>
+    /// <param name="targetContainer">The container whose rows the join gathers.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 21020, Level = LogLevel.Error, Message = "Unsupported query shape: the join to '{targetContainer}' gathers its rows, which a record query does not")]
+    public static partial IGenericMessage UnsupportedGatheredJoin(ILogger logger, string targetContainer);
 
     /// <summary>
     /// Logs that a decoded row omits (or nulls) a field the container declares as non-nullable.
@@ -201,4 +208,12 @@ public static partial class RecordQueryLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 91011, Level = LogLevel.Error, Message = "Failed to materialize a row into '{typeName}': {reason}")]
     public static partial IGenericMessage MaterializationFailed(ILogger logger, string typeName, string? reason);
+
+    /// <summary>Logs a join refused because two of its key texts differ only in case and the query was run without the policy that says whether they match (FDW-8053).</summary>
+    /// <param name="logger">The logger to write to.</param>
+    /// <param name="containerName">The queried container.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 91993, Level = LogLevel.Error,
+        Message = "A join over '{containerName}' was not run: two of its key texts differ only in case, and the query was run without the policy that says whether a join in memory ignores case (IInMemoryJoinPolicy)")]
+    public static partial IGenericMessage JoinPolicyMissing(ILogger logger, string containerName);
 }

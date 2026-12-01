@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Why: the scenarios in Features/ run in this process, as in Fdw.Services.Settings.Tests; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,6 +19,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,5 +32,7 @@
     <ProjectReference Include="..\..\..\..\src\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
     <ProjectReference Include="..\..\..\..\src\secrets\credentials\Fdw.Services.TokenManagers\Fdw.Services.TokenManagers.csproj" />
     <ProjectReference Include="..\..\..\..\src\identity\authentication\Fdw.Services.Authentication.Endpoints\Fdw.Services.Authentication.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\..\src\identity\users\Fdw.Services.Users.Endpoints\Fdw.Services.Users.Endpoints.csproj" />
   </ItemGroup>
 </Project>

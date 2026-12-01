@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
@@ -25,6 +27,8 @@ public sealed class DataSetFieldConfigurationBuilder
     private bool _isIndexed;
     private int? _maxLength;
     private string? _defaultValue;
+    // What a call was given that it cannot use; Build refuses with the first (FDW-7938).
+    private readonly List<BuilderProblem> _problems = new();
 
     /// <summary>
     /// Sets the field name.
@@ -53,7 +57,7 @@ public sealed class DataSetFieldConfigurationBuilder
     /// </summary>
     /// <typeparam name="T">The .NET type of the field's values.</typeparam>
     /// <returns>This builder instance for method chaining.</returns>
-    /// <exception cref="ArgumentException">No option, or more than one, reads <typeparamref name="T"/>.</exception>
+    /// <remarks>When no option, or more than one, reads <typeparamref name="T"/>, <c>Build</c> refuses with <c>FieldTypeReadByNoDataType</c> or <c>FieldTypeReadByManyDataTypes</c>.</remarks>
     public DataSetFieldConfigurationBuilder WithType<T>() => WithType(typeof(T));
 
     /// <summary>
@@ -61,10 +65,27 @@ public sealed class DataSetFieldConfigurationBuilder
     /// </summary>
     /// <param name="type">The .NET type of the field's values.</param>
     /// <returns>This builder instance for method chaining.</returns>
-    /// <exception cref="ArgumentException">No option, or more than one, reads <paramref name="type"/>.</exception>
+    /// <remarks>
+    /// The collection answers <c>DataTypes.ByClrType(type)</c>. When no option, or more than one, reads <paramref name="type"/>, <c>Build</c> refuses with
+    /// <c>FieldTypeReadByNoDataType</c> or <c>FieldTypeReadByManyDataTypes</c>: the field's data type is then stated with <see cref="WithDataType"/> or
+    /// <see cref="WithTypeName"/>.
+    /// </remarks>
     public DataSetFieldConfigurationBuilder WithType(Type type)
     {
-        _typeName = FieldDataType.NameFor(type);
+        var reading = DataTypes.ByClrType(type);
+        if (reading.Count == 1)
+        {
+            _typeName = reading[0].Name;
+            return this;
+        }
+
+        _problems.Add(reading.Count == 0
+            ? new BuilderProblem(BuilderResultCodes.ByName("FieldTypeReadByNoDataType"), ResultDetails.Create("Type", type.ToString()).With("Call", "WithType"))
+            : new BuilderProblem(
+                BuilderResultCodes.ByName("FieldTypeReadByManyDataTypes"),
+                ResultDetails.Create("Type", type.ToString())
+                    .With("DataTypes", string.Join(", ", reading.Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal)))
+                    .With("Call", "WithType")));
         return this;
     }
 
@@ -186,6 +207,11 @@ public sealed class DataSetFieldConfigurationBuilder
     /// </returns>
     public IGenericResult<DataSetFieldConfiguration> Build()
     {
+        if (_problems.Count > 0)
+        {
+            return GenericResult<DataSetFieldConfiguration>.Failure(_problems[0].Code, _problems[0].Details);
+        }
+
         if (string.IsNullOrWhiteSpace(_name))
         {
             return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldNameRequired"));
@@ -196,7 +222,7 @@ public sealed class DataSetFieldConfigurationBuilder
             return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldTypeRequired"));
         }
 
-        if (DataTypeNames.Find(_typeName) is null)
+        if (ReferenceEquals(DataTypes.ByName(_typeName), DataTypes.NotFound))
         {
             return GenericResult<DataSetFieldConfiguration>.Failure(
                 BuilderResultCodes.ByName("FieldTypeUnknown"),
@@ -248,6 +274,7 @@ public sealed class DataSetFieldConfigurationBuilder
         _isIndexed = false;
         _maxLength = null;
         _defaultValue = null;
+        _problems.Clear();
         return this;
     }
 }

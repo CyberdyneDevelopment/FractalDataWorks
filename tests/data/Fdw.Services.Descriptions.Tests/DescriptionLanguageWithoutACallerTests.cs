@@ -17,7 +17,7 @@ using Xunit;
 namespace Fdw.Services.Descriptions.Tests;
 
 /// <summary>
-/// The language a description is read in, when nobody is signed in (FDW-7203): a read made by background code (the notification rule notifier, a threshold, a timer) has no
+/// The language a description is read in, when nobody is signed in (FDW-7203): a read made by background code (the notification rule notifier, an evaluation, a timer) has no
 /// authentication context, so the setting <c>DescriptionLanguage</c> is resolved with no tenant, and the only scope such a read reaches is the server's. A host that states
 /// the language only for tenants fails every such read with <c>DescriptionLanguageNotStated</c>, and nothing here supplies a language to get round it.
 /// </summary>

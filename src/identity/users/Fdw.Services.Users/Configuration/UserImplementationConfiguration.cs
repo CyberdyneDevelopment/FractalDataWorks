@@ -73,6 +73,12 @@ public partial class UserImplementationConfiguration
     /// <summary>Gets or sets when a temporary lockout ends, or <c>null</c> if not locked.</summary>
     public DateTimeOffset? LockoutEnd { get; set; }
 
+    /// <summary>
+    /// Gets or sets the tenant the user serves (FDW-8366), apart from the tenant it acts in: every credential of the user carries it as
+    /// the audience claim, and it scopes no row. Null states no audience.
+    /// </summary>
+    public Guid? AudienceTenantId { get; set; }
+
     // ── Tenant scope ──
 
     /// <summary>Gets or sets the tenant this user belongs to.</summary>

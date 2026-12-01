@@ -5,7 +5,7 @@ namespace Fdw.Operations.Tests.Escalation;
 
 /// <summary>
 /// Tests for the timing rules of an escalation policy (FDW-3863): a level is due when the previous level's time plus its own delay has passed, levels go in order and stop at
-/// the policy's maximum, a policy that is not enabled has none due, and a cooldown keeps a resolved threshold from alerting again at once.
+/// the policy's maximum, a policy that is not enabled has none due, and a cooldown keeps a resolved evaluation from alerting again at once.
 /// </summary>
 public sealed class EscalationTimelineTests
 {
@@ -114,7 +114,7 @@ public sealed class EscalationTimelineTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void ACooldownKeepsAResolvedThresholdFromAlertingAgainUntilItHasPassed()
+    public void ACooldownKeepsAResolvedEvaluationFromAlertingAgainUntilItHasPassed()
     {
         var policy = TwoLevels(cooldown: 30);
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -33,8 +32,6 @@ namespace Fdw.Services.Users.Services;
 /// </remarks>
 public sealed class UserCredentialService : IUserCredentialService
 {
-    private const string UsersDomain = "Users";
-
     private const string PasswordSecretType = "Password";
 
     private const string DecoySaltBase64 = "ZmR3LWRlY295LXNhbHQwMQ==";
@@ -163,15 +160,26 @@ public sealed class UserCredentialService : IUserCredentialService
     private async Task<IGenericResult<ICredentialOutcome>> OnNoMatch(
         Guid userId, IUserImplementationConfiguration userCfg, IUsersServiceImplementationConfiguration policy, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var newCount = userCfg.FailedLoginCount + 1;
-        DateTimeOffset? lockoutEnd = userCfg.LockoutEnd;
-        var locked = policy.MaxFailedLoginAttempts > 0 && newCount >= policy.MaxFailedLoginAttempts;
-        if (locked)
-            lockoutEnd = now.AddMinutes(policy.LockoutDurationMinutes);
+        // Counted on the stored user, so wrong passwords that overlap each count (FDW-8366).
+        var locked = false;
+        var write = await _userProvider.Change(
+            userId,
+            user =>
+            {
+                user.FailedLoginCount++;
+                locked = LocksOut(user.FailedLoginCount, policy);
+                if (locked)
+                    user.LockoutEnd = now.AddMinutes(policy.LockoutDurationMinutes);
 
-        var write = await WriteLoginAttempt(userId, userCfg, newCount, lockoutEnd, cancellationToken).ConfigureAwait(false);
-        if (!write.IsSuccess)
+                return GenericResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (write.IsFailure)
+        {
+            // The attempt is not stored, and the sign-in is still answered, from the user it read.
             UserLog.LockoutCounterUpdateFailed(_logger, userId);
+            locked = LocksOut(userCfg.FailedLoginCount + 1, policy);
+        }
 
         if (locked)
             UserLog.AccountLockedOut(_logger, userId);
@@ -211,26 +219,23 @@ public sealed class UserCredentialService : IUserCredentialService
             return createResult;
         }
 
-        var userResult = await _userProvider.Get(userId, cancellationToken).ConfigureAwait(false);
-        if (!userResult.IsSuccess || userResult.Value is null)
+        // The hash is already stored, so until this succeeds the user cannot sign in with either password. A conflict here is answered, and
+        // storing the password again writes both. It is not retried here (FDW-8366).
+        var updateResult = await _userProvider.Change(
+            userId,
+            user =>
+            {
+                user.Salt = hashResult.Salt;
+                user.AlgorithmName = hashResult.AlgorithmName;
+                user.LastPasswordChangedAt = DateTimeOffset.UtcNow;
+                user.MustChangePasswordOnLogin = false;
+                return GenericResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (updateResult.IsFailure)
         {
             UserLog.VaultStoreFailed(_logger, userId, secretType);
-            return userResult.Messages.Any()
-                ? (IGenericResult)userResult
-                : GenericResult.Failure(UserLog.VaultStoreFailed(_logger, userId, secretType));
-        }
-
-        var cfg = userResult.Value;
-        cfg.Salt = hashResult.Salt;
-        cfg.AlgorithmName = hashResult.AlgorithmName;
-        cfg.LastPasswordChangedAt = DateTimeOffset.UtcNow;
-        cfg.MustChangePasswordOnLogin = false;
-
-        var updateResult = await _userProvider.Update(cfg, UsersDomain, UsersDomain, cfg.Name, cancellationToken).ConfigureAwait(false);
-        if (!updateResult.IsSuccess)
-        {
-            UserLog.VaultStoreFailed(_logger, userId, secretType);
-            return (IGenericResult)updateResult;
+            return updateResult;
         }
 
         UserLog.VaultStored(_logger, userId, secretType, hashResult.AlgorithmName);
@@ -276,23 +281,18 @@ public sealed class UserCredentialService : IUserCredentialService
     /// <inheritdoc />
     public async Task<IGenericResult> ForcePasswordChange(Guid userId, CancellationToken cancellationToken = default)
     {
-        var userResult = await _userProvider.Get(userId, cancellationToken).ConfigureAwait(false);
-        if (!userResult.IsSuccess || userResult.Value is null)
+        var result = await _userProvider.Change(
+            userId,
+            user =>
+            {
+                user.MustChangePasswordOnLogin = true;
+                return GenericResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
         {
             UserCredentialLog.ForceChangeFailed(_logger, userId);
-            return userResult.Messages.Any()
-                ? (IGenericResult)userResult
-                : GenericResult.Failure(UserLog.UserQueryByIdFailed(_logger, new InvalidOperationException("User not found"), userId));
-        }
-
-        var cfg = userResult.Value;
-        cfg.MustChangePasswordOnLogin = true;
-
-        var result = await _userProvider.Update(cfg, UsersDomain, UsersDomain, cfg.Name, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-        {
-            UserCredentialLog.ForceChangeFailed(_logger, userId);
-            return (IGenericResult)result;
+            return result;
         }
 
         UserCredentialLog.ForceChangeSet(_logger, userId);
@@ -342,21 +342,27 @@ public sealed class UserCredentialService : IUserCredentialService
     private Task<IGenericResult<IUserImplementationConfiguration>> GetUserSecurity(Guid userId, CancellationToken cancellationToken)
         => _userProvider.Get(userId, cancellationToken);
 
-    private async Task<IGenericResult<int>> WriteLoginAttempt(
-        Guid userId, IUserImplementationConfiguration cfg, int failedCount, DateTimeOffset? lockoutEnd, CancellationToken cancellationToken)
-    {
-        cfg.FailedLoginCount = failedCount;
-        cfg.LockoutEnd = lockoutEnd;
-        var saveResult = await _userProvider.Update(cfg, UsersDomain, UsersDomain, cfg.Name, cancellationToken).ConfigureAwait(false);
-        return saveResult.IsSuccess
-            ? GenericResult<int>.Success(1)
-            : saveResult.ToNewResult<int>();
-    }
+    private static bool LocksOut(int failedCount, IUsersServiceImplementationConfiguration policy)
+        => policy.MaxFailedLoginAttempts > 0 && failedCount >= policy.MaxFailedLoginAttempts;
 
-    private async Task ResetLockout(Guid userId, IUserImplementationConfiguration cfg, CancellationToken cancellationToken)
+    // Clears only the count and the lockout this sign-in saw. A newer one came from attempts it knows nothing of, so it stays (FDW-8366).
+    private async Task ResetLockout(Guid userId, IUserImplementationConfiguration seen, CancellationToken cancellationToken)
     {
-        var write = await WriteLoginAttempt(userId, cfg, 0, null, cancellationToken).ConfigureAwait(false);
-        if (!write.IsSuccess)
+        var newer = false;
+        var write = await _userProvider.Change(
+            userId,
+            user =>
+            {
+                newer = user.FailedLoginCount != seen.FailedLoginCount || user.LockoutEnd != seen.LockoutEnd;
+                if (newer)
+                    return GenericResult.Failure(UserLog.LockoutNewerThanSignIn(_logger, userId));
+
+                user.FailedLoginCount = 0;
+                user.LockoutEnd = null;
+                return GenericResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (write.IsFailure && !newer)
             UserLog.LockoutCounterUpdateFailed(_logger, userId);
     }
 }

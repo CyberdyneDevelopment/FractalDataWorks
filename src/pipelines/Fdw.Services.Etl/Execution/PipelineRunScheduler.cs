@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
+using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Graphs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -172,6 +173,21 @@ public sealed class PipelineRunScheduler
         }
     }
 
+    /// <summary>Says where the claim of a run stands (FDW-8012), which the list then answers. A run that has no place here, as one carried out at once has none, is not listed and is ignored.</summary>
+    /// <param name="executionId">The run.</param>
+    /// <param name="state">The state of its claim, or <see langword="null"/> when it holds no claim and asks for none.</param>
+    public void ClaimStands(Guid executionId, IPipelineRunClaimState? state)
+    {
+        lock (_gate)
+        {
+            // Why found by the run and not by the flow: a run carried out at once is started from its parent's flow, whose place is the parent's.
+            if (_running.Concat(_waiting).Concat(_delayed).FirstOrDefault(place => place.Claim.Run.ExecutionId == executionId) is { } found)
+            {
+                found.ClaimState = state;
+            }
+        }
+    }
+
     /// <summary>Says that the run in the current flow holds a place; the worker calls it on the task that runs the run.</summary>
     /// <param name="place">The place the run holds.</param>
     public void Hold(PipelineRunPlace place)
@@ -195,8 +211,9 @@ public sealed class PipelineRunScheduler
     }
 
     /// <summary>Hands the place of the run in the current flow back for as long as the returned handle lives.</summary>
+    /// <param name="cancellationToken">Ends the wait to take the place again when the handle is disposed (FDW-7431): the run leaves the waiting list at once and the disposal ends in the cancel.</param>
     /// <returns>A handle that takes the place again when disposed; one that does nothing when the current flow holds no place.</returns>
-    public IAsyncDisposable Yield()
+    public IAsyncDisposable Yield(CancellationToken cancellationToken = default)
     {
         var place = _held.Value;
         if (place is null)
@@ -216,7 +233,7 @@ public sealed class PipelineRunScheduler
 
         Changed();
         PipelineRunSchedulerLog.PlaceHandedBack(_logger);
-        return new TakeAgain(this, place);
+        return new TakeAgain(this, place, cancellationToken);
     }
 
     // Called with the gate held. The runs of one pipeline that are running or waiting, which is what its limit counts.
@@ -391,17 +408,20 @@ public sealed class PipelineRunScheduler
     }
 
     private static PipelineRunQueueEntry Entry(PipelineRunPlace place, PipelineRunBlock? waiting) =>
-        new(place.Claim.Run, place.QueuedAt, place.StartedAt, waiting);
+        new(place.Claim.Run, place.QueuedAt, place.StartedAt, waiting) { StatedKey = place.Claim.StatedKey, ClaimState = place.ClaimState };
 
     private static bool SamePipeline(PipelineRunPlace earlier, PipelineRunClaim claim) =>
         claim.Cap is { } cap && string.Equals(earlier.Claim.Cap?.Key, cap.Key, StringComparison.Ordinal);
 
-    private async Task Reenter(PipelineRunPlace place)
+    private async Task Reenter(PipelineRunPlace place, CancellationToken cancellationToken)
     {
         Enlist(place);
         Changed();
 
-        // Not cancellable: the run ends by releasing its place, so it has to hold it again first.
+        // Why a cancel may end this wait (FDW-7431): Release gives a place back only if the run still has it in the running or the waiting list, and does nothing
+        // for one in neither, so a run that is withdrawn here and then ends releases nothing and starts no second run. A place that has already started is not
+        // affected, as for a first entry.
+        using var registration = cancellationToken.Register(() => Withdraw(place, cancellationToken));
         await place.WaitForTurn().ConfigureAwait(false);
         PipelineRunSchedulerLog.PlaceTakenAgain(_logger);
     }
@@ -413,8 +433,8 @@ public sealed class PipelineRunScheduler
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class TakeAgain(PipelineRunScheduler owner, PipelineRunPlace place) : IAsyncDisposable
+    private sealed class TakeAgain(PipelineRunScheduler owner, PipelineRunPlace place, CancellationToken cancellationToken) : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync() => await owner.Reenter(place).ConfigureAwait(false);
+        public async ValueTask DisposeAsync() => await owner.Reenter(place, cancellationToken).ConfigureAwait(false);
     }
 }

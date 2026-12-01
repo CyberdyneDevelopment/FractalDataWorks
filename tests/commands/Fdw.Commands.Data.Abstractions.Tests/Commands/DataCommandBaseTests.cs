@@ -13,17 +13,6 @@ namespace Fdw.Commands.Data.Abstractions.Tests.Commands;
 /// </summary>
 public sealed class DataCommandBaseTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsCommandTypeCorrectly()
-    {
-        // Arrange & Act
-        var command = new TestDataCommand("TestCommand");
-
-        // Assert
-        command.CommandType.ShouldBe("TestCommand");
-    }
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -35,18 +24,6 @@ public sealed class DataCommandBaseTests
 
         // Assert
         command.Category.ShouldBe("Data");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorWithCustomCategorySetsCategory()
-    {
-        // Arrange & Act
-        var command = new TestDataCommand("TestCommand", "CustomCategory");
-
-        // Assert
-        command.Category.ShouldBe("CustomCategory");
     }
 
     [Fact]

@@ -41,6 +41,19 @@ public sealed class DistinctTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land.
+        var inputs = new List<IDictionary<string, object?>> { Row("a", "a1"), Row("b", "b1"), Row("A", "a2") };
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig("Key"), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchKeepsTheFirstRowOfEachKeyInInputOrder()
     {
         // Arrange

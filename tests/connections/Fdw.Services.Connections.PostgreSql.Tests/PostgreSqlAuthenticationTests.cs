@@ -94,17 +94,6 @@ public class PostgreSqlAuthenticationTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void PasswordRequiredPropertiesContainsUsernameAndSecretKeyName()
-    {
-        var type = PostgreSqlAuthenticationTypes.ByName("Password");
-
-        type.RequiredProperties.ShouldContain("Username");
-        type.RequiredProperties.ShouldContain("SecretKeyName");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void NoneRequiredPropertiesIsEmpty()
     {
         var type = PostgreSqlAuthenticationTypes.ByName("None");

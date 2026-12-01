@@ -20,7 +20,8 @@ namespace Fdw.Services.Data.Tests;
 
 /// <summary>
 /// The fill of a data set read reads the texts of the fields only for the data sets whose records hold fields (FDW-6124): a record-only read, as a list page makes,
-/// carries none, and the second read would fetch rows that nothing receives. The reader is strict, so a read the test did not expect fails it.
+/// carries none, and the read would fetch rows that nothing receives. The data sets' own texts are given to the records before the fill runs, joined to their rows
+/// or read by the provider base (FDW-8143), so the fill reads none. The reader is strict, so a read the test did not expect fails it.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class DataSetFillReadsTests
@@ -35,7 +36,9 @@ public sealed class DataSetFillReadsTests
     private DataSetConfigurationProvider Provider()
         => new(
             NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "data", "DataSet",
-            new UnavailablePlacement(), new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, _reader.Object);
+            new UnavailablePlacement(), new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, _reader.Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
 
     private static SimpleDataSetConfiguration DataSet(Guid id, params Guid[] fields)
         => new()
@@ -49,11 +52,6 @@ public sealed class DataSetFillReadsTests
     private static DescriptionEntry Entry(string type, Guid id, string text)
         => new(new DescriptionKey(type, DescriptionTextSubType.OptionName, id, Language), "Name", null, text);
 
-    private void OwnTexts(params (Guid Id, string Text)[] texts)
-        => _reader
-            .Setup(r => r.ReadMany("DataSet", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(texts.ToDictionary(text => text.Id, text => Entry("DataSet", text.Id, text.Text))));
-
     private void FieldTexts(params (Guid Id, string Text)[] texts)
         => _reader
             .Setup(r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -61,48 +59,42 @@ public sealed class DataSetFillReadsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task ARecordOnlyReadFillsTheOwnTextAndReadsNoFieldTexts()
+    public async Task ARecordOnlyReadReadsNoDescriptions()
     {
-        OwnTexts((RecordOnly, "Orders placed"));
         var records = new List<IDataSetImplementationConfiguration> { DataSet(RecordOnly) };
 
         var filled = await Provider().Read(records, null, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
-        records[0].Description.ShouldBe("Orders placed");
-        _reader.Verify(r => r.ReadOwnedBy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _reader.Verify(r => r.ReadMany("DataSet", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        // The record keeps the empty text it started with: its own description comes to it before this fill, joined to its row or read for it.
+        records[0].Description.ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AReadOfRecordsThatHoldFieldsReadsTheirOwnTextsAndTheirFieldTextsOnceEach()
+    public async Task AReadOfRecordsThatHoldFieldsReadsTheirFieldTextsOnceAndNotTheirOwn()
     {
-        OwnTexts((WithFields, "Orders placed"));
         FieldTexts((Field, "The order total"));
         var records = new List<IDataSetImplementationConfiguration> { DataSet(WithFields, Field) };
 
         var filled = await Provider().Read(records, null, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
-        records[0].Description.ShouldBe("Orders placed");
         records[0].Fields.Single().Description.ShouldBe("The order total");
-        _reader.Verify(r => r.ReadMany("DataSet", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
         _reader.Verify(r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _reader.Verify(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task AMixedPageReadsFieldTextsForTheDataSetsThatHoldFieldsOnly()
     {
-        OwnTexts((WithFields, "Orders placed"), (RecordOnly, "Customers"));
         FieldTexts((Field, "The order total"));
         var records = new List<IDataSetImplementationConfiguration> { DataSet(WithFields, Field), DataSet(RecordOnly) };
 
         var filled = await Provider().Read(records, null, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
-        records.Select(record => record.Description).ShouldBe(["Orders placed", "Customers"]);
         _reader.Verify(
             r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.Is<IReadOnlyCollection<Guid>>(owners => owners.SequenceEqual(new[] { WithFields })), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -110,15 +102,14 @@ public sealed class DataSetFillReadsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFailedReadOfTheOwnTextsIsTheAnswerAndNoFieldTextIsRead()
+    public async Task AFailedReadOfTheFieldTextsIsTheAnswer()
     {
         _reader
-            .Setup(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new GenericMessage(MessageSeverity.Error, "no language stated", "TST-61401")));
 
         var filled = await Provider().Read([DataSet(WithFields, Field)], null, TestContext.Current.CancellationToken);
 
         filled.IsFailure.ShouldBeTrue();
-        _reader.Verify(r => r.ReadOwnedBy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

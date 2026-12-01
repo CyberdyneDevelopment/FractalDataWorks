@@ -16,7 +16,7 @@ public abstract partial class CacheKeyNodeKinds : TypeCollectionBase<CacheKeyNod
     /// <summary>Writes a filter node into a cache key by the kind it is.</summary>
     /// <param name="text">The key being built.</param>
     /// <param name="node">The node.</param>
-    /// <exception cref="InvalidOperationException">The node is neither a condition nor a group, so a query holding it has no cache key.</exception>
+    /// <exception cref="InvalidOperationException">The node is of no kind this collection holds, so a query holding it has no cache key.</exception>
     public static void Append(StringBuilder text, IFilterNode node)
     {
         foreach (var kind in All())
@@ -29,6 +29,6 @@ public abstract partial class CacheKeyNodeKinds : TypeCollectionBase<CacheKeyNod
         }
 
         throw new InvalidOperationException(
-            $"A filter node of type '{node.GetType().FullName}' is neither a condition nor a group, so a query holding it has no cache key.");
+            $"A filter node of type '{node.GetType().FullName}' is of no kind this collection holds, so a query holding it has no cache key.");
     }
 }

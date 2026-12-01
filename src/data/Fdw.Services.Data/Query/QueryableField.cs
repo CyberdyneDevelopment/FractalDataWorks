@@ -50,6 +50,12 @@ public sealed record QueryableField(
     /// <summary>Gets whether the field is filled after the read rather than held in a column (FDW-6273).</summary>
     public bool IsFilled => Read is not null;
 
+    /// <summary>
+    /// Gets whether the field is the record's own description (FDW-8148): a filled field a domain query may filter on with contains, starts with or equal, answered in the
+    /// same query through a condition over the description table. It is never sorted on.
+    /// </summary>
+    public bool IsDescription { get; init; }
+
     /// <summary>Declares a field the provider fills after the read: asked for, it is read off the record with <paramref name="read"/>; it cannot be filtered or sorted on.</summary>
     /// <typeparam name="TRecord">The record a page of the resource holds.</typeparam>
     /// <param name="name">The name a request uses; matched ignoring case.</param>
@@ -59,4 +65,16 @@ public sealed record QueryableField(
     /// <returns>The declaration.</returns>
     public static QueryableField Filled<TRecord>(string name, string member, Type valueType, Func<TRecord, object?> read)
         => new(name, member, valueType, IsFilterable: false) { Read = record => read((TRecord)record) };
+
+    /// <summary>
+    /// Declares the record's own description (FDW-8148): asked for, it is read off the record with <paramref name="read"/>, as a filled field is; a domain query may filter on
+    /// it with contains, starts with or equal, in the caller's description language; it cannot be sorted on.
+    /// </summary>
+    /// <typeparam name="TRecord">The record a page of the resource holds.</typeparam>
+    /// <param name="name">The name a request uses; matched ignoring case.</param>
+    /// <param name="member">The record's member the provider fills with the description; no column is reached by it.</param>
+    /// <param name="read">Reads the description off the record.</param>
+    /// <returns>The declaration.</returns>
+    public static QueryableField Description<TRecord>(string name, string member, Func<TRecord, object?> read)
+        => new(name, member, typeof(string), FilterOperators: ["Contains", "StartsWith", "Equal"]) { Read = record => read((TRecord)record), IsDescription = true };
 }

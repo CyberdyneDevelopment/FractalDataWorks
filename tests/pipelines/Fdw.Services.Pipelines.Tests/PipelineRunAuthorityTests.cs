@@ -37,7 +37,17 @@ public sealed class PipelineRunAuthorityTests
     private readonly Mock<IRoleGrants> _grants = new();
     private readonly Mock<IDataSetConfigurationProvider> _dataSets = new();
     private readonly Mock<IConnectionConfigurationProvider> _connections = new();
+    private readonly Dictionary<string, Guid> _connectionIds = new(StringComparer.Ordinal);
     private readonly Mock<IDataStoreProvider> _dataStores = new();
+
+    // A container the caller's recorded read does not find is one recorded where the caller cannot see it, in these tests (FDW-7988): the words of the refusal stay those of today.
+    private readonly Mock<IUnrecordedContainerJudgment> _unrecorded = new();
+
+    public PipelineRunAuthorityTests()
+        => _unrecorded
+            .Setup(j => j.Judge(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string store, string path, string container, CancellationToken _) => GenericResult<UnrecordedContainerStanding>.Success(
+                UnrecordedContainerStanding.Refused($"container '{container}' in path '{path}' of data store '{store}' is not visible to the caller")));
 
     // How the data store provider says a store or a container is not there for the caller: a failure in the Missing category (a 3xxxx number).
     private static GenericMessage Missing() => new GenericMessage(MessageSeverity.Error, "not there for this caller", "DATA-31100");
@@ -52,7 +62,15 @@ public sealed class PipelineRunAuthorityTests
         result.Code.ShouldNotBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
     }
 
-    private PipelineRunAuthority Build() => new(_grants.Object, _dataSets.Object, _connections.Object, _dataStores.Object);
+    private PipelineRunAuthority Build() => new(_grants.Object, _dataSets.Object, _connections.Object, _dataStores.Object, _unrecorded.Object, NestingThatPasses());
+
+    // The nesting check passes: these tests judge no nested data set; GraphDataSetsARunReaches.feature judges the check's own answers (FDW-8269).
+    private static IDataSetNestingCheck NestingThatPasses()
+    {
+        var nesting = new Mock<IDataSetNestingCheck>();
+        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        return nesting.Object;
+    }
 
     private static IAuthenticationContext Caller(Guid? tenantId, params string[] roles)
     {
@@ -68,9 +86,11 @@ public sealed class PipelineRunAuthorityTests
             .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(permissions));
 
+    // A Simple data set: its kind states what a run reads and writes through it (FDW-8269), so it states its kind as a stored record does.
     private static IDataSetImplementationConfiguration DataSetOn(string connection, string? store)
     {
         var dataSet = new Mock<IDataSetImplementationConfiguration>();
+        dataSet.SetupGet(d => d.Implementation).Returns("Simple");
         dataSet.SetupGet(d => d.Sources).Returns([new DataSetSourceConfiguration { ConnectionName = connection, DataStoreName = store ?? string.Empty }]);
         return dataSet.Object;
     }
@@ -89,24 +109,41 @@ public sealed class PipelineRunAuthorityTests
         }
     }
 
+    // Each named connection is visible by its id, which is how the start reads the connection that serves a data store (FDW-8247); every other id
+    // is not visible.
     private void ConnectionsVisible(params string[] names)
     {
         _connections
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
         foreach (var name in names)
         {
+            var connection = new Mock<IConnectionImplementationConfiguration>();
+            connection.SetupProperty(c => c.Name, name);
             _connections
-                .Setup(p => p.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(Mock.Of<IConnectionImplementationConfiguration>()));
+                .Setup(p => p.Get(ConnectionIdOf(name), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(connection.Object));
         }
     }
 
+    // Every store of these tests is served by the connection "Main".
     private void StoreVisible(string name, bool declaredByHost = false)
     {
         _dataStores
             .Setup(p => p.GetReference(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(name, Guid.NewGuid(), declaredByHost)));
+            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(name, ConnectionIdOf("Main"), declaredByHost)));
+    }
+
+    // The same id for a connection's name throughout one test.
+    private Guid ConnectionIdOf(string name)
+    {
+        if (!_connectionIds.TryGetValue(name, out var id))
+        {
+            id = Guid.CreateVersion7();
+            _connectionIds[name] = id;
+        }
+
+        return id;
     }
 
     private void ContainerVisible(string store, string path, string container, bool visible)
@@ -406,7 +443,8 @@ public sealed class PipelineRunAuthorityTests
     [Trait("Category", "Security")]
     public async Task ADataStoreContainerSourceTheCallerCanSeeAndTheRolesCanReadIsAccepted()
     {
-        RolesCarry("datastores:read", "datasets:write", "connections:write", "datastores:write");
+        // connections:read: a container is read through the connection that serves its store, which the start judges (FDW-8269).
+        RolesCarry("datastores:read", "datasets:write", "connections:read", "connections:write", "datastores:write");
         EverythingVisible();
         StoreVisible("Feeds");
         ContainerVisible("Feeds", "orders/v1", "orders", visible: true);
@@ -620,8 +658,9 @@ public sealed class PipelineRunAuthorityTests
     {
         RolesCarryAll();
         Visible("Orders", "OrdersCopy");
+        StoreVisible("Store");
         _connections
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(Broke()));
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);

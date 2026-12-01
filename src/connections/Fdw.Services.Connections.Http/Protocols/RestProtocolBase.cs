@@ -89,6 +89,14 @@ public abstract class RestProtocolBase : HttpProtocolBase
             if (RefuseUnlistedCommandType(command) is { } unlisted)
                 return unlisted;
 
+            // A request reads one resource: a gathered join or a condition on related rows would be sent as though it were not stated (FDW-8143).
+            if (ReadsBeyondOneResource(command) is { } other)
+            {
+                return GenericResult<HttpRequestMessage>.Failure(
+                    HttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    ResultDetails.Create("Protocol", Name, "Container", other));
+            }
+
             var method = GetHttpMethod(command, container, context);
             var pathResult = GetRequestPath(command, container, context);
             if (!pathResult.IsSuccess)
@@ -288,6 +296,12 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// nested group rather than refusing it).
     /// </remarks>
     protected virtual bool SupportsNestedGroups => true;
+
+    // The first other container a command reads, through its joins if it is a query or through its filter.
+    private static string? ReadsBeyondOneResource(IDataCommand command) =>
+        command is IQueryCommand query ? OtherContainerReads.First(query.Filter, query.Joins)
+        : command is IFilterableCommand filtered ? OtherContainerReads.First(filtered.Filter, [])
+        : null;
 
     /// <summary>
     /// Walks a filter tree depth-first and returns the first node -- a condition whose operator, a

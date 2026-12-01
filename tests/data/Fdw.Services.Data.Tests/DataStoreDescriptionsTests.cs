@@ -22,7 +22,7 @@ namespace Fdw.Services.Data.Tests;
 
 /// <summary>
 /// A data store's description lives in the descriptions table and not on <c>data.DataStore</c> (FDW-6208): the provider describes the store in the unit of its
-/// save, fills the text once for every set of composed stores and once for every page of domain records it reads, and removes it with the store. The writer and
+/// save, fills the text once for every set of composed stores, has a page of domain records read each store's text with its row, and removes it with the store. The writer and
 /// reader are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
@@ -38,7 +38,7 @@ public sealed class DataStoreDescriptionsTests
         => new(
             NullLogger<DataStoreConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "data", "DataStore",
             new UnavailablePlacement(), new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object, new Mock<ICrossTenantChangePolicy>(MockBehavior.Strict).Object,
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
 
     // The reader answers with the texts it holds, put on each store through the provider's own Id and fill delegates.
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)
@@ -67,7 +67,7 @@ public sealed class DataStoreDescriptionsTests
 
         stores.ShouldBeAssignableTo<IConfigurationWriteObserver<IDataStoreImplementationConfiguration>>();
         stores.ShouldBeAssignableTo<IConfigurationReadObserver<IDataStoreImplementationConfiguration>>();
-        stores.ShouldBeAssignableTo<IConfigurationDomainReadObserver<DataStoreDomainConfiguration>>();
+        stores.ShouldBeAssignableTo<IConfigurationOwnText<DataStoreDomainConfiguration>>();
         stores.ShouldBeAssignableTo<IReferencedConfigurationProvider<IDataStoreImplementationConfiguration>>();
     }
 
@@ -137,31 +137,14 @@ public sealed class DataStoreDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryStoreOfAListPage()
+    public async Task AFailedFillFailsTheReadOfComposedStores()
     {
-        var page = new List<DataStoreDomainConfiguration> { new() { Id = OpsDb, Name = "OpsDb" }, new() { Id = NflDb, Name = "NflDb" } };
-        TheReaderHolds<DataStoreDomainConfiguration>(new Dictionary<Guid, string> { [NflDb] = "DataDb — application data" });
-
-        var read = await Stores().Read(page, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        page[0].Description.ShouldBeNull();
-        page[1].Description.ShouldBe("DataDb — application data");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheReadOfAPageAndOfComposedStores()
-    {
-        TheReaderFails<DataStoreDomainConfiguration>();
         TheReaderFails<IDataStoreImplementationConfiguration>();
 
-        var page = await Stores().Read([new DataStoreDomainConfiguration { Id = OpsDb, Name = "OpsDb" }], TestContext.Current.CancellationToken);
         var composed = await Stores().Read([new DataStoreImplementationConfiguration { Id = NflDb, Name = "NflDb" }], null, TestContext.Current.CancellationToken);
 
-        page.IsFailure.ShouldBeTrue();
-        page.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
         composed.IsFailure.ShouldBeTrue();
+        composed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
     }
 
     [Fact]
@@ -175,14 +158,8 @@ public sealed class DataStoreDescriptionsTests
                 "DataStore", "Text", It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(), It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), cancelled.Token))
             .ReturnsAsync(GenericResult.Success());
-        _reader
-            .Setup(r => r.Fill(
-                "DataStore", "Text", It.IsAny<IReadOnlyList<DataStoreDomainConfiguration>>(), It.IsAny<Func<DataStoreDomainConfiguration, Guid>>(),
-                It.IsAny<Action<DataStoreDomainConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
 
         await Stores().Read([new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb" }], null, cancelled.Token);
-        await Stores().Read([new DataStoreDomainConfiguration { Id = OpsDb, Name = "OpsDb" }], cancelled.Token);
 
         _reader.VerifyAll();
     }

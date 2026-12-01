@@ -20,7 +20,7 @@ using Fdw.Services.EtlGateway;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Data.Transformations.Configuration;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Graphs;
@@ -31,6 +31,7 @@ namespace Fdw.Services.Etl.Graphs;
 public sealed class GraphPipelineFactory : IGraphPipelineFactory
 {
     private readonly ILogger<GraphPipelineFactory> _logger;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy _joinPolicy;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IFlowExecutor _flowExecutor;
     private readonly IDataGatewayProvider? _dataGateways;
@@ -49,7 +50,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     private readonly IEffectiveSettingsProvider? _settings;
     private readonly IExecutionTracker? _tracker;
     private readonly RunningFlows? _runningFlows;
-    private readonly IThresholdEvaluator? _thresholds;
+    private readonly IEvaluator? _evaluations;
     private readonly TimeProvider? _clock;
     private readonly FlowBuildContributions _contributions;
 
@@ -57,6 +58,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     /// <param name="logger">The factory's logger.</param>
     /// <param name="loggerFactory">Makes the logger of each pipeline.</param>
     /// <param name="flowExecutor">Runs the graph.</param>
+    /// <param name="joinPolicy">Passed to each pipeline made, to say whether its merge joins and lookups ignore case when they match text (FDW-8053).</param>
     /// <param name="dataGateways">The data gateway provider a source reads through (optional; a run refuses without it).</param>
     /// <param name="connectionProvider">The connection provider a destination's load checks capabilities with (optional).</param>
     /// <param name="dataStoreProvider">The data store provider that resolves a container destination (optional).</param>
@@ -69,7 +71,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     /// <param name="settings">The effective settings the transformations are compiled under (optional, as above).</param>
     /// <param name="tracker">Records how the steps of a tracked run went as child executions of the run (optional: an untracked host passes none and nothing is recorded).</param>
     /// <param name="runningFlows">What the live view reads; each pipeline made lists its run there while it runs (optional: a host without the view passes none).</param>
-    /// <param name="thresholds">Passed to each pipeline made, to judge its components' figures against thresholds (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
+    /// <param name="evaluations">Passed to each pipeline made, to judge its components' figures against evaluations (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
     /// <param name="clock">Passed to each pipeline made, as the clock its Compute stages' calculations read the time from (optional).</param>
     /// <param name="runStream">Passed to each pipeline made, to keep the pieces the run gives its person (FDW-6140; optional).</param>
     /// <param name="stepClaims">Passed to each pipeline made, to claim a step that acts outside the run before it acts (FDW-6139; optional).</param>
@@ -80,6 +82,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         ILogger<GraphPipelineFactory> logger,
         ILoggerFactory loggerFactory,
         IFlowExecutor flowExecutor,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy joinPolicy,
         IDataGatewayProvider? dataGateways = null,
         IConnectionProvider? connectionProvider = null,
         IDataStoreProvider? dataStoreProvider = null,
@@ -92,7 +95,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         IEffectiveSettingsProvider? settings = null,
         IExecutionTracker? tracker = null,
         RunningFlows? runningFlows = null,
-        IThresholdEvaluator? thresholds = null,
+        IEvaluator? evaluations = null,
         TimeProvider? clock = null,
         IEnumerable<IFlowBuildContribution>? contributions = null,
         IPipelineRunOutputs? runOutputs = null,
@@ -103,6 +106,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         _logger = logger;
         _loggerFactory = loggerFactory;
         _flowExecutor = flowExecutor;
+        _joinPolicy = joinPolicy;
         _dataGateways = dataGateways;
         _connectionProvider = connectionProvider;
         _dataStoreProvider = dataStoreProvider;
@@ -115,7 +119,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         _settings = settings;
         _tracker = tracker;
         _runningFlows = runningFlows;
-        _thresholds = thresholds;
+        _evaluations = evaluations;
         _clock = clock;
         _contributions = new FlowBuildContributions(contributions ?? []);
         _runOutputs = runOutputs;
@@ -123,6 +127,12 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         _runStream = runStream;
         _askServices = askServices;
     }
+
+    /// <summary>
+    /// Gets how long, in seconds, the end of a run waits for its component figures to be judged against evaluations (FDW-7424): the limit the graph pipeline
+    /// type declares, resolved when it registered this factory. At least 1.
+    /// </summary>
+    public required int EvaluationDrainSeconds { get; init; }
 
     /// <summary>
     /// Gets how often, in seconds, a destination writes what it has committed when the settings state no interval (FDW-4957): the default the graph
@@ -160,14 +170,16 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
                 _settings,
                 _tracker,
                 _runningFlows,
-                _thresholds,
+                _evaluations,
                 _clock,
                 _contributions,
                 _runOutputs,
                 _stepClaims,
                 _runStream,
-                _askServices)
+                _askServices,
+                _joinPolicy)
             {
+                EvaluationDrainSeconds = EvaluationDrainSeconds,
                 CommittedReportSeconds = CommittedReportSeconds,
                 UnmatchedKeySample = UnmatchedKeySample,
             };

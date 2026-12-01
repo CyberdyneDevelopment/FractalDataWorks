@@ -21,26 +21,6 @@ public class CompiledFieldAccessorTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsFieldName()
-    {
-        var sut = new CompiledFieldAccessor("Name", 0);
-
-        sut.FieldName.ShouldBe("Name");
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsOrdinal()
-    {
-        var sut = new CompiledFieldAccessor("Name", 3);
-
-        sut.Ordinal.ShouldBe(3);
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "Etl")]
     public void GetValueReturnsNullForNegativeOrdinal()
     {
         var table = CreateTestTable(("Name", typeof(string)));

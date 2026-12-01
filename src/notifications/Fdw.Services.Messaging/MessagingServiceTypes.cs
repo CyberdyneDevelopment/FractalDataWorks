@@ -46,6 +46,9 @@ public partial class MessagingServiceTypes : ServiceTypeCollectionBase<
     /// </summary>
     static MessagingServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<MessagingConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
 
         // The messaging provider writes each description with the descriptions writer, in the unit of the write (FDW-7203): a host that registered this collection without

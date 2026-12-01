@@ -24,7 +24,8 @@ public sealed class DataStoreLoadTests
             .AddSingleton(new DataStoreConfigurationProvider(
                 NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStoreConfiguration", new Mock<IConfigurationPlacement>().Object,
                 Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
-                DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader()))
+                DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current)))
             .BuildServiceProvider();
 
     [Fact]

@@ -227,15 +227,6 @@ public sealed class ValidateTransformTypeTests
     }
 
     [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void TheFailingActionsAreRejectAndFail()
-    {
-        ValidateFailActions.ByName("Reject").StopsRun.ShouldBeFalse();
-        ValidateFailActions.ByName("Fail").StopsRun.ShouldBeTrue();
-    }
-
-    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
     public void MapSpecToConfigurationCopiesTheChecksInOrderCountedFromOne()

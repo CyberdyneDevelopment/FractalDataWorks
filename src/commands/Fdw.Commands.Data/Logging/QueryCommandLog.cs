@@ -71,4 +71,16 @@ public static partial class QueryCommandLog
         Message = "Query on container '{containerName}' states a union with {joinCount} joins and grouping {grouped}; a union stacks rows and does neither",
         ClientMessage = "The query on '{containerName}' states a union with {joinCount} joins and grouping {grouped}; a union stacks rows and does neither")]
     public static partial IGenericMessage UnionWithJoinsOrGrouping(ILogger logger, string containerName, int joinCount, bool grouped);
+
+    /// <summary>Logs that a query gathers joined rows under a join type other than a left or an inner join (FDW-8143).</summary>
+    [MessageLogging(EventId = 22038, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' gathers joined rows under a '{joinType}' join; gathered rows are joined by Left or Inner",
+        ClientMessage = "The query on '{containerName}' gathers joined rows under a '{joinType}' join; gathered rows are joined by Left or Inner")]
+    public static partial IGenericMessage GatheredJoinTypeNotPerformed(ILogger logger, string containerName, string joinType);
+
+    /// <summary>Logs that a query gathers joined rows over a store whose queries cannot put them together (FDW-8143).</summary>
+    [MessageLogging(EventId = 22039, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' gathers joined rows, which '{store}' cannot put together",
+        ClientMessage = "The query on '{containerName}' gathers joined rows, which its store cannot put together")]
+    public static partial IGenericMessage GatheredJoinNotSupported(ILogger logger, string containerName, string store);
 }

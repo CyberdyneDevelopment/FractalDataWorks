@@ -1,0 +1,43 @@
+-- Why this table (FDW-938): the DataClassifications type collection (Fdw.Data.Abstractions) defines
+-- the classification levels. This table holds one row per level, keyed by the level's own type-option
+-- Id -- the FNV-1a hash of its fully qualified type name, a non-negative 32-bit int -- so every
+-- ClassificationId column refers to a row that exists. Rows come from databases-seed
+-- 46-seed-data-classifications.sql; renaming or moving a level's class changes its Id and its row.
+-- No Description column (FDW-6879): each row's description is its type option's own, declared in code; the column was a copy nothing read.
+CREATE TABLE data.DataClassification
+    (
+         RowId              INT IDENTITY(1,1) NOT NULL
+        ,Id                 INT                NOT NULL
+        ,Name               VARCHAR(100)      NOT NULL
+        ,Sensitivity        INT                NOT NULL
+        ,RequiresInvitation BIT                NOT NULL
+        ,TenantId           UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId  UNIQUEIDENTIFIER   NULL
+        ,IsCurrent          BIT                NOT NULL DEFAULT 1
+        ,IsDeleted          BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate      DATETIMEOFFSET     NULL
+        ,CreateDate         DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy           VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf   VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate         DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy           VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf   VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CONSTRAINT PK_DataClassification PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE UNIQUE INDEX UX_DataClassification_Id_Current
+    ON data.DataClassification(Id)
+    WHERE IsCurrent = 1 AND IsDeleted = 0;
+GO
+
+-- Why global uniqueness on Name: a level is one of the collection's options, and the option name
+-- is what code resolves by. Two current rows with one name would make that resolution ambiguous.
+CREATE UNIQUE INDEX UX_DataClassification_Name_Current
+    ON data.DataClassification([Name])
+    WHERE IsCurrent = 1 AND IsDeleted = 0;
+GO
+
+CREATE INDEX IX_DataClassification_TenantId
+    ON data.DataClassification(TenantId);
+GO

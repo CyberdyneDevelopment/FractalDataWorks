@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 
 namespace Fdw.Operations.Abstractions.Escalation;
@@ -27,6 +28,17 @@ public interface IEscalationService
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of all escalation policies.</returns>
     Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the escalation policies a filter on their domain rows selects, enabled or not, in the one query that reads them (FDW-8147): what the policy list
+    /// asks for with <c>?q=</c>, which searches names only, and <c>?id=</c>. Each carries <see cref="IEscalationPolicy.IsEnabled"/>.
+    /// </summary>
+    /// <param name="filter">Which policies, by fields of the domain record (<c>Name</c>, <c>Id</c>); null for all.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The policies the filter selects, or the failure of the read.</returns>
+    Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetPolicies(
+        IFilterExpression? filter,
         CancellationToken cancellationToken = default);
 
     /// <summary>

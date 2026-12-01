@@ -16,21 +16,23 @@ namespace Fdw.Services.Authorization;
 /// <summary>Supplies the Permission configuration.</summary>
 /// <remarks>
 /// A permission's <c>Description</c> is not a column of <c>authz.Permission</c> (FDW-6208): it is a row of the descriptions table under the description type <c>Permission</c>, written in the
-/// unit of the permission's save, filled once for every set of composed permissions and once for every page of domain records this provider reads, and removed with the permission.
+/// unit of the permission's save, filled once for every set of composed permissions, joined to its row in every page of domain records this provider reads (FDW-8145), and removed with
+/// the permission. A list search finds a permission by its name, its display name and its description.
 /// </remarks>
 public sealed class PermissionConfigurationProvider
     : DomainConfigurationProviderBase<IPermissionImplementationConfiguration, PermissionDomainConfiguration>,
       IPermissionConfigurationProvider,
       IConfigurationWriteObserver<IPermissionImplementationConfiguration>,
       IConfigurationReadObserver<IPermissionImplementationConfiguration>,
-      IConfigurationDomainReadObserver<PermissionDomainConfiguration>,
+      IConfigurationOwnText<PermissionDomainConfiguration>,
       IReferencedConfigurationProvider<IPermissionImplementationConfiguration>
 {
-    private const string DescriptionType = PermissionDescriptionType.OptionName;
+    private const string OwnType = PermissionDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="PermissionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -39,7 +41,8 @@ public sealed class PermissionConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each permission's description in the unit of the permission's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the permissions a read has just composed, once for the set or the page (FDW-6208).</param>
+    /// <param name="reader">Reads the descriptions of the permissions a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">The query parts a list search over the permissions' descriptions and the list's joined read of them are made of (FDW-8145).</param>
     public PermissionConfigurationProvider(
         ILogger<PermissionConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -47,29 +50,42 @@ public sealed class PermissionConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _reader = reader;
+        _queries = queries;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(PermissionDomainConfiguration.Name), nameof(PermissionDomainConfiguration.DisplayName)];
+
+    /// <inheritdoc />
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    public void SetOwnText(PermissionDomainConfiguration record, string text) => record.Description = text;
+
     /// <inheritdoc />
     /// <remarks>A permission saved with no text removes the one it had; nothing invents one.</remarks>
     public Task<IGenericResult> Written(IPermissionImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A permission with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public Task<IGenericResult> Read(IReadOnlyList<IPermissionImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, p => p.Id, (p, text) => p.Description = text, cancellationToken);
-
-    /// <inheritdoc />
-    /// <remarks>The permission lists and queries read one page of domain records, which the domain table answers without the text: it is filled here, once for the page.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<PermissionDomainConfiguration> records, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, p => p.Id, (p, text) => p.Description = text, cancellationToken);
+        => _reader.Fill(OwnType, DescriptionSubType, records, p => p.Id, (p, text) => p.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A permission's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

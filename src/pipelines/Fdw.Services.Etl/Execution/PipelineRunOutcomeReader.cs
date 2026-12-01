@@ -17,7 +17,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// Reads how a pipeline's runs ended, newest first, for the failure rule (FDW-3864). A run that succeeded ends the count; a failed run counts unless the kind of its failure
-/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is passed over; a run that timed out is read as such, and whether it counts is the threshold's to say (FDW-4278).
+/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is passed over; a run that timed out is read as such, and whether it counts is the evaluation's to say (FDW-4278).
 /// </summary>
 public static class PipelineRunOutcomeReader
 {
@@ -100,7 +100,7 @@ public static class PipelineRunOutcomeReader
             return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, true, false, null, null, null));
         }
 
-        // A run that passed its time limit has no run.failed event (it did not fail): it is read as timed out, and the threshold that reads it says whether it counts (FDW-4278).
+        // A run that passed its time limit has no run.failed event (it did not fail): it is read as timed out, and the evaluation that reads it says whether it counts (FDW-4278).
         if (string.Equals(status, TimedOutStatus, StringComparison.Ordinal))
         {
             return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, false, null, TimedOutStatus, null, true));

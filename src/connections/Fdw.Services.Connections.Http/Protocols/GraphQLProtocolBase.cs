@@ -78,6 +78,14 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     {
         try
         {
+            // A request reads one resource: a gathered join would be sent as though it were not stated (FDW-8143).
+            if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
+            {
+                return GenericResult<HttpRequestMessage>.Failure(
+                    HttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    ResultDetails.Create("Protocol", Name, "Container", other));
+            }
+
             if (command is IQueryCommand queryCommand
                 && queryCommand.Filter?.Root is { } filterRoot
                 && FirstUnsupportedNode(filterRoot) is { } unsupported)

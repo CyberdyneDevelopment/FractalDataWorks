@@ -10,10 +10,13 @@ public sealed class PersonalAccessTokenGenerator : IPersonalAccessTokenGenerator
     private const string Base62Chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private const int DisplayPrefixLength = 20;
 
+    // One base62 character for each random byte, so the suffix is as long as the bytes are many.
+    private const int SuffixLength = 32;
+
     /// <inheritdoc/>
     public string Generate(string prefix, string environment)
     {
-        var randomBytes = new byte[32];
+        var randomBytes = new byte[SuffixLength];
         using var rng = RandomNumberGenerator.Create();
         rng.GetBytes(randomBytes);
         var suffix = ToBase62(randomBytes);
@@ -23,6 +26,22 @@ public sealed class PersonalAccessTokenGenerator : IPersonalAccessTokenGenerator
     /// <inheritdoc/>
     public string ExtractPrefix(string token)
         => token.Length <= DisplayPrefixLength ? token : token.Substring(0, DisplayPrefixLength);
+
+    /// <inheritdoc />
+    public bool HasGeneratedForm(string value)
+    {
+        var suffix = value.Length - SuffixLength;
+        if (suffix < 1 || value[suffix - 1] != '_')
+            return false;
+
+        for (var i = suffix; i < value.Length; i++)
+        {
+            if (Base62Chars.IndexOf(value[i]) < 0)
+                return false;
+        }
+
+        return true;
+    }
 
     private static string ToBase62(byte[] bytes)
     {

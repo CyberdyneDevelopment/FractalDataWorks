@@ -9,7 +9,7 @@ namespace Fdw.Data.Abstractions;
 /// <remarks>
 /// A key holds the owner when it references another container and is either declared the owner key (<see cref="IContainerKey.IsOwner"/>,
 /// FDW-4240) or references that container's Physical key, so each row belongs to one version of one parent row. A Foreign key to another
-/// container's Logical key that is not declared the owner cites that record (a tag, a threshold, a parent node) and does not hold the row.
+/// container's Logical key that is not declared the owner cites that record (a tag, an evaluation, a parent node) and does not hold the row.
 /// This is the rule the configuration write path uses to find the key a child hangs from; reads that must tell a configuration from its
 /// parts use the same rule (FDW-4644). Nothing is read from a container's name.
 /// </remarks>

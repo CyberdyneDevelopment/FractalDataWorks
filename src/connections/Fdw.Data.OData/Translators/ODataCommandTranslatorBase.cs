@@ -8,9 +8,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.FilterNodes;
 using Fdw.Data.OData.Logging;
+using Fdw.Data.OData.Results;
 using Fdw.Results;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -47,6 +49,21 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
         : base(name, "Rest")
     {
     }
+
+    /// <summary>
+    /// The refusal of a command whose conditions or joins read another resource: one request addresses one resource, so the condition or the join would be
+    /// left out, and a read would answer rows, or a write reach rows, it was to leave alone (FDW-8143).
+    /// </summary>
+    /// <param name="filter">The command's conditions.</param>
+    /// <param name="joins">The command's joins.</param>
+    /// <param name="containerName">The resource the command is of.</param>
+    /// <returns>The refusal, or <see langword="null"/> when the command reads its own resource only.</returns>
+    private protected static IGenericResult<HttpRequestMessage>? RefusedOtherResource(
+        IFilterExpression? filter, IReadOnlyList<IJoinExpression> joins, string containerName) =>
+        OtherContainerReads.First(filter, joins) is { } other
+            ? GenericResult<HttpRequestMessage>.Failure(
+                ODataResultCodes.ByName("UnsupportedRelatedRead"), ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
+            : null;
 
     /// <summary>
     /// Builds OData $filter query string from hierarchical filter expression.

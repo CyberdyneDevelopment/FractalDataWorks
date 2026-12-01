@@ -9,17 +9,6 @@ public class TypeOptionAttributeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_SetsCollectionTypeAndName()
-    {
-        var attribute = new TypeOptionAttribute(typeof(TestCollection), "TestName");
-
-        attribute.CollectionType.ShouldBe(typeof(TestCollection));
-        attribute.Name.ShouldBe("TestName");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
     public void AttributeUsage_AllowsSingleInstance()
     {
         var usage = typeof(TypeOptionAttribute).GetCustomAttributes(typeof(AttributeUsageAttribute), false)

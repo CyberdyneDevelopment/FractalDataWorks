@@ -1,6 +1,5 @@
 ﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,7 +52,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
     private readonly PipelineRunScheduler _scheduler;
     private readonly PipelineRunControl _runControl;
     private readonly IPipelineRunRequestStore _requests;
-    private readonly IPipelineRunHolds _holds;
+    private readonly StoredRunsAtStart _storedRuns;
     private readonly PipelineRequestProcessor _processor;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly PipelineStopGrace _grace;
@@ -73,6 +72,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         PipelineRequestProcessor processor,
         IServiceScopeFactory scopeFactory,
         PipelineStopGrace grace,
+        ISlotRole role,
         ILogger<PipelineExecutionBackgroundService> logger,
         IExecutionCompletionSignaler? completionSignaler = null)
     {
@@ -80,11 +80,11 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         _scheduler = scheduler;
         _runControl = runControl;
         _requests = requests;
-        _holds = holds;
         _processor = processor;
         _scopeFactory = scopeFactory;
         _grace = grace;
         _logger = logger ?? NullLogger<PipelineExecutionBackgroundService>.Instance;
+        _storedRuns = new StoredRunsAtStart(requests, holds, scopeFactory, role, _logger);
         _completionSignaler = completionSignaler;
     }
 
@@ -110,7 +110,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         List<Task> running = [];
         try
         {
-            foreach (var request in await Recovered(stoppingToken).ConfigureAwait(false))
+            foreach (var request in await _storedRuns.TakeUp(stoppingToken).ConfigureAwait(false))
             {
                 running.Add(await StartRun(request, stoppingToken, _stopRuns.Token).ConfigureAwait(false));
             }
@@ -134,44 +134,10 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
     private async Task<Task> StartRun(PipelineExecutionRequest request, CancellationToken stoppingToken, CancellationToken runsToken)
     {
         var admission = await Admit(request, stoppingToken, runsToken).ConfigureAwait(false);
+
+        // Why None on the Task.Run: Admit has registered the run with run control, and RunWhenItsTurn is what disposes that registration; a token on the Task.Run
+        // would skip it when the host is already stopping and leave the run registered. RunWhenItsTurn follows both tokens itself.
         return Task.Run(() => RunWhenItsTurn(request, admission, stoppingToken, runsToken), CancellationToken.None);
-    }
-
-    // The runs the host accepted before it last stopped and did not start, oldest first, each held run with the time it was held until (FDW-3216). A host
-    // that cannot read them starts without them and says so: their records stay as they are, and the next start reads them again.
-    private async Task<IReadOnlyList<PipelineExecutionRequest>> Recovered(CancellationToken stoppingToken)
-    {
-        var recovery = await _requests.Recover(stoppingToken).ConfigureAwait(false);
-        if (recovery.IsFailure || recovery.Value is null)
-        {
-            PipelineRunRecoveryLog.RecoveryFailed(_logger, recovery.CurrentMessage);
-            return [];
-        }
-
-        PipelineRunRecoveryLog.RunsRecovered(
-            _logger, recovery.Value.Requests.Count, recovery.Value.Requests.Count(request => request.HeldUntil is not null), recovery.Value.Approvals.Count,
-            recovery.Value.WithoutRequest);
-        if (recovery.Value.Interrupted.Count > 0)
-        {
-            PipelineRunRecoveryLog.RunsWereRunning(_logger, recovery.Value.Interrupted.Count);
-        }
-
-        foreach (var approval in recovery.Value.Approvals)
-        {
-            if (_holds.Hold(approval))
-            {
-                PipelineRunRecoveryLog.ApprovalWaitsAgain(_logger, approval.ExecutionId, approval.PipelineName);
-            }
-        }
-
-        foreach (var request in recovery.Value.Requests)
-        {
-            PipelineRunRecoveryLog.RunTakenUp(
-                _logger, request.ExecutionId, request.PipelineName, request.HeldUntil is { } until ? "held until " + until.ToString("O", CultureInfo.InvariantCulture) : "waiting for its turn");
-        }
-
-        var again = await new PipelineCutOffRuns(_requests, _scopeFactory, _logger).StartAgain(recovery.Value.Interrupted, stoppingToken).ConfigureAwait(false);
-        return [.. again, .. recovery.Value.Requests];
     }
 
     // Reads the limits and works out what the run writes, then queues it with the scheduler. A limit that is not set refuses the run: it

@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Data;
+using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Logging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -23,7 +26,8 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// The pieces a run gives its person (FDW-6140), the rows of <c>etl.PipelineRunStream</c> in the operational store. The row id is the sequence, so a read after a sequence is one range read in order, and a restart
-/// writes under the chain's first run so its pieces follow the first run's. Only the person the piece is addressed to reads it, or whoever the host's <see cref="IRunAudience"/> names.
+/// writes under the chain's first run so its pieces follow the first run's. A read takes any run of the chain and finds the first through the execution tracker (FDW-8038). Only the person the piece is addressed
+/// to reads it, or whoever the host's <see cref="IRunAudience"/> names.
 /// </summary>
 /// <remarks>
 /// A run that acts as no person writes nothing: there is nobody to follow it. Pieces older than the setting <c>RunStreamRetentionSeconds</c> are removed as the next step starts, so the table does not grow without
@@ -38,6 +42,7 @@ public sealed class RunStream : IRunStream
     private readonly IEffectiveSettingsProvider _settings;
     private readonly IReadOnlyList<IRunAudience> _audiences;
     private readonly TimeProvider _time;
+    private readonly IExecutionTracker _tracker;
     private readonly IPipelineStatusBroadcaster? _broadcaster;
     private readonly ILogger _logger;
 
@@ -46,10 +51,11 @@ public sealed class RunStream : IRunStream
     /// <param name="settings">Reads the retention and the page size.</param>
     /// <param name="audiences">The audiences the host registered; none lets the person alone follow.</param>
     /// <param name="time">The clock a piece is stamped with.</param>
+    /// <param name="tracker">Reads a run's execution item, which states the run it restarts.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="broadcaster">Pushes each piece written to the hub group of its person, through the relay on a host that serves no hub (FDW-6140); a host with none keeps the pieces and the person reads them from the stream.</param>
     public RunStream(
-        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, ILogger<RunStream>? logger = null,
+        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, ILogger<RunStream>? logger = null,
         IPipelineStatusBroadcaster? broadcaster = null)
     {
         _broadcaster = broadcaster;
@@ -57,6 +63,7 @@ public sealed class RunStream : IRunStream
         _settings = settings;
         _audiences = [.. audiences];
         _time = time;
+        _tracker = tracker;
         _logger = logger ?? NullLogger<RunStream>.Instance;
     }
 
@@ -144,12 +151,12 @@ public sealed class RunStream : IRunStream
             StepName = piece.Step,
             Text = piece.Text,
             CreatedAt = now,
-        }).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
-        Guid tenantId, Guid person, Guid claimRootId, long afterSequence, int? take, CancellationToken cancellationToken = default)
+        Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default)
     {
         var store = PipelineTypes.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
@@ -162,6 +169,13 @@ public sealed class RunStream : IRunStream
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
         }
 
+        var first = await FirstOfChain(tenantId, executionId, cancellationToken).ConfigureAwait(false);
+        if (first.IsFailure)
+        {
+            return first.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+        }
+
+        var claimRootId = first.Value;
         var read = await _gateways.ByName(DataGatewayNames.Main).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(
             Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
                 .Where(r => r.TenantId).Equal(tenantId)
@@ -188,6 +202,41 @@ public sealed class RunStream : IRunStream
 
         return GenericResult<IReadOnlyList<RunStreamPiece>>.Success(
             [.. rows.Select(row => new RunStreamPiece(row.RowId, row.ExecutionId, row.Kind, row.StepName, row.Text, row.CreatedAt))]);
+    }
+
+    // Each restart's execution item states the run it restarts, so the walk goes back until an item states none. A run of another tenant answers the not-found of an unknown one, also to a caller whose tracker
+    // reaches every tenant, because the pieces are read in the caller's tenant.
+    private async Task<IGenericResult<Guid>> FirstOfChain(Guid tenantId, Guid executionId, CancellationToken cancellationToken)
+    {
+        var walked = new HashSet<Guid>();
+        var current = executionId;
+        while (walked.Add(current))
+        {
+            var read = await _tracker.GetItem(current, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is not { } item)
+            {
+                return read.ToNewResult<Guid>();
+            }
+
+            if (item.TenantId != tenantId)
+            {
+                return GenericResult<Guid>.Failure(OperationsLog.ExecutionItemNotFound(_logger, current));
+            }
+
+            if (!item.Parameters.TryGetValue(PipelineRunRequestStore.ContinuesRunParameter, out var stated))
+            {
+                return GenericResult<Guid>.Success(current);
+            }
+
+            if (!Guid.TryParse(Convert.ToString(stated, CultureInfo.InvariantCulture), out var before))
+            {
+                return GenericResult<Guid>.Failure(RunStreamLog.ChainNotFollowed(_logger, executionId, $"run {current} states a run it restarts that is not an id"));
+            }
+
+            current = before;
+        }
+
+        return GenericResult<Guid>.Failure(RunStreamLog.ChainNotFollowed(_logger, executionId, $"run {current} is restarted from itself"));
     }
 
     // An audience that cannot answer is not a yes: a person is followed only when one says so.

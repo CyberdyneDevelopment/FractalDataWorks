@@ -1,3 +1,4 @@
+using System.Threading;
 using Fdw.Services.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
@@ -82,8 +83,8 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
     {
         var broadcaster = await Execute(pipelineSucceeds: true, pipelineOrg: Org);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Running", null, Org), Times.Once);
-        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Succeeded", null, Org), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Running", null, Org, It.IsAny<CancellationToken>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Succeeded", null, Org, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -93,7 +94,7 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
     {
         var broadcaster = await Execute(pipelineSucceeds: false, pipelineOrg: Org);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Failed", null, Org), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Failed", null, Org, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -103,7 +104,7 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
     {
         var broadcaster = await Execute(pipelineSucceeds: true, pipelineOrg: null);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Running", null, null), Times.Once);
-        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Succeeded", null, null), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Running", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Succeeded", null, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

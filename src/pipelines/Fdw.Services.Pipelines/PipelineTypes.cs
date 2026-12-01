@@ -80,6 +80,9 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static PipelineTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IPipelineConfigurationProvider>();
+
         var providerService = typeof(IPipelineConfigurationProvider).ToString();
 
         Registration((builder, loggerFactory) =>
@@ -90,7 +93,8 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
                 new PipelineServiceConfigurationProvider(
                     sp.GetRequiredService<ILogger<PipelineServiceConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConfigurationConnection, "pipe", "Pipeline",
-                    ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>()));
+                    ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(),
+                    sp.GetRequiredService<IDescriptionQueries>(), sp.GetServices<IPipelineChildRemovalRelease>()));
 
             // Also published as the concrete class because the list, lookup, query and templates bases read the domain's records
             // (IDomainRecordProvider<DomainConfiguration>), which the netstandard2.0 interface cannot declare (FDW-4638).
@@ -141,6 +145,12 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             // Why after every option (FDW-6244): a pipeline type registers its row provider in its own Initialization, so only then is the absence of one
             // a gap. A type that set no phase registered none.
             gaps.AddRange(ImplementationProviderGaps(host.Services, log));
+
+            // The pipeline list searches the descriptions in its one query (FDW-8145): a store that holds pipelines and declares no descriptions is a gap too.
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Pipeline");
+            if (declared.IsFailure)
+                gaps.AddRange(declared.Messages);
+
             return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
         });
     }

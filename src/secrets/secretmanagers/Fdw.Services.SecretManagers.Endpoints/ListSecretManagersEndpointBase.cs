@@ -3,6 +3,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Configuration;
+using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Endpoints.Logging;
@@ -22,17 +27,19 @@ namespace Fdw.Services.SecretManagers.Endpoints;
 /// </summary>
 public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<PaginatedResponse<SecretManagerSummaryResponse>>
 {
-    private readonly ISecretManagerConfigurationProvider _configProvider;
+    private readonly IDomainMemberPageProvider<ISecretManagerImplementationConfiguration> _secretManagers;
     private readonly ILogger<ListSecretManagersEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ListSecretManagersEndpointBase"/> class.
     /// </summary>
+    /// <param name="secretManagers">Reads the secret managers a search selects, in one query (FDW-8147).</param>
+    /// <param name="logger">The logger.</param>
     protected ListSecretManagersEndpointBase(
-        ISecretManagerConfigurationProvider configProvider,
+        IDomainMemberPageProvider<ISecretManagerImplementationConfiguration> secretManagers,
         ILogger<ListSecretManagersEndpointBase> logger)
     {
-        _configProvider = configProvider;
+        _secretManagers = secretManagers;
         _logger = logger ?? NullLogger<ListSecretManagersEndpointBase>.Instance;
     }
 
@@ -47,7 +54,9 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
         Summary(s =>
         {
             s.Summary = "List secret managers";
-            s.Description = "Returns all configured secret managers with their type and description.";
+            s.Description = "Returns the configured secret managers with their type, paged. ?q= finds text in the name and the description, as far as the " +
+                "DescriptionSearchReach setting reaches, in the one query that reads them; ?match= says how the text is compared; ?id= keeps those ids. The list " +
+                "shows no description.";
         });
         ConfigureEndpoint();
     }
@@ -60,14 +69,14 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
     {
         SecretManagerEndpointLog.ListingSecretManagers(_logger);
 
-        var getAllResult = await _configProvider.Get(ct).ConfigureAwait(false);
-        if (getAllResult.IsFailure)
+        var selected = await Selected(ct).ConfigureAwait(false);
+        if (selected.IsFailure || selected.Value is not { } managers)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(getAllResult, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(selected, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var configs = getAllResult.Value!
+        var configs = managers
             .Select(c => new SecretManagerSummaryResponse
             {
                 Name = c.Name,
@@ -85,5 +94,17 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
         }
 
         await Send.OkAsync(paging.Value!.Apply(configs), ct).ConfigureAwait(false);
+    }
+
+    // The secret managers the request's search selects, searched in the one query that reads them (FDW-8147). A search the request states wrongly is refused
+    // before anything is read.
+    private async Task<IGenericResult<IReadOnlyList<ISecretManagerImplementationConfiguration>>> Selected(CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, _logger);
+        if (search.IsFailure || search.Value is not { } asked)
+            return search.ToNewResult<IReadOnlyList<ISecretManagerImplementationConfiguration>>();
+
+        return await _secretManagers.ReadEvery(
+            asked.Ids, asked.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
     }
 }

@@ -6,10 +6,13 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Pipelines.Runs;
 using Fdw.Services.Settings;
+using Fdw.Services.Users;
 using Fdw.Services.Pipelines.Clients.Abstractions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -19,7 +22,8 @@ namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>
 /// Lists the pipeline runs in the ETL host's queue (FDW-3097): the runs in flight and the runs waiting, in the order they will start, each
-/// waiting run with the reason it cannot start now. The list is the scheduler's own, not a reading of the run records.
+/// waiting run with the reason it cannot start now. The list is the scheduler's own, not a reading of the run records. Each run says the key it claims, where its claim stands and, when the key is held,
+/// the hold (FDW-8012), read from <see cref="IPipelineKeyHolds"/> in one read for all the listed keys, and who placed it, whose name a caller who may read users is shown.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -29,6 +33,11 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// tenant's.
 /// </para>
 /// <para>
+/// A run listed as in flight holds its place in the scheduler; that is not to say it is doing work. A run that waits for its claim, as one a hold on its key keeps waiting, is in flight with a claim state of
+/// <c>Waiting</c>. When a listed run has a key and the holds cannot be read, the request is refused: the queue never answers as if no key were held. It is refused too when the persons who placed the holds cannot
+/// be read for a caller who may read users.
+/// </para>
+/// <para>
 /// It is a route of the host that runs pipelines. A host that does not run them has no queue to list.
 /// </para>
 /// </remarks>
@@ -36,13 +45,18 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 {
     private readonly PipelineRunScheduler _scheduler;
     private readonly RunningFlows _running;
+    private readonly IPipelineKeyHolds _holds;
+    private readonly PersonNames _people;
 
     /// <summary>Initializes a new instance of the <see cref="ListPipelineRunQueueEndpointBase"/> class.</summary>
-    protected ListPipelineRunQueueEndpointBase(ILogger logger, PipelineRunScheduler scheduler, RunningFlows running)
+    protected ListPipelineRunQueueEndpointBase(
+        ILogger logger, PipelineRunScheduler scheduler, RunningFlows running, IPipelineKeyHolds holds, IUserConfigurationProvider users, IAuthorizationService authorization)
     {
         EndpointLogger = logger;
         _scheduler = scheduler;
         _running = running;
+        _holds = holds;
+        _people = new PersonNames(users, authorization, logger);
     }
 
     /// <summary>Gets the logger instance.</summary>
@@ -83,10 +97,19 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
         var snapshot = _scheduler.Snapshot();
         var owners = snapshot.Running.Concat(snapshot.Waiting).ToDictionary(entry => entry.Run.ExecutionId, entry => entry.Run.TenantId);
+        PipelineRunQueueEntry[] running = [.. snapshot.Running.Where(entry => Reaches(entry, reachesAll, caller))];
+        PipelineRunQueueEntry[] waiting = [.. snapshot.Waiting.Where(entry => Reaches(entry, reachesAll, caller))];
+        var holds = await HeldOn([.. running, .. waiting], ct).ConfigureAwait(false);
+        if (holds.IsFailure || holds.Value is not { } held)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(holds, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var response = new PipelineRunQueueResponse
         {
-            Running = [.. snapshot.Running.Where(entry => Reaches(entry, reachesAll, caller)).Select(entry => Item(entry, reachesAll, caller, owners, _running))],
-            Waiting = [.. snapshot.Waiting.Where(entry => Reaches(entry, reachesAll, caller)).Select(entry => Item(entry, reachesAll, caller, owners, _running))],
+            Running = [.. running.Select(entry => Item(entry, reachesAll, caller, owners, _running, held))],
+            Waiting = [.. waiting.Select(entry => Item(entry, reachesAll, caller, owners, _running, held))],
             RefreshSeconds = RefreshSecondsFor(caller),
             RelayEnabled = relayEnabled,
         };
@@ -117,7 +140,46 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
     private static bool Reaches(PipelineRunQueueEntry entry, bool reachesAll, Guid? caller) => reachesAll || entry.Run.TenantId == caller;
 
-    private static PipelineRunQueueItemResponse Item(PipelineRunQueueEntry entry, bool reachesAll, Guid? caller, Dictionary<Guid, Guid?> owners, RunningFlows running)
+    // One read of the holds for every listed run's key, none when no listed run has one, and then one read of the persons who placed those that stand. A caller who has gone away is a cancel, never a failed read.
+    private async Task<IGenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>> HeldOn(IReadOnlyList<PipelineRunQueueEntry> listed, CancellationToken cancellationToken)
+    {
+        PipelineTenantKey[] keys = [.. listed.Select(KeyOf).OfType<PipelineTenantKey>().Distinct()];
+        if (keys.Length == 0)
+        {
+            return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Success(new Dictionary<PipelineTenantKey, PipelineKeyHoldResponse>());
+        }
+
+        var standing = await _holds.Standing(keys, cancellationToken).ConfigureAwait(false);
+        if (standing.IsFailure || standing.Value is not { } held)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Failure(
+                [PipelinesAnswerLog.ListPipelineRunQueueHoldsNotRead(EndpointLogger), .. standing.Messages]);
+        }
+
+        var people = await _people.Read([.. held.Values.Select(hold => hold.HeldBy)], User, cancellationToken).ConfigureAwait(false);
+        if (people.IsFailure || people.Value is not { } names)
+        {
+            return people.ToNewResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>();
+        }
+
+        return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Success(held.ToDictionary(pair => pair.Key, pair => names.Answer(pair.Value)));
+    }
+
+    // A hold is a tenant's, so a run of no tenant has no key to look one up by.
+    private static PipelineTenantKey? KeyOf(PipelineRunQueueEntry entry) =>
+        entry is { Run.TenantId: { } tenant, StatedKey: { } key } ? new PipelineTenantKey(tenant, key) : null;
+
+    private static PipelineKeyHoldResponse? HoldOn(PipelineRunQueueEntry entry, IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse> held) =>
+        KeyOf(entry) is { } key && held.TryGetValue(key, out var hold) ? hold : null;
+
+    private static PipelineRunQueueItemResponse Item(
+        PipelineRunQueueEntry entry,
+        bool reachesAll,
+        Guid? caller,
+        Dictionary<Guid, Guid?> owners,
+        RunningFlows running,
+        IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse> held)
     {
         var blockedBy = BlockerOf(entry.Waiting, reachesAll, caller, owners);
         return WithFigures(new PipelineRunQueueItemResponse
@@ -133,6 +195,9 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
             BlockedByExecutionId = blockedBy,
             Table = blockedBy is null ? null : entry.Waiting?.Table,
             HeldUntil = entry.Waiting?.HeldUntil,
+            Key = entry.StatedKey,
+            ClaimState = entry.ClaimState?.Name,
+            Hold = HoldOn(entry, held),
         }, entry, running);
     }
 

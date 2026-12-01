@@ -175,18 +175,11 @@ internal sealed class LatestPipelineRunReader
     private static FilterExpression Filter(FilterCondition names, FilterCondition times, ExecutionTenantScope scope)
         => Filter([names, times], scope);
 
-    // The conditions, and the caller's tenant when the caller does not reach every tenant.
+    // The conditions, and the scope's tenant term: the caller's tenant, or the one tenant a caller that reaches every other does not reach (FDW-7989).
     private static FilterExpression Filter(List<FilterCondition> conditions, ExecutionTenantScope scope)
     {
-        if (!scope.ReachesAll)
-        {
-            conditions.Add(new FilterCondition
-            {
-                PropertyName = "TenantId",
-                Operator = FilterOperators.ByName("Equal"),
-                Value = scope.TenantId,
-            });
-        }
+        if (scope.TenantTerm() is { } tenant)
+            conditions.Add(tenant);
 
         return conditions.Count == 1
             ? new FilterExpression { Root = conditions[0] }

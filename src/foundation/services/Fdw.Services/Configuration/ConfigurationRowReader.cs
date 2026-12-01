@@ -81,13 +81,42 @@ public sealed class ConfigurationRowReader
     /// <param name="current">True to read current, not deleted rows; false to read by physical key.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rows, or the failure of the read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> Page(
+    public Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> Page(
         IFilterNode? condition,
         IReadOnlyList<string> orderBy,
         int skip,
         int take,
         bool current,
         CancellationToken cancellationToken = default)
+        => Read(condition, orderBy, skip, take, current, [], cancellationToken);
+
+    /// <summary>Reads one page of the rows a condition selects, each with the columns a join adds to it (FDW-8144).</summary>
+    /// <param name="condition">Which rows, or nothing for every row.</param>
+    /// <param name="orderBy">The columns to order by, most significant first, each ascending; the last should be a key, so two pages cannot overlap.</param>
+    /// <param name="skip">How many selected rows precede the page.</param>
+    /// <param name="take">How many rows the page holds at most.</param>
+    /// <param name="current">True to read current, not deleted rows; false to read by physical key.</param>
+    /// <param name="join">The join, which answers at most one row for each row read, such as a thing's own description gathered into one.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The rows, or the failure of the read.</returns>
+    public Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> JoinedPage(
+        IFilterNode? condition,
+        IReadOnlyList<string> orderBy,
+        int skip,
+        int take,
+        bool current,
+        IJoinExpression join,
+        CancellationToken cancellationToken = default)
+        => Read(condition, orderBy, skip, take, current, [join], cancellationToken);
+
+    private async Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> Read(
+        IFilterNode? condition,
+        IReadOnlyList<string> orderBy,
+        int skip,
+        int take,
+        bool current,
+        IReadOnlyList<IJoinExpression> joins,
+        CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
         if (gateway.IsFailure)
@@ -104,6 +133,7 @@ public sealed class ConfigurationRowReader
                 OrderedFields = orderBy.Select(column => (IOrderedField)new OrderedField { PropertyName = column, Direction = ascending }).ToList(),
             },
             Paging = new PagingExpression { Skip = skip, Take = take },
+            Joins = [.. joins],
             Metadata = CacheMetadata(),
         };
 

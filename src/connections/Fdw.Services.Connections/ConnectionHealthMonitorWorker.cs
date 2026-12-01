@@ -11,6 +11,7 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Logging;
 using Fdw.Services.Connections.Results;
+using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -55,6 +56,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeSpan _shortestScan;
     private readonly TimeSpan _longestScan;
+    private readonly ISlotRole _role;
     private readonly ILogger<ConnectionHealthMonitorWorker> _logger;
 
     private readonly Dictionary<Guid, DateTimeOffset> _lastChecked = new();
@@ -68,11 +70,15 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// <param name="longestScan">
     /// The longest wait between scans: the longest a health check enabled after a scan waits to be noticed.
     /// </param>
+    /// <param name="role">
+    /// The role of this copy of an A/B slot app, asked before every pass: a standby copy probes nothing and records nothing (FDW-8432).
+    /// </param>
     /// <param name="logger">Optional logger; falls back to <see cref="NullLogger{T}"/>.</param>
     public ConnectionHealthMonitorWorker(
         IServiceScopeFactory scopeFactory,
         TimeSpan shortestScan,
         TimeSpan longestScan,
+        ISlotRole role,
         ILogger<ConnectionHealthMonitorWorker>? logger = null)
     {
         _scopeFactory = scopeFactory;
@@ -80,6 +86,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         ArgumentOutOfRangeException.ThrowIfLessThan(longestScan, shortestScan);
         _shortestScan = shortestScan;
         _longestScan = longestScan;
+        _role = role;
         _logger = logger ?? NullLogger<ConnectionHealthMonitorWorker>.Instance;
     }
 
@@ -125,6 +132,9 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// </returns>
     private async Task<bool> RunStartupProbes(CancellationToken ct)
     {
+        if (!MayProbe())
+            return true;
+
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -174,6 +184,10 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// </returns>
     private async Task<TimeSpan?> RunScheduledProbes(CancellationToken ct)
     {
+        // A skipped scan waits the shortest time, so a copy that a swap made live starts probing within it.
+        if (!MayProbe())
+            return _shortestScan;
+
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -242,6 +256,25 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         var next = wait < _shortestScan ? _shortestScan : wait;
         ConnectionHealthMonitorWorkerLog.NextScanScheduled(_logger, next.TotalSeconds);
         return next;
+    }
+
+    // Read before every pass, not once at start: a swap changes a running copy's role (FDW-8432). A probe calls the connection, and its
+    // result is written to the store, so a standby copy does neither: the live copy checks the connections they share. A role that cannot
+    // be read is not live, and the gate has said why. A host with no slot file is not gated.
+    private bool MayProbe()
+    {
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (mayRun.IsFailure)
+        {
+            ConnectionHealthMonitorWorkerLog.PassSkippedRoleUnknown(_logger);
+            return false;
+        }
+        if (mayRun.Value is not true)
+        {
+            ConnectionHealthMonitorWorkerLog.PassSkippedStandby(_logger);
+            return false;
+        }
+        return true;
     }
 
     private static bool IsConnectionContainerAbsent(IGenericResult result) =>

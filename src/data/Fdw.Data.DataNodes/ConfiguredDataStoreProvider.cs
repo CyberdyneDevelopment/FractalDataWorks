@@ -220,6 +220,29 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         return path.Value.Container(containerName);
     }
 
+    /// <summary>
+    /// Builds one container from a store configuration the caller holds (FDW-7988): a table a pipeline run looked up because it is not recorded, added to the
+    /// store's own read for that run only. It is built by the store's own builder, as a recorded container is, so its types, keys and commands are the same.
+    /// </summary>
+    /// <param name="slice">The store, read for the caller, with the container added to its path; nothing in it is written anywhere.</param>
+    /// <param name="pathName">The path, by name.</param>
+    /// <param name="containerName">The container.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The container, or the builder's failure.</returns>
+    public async Task<IGenericResult<IDataContainer>> BuildContainer(
+        IDataStoreImplementationConfiguration slice, string pathName, string containerName, CancellationToken cancellationToken = default)
+    {
+        var built = await BuildSlice(slice, [containerName], cancellationToken).ConfigureAwait(false);
+        if (built.IsFailure || built.Value is null)
+            return built.ToNewResult<IDataContainer>();
+
+        var path = built.Value.Path(pathName);
+        if (path.IsFailure || path.Value is null)
+            return path.ToNewResult<IDataContainer>();
+
+        return path.Value.Container(containerName);
+    }
+
     // The store as configuration, holding the named containers and the containers their keys refer to, and no other (FDW-4328).
     private async Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadSlice(
         string dataStoreName, IReadOnlyList<string> named, CancellationToken cancellationToken)

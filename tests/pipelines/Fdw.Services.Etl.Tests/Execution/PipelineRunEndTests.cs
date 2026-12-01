@@ -48,7 +48,7 @@ public sealed class PipelineRunEndTests : IDisposable
         tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
         tracker.Setup(t => t.Complete(Run, false, "Exception", "it failed", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
-        broadcaster.Setup(b => b.BroadcastCompletion(It.IsAny<PipelineExecutionComplete>(), It.IsAny<Guid?>())).Returns(Task.CompletedTask);
+        broadcaster.Setup(b => b.BroadcastCompletion(It.IsAny<PipelineExecutionComplete>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         var signaler = new Mock<IExecutionCompletionSignaler>();
 
         await PipelineRequestProcessor.CompleteWithMetrics(
@@ -56,7 +56,7 @@ public sealed class PipelineRunEndTests : IDisposable
             Run, "Chat", null, false, "Exception", "it failed", 0, 0, 0, 0);
 
         tracker.Verify(t => t.Complete(Run, false, "Exception", "it failed", It.IsAny<CancellationToken>()), Times.Once);
-        broadcaster.Verify(b => b.BroadcastCompletion(It.Is<PipelineExecutionComplete>(c => c.ExecutionId == Run && !c.Success), It.IsAny<Guid?>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastCompletion(It.Is<PipelineExecutionComplete>(c => c.ExecutionId == Run && !c.Success), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         signaler.Verify(s => s.Signal(Run, false, "it failed"), Times.Once);
     }
 }

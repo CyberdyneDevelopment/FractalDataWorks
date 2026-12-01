@@ -1,19 +1,28 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Pipelines.Endpoints;
+using Fdw.Services.Settings;
+using Fdw.Services.Users;
+using Fdw.Services.Users.Configuration;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
 /// <summary>
-/// Tests for the two routes of the hold on a key (FDW-6939): <c>POST /pipeline-keys/{Key}/hold</c> places it and <c>DELETE</c> releases it. The person is the signed-in caller and the tenant the caller's, never
+/// Tests for the routes of the hold on a key (FDW-6939, FDW-8012): <c>POST /pipeline-keys/hold</c> places it, <c>DELETE /pipeline-keys/hold?key=</c> releases it and <c>GET /pipeline-keys/holds</c> lists the holds that stand. The person is the signed-in caller and the tenant the caller's, never
 /// from the body; a caller that is no person, or acts in no tenant, is refused before the service is asked; the service's own refusals (a key that is held, a key that is not held, no reason) are answered with
 /// a client status. The permission is <c>pipelines:hold</c>, stated in <c>Configure</c>, so a deployment gives holding to other people than starting and cancelling.
 /// </summary>
@@ -24,6 +33,18 @@ public sealed class PipelineKeyHoldEndpointsTests
 
     private readonly Mock<IPipelineKeyHolds> _holds = new(MockBehavior.Strict);
     private readonly Mock<IAuthenticationContextAccessor> _authentication = new();
+    private readonly Mock<IUserConfigurationProvider> _users = new(MockBehavior.Strict);
+    private readonly Mock<IAuthorizationService> _authorization = new(MockBehavior.Strict);
+
+    private void MayReadUsers(bool may) =>
+        _authorization.Setup(a => a.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object?>(), "users:read")).ReturnsAsync(may ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+
+    private void UsersRead(IGenericResult<IReadOnlyList<UserDomainConfiguration>> answered) =>
+        _users.As<IDomainRecordProvider<UserDomainConfiguration>>()
+            .Setup(u => u.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answered);
+
+    private void UsersRead(params UserDomainConfiguration[] users) => UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Success(users));
 
     // The tenant is the one the caller's token states (ActiveTenantId), the way every host has it: the ETL host resolves no tenant per request, so there is no tenant context to stand in
     // for it here, and none is given to the endpoints (FDW-6977).
@@ -154,6 +175,127 @@ public sealed class PipelineKeyHoldEndpointsTests
         endpoint.HttpContext.Response.StatusCode.ShouldBe(404);
     }
 
+    private sealed class ListProbe(IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication, IUserConfigurationProvider users, IAuthorizationService authorization)
+        : ListPipelineKeyHoldsEndpointBase(NullLogger.Instance, holds, authentication, users, authorization);
+
+    private async Task<ListProbe> ListOneHold()
+    {
+        Caller(Person.ToString("D"), tenant: Tenant);
+        _holds.Setup(h => h.List(Tenant, 0, 25, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<PipelineKeyHoldPage>.Success(new PipelineKeyHoldPage(
+                [new PipelineKeyStandingHold("chat-9", Person, DateTimeOffset.Parse("2026-11-26T12:00:00+00:00"), "waiting")], 1)));
+        var endpoint = Factory.Create<ListProbe>(Paged(25, 100), _holds.Object, _authentication.Object, _users.Object, _authorization.Object);
+        await endpoint.HandleAsync(new ListPipelineKeyHoldsRequest { Page = 1 }, TestContext.Current.CancellationToken);
+        return endpoint;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ACallerWhoMayNotReadUsersIsToldSoAndNoUserIsRead()
+    {
+        MayReadUsers(false);
+
+        var endpoint = await ListOneHold();
+
+        var hold = endpoint.Response.Items.ShouldHaveSingleItem();
+        hold.HeldByName.ShouldBeNull();
+        hold.HeldByNameState.ShouldBe("NotPermitted");
+        hold.HeldBy.ShouldBe(Person);
+        _users.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AHolderTheCallerIsNotShownIsNotVisibleAndTheIdIsNotPutWhereTheNameBelongs()
+    {
+        MayReadUsers(true);
+        UsersRead();
+
+        var endpoint = await ListOneHold();
+
+        var hold = endpoint.Response.Items.ShouldHaveSingleItem();
+        hold.HeldByName.ShouldBeNull();
+        hold.HeldByNameState.ShouldBe("NotVisible");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task UsersThatCannotBeReadRefuseTheList()
+    {
+        MayReadUsers(true);
+        UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Failure(PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the users are away")));
+
+        var endpoint = await ListOneHold();
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(502);
+    }
+
+    // The page sizes come from the settings, as every list's do.
+    private static Action<DefaultHttpContext> Paged(int defaultSize, int maxSize) => context =>
+    {
+        var settings = new Mock<IEffectiveSettingsProvider>();
+        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(defaultSize);
+        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(maxSize);
+        context.AddTestServices(s => s.AddSingleton(settings.Object));
+    };
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ACallerInATenantReadsAPageOfThatTenantsHolds()
+    {
+        Caller(Person.ToString("D"), tenant: Tenant);
+        var at = DateTimeOffset.Parse("2026-11-26T12:00:00+00:00");
+        MayReadUsers(true);
+        UsersRead(new UserDomainConfiguration { Id = Person, Name = "pat" });
+        _holds.Setup(h => h.List(Tenant, 25, 25, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<PipelineKeyHoldPage>.Success(new PipelineKeyHoldPage([new PipelineKeyStandingHold("chat-9", Person, at, "waiting")], 26)));
+        var endpoint = Factory.Create<ListProbe>(Paged(25, 100), _holds.Object, _authentication.Object, _users.Object, _authorization.Object);
+
+        await endpoint.HandleAsync(new ListPipelineKeyHoldsRequest { Page = 2 }, TestContext.Current.CancellationToken);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
+        endpoint.Response.Page.ShouldBe(2);
+        endpoint.Response.PageSize.ShouldBe(25);
+        endpoint.Response.TotalCount.ShouldBe(26);
+        var hold = endpoint.Response.Items.ShouldHaveSingleItem();
+        hold.Key.ShouldBe("chat-9");
+        hold.HeldBy.ShouldBe(Person);
+        hold.HeldAt.ShouldBe(at);
+        hold.Reason.ShouldBe("waiting");
+        hold.HeldByName.ShouldBe("pat");
+        hold.HeldByNameState.ShouldBe("Shown");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task AListAskedByACallerWhoseTokenStatesNoTenantIsRefusedBeforeTheHoldsAreRead()
+    {
+        Caller(Person.ToString("D"));
+        var endpoint = Factory.Create<ListProbe>(Paged(25, 100), _holds.Object, _authentication.Object, _users.Object, _authorization.Object);
+
+        await endpoint.HandleAsync(new ListPipelineKeyHoldsRequest(), TestContext.Current.CancellationToken);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(400);
+        _holds.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void TheListIsReadUnderTheReadPermission()
+    {
+        var list = Factory.Create<ListProbe>(_holds.Object, _authentication.Object, _users.Object, _authorization.Object);
+
+        list.Definition.PreBuiltUserPolicies.ShouldNotBeNull().ShouldContain("pipelines:read");
+        list.Definition.Routes.ShouldContain("/pipeline-keys/holds");
+        list.Definition.Verbs.ShouldContain("GET");
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
@@ -164,8 +306,8 @@ public sealed class PipelineKeyHoldEndpointsTests
 
         place.Definition.PreBuiltUserPolicies.ShouldNotBeNull().ShouldContain("pipelines:hold");
         release.Definition.PreBuiltUserPolicies.ShouldNotBeNull().ShouldContain("pipelines:hold");
-        place.Definition.Routes.ShouldContain("/pipeline-keys/{Key}/hold");
-        release.Definition.Routes.ShouldContain("/pipeline-keys/{Key}/hold");
+        place.Definition.Routes.ShouldBe(["/pipeline-keys/hold"]);
+        release.Definition.Routes.ShouldBe(["/pipeline-keys/hold"]);
         place.Definition.Verbs.ShouldContain("POST");
         release.Definition.Verbs.ShouldContain("DELETE");
     }

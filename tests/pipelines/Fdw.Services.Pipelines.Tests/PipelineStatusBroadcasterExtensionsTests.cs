@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Notifications;
@@ -30,9 +31,9 @@ public sealed class PipelineStatusBroadcasterExtensionsTests
     {
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
 
-        await broadcaster.Object.BroadcastRunStatus(Pipeline(Organization).Object, Run, "Triggered");
+        await broadcaster.Object.BroadcastRunStatus(Pipeline(Organization).Object, Run, "Triggered", cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "Triggered", null, Organization), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "Triggered", null, Organization, It.IsAny<CancellationToken>()), Times.Once);
         broadcaster.VerifyNoOtherCalls();
     }
 
@@ -41,9 +42,9 @@ public sealed class PipelineStatusBroadcasterExtensionsTests
     {
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
 
-        await broadcaster.Object.BroadcastRunStatus(Pipeline(Organization).Object, Run, "AwaitingApproval", "Held for approval");
+        await broadcaster.Object.BroadcastRunStatus(Pipeline(Organization).Object, Run, "AwaitingApproval", "Held for approval", cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "AwaitingApproval", "Held for approval", Organization), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "AwaitingApproval", "Held for approval", Organization, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -51,8 +52,8 @@ public sealed class PipelineStatusBroadcasterExtensionsTests
     {
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
 
-        await broadcaster.Object.BroadcastRunStatus(Pipeline(null).Object, Run, "Triggered");
+        await broadcaster.Object.BroadcastRunStatus(Pipeline(null).Object, Run, "Triggered", cancellationToken: TestContext.Current.CancellationToken);
 
-        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "Triggered", null, null), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("nfl", Run, "Triggered", null, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

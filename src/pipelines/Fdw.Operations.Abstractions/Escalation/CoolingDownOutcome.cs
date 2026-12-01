@@ -2,7 +2,7 @@ using Fdw.Collections.Attributes;
 
 namespace Fdw.Operations.Abstractions.Escalation;
 
-/// <summary>The threshold's latest alert was resolved less than the policy's cooldown ago; no alert was opened.</summary>
+/// <summary>The evaluation's latest alert was resolved less than the policy's cooldown ago; no alert was opened.</summary>
 [TypeOption(typeof(EscalationOpenOutcomes), "CoolingDown")]
 public sealed class CoolingDownOutcome : EscalationOpenOutcomeBase
 {

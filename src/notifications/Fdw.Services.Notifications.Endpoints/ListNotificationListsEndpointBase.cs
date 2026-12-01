@@ -31,7 +31,12 @@ public abstract class ListNotificationListsEndpointBase : CrudListEndpointBase<N
     protected override string EndpointSummary => "List notification lists";
 
     /// <inheritdoc />
-    protected override string EndpointDescription => "Returns all notification recipient lists.";
+    protected override string EndpointDescription =>
+        "Returns the notification recipient lists in name order, paged. ?q= finds text in the name and the description, as far as the DescriptionSearchReach " +
+        "setting reaches, in the one query that reads the lists; ?match= says how the text is compared; ?id= keeps those ids.";
+
+    /// <inheritdoc />
+    protected override bool Searchable => true;
 
     /// <inheritdoc />
     protected override Task<IGenericResult<List<NotificationListSummaryDto>>> LoadItems(CancellationToken ct)
@@ -44,7 +49,7 @@ public abstract class ListNotificationListsEndpointBase : CrudListEndpointBase<N
     // The lists the store holds; a store that holds none answers none, and one that cannot be read answers its failure.
     private async Task<IGenericResult<List<NotificationListSummaryDto>>> LoadNotificationLists(CancellationToken ct)
     {
-        var lists = await _lists.List(ct).ConfigureAwait(false);
+        var lists = await _lists.List(Search.Ids, Search.Search, ct).ConfigureAwait(false);
         return lists.IsSuccess && lists.Value is { } found
             ? GenericResult<List<NotificationListSummaryDto>>.Success([.. found])
             : lists.ToNewResult<List<NotificationListSummaryDto>>();

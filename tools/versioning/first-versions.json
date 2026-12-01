@@ -1,3 +1,6 @@
 {
-  "firstVersions": {}
+  "firstVersions": {
+    "Fdw.Schema.Database.Build": "1.7.0",
+    "Fdw.Services.Multitenancy.Database": "1.7.0"
+  }
 }

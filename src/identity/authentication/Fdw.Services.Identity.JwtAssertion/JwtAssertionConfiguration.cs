@@ -1,8 +1,10 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Data;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Identity.Abstractions;
 using Fdw.Services.Identity.JwtAssertion.Assertions;
 
@@ -35,7 +37,7 @@ namespace Fdw.Services.Identity.JwtAssertion;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Identity", ServiceType = "JwtAssertion")]
-public partial class JwtAssertionConfiguration : IIdentityServiceImplementationConfiguration
+public partial class JwtAssertionConfiguration : IIdentityServiceImplementationConfiguration, ISlotPlaceholderConfiguration
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>
@@ -79,9 +81,16 @@ public partial class JwtAssertionConfiguration : IIdentityServiceImplementationC
 
     /// <summary>
     /// Gets or sets where the assertion source looks — an environment variable name for
-    /// <c>EnvironmentVariable</c>, a path for <c>File</c>.
+    /// <c>EnvironmentVariable</c>, a path for <c>File</c>. May state a slot placeholder <c>${name}</c>, filled where the identity is built (FDW-8433).
     /// </summary>
     public string? AssertionLocation { get; set; }
+
+    // Why explicit and [NotStored]: this declares which field may state a slot placeholder (FDW-8433); it is not a column of the row.
+    [NotStored]
+    IReadOnlyList<SlotPlaceholderField> ISlotPlaceholderConfiguration.SlotPlaceholderFields =>
+        [new SlotPlaceholderField(nameof(AssertionLocation), () => AssertionLocation, value => AssertionLocation = value)];
+
+    ISlotPlaceholderConfiguration ISlotPlaceholderConfiguration.CopyForSlotValues() => (JwtAssertionConfiguration)MemberwiseClone();
 
     /// <summary>Gets or sets the space-delimited scopes requested when no caller supplies them.</summary>
     public string? Scopes { get; set; }

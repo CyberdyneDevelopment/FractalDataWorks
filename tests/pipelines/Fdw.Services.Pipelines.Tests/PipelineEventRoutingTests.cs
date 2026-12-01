@@ -74,8 +74,8 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>(MockBehavior.Strict);
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(false), clientFactory: () => client.Object);
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
-        await routing.BroadcastExecutionPaused(Execution);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastExecutionPaused(Execution, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBeEmpty();
         client.VerifyNoOtherCalls();
@@ -88,7 +88,7 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>(MockBehavior.Strict);
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(null), clientFactory: () => client.Object);
 
-        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running"));
+        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken));
 
         groups.ShouldBeEmpty();
         client.VerifyNoOtherCalls();
@@ -100,7 +100,7 @@ public sealed class PipelineEventRoutingTests
         var (hub, groups) = SignalR();
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(true).Object, Environment().Object, Switch(false));
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain("pipeline:nfl");
     }
@@ -112,7 +112,7 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>(MockBehavior.Strict);
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(true).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain($"org:{Org}:pipeline-updates");
         groups.ShouldContain("pipeline:nfl");
@@ -130,7 +130,7 @@ public sealed class PipelineEventRoutingTests
             .ReturnsAsync(GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse { Kind = "StatusChanged" }));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running", "started", Org);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", "started", Org, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBeEmpty();
         sent.ShouldNotBeNull();
@@ -155,14 +155,14 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
         var task = Guid.NewGuid();
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
-        await routing.BroadcastProgress("nfl", Execution, 1, 1, 1, 0, 50);
-        await routing.BroadcastCompletion(new PipelineExecutionComplete { PipelineName = "nfl", ExecutionId = Execution, Status = "Completed" });
-        await routing.BroadcastTaskStatus(Execution, task, "Running", 1, 1, 0, 0, false);
-        await routing.BroadcastEdgeFlow(Execution, task, Guid.NewGuid(), 5);
-        await routing.BroadcastExecutionPaused(Execution);
-        await routing.BroadcastExecutionResumed(Execution);
-        await routing.BroadcastComponents(new PipelineComponentsUpdate { PipelineName = "nfl", ExecutionId = Execution });
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastProgress("nfl", Execution, 1, 1, 1, 0, 50, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastCompletion(new PipelineExecutionComplete { PipelineName = "nfl", ExecutionId = Execution, Status = "Completed" }, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastTaskStatus(Execution, task, "Running", 1, 1, 0, 0, false, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastEdgeFlow(Execution, task, Guid.NewGuid(), 5, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastExecutionPaused(Execution, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastExecutionResumed(Execution, cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastComponents(new PipelineComponentsUpdate { PipelineName = "nfl", ExecutionId = Execution }, cancellationToken: TestContext.Current.CancellationToken);
 
         kinds.ShouldBe(["StatusChanged", "Progress", "Completed", "TaskStatus", "EdgeFlow", "Paused", "Resumed", "ComponentsChanged"]);
     }
@@ -176,7 +176,7 @@ public sealed class PipelineEventRoutingTests
             .ReturnsAsync(GenericResult<PipelineEventResponse>.Failure(new GenericMessage("403")));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
-        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running"));
+        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken));
         client.Verify(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -188,7 +188,7 @@ public sealed class PipelineEventRoutingTests
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("down"));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
-        await Should.NotThrowAsync(() => routing.BroadcastExecutionPaused(Execution));
+        await Should.NotThrowAsync(() => routing.BroadcastExecutionPaused(Execution, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>(MockBehavior.Strict);
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(null).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldBeEmpty();
         client.VerifyNoOtherCalls();
@@ -213,8 +213,8 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(false).Object, Environment().Object, Switch(false), clientFactory: () => { built++; return new Mock<IPipelineEventClient>().Object; });
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
-        await routing.BroadcastExecutionPaused(Execution);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastExecutionPaused(Execution, cancellationToken: TestContext.Current.CancellationToken);
 
         built.ShouldBe(0);
     }
@@ -227,7 +227,7 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(false).Object, Environment().Object, Switch(null), clientFactory: () => { built++; return new Mock<IPipelineEventClient>().Object; });
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
 
         built.ShouldBe(0);
     }
@@ -240,7 +240,7 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(true).Object, Environment().Object, Switch(true), clientFactory: () => { built++; return new Mock<IPipelineEventClient>().Object; });
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", orgId: Org, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain("pipeline:nfl");
         built.ShouldBe(0);
@@ -254,7 +254,7 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(null).Object, Environment().Object, Switch(true), clientFactory: () => { built++; return new Mock<IPipelineEventClient>().Object; });
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
 
         built.ShouldBe(0);
     }
@@ -270,8 +270,8 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => { built++; return client.Object; });
 
-        await routing.BroadcastStatusChange("nfl", Execution, "Running");
-        await routing.BroadcastExecutionPaused(Execution);
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
+        await routing.BroadcastExecutionPaused(Execution, cancellationToken: TestContext.Current.CancellationToken);
 
         built.ShouldBe(1);
         client.Verify(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
@@ -287,7 +287,7 @@ public sealed class PipelineEventRoutingTests
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(false).Object, Environment().Object, Switch(true), logger.Object, clientFactory: () => { asked++; return null; });
 
-        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running"));
+        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken));
 
         asked.ShouldBe(1);
         groups.ShouldBeEmpty();
@@ -307,7 +307,7 @@ public sealed class PipelineEventRoutingTests
         var (hub, groups) = SignalR();
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true));
 
-        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running"));
+        await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken));
 
         groups.ShouldBeEmpty();
     }

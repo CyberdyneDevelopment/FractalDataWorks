@@ -52,7 +52,7 @@ public class ContractParityTests
             typeof(Fdw.Services.Data.Endpoints.CreateDataStoreRequest),
             ignoreClient: new[] { "Paths" });
 
-        // Wave-2: DataSet update — Name and KeyFields are server-only (route-bound / managed internally).
+        // Wave-2: DataSet update — Name is route-bound on the server side.
         yield return Pair(
             typeof(Fdw.Services.Data.Clients.Models.UpdateDataSetPayload),
             typeof(Fdw.Services.Data.Endpoints.UpdateDataSetRequest));

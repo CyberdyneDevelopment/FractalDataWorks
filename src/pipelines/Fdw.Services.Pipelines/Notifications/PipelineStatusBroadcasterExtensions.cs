@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Pipelines.Abstractions;
 
@@ -21,8 +22,9 @@ public static class PipelineStatusBroadcasterExtensions
     /// <param name="executionId">The run's execution item.</param>
     /// <param name="status">The new status.</param>
     /// <param name="message">An optional message.</param>
+    /// <param name="cancellationToken">Ends the delivery when it is cancelled (FDW-7429).</param>
     /// <returns>A task that completes when the broadcast has been sent.</returns>
     public static Task BroadcastRunStatus(
-        this IPipelineStatusBroadcaster broadcaster, IPipelineImplementationConfiguration pipeline, Guid executionId, string status, string? message = null) =>
-        broadcaster.BroadcastStatusChange(pipeline.Name, executionId, status, message, pipeline.OrgId);
+        this IPipelineStatusBroadcaster broadcaster, IPipelineImplementationConfiguration pipeline, Guid executionId, string status, string? message = null, CancellationToken cancellationToken = default) =>
+        broadcaster.BroadcastStatusChange(pipeline.Name, executionId, status, message, pipeline.OrgId, cancellationToken);
 }

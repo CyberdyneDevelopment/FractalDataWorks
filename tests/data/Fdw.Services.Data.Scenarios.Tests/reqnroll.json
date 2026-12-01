@@ -3,6 +3,9 @@
   "language": {
     "feature": "en-US"
   },
+  "generator": {
+    "addNonParallelizableMarkerForTags": [ "nonparallelizable" ]
+  },
   "formatters": {
     "message": {
       "outputFilePath": "report/cucumber_messages.ndjson"

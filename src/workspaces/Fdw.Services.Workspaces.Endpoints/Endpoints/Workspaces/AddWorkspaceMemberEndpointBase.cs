@@ -164,9 +164,15 @@ public abstract class AddWorkspaceMemberEndpointBase
 
         // The member is a child of the workspace aggregate: saving the workspace writes it under the
         // workspace's current row, and the version it replaces keeps the children it had.
-        workspace.Value.Members.Add(member);
-        var saved = await _workspaces.Update(
-            workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
+        // Giving someone standing in a workspace that owns a lent item passes the owned item gate, asked of the workspace before the member is on it
+        // (FDW-8121).
+        var saved = await Resolve<IWorkspaceOwnedItemGate>().Admit(
+            workspace.Value, WorkspaceStandingGrant.MemberAdded(request.SubjectType, request.SubjectId, request.MemberRole), async token =>
+            {
+                workspace.Value.Members.Add(member);
+                return await _workspaces.Update(
+                    workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, token).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceMemberDto>();
 
         return GenericResult<WorkspaceMemberDto>.Success(new WorkspaceMemberDto

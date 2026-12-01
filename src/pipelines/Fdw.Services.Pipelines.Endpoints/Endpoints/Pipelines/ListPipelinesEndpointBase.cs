@@ -24,6 +24,10 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// A page is one read of the pipelines domain table: what a pipeline's summary shows -- its id, its name and
 /// its kind, which is the domain row's implementation -- is all on the domain row, so no pipeline's
 /// implementation or stages are read to list it (FDW-1003). The domain adds no field to its row.
+/// <para>
+/// <c>?q=</c> finds a pipeline by its name, its description and its parameters' descriptions in that one read (FDW-8145). The list shows no description, so it
+/// reads none: a search can find a pipeline by one good part of a description whose parts are broken, and the read of that pipeline still fails.
+/// </para>
 /// </remarks>
 public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainConfiguration, PipelineSummaryResponse>
 {
@@ -47,7 +51,15 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
     protected override string ResourceName => "pipelines";
 
     /// <inheritdoc />
-    /// <remarks><c>?tag=</c> keeps the pipelines that carry every tag named (FDW-3816).</remarks>
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of pipelines in name order. ?q= finds text in the name, the description and the descriptions of the parameters, as far as the " +
+        "DescriptionSearchReach setting reaches; ?tag= keeps the pipelines that carry every tag stated; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
+    /// <remarks><c>?tag=</c> keeps the pipelines that carry every tag stated (FDW-3816), in the query that searches, pages and counts them (FDW-8145).</remarks>
     protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
@@ -55,12 +67,8 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
         if (selection.IsFailure || selection.Value is null)
             return selection.ToNewResult<ConfigurationPage<DomainConfiguration>>();
 
-        return await selection.Value.Read(
-            (skip, take, token) => _configProvider.Get(new DomainQuery(null, null, skip, take, false), token),
-            pipeline => pipeline.Id,
-            paging.Skip,
-            paging.Take,
-            ct).ConfigureAwait(false);
+        var kept = selection.Value.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id));
+        return await _configProvider.Get(new DomainQuery(kept, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false);
     }
 
     /// <summary>Leaves out pipelines with no name.</summary>

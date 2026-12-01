@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -87,11 +88,13 @@ public sealed class DistinctTransformType : TransformTypeBase
                 TransformLog.TransformParamsInvalid(context.Logger, config.Name, Kind, problem)));
         }
 
-        var seen = new HashSet<object?[]>(new KeyValuesComparer());
+        var seen = new HashSet<object?[]>(new KeyValuesComparer(ignoreCase: true));
         var kept = new List<IDictionary<string, object?>>();
         var inCount = 0;
         foreach (var record in inputs)
         {
+            // Why per row (FDW-7428): this stage holds the whole input, so a cancel can land only in this loop.
+            cancellationToken.ThrowIfCancellationRequested();
             inCount++;
             if (!RecordKeyReader.TryRead(record, keyFields, out var key, out var missing))
             {

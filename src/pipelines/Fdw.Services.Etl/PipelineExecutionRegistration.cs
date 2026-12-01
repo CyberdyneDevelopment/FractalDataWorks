@@ -1,16 +1,16 @@
 using System;
 using System.Linq;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Abstractions.Thresholds;
+using Fdw.Services.Etl.Abstractions.Evaluations;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Answering;
 using Fdw.Services.Etl.Execution.AtOnceRecovery;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Flow;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
@@ -63,23 +63,23 @@ public static class PipelineExecutionRegistration
         services.TryAddSingleton<IPipelineRunRequestStore, PipelineRunRequestStore>();
         services.TryAddSingleton<IPipelineTriggerKeys, PipelineTriggerKeys>();
 
-        // The thresholds on waiting runs (FDW-3161, FDW-3975): one monitor is the observer the scheduler tells, the check a trigger asks before it takes a run (the gate asks
-        // the evaluator which HoldNewRuns rules hold), and the loop that has the evaluator judge the thresholds attached to pipelines, schedules and the server.
-        services.TryAddSingleton<IWaitThresholdSource, WaitThresholdSource>();
-        services.TryAddScoped<IWaitThresholdStore, WaitThresholdStore>();
+        // The evaluations on waiting runs (FDW-3161, FDW-3975): one monitor is the observer the scheduler tells, the check a trigger asks before it takes a run (the gate asks
+        // the evaluator which HoldNewRuns rules hold), and the loop that has the evaluator judge the evaluations attached to pipelines, schedules and the server.
+        services.TryAddSingleton<IWaitEvaluationSource, WaitEvaluationSource>();
+        services.TryAddScoped<IWaitEvaluationStore, WaitEvaluationStore>();
         services.TryAddScoped<IPipelineFailureConfigurations, PipelineFailureConfigurations>();
         services.TryAddScoped<IPipelineRunHistory, PipelineRunHistory>();
         services.TryAddScoped<IPipelineDisableRecord, PipelineDisableRecord>();
         services.TryAddScoped<IPipelineDisabler, PipelineDisabler>();
         services.TryAddScoped<PipelineFailureReporter>();
         services.TryAddSingleton<WaitHoldGate>();
-        services.TryAddSingleton<WaitThresholdReporter>();
-        services.TryAddSingleton<WaitThresholdMonitor>();
-        services.TryAddSingleton<IPipelineWaitObserver>(provider => provider.GetRequiredService<WaitThresholdMonitor>());
-        services.TryAddSingleton<IPipelineRunStopCheck>(provider => provider.GetRequiredService<WaitThresholdMonitor>());
+        services.TryAddSingleton<WaitEvaluationReporter>();
+        services.TryAddSingleton<WaitEvaluationMonitor>();
+        services.TryAddSingleton<IPipelineWaitObserver>(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
+        services.TryAddSingleton<IPipelineRunStopCheck>(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
         if (hostsRuns)
         {
-            services.AddHostedService(provider => provider.GetRequiredService<WaitThresholdMonitor>());
+            services.AddHostedService(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
         }
 
         // The number of triggers the queue holds is a setting (FDW-3155), read when the host first needs the queue.
@@ -98,9 +98,9 @@ public static class PipelineExecutionRegistration
         services.TryAddSingleton<Fdw.Operations.Abstractions.Execution.IExecutionRunControl>(
             provider => provider.GetRequiredService<PipelineRunControl>());
 
-        // How the StopRun escalation of a threshold stops a run this host holds (FDW-3865).
-        services.TryAddSingleton<Fdw.Operations.Abstractions.Thresholds.IRunStopper>(
-            provider => new ThresholdRunStopper(provider.GetRequiredService<PipelineRunControl>()));
+        // How the StopRun escalation of an evaluation stops a run this host holds (FDW-3865).
+        services.TryAddSingleton<Fdw.Operations.Abstractions.Evaluations.IRunStopper>(
+            provider => new EvaluationRunStopper(provider.GetRequiredService<PipelineRunControl>()));
         services.AddSingleton<IPipelineExecutionQueue>(provider => provider.GetRequiredService<PipelineExecutionQueue>());
 
         // How long a stopping host lets the runs in flight finish is a setting (FDW-3786), read when the host first needs it; the host's shutdown timeout
@@ -115,7 +115,7 @@ public static class PipelineExecutionRegistration
             services.AddHostedService<PipelineComponentsPublisher>();
         }
 
-        // The timer that sends the levels of open escalation alerts as they fall due (FDW-3863). Only the host that runs pipelines runs it: the alerts are opened by thresholds
+        // The timer that sends the levels of open escalation alerts as they fall due (FDW-3863). Only the host that runs pipelines runs it: the alerts are opened by evaluations
         // judged there, and a host that serves requests only has no use for a timer.
         services.TryAddSingleton(TimeProvider.System);
         if (hostsRuns)

@@ -332,7 +332,7 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         DescriptionsLog.ReadingMany(_logger, type, keys.Count);
         foreach (var chunk in keys.Distinct().Chunk(_gateways.KeyChunkSize))
         {
-            var rows = await RowsOf(new DomainQuery(ManyOf(type, subType, language.Value!, keyColumn, chunk), null, 0, EveryRow, false), cancellationToken).ConfigureAwait(false);
+            var rows = await RowsOf(new DomainQuery(ManyOf(type, subType, language.Value!, keyColumn, chunk), null, 0, EveryRow, false, null), cancellationToken).ConfigureAwait(false);
             if (rows.IsFailure || rows.Value is not { } read) return rows.ToNewResult<IReadOnlyDictionary<Guid, DescriptionEntry>>();
 
             foreach (var description in read.GroupBy(row => row.ThingId))
@@ -363,7 +363,7 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         if (string.IsNullOrWhiteSpace(text)) return GenericResult<IReadOnlyCollection<Guid>>.Success(new List<Guid>());
 
         // Any part may hold the text, so a thing is named once whatever number of its parts do. A phrase that crosses the end of one part and the start of the next is in no part: it is not found.
-        var rows = await RowsOf(new DomainQuery(Containing(type, subType, language.Value!, text), null, 0, EveryRow, false), cancellationToken).ConfigureAwait(false);
+        var rows = await RowsOf(new DomainQuery(Containing(type, subType, language.Value!, text), null, 0, EveryRow, false, null), cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure || rows.Value is not { } read) return rows.ToNewResult<IReadOnlyCollection<Guid>>();
 
         return GenericResult<IReadOnlyCollection<Guid>>.Success([.. read.Select(row => row.ThingId).Distinct()]);

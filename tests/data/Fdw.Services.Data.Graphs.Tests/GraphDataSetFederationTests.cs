@@ -124,7 +124,8 @@ public sealed class GraphDataSetFederationTests
             new GraphDataSetReadOptions(100, 10, 2),
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             NullLogger<GraphDataSetRunner>.Instance,
-            federation);
+            federation,
+            JoinChoices.Answering(GenericResult<bool>.Success(true)));
 
     // Orders joined to refunds, each read through a data set of its own: a join across two stores.
     private static GraphDataSetConfiguration Joined()

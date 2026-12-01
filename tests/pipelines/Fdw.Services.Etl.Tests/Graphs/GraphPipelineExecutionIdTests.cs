@@ -14,7 +14,7 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 public sealed class GraphPipelineExecutionIdTests
 {
     private static GraphPipeline Pipeline() =>
-        new(new GraphPipelineConfiguration { Name = "Orders" }, NullLogger<GraphPipeline>.Instance, Mock.Of<IFlowExecutor>()) { CommittedReportSeconds = 10, UnmatchedKeySample = 10 };
+        new(new GraphPipelineConfiguration { Name = "Orders" }, NullLogger<GraphPipeline>.Instance, Mock.Of<IFlowExecutor>()) { EvaluationDrainSeconds = 30, CommittedReportSeconds = 10, UnmatchedKeySample = 10 };
 
     [Fact]
     [Trait("Priority", "P0")]

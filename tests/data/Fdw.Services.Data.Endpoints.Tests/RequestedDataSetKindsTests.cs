@@ -46,10 +46,12 @@ public sealed class RequestedDataSetKindsTests
     public void NarrowingKeepsTheCallersFilterAndAddsTheKinds()
     {
         var caller = new FilterCondition { PropertyName = "Name", Operator = FilterOperators.ByName("Equal"), Value = "x" };
-        var query = new DomainQuery(new FilterExpression { Root = caller }, null, 0, 10, false);
+        var search = new DomainSearch("premium", FilterOperators.ByName("Contains"));
+        var query = new DomainQuery(new FilterExpression { Root = caller }, null, 0, 10, false, search);
 
         var narrowed = RequestedDataSetKinds.Narrow(query, ["Variation"]);
 
+        narrowed.Search.ShouldBeSameAs(search);
         var group = narrowed.Filter!.Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Count.ShouldBe(2);
         group.Nodes.ShouldContain(caller);

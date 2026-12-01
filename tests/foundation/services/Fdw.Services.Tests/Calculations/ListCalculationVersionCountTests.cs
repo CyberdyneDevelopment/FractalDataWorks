@@ -15,7 +15,10 @@ using Fdw.Services.Calculations;
 using Fdw.Services.Calculations.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Tags;
 using Fdw.Web.RestEndpoints.Models;
+using Fdw.Web.RestEndpoints.Pagination;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -166,9 +169,50 @@ public class ListCalculationVersionCountTests
         rig.VersionsAsked.ShouldBeEmpty();
     }
 
-    private sealed class Endpoint(Rig rig) : ListCalculationEntitiesEndpointBase(
-        NullLogger<ListCalculationEntitiesEndpointBase>.Instance, rig.Calculations.Object, rig.Versions.Object, rig.Ancestry.Object, rig.Authority.Object, ActingInFinance())
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task TheSearchTheTagsAndThePageAreOneQueryOfTheCalculations()
     {
+        var tagged = Calculation("NetRevenue");
+        var rig = Create([tagged], []);
+        DomainQuery? asked = null;
+        rig.Calculations
+            .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .Callback((DomainQuery query, CancellationToken _) => asked = query)
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>.Success(
+                new ConfigurationPage<CalculationEntityDomainConfiguration>(query.Skip, query.Take, false, _ => Stream<CalculationEntityDomainConfiguration>([tagged]), 1)));
+        var tags = new Mock<ITagService>(MockBehavior.Strict);
+        tags
+            .Setup(t => t.ThingsOf("Calculation", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([tagged.Id]));
+        var endpoint = new Endpoint(rig, tags.Object);
+        endpoint.Ask("?q=revenue&total=true", ["finance"]);
+
+        var page = await endpoint.Page();
+
+        page.IsSuccess.ShouldBeTrue();
+        page.Value!.Total.ShouldBe(1);
+        var query = asked.ShouldNotBeNull();
+        query.Search.ShouldNotBeNull().Text.ShouldBe("revenue");
+        query.IncludeTotal.ShouldBeTrue();
+        query.Skip.ShouldBe(0);
+        query.Take.ShouldBe(25);
+        query.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("Id");
+    }
+
+    private sealed class Endpoint(Rig rig, ITagService? tags = null) : ListCalculationEntitiesEndpointBase(
+        NullLogger<ListCalculationEntitiesEndpointBase>.Instance, rig.Calculations.Object, rig.Versions.Object, rig.Ancestry.Object, rig.Authority.Object, ActingInFinance(), tags)
+    {
+        // States the request's search and tags, as the base reads them from the request before it loads the page.
+        public void Ask(string queryString, IReadOnlyList<string> tagNames)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.QueryString = new QueryString(queryString);
+            Search = ListSearch.Parse(context, NullLogger.Instance).Value!;
+            TaggedWith = tagNames;
+        }
+
         public Task<IGenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>> Page()
             => LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
 

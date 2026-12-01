@@ -175,6 +175,23 @@ public sealed class ConnectionDisabledStatesTests
         FailureCategory.IsForbidden(result).ShouldBeTrue();
     }
 
+    // FDW-8397: conn.ConnectionDisabled holds no foreign key to conn.Connection, so a disable of a connection Id nothing holds is refused here, by the owner read, with a message that
+    // says the connection has no current row and names its Id; nothing is written.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADisableOfAConnectionIdNothingHoldsIsRefusedNamingTheIdAndNothingIsWritten()
+    {
+        var fixture = new Fixture { ConnectionTenant = null };
+
+        var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain(ConnectionId.ToString());
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("no current row");
+        fixture.Saves.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]

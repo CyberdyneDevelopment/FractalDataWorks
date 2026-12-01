@@ -34,6 +34,20 @@ public static partial class DataSetEndpointLog
     [MessageLogging(EventId = 11002, Level = LogLevel.Debug, Message = "Loading data set '{name}' from '{connectionName}'")]
     public static partial IGenericMessage LoadingDataSet(ILogger logger, string name, string connectionName);
 
+    /// <summary>Logs how many data sets a list request's selections select and how many its category keeps (FDW-8332).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="selected">How many data sets the query on the domain table selected.</param>
+    /// <param name="kept">How many the category kept; all of them when the request asks for no category.</param>
+    [MessageLogging(EventId = 11012, Level = LogLevel.Debug, Message = "The data set list selected {selected} data sets and keeps {kept}")]
+    public static partial IGenericMessage DataSetListSelected(ILogger logger, int selected, int kept);
+
+    /// <summary>Logs that data sets the list selected for a category have no implementation row, so their category cannot be read (FDW-8332).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="count">How many selected data sets have no implementation row.</param>
+    [MessageLogging(EventId = 11013, Level = LogLevel.Warning,
+        Message = "{count} data sets the list selected have no implementation row, so their category cannot be read: they are kept, and the page that shows one fails")]
+    public static partial IGenericMessage DataSetListCategoryUnread(ILogger logger, int count);
+
     /// <summary>Logs that a data set was not found.</summary>
     [MessageLogging(EventId = 31000, Level = LogLevel.Warning, Message = "Data set '{name}' not found")]
     public static partial IGenericMessage DataSetNotFound(ILogger logger, string name);

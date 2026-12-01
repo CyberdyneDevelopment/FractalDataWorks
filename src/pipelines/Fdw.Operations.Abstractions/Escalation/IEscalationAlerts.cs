@@ -7,19 +7,19 @@ using Fdw.Results;
 namespace Fdw.Operations.Abstractions.Escalation;
 
 /// <summary>
-/// The alerts escalation policies walk (FDW-3863): a threshold that fires opens one on the policy it names, <see cref="Advance"/> sends the levels as they fall due, and a person
-/// acknowledges or resolves it. This is the one entry for every kind of threshold (a wait threshold, a pipeline's failure threshold, a component's input and output thresholds).
+/// The alerts escalation policies walk (FDW-3863): an evaluation that fires opens one on the policy it names, <see cref="Advance"/> sends the levels as they fall due, and a person
+/// acknowledges or resolves it. This is the one entry for every kind of evaluation (a wait evaluation, a pipeline's failure threshold, a component's input and output evaluations).
 /// </summary>
 /// <remarks>
-/// Why a contract of its own and not <see cref="IEscalationEvaluator"/>: that one answers for an execution item, and a threshold is not one. Every method fails loud: a policy that
+/// Why a contract of its own and not <see cref="IEscalationEvaluator"/>: that one answers for an execution item, and an evaluation is not one. Every method fails loud: a policy that
 /// does not exist, is not enabled or has no level is a failure naming it, never an alert that silently sends nothing.
 /// </remarks>
 public interface IEscalationAlerts
 {
-    /// <summary>Opens an alert for a threshold that fired.</summary>
-    /// <param name="request">The threshold and the policy it names.</param>
+    /// <summary>Opens an alert for an evaluation that fired.</summary>
+    /// <param name="request">The evaluation and the policy it names.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>Whether an alert was opened, was already open, or the threshold is cooling down; a failure when the policy is missing, not enabled or has no level.</returns>
+    /// <returns>Whether an alert was opened, was already open, or the evaluation is cooling down; a failure when the policy is missing, not enabled or has no level.</returns>
     Task<IGenericResult<EscalationOpened>> Open(EscalationAlertRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Sends every level that has fallen due, for every open alert, at <paramref name="now"/>.</summary>

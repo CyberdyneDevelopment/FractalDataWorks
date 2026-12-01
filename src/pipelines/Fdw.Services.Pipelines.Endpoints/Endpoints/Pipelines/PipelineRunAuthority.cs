@@ -28,9 +28,21 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// Nothing at run time re-checks a permission per resource: the run's roles and the tenant's row-level security are all that
 /// stand between a pipeline and the data it touches. So the roles are judged here, once, for everything the pipeline reaches.
 /// Every data set it reads or writes must be visible to the caller and the roles must carry the matching datasets permission,
-/// and the connections and data stores the data set's sources sit on must be visible and carry the matching connections and
-/// datastores permissions; a connection the pipeline names itself, and a data store container it reads or writes, are judged the
-/// same way.
+/// and what the data set's kind says a run reads or writes through it is judged in turn. Wherever the start reaches a data store (a data set's
+/// source, what a Graph data set reads, a container the pipeline names), the store and the connection that serves it must be visible and carry the
+/// matching datastores and connections permissions (FDW-8247, FDW-8269).
+/// </para>
+/// <para>
+/// A data set is judged on what its read uses (FDW-8269): its kind states it (<c>IDataSetType.Reads</c> and <c>Writes</c>), and the start asks the
+/// kind, never which kind it holds. A source's connection name is used by no read, so it is not judged (FDW-8247). The data sets a data set reads
+/// through each other are checked first under the read's own nesting rule (<see cref="IDataSetNestingCheck"/>). A data set no run reads or writes is
+/// refused with <c>PipelineRunDataSetNotRunnable</c>, and a source that states no data store with <c>PipelineRunSourceNamesNoDataStore</c>.
+/// </para>
+/// <para>
+/// A container is not required to be recorded (FDW-7988): a pipeline may read and write a table it creates itself. The start judges the store, the path and
+/// the roles' permission; a container the caller's recorded read does not find is judged by <see cref="IUnrecordedContainerJudgment"/>, which refuses it when
+/// the setting <c>UnrecordedContainersInRuns</c> is Refused or the table is recorded where the caller cannot see it, and leaves one that is not recorded for
+/// the run to look up when a step first needs it. The start never asks the store's live connection; it reads the connection's record only (FDW-8269).
 /// </para>
 /// </remarks>
 public sealed class PipelineRunAuthority
@@ -46,22 +58,30 @@ public sealed class PipelineRunAuthority
     private readonly IDataSetConfigurationProvider _dataSets;
     private readonly IConnectionConfigurationProvider _connections;
     private readonly IDataStoreProvider _dataStores;
+    private readonly IUnrecordedContainerJudgment _unrecorded;
+    private readonly IDataSetNestingCheck _nesting;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunAuthority"/> class.</summary>
     /// <param name="grants">Expands the roles a run acts with into their permissions.</param>
     /// <param name="dataSets">Resolves data sets as the caller.</param>
     /// <param name="connections">Resolves connections as the caller.</param>
     /// <param name="dataStores">Resolves data stores and their containers as the caller.</param>
+    /// <param name="unrecorded">Judges a container the caller's recorded read did not find (FDW-7988): the setting, the path, and whether it is hidden.</param>
+    /// <param name="nesting">Checks the data sets a data set reads through each other under the read's own nesting rule (FDW-8269).</param>
     public PipelineRunAuthority(
         IRoleGrants grants,
         IDataSetConfigurationProvider dataSets,
         IConnectionConfigurationProvider connections,
-        IDataStoreProvider dataStores)
+        IDataStoreProvider dataStores,
+        IUnrecordedContainerJudgment unrecorded,
+        IDataSetNestingCheck nesting)
     {
         _grants = grants;
         _dataSets = dataSets;
         _connections = connections;
         _dataStores = dataStores;
+        _unrecorded = unrecorded;
+        _nesting = nesting;
     }
 
     /// <summary>Decides whether <paramref name="caller"/> may start the pipeline's run with <paramref name="runRoles"/>.</summary>
@@ -111,6 +131,8 @@ public sealed class PipelineRunAuthority
 
     private async Task<IGenericResult> Judge(PipelineReach reach, IReadOnlyList<string> chosen, ILogger logger, CancellationToken ct)
     {
+        // Why outside any run's held containers: a start check asks the connection nothing, also for a pipeline a step of a running pipeline starts (FDW-7988).
+        using var outside = RunContainers.Outside();
         var granted = await _grants.Get(chosen, ct).ConfigureAwait(false);
         if (granted.IsFailure)
         {
@@ -131,13 +153,20 @@ public sealed class PipelineRunAuthority
         return await ReachContainers(reach, chosen, permissions, logger, ct).ConfigureAwait(false);
     }
 
-    // Every data set the pipeline reads or writes -- what its components, stages and steps name.
+    // Every data set the pipeline reads or writes -- what its components, stages and steps name -- each under the read's own nesting rule first
+    // (FDW-8269), then what it uses. One set of judged data sets serves the whole start, so a data set two others read is judged once and a cycle the
+    // check did not see is never walked twice.
     private async Task<IGenericResult> ReachDataSets(
         PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, ILogger logger, CancellationToken ct)
     {
+        var judged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var reached in reach.DataSets)
         {
-            var refused = await ReachDataSet(reach, roles, permissions, reached, logger, ct).ConfigureAwait(false);
+            var nesting = await _nesting.Check(reached.Name, ct).ConfigureAwait(false);
+            if (nesting.IsFailure)
+                return nesting;
+
+            var refused = await ReachDataSet(reach, roles, permissions, reached, judged, logger, ct).ConfigureAwait(false);
             if (refused.IsFailure)
                 return refused;
         }
@@ -145,11 +174,15 @@ public sealed class PipelineRunAuthority
         return GenericResult.Success();
     }
 
-    // The data set itself, then the connection and data store behind each of its sources: reading or writing the data set is
-    // reading or writing what it sits on.
+    // The data set itself, then what its kind says a run reads or writes through it (FDW-8269): reading or writing the data set is reading or writing
+    // what it uses.
     private async Task<IGenericResult> ReachDataSet(
-        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, ReachedDataSet reached, ILogger logger, CancellationToken ct)
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, ReachedDataSet reached, ISet<string> judged,
+        ILogger logger, CancellationToken ct)
     {
+        if (!judged.Add(string.Concat(reached.Writes ? "write:" : "read:", reached.Name)))
+            return GenericResult.Success();
+
         var dataSet = await _dataSets.Get(reached.Name, ct).ConfigureAwait(false);
         if (Broke(dataSet))
             return dataSet;
@@ -162,40 +195,81 @@ public sealed class PipelineRunAuthority
         if (!PermissionCoverage.Covers(permissions, needed))
             return Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(reached.Writes)} data set '{reached.Name}' needs");
 
-        foreach (var source in dataSet.Value.Sources)
+        var uses = Uses(reach, roles, dataSet.Value, reached.Writes, logger);
+        if (uses.IsFailure || uses.Value is not { } what)
+            return uses;
+
+        return await ReachWhatItUses(reach, roles, permissions, reached, what, judged, logger, ct).ConfigureAwait(false);
+    }
+
+    // What the data set's kind says a run reads, or writes, through it (FDW-8269). The start asks the kind and never which kind it holds. A kind this host does
+    // not hold cannot read the data set, as the gateway refuses it, so the start refuses it too.
+    private static IGenericResult<DataSetReach> Uses(
+        PipelineReach reach, IReadOnlyList<string> roles, IDataSetImplementationConfiguration dataSet, bool writes, ILogger logger)
+    {
+        var kind = DataSetTypes.ByName(dataSet.Implementation);
+        if (ReferenceEquals(kind, DataSetTypes.NotFound))
+            return Refuse(logger, reach, roles, $"data set '{dataSet.Name}' is of the kind '{dataSet.Implementation}', which this host does not hold")
+                .ToNewResult<DataSetReach>();
+
+        return writes ? kind.Writes(dataSet) : kind.Reads(dataSet);
+    }
+
+    // What a run uses through one data set, as its kind states it (FDW-8269): each data store with its connection, each container through the same check as
+    // a container the pipeline names, and each data set it reads, judged as a data set in turn. A data set a run does not use, and a source with no data
+    // store, are refused by their own codes.
+    private async Task<IGenericResult> ReachWhatItUses(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, ReachedDataSet reached, DataSetReach uses,
+        ISet<string> judged, ILogger logger, CancellationToken ct)
+    {
+        if (!uses.RunUsesIt)
+            return RefuseNotRun(logger, reach, roles, reached, uses.Reason);
+
+        if (uses.SourcesWithoutStore.Count > 0)
+            return RefuseSourceWithNoStore(logger, reach, roles, reached.Name, uses.SourcesWithoutStore[0]);
+
+        var stores = await ReachStores(reach, roles, permissions, uses.DataStores, reached.Writes, logger, ct).ConfigureAwait(false);
+        if (stores.IsFailure)
+            return stores;
+
+        foreach (var container in uses.Containers)
         {
-            var connection = await ReachConnection(reach, roles, permissions, new ReachedConnection(source.ConnectionName, reached.Writes), logger, ct).ConfigureAwait(false);
-            if (connection.IsFailure)
-                return connection;
+            var refused = await ReachContainer(
+                reach, roles, permissions, new ReachedContainer(container.DataStore, container.Path, container.Container, reached.Writes), logger, ct).ConfigureAwait(false);
+            if (refused.IsFailure)
+                return refused;
+        }
 
-            if (string.IsNullOrWhiteSpace(source.DataStoreName))
-                continue;
-
-            var store = await ReachDataStore(reach, roles, permissions, source.DataStoreName, reached.Writes, logger, ct).ConfigureAwait(false);
-            if (store.IsFailure)
-                return store;
+        foreach (var nested in uses.DataSets)
+        {
+            var refused = await ReachDataSet(reach, roles, permissions, new ReachedDataSet(nested, false), judged, logger, ct).ConfigureAwait(false);
+            if (refused.IsFailure)
+                return refused;
         }
 
         return GenericResult.Success();
     }
 
-    private async Task<IGenericResult> ReachConnection(
-        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, ReachedConnection reached, ILogger logger, CancellationToken ct)
+    // The data stores a data set uses without a container (a source's store, a component that selects from a store), each with its own connection.
+    private async Task<IGenericResult> ReachStores(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, IReadOnlyList<string> stores, bool writes, ILogger logger, CancellationToken ct)
     {
-        var connection = await _connections.Get(reached.Name, ct).ConfigureAwait(false);
-        if (Broke(connection))
-            return connection;
+        foreach (var name in stores)
+        {
+            var store = await ReachDataStore(reach, roles, permissions, name, writes, logger, ct).ConfigureAwait(false);
+            if (store.IsFailure || store.Value is not { } reference)
+                return store;
 
-        if (connection.IsFailure || connection.Value is null)
-            return Refuse(logger, reach, roles, $"connection '{reached.Name}' is not visible to the caller");
+            var connection = await ReachStoreConnection(reach, roles, permissions, reference, writes, logger, ct).ConfigureAwait(false);
+            if (connection.IsFailure)
+                return connection;
+        }
 
-        var needed = reached.Writes ? ConnectionWrite : ConnectionRead;
-        return PermissionCoverage.Covers(permissions, needed)
-            ? GenericResult.Success()
-            : Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(reached.Writes)} connection '{reached.Name}' needs");
+        return GenericResult.Success();
     }
 
-    private async Task<IGenericResult> ReachDataStore(
+    // A data store: visible to the caller, with the permission the run needs. Its reference carries the connection that serves it.
+    private async Task<IGenericResult<DataStoreReference>> ReachDataStore(
         PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, string name, bool writes, ILogger logger, CancellationToken ct)
     {
         var store = await _dataStores.GetReference(name, ct).ConfigureAwait(false);
@@ -203,12 +277,35 @@ public sealed class PipelineRunAuthority
             return store;
 
         if (store.IsFailure || store.Value is null)
-            return Refuse(logger, reach, roles, $"data store '{name}' is not visible to the caller");
+            return Refuse(logger, reach, roles, $"data store '{name}' is not visible to the caller").ToNewResult<DataStoreReference>();
 
         var needed = writes ? DataStoreWrite : DataStoreRead;
         return PermissionCoverage.Covers(permissions, needed)
+            ? store
+            : Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(writes)} data store '{name}' needs").ToNewResult<DataStoreReference>();
+    }
+
+    // The connection that serves a data store, read by its id as the caller (FDW-8247, FDW-8269): visible, with the permission the run needs. Every store the
+    // start reaches is judged this way, whether a data set's source, a Graph data set or the pipeline itself reaches it. A caller that cannot see the
+    // connection is told its id, not its name. A store whose row states no connection cannot be read either (the reads answer "the container's DataStore
+    // carries no ConnectionId"), so the start refuses it. Only the connection's record is read: the live connection is asked nothing.
+    private async Task<IGenericResult> ReachStoreConnection(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, DataStoreReference store, bool writes, ILogger logger, CancellationToken ct)
+    {
+        if (store.ConnectionId == Guid.Empty)
+            return Refuse(logger, reach, roles, $"data store '{store.Name}' states no connection");
+
+        var connection = await _connections.Get(store.ConnectionId, ct).ConfigureAwait(false);
+        if (Broke(connection))
+            return connection;
+
+        if (connection.IsFailure || connection.Value is null)
+            return Refuse(logger, reach, roles, $"connection {store.ConnectionId} of data store '{store.Name}' is not visible to the caller");
+
+        var needed = writes ? ConnectionWrite : ConnectionRead;
+        return PermissionCoverage.Covers(permissions, needed)
             ? GenericResult.Success()
-            : Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(writes)} data store '{name}' needs");
+            : Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(writes)} connection '{connection.Value.Name}' of data store '{store.Name}' needs");
     }
 
     // The data store containers the pipeline's components and stages read or write (FDW-1103, FDW-1269): each must name its store, path
@@ -233,27 +330,58 @@ public sealed class PipelineRunAuthority
             return Refuse(logger, reach, roles,
                 $"container '{reached.Container}' must name its data store, path and container together (store '{reached.DataStore}', path '{reached.Path}')");
 
-        var store = await _dataStores.GetReference(reached.DataStore, ct).ConfigureAwait(false);
-        if (Broke(store))
+        var store = await ContainerStore(reach, roles, reached, logger, ct).ConfigureAwait(false);
+        if (store.IsFailure || store.Value is not { } reference)
             return store;
-
-        if (store.IsFailure || store.Value is null)
-            return Refuse(logger, reach, roles, $"data store '{reached.DataStore}' is not visible to the caller");
-        if (store.Value.DeclaredByHost)
-            return Refuse(logger, reach, roles, $"data store '{reached.DataStore}' belongs to the platform and is not a pipeline {(reached.Writes ? "destination" : "source")}");
 
         var container = await _dataStores.Get(reached.DataStore, reached.Path, reached.Container, ct).ConfigureAwait(false);
         if (Broke(container))
             return container;
 
         if (container.IsFailure || container.Value is null)
-            return Refuse(logger, reach, roles,
-                $"container '{reached.Container}' in path '{reached.Path}' of data store '{reached.DataStore}' is not visible to the caller");
+        {
+            var unrecorded = await Unrecorded(reach, roles, reached, logger, ct).ConfigureAwait(false);
+            if (unrecorded.IsFailure)
+                return unrecorded;
+        }
 
         var needed = reached.Writes ? DataStoreWrite : DataStoreRead;
-        return PermissionCoverage.Covers(permissions, needed)
-            ? GenericResult.Success()
-            : Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(reached.Writes)} data store '{reached.DataStore}' needs");
+        if (!PermissionCoverage.Covers(permissions, needed))
+            return Refuse(logger, reach, roles, $"the roles do not carry {needed}, which {Verb(reached.Writes)} data store '{reached.DataStore}' needs");
+
+        // Why the connection too (FDW-8269): the container is read or written through the connection that serves its store, and nothing re-checks a
+        // permission while the run goes, so the start judges that connection here as it does for a data set's source.
+        return await ReachStoreConnection(reach, roles, permissions, reference, reached.Writes, logger, ct).ConfigureAwait(false);
+    }
+
+    // The store of a container: visible to the caller, and not one the host declared. Its reference carries the connection that serves it.
+    private async Task<IGenericResult<DataStoreReference>> ContainerStore(
+        PipelineReach reach, IReadOnlyList<string> roles, ReachedContainer reached, ILogger logger, CancellationToken ct)
+    {
+        var store = await _dataStores.GetReference(reached.DataStore, ct).ConfigureAwait(false);
+        if (Broke(store))
+            return store;
+
+        if (store.IsFailure || store.Value is null)
+            return Refuse(logger, reach, roles, $"data store '{reached.DataStore}' is not visible to the caller").ToNewResult<DataStoreReference>();
+
+        return store.Value.DeclaredByHost
+            ? Refuse(logger, reach, roles, $"data store '{reached.DataStore}' belongs to the platform and is not a pipeline {(reached.Writes ? "destination" : "source")}")
+                .ToNewResult<DataStoreReference>()
+            : store;
+    }
+
+    // A container the caller's recorded read did not find (FDW-7988): the start judges the setting, the store and the path the caller sees, and whether the
+    // table is recorded where the caller cannot see it, and asks the connection nothing. A table that is not recorded is left for the run to look up when a step
+    // first needs it. A judgment that broke, or a setting that could not be read, is returned as it is and never answered as a refusal.
+    private async Task<IGenericResult> Unrecorded(
+        PipelineReach reach, IReadOnlyList<string> roles, ReachedContainer reached, ILogger logger, CancellationToken ct)
+    {
+        var judged = await _unrecorded.Judge(reached.DataStore, reached.Path, reached.Container, ct).ConfigureAwait(false);
+        if (judged.IsFailure || judged.Value is not { } standing)
+            return judged;
+
+        return standing.Refusal is { } refusal ? Refuse(logger, reach, roles, refusal) : GenericResult.Success();
     }
 
     private static string Verb(bool writes) => writes ? "writing" : "reading";
@@ -266,4 +394,17 @@ public sealed class PipelineRunAuthority
     private static IGenericResult Refuse(ILogger logger, PipelineReach reach, IReadOnlyList<string> roles, string reason)
         => GenericResult.Failure(EtlResultCodes.ByName("PipelineRunRefused"), logger,
             ResultDetails.Create("PipelineName", reach.PipelineName, "RunRoles", roles.Count == 0 ? "no role" : string.Join(", ", roles), "Reason", reason));
+
+    // A data set a run does not read, or does not write (FDW-8269): its own code, so a caller can tell a data set no run uses from roles that do not reach it.
+    private static IGenericResult RefuseNotRun(ILogger logger, PipelineReach reach, IReadOnlyList<string> roles, ReachedDataSet dataSet, string reason)
+        => GenericResult.Failure(EtlResultCodes.ByName("PipelineRunDataSetNotRunnable"), logger,
+            ResultDetails.Create("PipelineName", reach.PipelineName, "RunRoles", roles.Count == 0 ? "no role" : string.Join(", ", roles), "DataSet", dataSet.Name)
+                .With("Use", dataSet.Writes ? "written" : "read")
+                .With("Reason", reason));
+
+    // A source with no data store (FDW-8247): its own code, so a caller can tell a data set that cannot be read from roles that do not reach it.
+    private static IGenericResult RefuseSourceWithNoStore(ILogger logger, PipelineReach reach, IReadOnlyList<string> roles, string dataSet, string source)
+        => GenericResult.Failure(EtlResultCodes.ByName("PipelineRunSourceNamesNoDataStore"), logger,
+            ResultDetails.Create("PipelineName", reach.PipelineName, "RunRoles", roles.Count == 0 ? "no role" : string.Join(", ", roles), "DataSet", dataSet)
+                .With("Source", source));
 }

@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines.Abstractions;
@@ -19,7 +19,7 @@ public abstract class DeletePipelineEndpointBase<TConfig> : CrudDeleteEndpointBa
     where TConfig : IPipelineImplementationConfiguration
 {
     private readonly IPipelineConfigurationProvider _provider;
-    private readonly WaitThresholdOwnerRelease _release;
+    private readonly WaitEvaluationOwnerRelease _release;
     private readonly IPipelineOfferService _offers;
 
     /// <summary>Initializes a new instance of the <see cref="DeletePipelineEndpointBase{TConfig}"/> class.</summary>
@@ -27,7 +27,7 @@ public abstract class DeletePipelineEndpointBase<TConfig> : CrudDeleteEndpointBa
         ILogger<DeletePipelineEndpointBase<TConfig>> logger, IPipelineConfigurationProvider provider, IConfigurationGatewayProvider gateways, IPipelineOfferService offers) : base(logger)
     {
         _provider = provider;
-        _release = new WaitThresholdOwnerRelease(gateways, logger);
+        _release = new WaitEvaluationOwnerRelease(gateways, logger);
         _offers = offers;
     }
 
@@ -55,7 +55,7 @@ public abstract class DeletePipelineEndpointBase<TConfig> : CrudDeleteEndpointBa
             return GenericResult.Success();
         }
 
-        // The pipeline's own level of thresholds on waiting runs goes with it, and a pipeline another owner's threshold counts is not deleted (FDW-3271).
+        // The pipeline's own level of evaluations on waiting runs goes with it, and a pipeline another owner's evaluation counts is not deleted (FDW-3271).
         var released = await _release.ReleasePipeline(request.Name, ct).ConfigureAwait(false);
         if (released.IsFailure)
         {

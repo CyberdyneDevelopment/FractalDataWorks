@@ -68,9 +68,9 @@ public static partial class ConnectionDisabledLog
     [MessageLogging(EventId = 12241, Level = LogLevel.Debug, Message = "Connection '{connectionName}' is disabled; the health monitor does not probe it")]
     public static partial IGenericMessage ProbeSkipped(ILogger logger, string connectionName);
 
-    /// <summary>Logs that a threshold consequence to disable a connection named a subject that is not a connection.</summary>
-    [MessageLogging(EventId = 90002, Level = LogLevel.Error, Message = "The threshold '{thresholdName}' fired to disable a connection on a '{subjectKind}' subject; only a Connection subject, or a Pipeline subject whose values name the failed connection, can disable one", ClientMessage = "The threshold '{thresholdName}' fired to disable a connection on a '{subjectKind}' subject; only a Connection subject, or a Pipeline subject whose values name the failed connection, can disable one")]
-    public static partial IGenericMessage SubjectNotAConnection(ILogger logger, string thresholdName, string subjectKind);
+    /// <summary>Logs that an evaluation consequence to disable a connection named a subject that is not a connection.</summary>
+    [MessageLogging(EventId = 90002, Level = LogLevel.Error, Message = "The evaluation '{evaluationName}' fired to disable a connection on a '{subjectKind}' subject; only a Connection subject, or a Pipeline subject whose values name the failed connection, can disable one", ClientMessage = "The evaluation '{evaluationName}' fired to disable a connection on a '{subjectKind}' subject; only a Connection subject, or a Pipeline subject whose values name the failed connection, can disable one")]
+    public static partial IGenericMessage SubjectNotAConnection(ILogger logger, string evaluationName, string subjectKind);
 
     /// <summary>Logs that the tenant a connection to disable belongs to could not be read from its row.</summary>
     [MessageLogging(EventId = 90009, Level = LogLevel.Error, Message = "The tenant of connection {connectionId} could not be read, so it was not disabled: {reason}", ClientMessage = "The tenant of connection {connectionId} could not be read, so it was not disabled")]
@@ -84,19 +84,19 @@ public static partial class ConnectionDisabledLog
     [MessageLogging(EventId = 100230, Level = LogLevel.Warning, Message = "Connection {connectionId} belongs to tenant {ownerTenantId}, not to tenant {requestingTenantId}, so it was not disabled")]
     public static partial IGenericMessage OtherTenantsConnection(ILogger logger, Guid connectionId, Guid ownerTenantId, Guid requestingTenantId);
 
-    /// <summary>Logs that the tenant of a threshold that fired to disable a connection could not be read, so it could not be told whether it is the global tenant.</summary>
-    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "The tenant {requestingTenantId} of threshold '{thresholdName}' could not be read, so it was not told whether it is the global tenant and the connection was not disabled: {reason}", ClientMessage = "The tenant of threshold '{thresholdName}' could not be read, so it was not told whether it is the global tenant and the connection was not disabled")]
-    public static partial IGenericMessage RequestingTenantNotRead(ILogger logger, Guid requestingTenantId, string thresholdName, string reason);
+    /// <summary>Logs that the tenant of an evaluation that fired to disable a connection could not be read, so it could not be told whether it is the global tenant.</summary>
+    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "The tenant {requestingTenantId} of evaluation '{evaluationName}' could not be read, so it was not told whether it is the global tenant and the connection was not disabled: {reason}", ClientMessage = "The tenant of evaluation '{evaluationName}' could not be read, so it was not told whether it is the global tenant and the connection was not disabled")]
+    public static partial IGenericMessage RequestingTenantNotRead(ILogger logger, Guid requestingTenantId, string evaluationName, string reason);
 
-    /// <summary>Logs that a default of disabling a connection by a threshold is declared nowhere, neither by the option nor by the host.</summary>
-    [MessageLogging(EventId = 60001, Level = LogLevel.Error, Message = "The default '{defaultName}' of disabling a connection by a threshold is declared by neither the option nor the host, so the connection was not disabled", ClientMessage = "The default '{defaultName}' of disabling a connection by a threshold is declared by neither the option nor the host, so the connection was not disabled")]
+    /// <summary>Logs that a default of disabling a connection by an evaluation is declared nowhere, neither by the option nor by the host.</summary>
+    [MessageLogging(EventId = 60001, Level = LogLevel.Error, Message = "The default '{defaultName}' of disabling a connection by an evaluation is declared by neither the option nor the host, so the connection was not disabled", ClientMessage = "The default '{defaultName}' of disabling a connection by an evaluation is declared by neither the option nor the host, so the connection was not disabled")]
     public static partial IGenericMessage DefaultNotDeclared(ILogger logger, string defaultName);
 
-    /// <summary>Logs that a threshold consequence to disable a connection came from a run that recorded no failed connection.</summary>
-    [MessageLogging(EventId = 90003, Level = LogLevel.Error, Message = "The threshold '{thresholdName}' fired to disable a connection on {subjectKind} '{subjectName}', but its values name no failed connection ({valueName})", ClientMessage = "The threshold '{thresholdName}' fired to disable a connection on {subjectKind} '{subjectName}', but its values name no failed connection ({valueName})")]
-    public static partial IGenericMessage FailedConnectionNotNamed(ILogger logger, string thresholdName, string subjectKind, string subjectName, string valueName);
+    /// <summary>Logs that an evaluation consequence to disable a connection came from a run that recorded no failed connection.</summary>
+    [MessageLogging(EventId = 90003, Level = LogLevel.Error, Message = "The evaluation '{evaluationName}' fired to disable a connection on {subjectKind} '{subjectName}', but its values name no failed connection ({valueName})", ClientMessage = "The evaluation '{evaluationName}' fired to disable a connection on {subjectKind} '{subjectName}', but its values name no failed connection ({valueName})")]
+    public static partial IGenericMessage FailedConnectionNotNamed(ILogger logger, string evaluationName, string subjectKind, string subjectName, string valueName);
 
-    /// <summary>Logs that the failed connection a threshold's values name is not a connection Id.</summary>
-    [MessageLogging(EventId = 90004, Level = LogLevel.Error, Message = "The threshold '{thresholdName}' fired to disable a connection, but the value {valueName} on {subjectKind} '{subjectName}' is not a connection Id", ClientMessage = "The threshold '{thresholdName}' fired to disable a connection, but the value {valueName} on {subjectKind} '{subjectName}' is not a connection Id")]
-    public static partial IGenericMessage FailedConnectionNotAnId(ILogger logger, string thresholdName, string subjectKind, string subjectName, string valueName);
+    /// <summary>Logs that the failed connection an evaluation's values name is not a connection Id.</summary>
+    [MessageLogging(EventId = 90004, Level = LogLevel.Error, Message = "The evaluation '{evaluationName}' fired to disable a connection, but the value {valueName} on {subjectKind} '{subjectName}' is not a connection Id", ClientMessage = "The evaluation '{evaluationName}' fired to disable a connection, but the value {valueName} on {subjectKind} '{subjectName}' is not a connection Id")]
+    public static partial IGenericMessage FailedConnectionNotAnId(ILogger logger, string evaluationName, string subjectKind, string subjectName, string valueName);
 }

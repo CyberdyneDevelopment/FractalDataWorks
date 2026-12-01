@@ -108,4 +108,49 @@ public static partial class SettingsLog
         string settingValue,
         string targetType,
         string error);
+
+    /// <summary>
+    /// Logs that a data store declares part of what the inherited settings read (FDW-8233): they read the server, tenant and organization settings
+    /// together, so a store that declares any tenant or organization settings container declares all six; the host does not start.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="dataStore">The data store.</param>
+    /// <param name="declared">The tenant and organization settings containers the store declares, which bring the check in.</param>
+    /// <param name="missing">The containers the store does not declare.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60386, Level = LogLevel.Critical,
+        Message = "The data store '{dataStore}' declares {declared} and does not declare {missing}: the inherited settings read the server, tenant and organization settings together, so declare all six containers in that store's schema file, or none of the tenant and organization ones on a host that reads no inherited settings; the host does not start",
+        ClientMessage = "The host's schema declares only part of the settings the inherited settings read, so the host does not start")]
+    public static partial IGenericMessage InheritedSettingsIncomplete(ILogger logger, string dataStore, string declared, string missing);
+
+    /// <summary>Logs that the configuration gateway provider answered no gateway for a store the settings live in, so the start check could not read it (FDW-8233); the host does not start.</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="dataStore">The data store.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60387, Level = LogLevel.Critical,
+        Message = "The configuration gateway provider answered no gateway for the data store '{dataStore}', where the settings live, so what it declares of the inherited settings could not be checked; the host does not start",
+        ClientMessage = "The host could not read the store its settings live in, so it does not start")]
+    public static partial IGenericMessage InheritedSettingsStoreUnanswered(ILogger logger, string dataStore);
+
+    /// <summary>
+    /// Logs that a server setting write was refused because the caller does not act in the global tenant (FDW-8232): a server setting is in force for
+    /// the whole server, so it is written only from the global tenant (or by a system context that works for no tenant).
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="setting">The setting, or the id of the member being removed.</param>
+    /// <param name="tenant">The tenant the caller acts in, or a placeholder when it acts in none.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 102950, Level = LogLevel.Warning,
+        Message = "The server setting '{setting}' was not written: a server setting is in force for the whole server and is written only while acting in the global tenant, and the caller acts in tenant '{tenant}'",
+        ClientMessage = "A server setting is written only while acting in the global tenant; a tenant's own value is set at the tenant level instead (PATCH /tenants/<tenant>/settings/<setting>)")]
+    public static partial IGenericMessage ServerSettingWriteNotGlobal(ILogger logger, string setting, string tenant);
+
+    /// <summary>Logs that the server setting provider was built without the authentication accessor, so it cannot tell who writes a server setting (FDW-8232).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="setting">The setting, or the id of the member being removed.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60388, Level = LogLevel.Error,
+        Message = "The server setting '{setting}' was not written: the server setting provider was built without an IAuthenticationContextAccessor, so who writes it cannot be judged; build the provider with the accessor",
+        ClientMessage = "The server setting could not be written: the host cannot tell who is writing it")]
+    public static partial IGenericMessage ServerSettingWriterUnknown(ILogger logger, string setting);
 }

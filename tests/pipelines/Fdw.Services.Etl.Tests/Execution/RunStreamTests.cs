@@ -1,17 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Logging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Hubs;
 using Fdw.Services.Pipelines.Notifications;
@@ -38,6 +43,8 @@ public sealed class RunStreamTests : IDisposable
     private readonly List<EtlPipelineRunStreamRecord> _stored = [];
     private readonly Mock<IEffectiveSettingsProvider> _settings = new();
     private readonly List<IRunAudience> _audiences = [];
+    private readonly Mock<IExecutionTracker> _tracker = new(MockBehavior.Strict);
+    private readonly List<IDataCommand> _reads = [];
     private readonly Mock<IPipelineStatusBroadcaster> _broadcaster = new();
     private bool _push;
     private readonly FixedTime _time = new(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
@@ -47,6 +54,23 @@ public sealed class RunStreamTests : IDisposable
         PipelineTypes.OperationalConnection = "OpsDb";
         SettingIs(SettingDefinitions.RunStreamRetentionSeconds, 3600);
         SettingIs(SettingDefinitions.RunStreamPageSize, 2);
+
+        // A run that restarts none, and its restart; a test of a longer chain states its own.
+        Item(First);
+        Item(Second, restarts: First.ToString("D"));
+    }
+
+    // The execution item of a run as the tracker answers it: its tenant, and the run it restarts when it is a restart.
+    private void Item(Guid id, object? restarts = null, Guid? tenant = null)
+    {
+        var item = new Mock<IExecutionItem>();
+        item.SetupGet(i => i.TenantId).Returns(tenant is { } other ? other : Tenant);
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (restarts is not null)
+            parameters["ContinuesRun"] = restarts;
+
+        item.SetupGet(i => i.Parameters).Returns(parameters);
+        _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
     }
 
     public void Dispose() => PipelineTypes.OperationalConnection = _before;
@@ -82,10 +106,11 @@ public sealed class RunStreamTests : IDisposable
                 return GenericResult<int>.Success(1);
             });
         gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunStreamRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, __) => _reads.Add(command))
             .ReturnsAsync(() => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(_stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after).Take(_take).ToList()));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
-        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
+        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
     }
 
     // The fake store answers what the query asked for, which the test states: the rows after this sequence, at most this many.
@@ -118,7 +143,7 @@ public sealed class RunStreamTests : IDisposable
     {
         _push = true;
         PipelineRunPieceUpdate? pushed = null;
-        _broadcaster.Setup(b => b.BroadcastRunPiece(It.IsAny<PipelineRunPieceUpdate>())).Callback<PipelineRunPieceUpdate>(piece => pushed = piece).Returns(Task.CompletedTask);
+        _broadcaster.Setup(b => b.BroadcastRunPiece(It.IsAny<PipelineRunPieceUpdate>(), It.IsAny<CancellationToken>())).Callback<PipelineRunPieceUpdate, CancellationToken>((piece, _) => pushed = piece).Returns(Task.CompletedTask);
 
         var written = await Sut().Write(Run(Second, Person, continues: First), RunStreamKinds.StepEnded, "send", "Succeeded", TestContext.Current.CancellationToken);
 
@@ -140,7 +165,7 @@ public sealed class RunStreamTests : IDisposable
 
         await Sut().Write(Run(First, null), RunStreamKinds.Text, null, "Hello", TestContext.Current.CancellationToken);
 
-        _broadcaster.Verify(b => b.BroadcastRunPiece(It.IsAny<PipelineRunPieceUpdate>()), Times.Never);
+        _broadcaster.Verify(b => b.BroadcastRunPiece(It.IsAny<PipelineRunPieceUpdate>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -250,6 +275,110 @@ public sealed class RunStreamTests : IDisposable
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain(SettingDefinitions.RunStreamPageSize);
+    }
+
+    private static object? ClaimRootAsked(IDataCommand read) =>
+        read.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>()
+            .Nodes.OfType<FilterCondition>().Single(condition => condition.PropertyName == "ClaimRootId").Value;
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8038")]
+    public async Task AChainOfTwoRestartsReadByEachOfItsThreeIdsAsksForTheFirstRunsPiecesAndAnswersThemAll()
+    {
+        var third = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000003");
+        // A restart states the run it restarts, not the first of the chain, and the store gives the value back as a JSON element.
+        Item(third, restarts: JsonSerializer.SerializeToElement(Second));
+        var sut = Sut();
+        await sut.Write(Run(First, Person), RunStreamKinds.Text, null, "a", TestContext.Current.CancellationToken);
+        await sut.Write(Run(Second, Person, continues: First), RunStreamKinds.Text, null, "b", TestContext.Current.CancellationToken);
+
+        foreach (var id in new[] { First, Second, third })
+        {
+            _reads.Clear();
+
+            var read = await sut.ReadAfter(Tenant, Person, id, 0, null, TestContext.Current.CancellationToken);
+
+            read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+            read.Value!.Select(piece => piece.Text).ShouldBe(["a", "b"]);
+            ClaimRootAsked(_reads.ShouldHaveSingleItem()).ShouldBe(First, $"asked by {id}");
+        }
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8038")]
+    public async Task ARunThatHasWrittenNothingAnswersNoPiecesAndIsNotRefused()
+    {
+        var read = await Sut().ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8038")]
+    public async Task ARunTheTrackerDoesNotFindIsRefusedAsNotFoundAndNoPieceIsRead()
+    {
+        var unknown = Guid.NewGuid();
+        _tracker.Setup(t => t.GetItem(unknown, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, unknown)));
+
+        var read = await Sut().ReadAfter(Tenant, Person, unknown, 0, null, TestContext.Current.CancellationToken);
+
+        read.IsFailure.ShouldBeTrue();
+        read.Messages.ShouldHaveSingleItem().Code.ShouldBe("OPERATIONS-31000");
+        _reads.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARunOfAnotherTenantAnswersTheSameNotFoundAsARunThatDoesNotExist()
+    {
+        var elsewhere = Guid.NewGuid();
+        Item(elsewhere, tenant: Guid.NewGuid());
+
+        var read = await Sut().ReadAfter(Tenant, Person, elsewhere, 0, null, TestContext.Current.CancellationToken);
+
+        read.IsFailure.ShouldBeTrue();
+        read.Messages.ShouldHaveSingleItem().Code.ShouldBe("OPERATIONS-31000");
+        _reads.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "FDW8038")]
+    public async Task ARunThatCannotBeReadAnswersTheReadsFailureAndNoPieceIsRead()
+    {
+        var run = Guid.NewGuid();
+        _tracker.Setup(t => t.GetItem(run, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(RunStreamLog.NotRead(NullLogger.Instance, run, "the database is away")));
+
+        var read = await Sut().ReadAfter(Tenant, Person, run, 0, null, TestContext.Current.CancellationToken);
+
+        read.IsFailure.ShouldBeTrue();
+        read.Messages.ShouldHaveSingleItem().Code.ShouldBe("PIPERUNSTREAM-70854");
+        _reads.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "FDW8038")]
+    [InlineData("not-an-id")]
+    [InlineData("aaaaaaaa-0000-0000-0000-000000000009")]
+    public async Task AChainThatCannotBeFollowedBackIsACodedFailureAndNoRunIsTakenAsTheFirst(string restarts)
+    {
+        // The second case states itself, a loop.
+        var looping = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000009");
+        Item(looping, restarts: restarts);
+
+        var read = await Sut().ReadAfter(Tenant, Person, looping, 0, null, TestContext.Current.CancellationToken);
+
+        read.IsFailure.ShouldBeTrue();
+        read.Messages.ShouldHaveSingleItem().Code.ShouldBe("PIPERUNSTREAM-60857");
+        _reads.ShouldBeEmpty();
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

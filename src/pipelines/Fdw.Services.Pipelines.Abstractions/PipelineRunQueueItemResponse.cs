@@ -42,6 +42,25 @@ public class PipelineRunQueueItemResponse
     public DateTimeOffset? HeldUntil { get; set; }
 
     /// <summary>
+    /// Gets or sets the key the run's pipeline states for it, as the pipeline's template expands for the run (FDW-8012): the text a hold on the key is placed and released by. <see langword="null"/> when the
+    /// pipeline states none, or its template cannot be expanded for the run.
+    /// </summary>
+    public string? Key { get; set; }
+
+    /// <summary>
+    /// Gets or sets where the run's claim stands, the name of a <c>PipelineRunClaimStates</c> option (FDW-8012): <c>Waiting</c> while the run asks for its claim and does not hold it, which a hold on its key
+    /// keeps it at, and <c>Claimed</c> once it holds it, which a hold does not stop. A run that waits for its claim holds its place and is listed as in flight. <see langword="null"/> while the run has not
+    /// asked, and while it has handed its claim back.
+    /// </summary>
+    public string? ClaimState { get; set; }
+
+    /// <summary>
+    /// Gets or sets the hold that stands on <see cref="Key"/> in the run's tenant (FDW-8012): who placed it, when and why. <see langword="null"/> when the key is not held, and when the run has no key or belongs
+    /// to no tenant. A hold keeps a run whose claim is <c>Waiting</c>, or not yet asked for, from starting its work; it does not stop a run that is already <c>Claimed</c>, which carries the hold all the same.
+    /// </summary>
+    public PipelineKeyHoldResponse? Hold { get; set; }
+
+    /// <summary>
     /// Gets or sets the components of the run in flight with the stage each runs in and the rows it has passed on so far (FDW-3382), or <see langword="null"/> for a run that
     /// waits for its turn, and for a run the host has not begun to follow.
     /// </summary>

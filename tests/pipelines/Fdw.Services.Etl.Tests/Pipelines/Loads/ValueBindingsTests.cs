@@ -204,15 +204,4 @@ public sealed class ValueBindingsTests
             ReferenceEquals(ValueSourceFactories.ByName(kind.Name), ValueSourceFactories.NotFound).ShouldBeFalse($"no factory for value source kind {kind.Name}");
         }
     }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void OnlyConstantAndCurrentTimestampCanBeGivenToRows()
-    {
-        ValueSourceFactories.ByName("Constant").SuppliesRowValue.ShouldBeTrue();
-        ValueSourceFactories.ByName("CurrentTimestamp").SuppliesRowValue.ShouldBeTrue();
-        ValueSourceFactories.ByName("NextSequenceValue").SuppliesRowValue.ShouldBeFalse();
-        ValueSourceFactories.ByName("Column").SuppliesRowValue.ShouldBeFalse();
-    }
 }

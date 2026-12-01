@@ -29,8 +29,9 @@ namespace Fdw.Services.Data;
 /// <summary>Supplies the DataStore configuration.</summary>
 /// <remarks>
 /// A data store's <c>Description</c> is not a column of <c>data.DataStore</c> (FDW-6208): it is a row of the descriptions table under the description type
-/// <c>DataStore</c>, written in the unit of the store's save, filled once for every set of composed stores and once for every page of domain records this provider
-/// reads, and removed with the store. A write made as the store's own tenant (FDW-4459) writes the description as that tenant too, in that tenant's language.
+/// <c>DataStore</c>, written in the unit of the store's save, filled once for every set of composed stores, joined to the row for every page of domain records this
+/// provider reads (FDW-8144), and removed with the store. A search of the data stores looks in the store's name, its description and the descriptions of its
+/// paths, containers, fields and keys, as far as the <c>DescriptionSearchReach</c> setting says. A write made as the store's own tenant (FDW-4459) writes the description as that tenant too, in that tenant's language.
 /// The descriptions of its paths, containers, fields and keys are rows of the same table too (FDW-6589), each owned by the store: the store's save keeps them in
 /// step, a read that composes the children fills them, a child read (a container's fields and keys) fills what it read, and they go with the store.
 /// </remarks>
@@ -41,11 +42,12 @@ public sealed class DataStoreConfigurationProvider
       IDataStoreUncheckedWrites,
       IConfigurationWriteObserver<IDataStoreImplementationConfiguration>,
       IConfigurationReadObserver<IDataStoreImplementationConfiguration>,
-      IConfigurationDomainReadObserver<DataStoreDomainConfiguration>,
+      IConfigurationOwnText<DataStoreDomainConfiguration>,
       IConfigurationChildReadObserver<IDataStoreImplementationConfiguration>,
       IReferencedConfigurationProvider<IDataStoreImplementationConfiguration>
 {
-    private const string DescriptionType = DataStoreDescriptionType.OptionName;
+    private static readonly Citation ConnectionCitation = Citation.Of("conn.Connection");
+    private const string StoreType = DataStoreDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
     private const string PathType = DataPathDescriptionType.OptionName;
     private const string ContainerType = DataContainerDescriptionType.OptionName;
@@ -58,6 +60,8 @@ public sealed class DataStoreConfigurationProvider
     private readonly ICrossTenantChangePolicy _crossTenant;
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
+    private readonly Lazy<ICitedConfigurations> _cited;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreConfigurationProvider"/> class.</summary>
@@ -70,7 +74,10 @@ public sealed class DataStoreConfigurationProvider
     /// <param name="accessor">The caller's authentication context, which a write of another tenant's data store is made under as the tenant it belongs to (FDW-4459).</param>
     /// <param name="crossTenant">Decides whether an administrator of another tenant may change the data store (FDW-4459).</param>
     /// <param name="writer">Writes each store's description in the unit of the store's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the stores a read has just composed or paged, once for the set (FDW-6208).</param>
+    /// <param name="reader">Reads the descriptions of the stores a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Lets the data store list search the descriptions and read each store's own with its row (FDW-8144).</param>
+    /// <param name="cited">Asks the connection domain whether the connection a store names exists (FDW-8397). Lazy: the cited domains' providers are built on first use, so this provider and theirs
+    /// cannot wait on each other when the host builds its services.</param>
     public DataStoreConfigurationProvider(
         ILogger<DataStoreConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -81,9 +88,13 @@ public sealed class DataStoreConfigurationProvider
         IAuthenticationContextAccessor accessor,
         ICrossTenantChangePolicy crossTenant,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries,
+        Lazy<ICitedConfigurations> cited)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
+        _queries = queries;
+        _cited = cited;
         Placement = placement;
         _accessor = accessor;
         _crossTenant = crossTenant;
@@ -98,7 +109,35 @@ public sealed class DataStoreConfigurationProvider
     public IConfigurationPlacement Placement { get; }
 
     /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DataStoreDomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => StoreType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [PathType, ContainerType, FieldType, KeyType];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    public void SetOwnText(DataStoreDomainConfiguration record, string text) => record.Description = text;
+
+    /// <inheritdoc />
     public string PlacementKind => "DataStore";
+
+    // The connection a store names is a citation, not a foreign key (FDW-8397): conn.Connection holds its Id unique among current rows only, so the database no longer refuses a
+    // store that names a connection that was never there, and this does, for every caller of the provider's save. A retired connection is let through, as the key let it through:
+    // a store whose connection was retired still reads and still saves. An Id nothing holds, and the empty Id, are refused; a check that cannot be made fails the write.
+    private async Task<IGenericResult> RefuseUnknownConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
+    {
+        var cited = await _cited.Value.StateOf(ConnectionCitation, record.ConnectionId, cancellationToken).ConfigureAwait(false);
+        if (cited.IsFailure) return cited;
+
+        return cited.Value == CitedStates.Absent
+            ? GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, record.ConnectionId))
+            : GenericResult.Success();
+    }
 
     /// <inheritdoc />
     public bool Needs(IDataStoreImplementationConfiguration record) => true;
@@ -111,7 +150,10 @@ public sealed class DataStoreConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Written(IDataStoreImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var own = await _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
+        var connection = await RefuseUnknownConnection(record, cancellationToken).ConfigureAwait(false);
+        if (connection.IsFailure) return connection;
+
+        var own = await _writer.Describe(StoreType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
         if (own.IsFailure) return own;
 
         var owner = new DescriptionOwner(record.Id, record.Name);
@@ -138,7 +180,7 @@ public sealed class DataStoreConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Read(IReadOnlyList<IDataStoreImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
-        var own = await _reader.Fill(DescriptionType, DescriptionSubType, records, store => store.Id, (store, text) => store.Description = text, cancellationToken).ConfigureAwait(false);
+        var own = await _reader.Fill(StoreType, DescriptionSubType, records, store => store.Id, (store, text) => store.Description = text, cancellationToken).ConfigureAwait(false);
         if (own.IsFailure) return own;
 
         var paths = records.SelectMany(store => store.Paths).ToList();
@@ -163,15 +205,10 @@ public sealed class DataStoreConfigurationProvider
             cancellationToken);
 
     /// <inheritdoc />
-    /// <remarks>The data stores list reads pages of domain records, which the domain table answers without the text: it is filled here, once for the page.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<DataStoreDomainConfiguration> records, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, store => store.Id, (store, text) => store.Description = text, cancellationToken);
-
-    /// <inheritdoc />
     /// <remarks>A store's descriptions, and those of its paths, containers, fields and keys, name it, so they go with it, in every language, before it is retired.</remarks>
     public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var own = await _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken).ConfigureAwait(false);
+        var own = await _writer.DeleteAbout(StoreType, memberId, unit, cancellationToken).ConfigureAwait(false);
         if (own.IsFailure) return own;
 
         foreach (var type in new[] { PathType, ContainerType, FieldType, KeyType })
@@ -279,6 +316,43 @@ public sealed class DataStoreConfigurationProvider
         => DeleteStore(storeId, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<IGenericResult<IReadOnlyDictionary<Guid, Guid>>> TenantsOf(IReadOnlyCollection<Guid> storeIds, CancellationToken cancellationToken = default)
+    {
+        var tenants = new Dictionary<Guid, Guid>();
+        if (storeIds.Count == 0) return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(tenants);
+
+        var gateway = _gateways.Get(DataStoreName);
+        if (gateway.IsFailure)
+        {
+            return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(
+                DataStoreCrossTenantLog.TenantsNotRead(_logger, storeIds.Count, gateway.FailureReason().Message));
+        }
+
+        var command = CurrentStores(new FilterCondition
+        {
+            PropertyName = "Id", Operator = FilterOperators.ByName("In"), Value = storeIds.Cast<object?>().ToList(),
+        });
+        var rows = await gateway.Value!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
+        if (rows.IsFailure)
+        {
+            return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(
+                DataStoreCrossTenantLog.TenantsNotRead(_logger, storeIds.Count, rows.FailureReason().Message));
+        }
+
+        foreach (var row in rows.Value ?? [])
+            tenants[row.Id] = row.TenantId;
+
+        var missing = storeIds.Where(id => !tenants.ContainsKey(id)).ToList();
+        return missing.Count == 0
+            ? GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(tenants)
+            : GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(DataStoreCrossTenantLog.StoreNotFound(_logger, missing[0]));
+    }
+
+    /// <inheritdoc />
+    public IGenericResult PermitWriteOf(Guid ownerTenantId) =>
+        _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenantId, _accessor.Current?.ActiveTenantId);
+
+    /// <inheritdoc />
     public async Task<IGenericResult<Guid>> TenantOf(Guid storeId, CancellationToken cancellationToken = default)
     {
         var owner = await ReadOwner(storeId, cancellationToken).ConfigureAwait(false);
@@ -335,22 +409,7 @@ public sealed class DataStoreConfigurationProvider
             return GenericResult<DataStoreTenantConfiguration>.Failure(DataStoreCrossTenantLog.OwnerNotRead(_logger, storeId, gateway.FailureReason().Message));
         }
 
-        var command = new QueryCommand<DataStoreTenantConfiguration>
-        {
-            Filter = new FilterExpression
-            {
-                Root = new FilterGroup
-                {
-                    Operator = LogicalOperator.And,
-                    Nodes =
-                    [
-                        new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = storeId },
-                        new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
-                        new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
-                    ]
-                }
-            }
-        };
+        var command = CurrentStores(new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = storeId });
 
         var rows = await gateway.Value!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure)
@@ -362,4 +421,22 @@ public sealed class DataStoreConfigurationProvider
             ? GenericResult<DataStoreTenantConfiguration>.Success(store)
             : GenericResult<DataStoreTenantConfiguration>.Failure(DataStoreCrossTenantLog.StoreNotFound(_logger, storeId));
     }
+
+    // The current, undeleted rows of the stores a condition selects.
+    private static QueryCommand<DataStoreTenantConfiguration> CurrentStores(FilterCondition stores) => new()
+    {
+        Filter = new FilterExpression
+        {
+            Root = new FilterGroup
+            {
+                Operator = LogicalOperator.And,
+                Nodes =
+                [
+                    stores,
+                    new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
+                    new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
+                ]
+            }
+        }
+    };
 }

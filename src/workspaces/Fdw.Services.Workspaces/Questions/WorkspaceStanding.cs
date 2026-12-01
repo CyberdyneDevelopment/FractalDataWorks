@@ -23,6 +23,15 @@ public sealed record WorkspaceStanding(
     IWorkspaceVisibility Visibility)
 {
     /// <summary>
+    /// Whether the caller's own standing lets them change the workspace: they own it, or a membership that is in effect has a role that
+    /// writes. No platform permission counts here, so this answers whether a caller is a member who may write (FDW-7990).
+    /// </summary>
+    public bool WritesByStanding => IsOwner || Roles.Any(role => role.MayWrite);
+
+    /// <summary>Gets whether the caller is a member by their own standing: the owner, or a membership whose role writes or manages members.</summary>
+    public bool StandsAsMember => WritesByStanding || Roles.Any(role => role.MayManageMembers);
+
+    /// <summary>
     /// Whether the caller holds <paramref name="permission"/>, as <see cref="PermissionCoverage"/> decides: the exact permission, the
     /// resource's wildcard, or the all-resources wildcard -- the test the platform's own gate applies.
     /// </summary>

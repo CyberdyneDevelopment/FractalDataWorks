@@ -18,7 +18,7 @@ namespace Fdw.Services.Authorization.Tests;
 
 /// <summary>
 /// A permission's description lives in the descriptions table and not in a column (FDW-6208): the provider describes the permission in the unit of its save, fills the text once for every set of
-/// composed permissions it reads, fills a page of domain records once (the lists and the queries read pages of them) and removes it with the permission. The writer and reader are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
+/// composed permissions it reads, removes it with the permission; a page of domain records joins its text in its query (FDW-8145). The writer and reader are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class PermissionDescriptionsTests
@@ -32,7 +32,7 @@ public sealed class PermissionDescriptionsTests
     private PermissionConfigurationProvider Provider()
         => new(
             NullLogger<PermissionConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "authz", "Permission",
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)
         => _reader
@@ -61,7 +61,6 @@ public sealed class PermissionDescriptionsTests
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IPermissionImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IConfigurationReadObserver<IPermissionImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IPermissionImplementationConfiguration>>();
-        provider.ShouldBeAssignableTo<IConfigurationDomainReadObserver<PermissionDomainConfiguration>>();
     }
 
     [Fact]
@@ -122,31 +121,6 @@ public sealed class PermissionDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryDomainRecordOfAPage()
-    {
-        var page = new List<PermissionDomainConfiguration> { new() { Id = First, Name = "first" }, new() { Id = Second, Name = "second" } };
-        TheReaderHolds<PermissionDomainConfiguration>(new Dictionary<Guid, string> { [Second] = "The second one" });
-
-        var read = await Provider().Read(page, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        page[0].Description.ShouldBeNull();
-        page[1].Description.ShouldBe("The second one");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheReadOfAPage()
-    {
-        TheReaderFails<PermissionDomainConfiguration>();
-
-        var read = await Provider().Read([new PermissionDomainConfiguration { Id = First, Name = "first" }], TestContext.Current.CancellationToken);
-
-        read.IsFailure.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
     public async Task AFailedFillFailsTheRead()
     {
         TheReaderFails<IPermissionImplementationConfiguration>();
@@ -168,14 +142,10 @@ public sealed class PermissionDescriptionsTests
             .ReturnsAsync(GenericResult.Success());
         _writer.Setup(w => w.Describe("Permission", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
         _writer.Setup(w => w.DeleteAbout("Permission", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _reader
-            .Setup(r => r.Fill("Permission", "Text", It.IsAny<IReadOnlyList<PermissionDomainConfiguration>>(), It.IsAny<Func<PermissionDomainConfiguration, Guid>>(), It.IsAny<Action<PermissionDomainConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
 
         await Provider().Read([new PermissionImplementationConfiguration { Id = First, Name = "first" }], null, cancelled.Token);
         await Provider().Written(new PermissionImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, cancelled.Token);
         await Provider().RemoveReferences(First, null!, cancelled.Token);
-        await Provider().Read([new PermissionDomainConfiguration { Id = First, Name = "first" }], cancelled.Token);
 
         _reader.VerifyAll();
         _writer.VerifyAll();

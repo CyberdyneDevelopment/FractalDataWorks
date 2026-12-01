@@ -23,9 +23,18 @@ public sealed class ExecutionStatusCondition : NotificationConditionTypeBase
     /// <inheritdoc />
     public override IGenericResult<bool> Evaluate(NotificationContext context)
     {
-        if (string.IsNullOrEmpty(context.Value) || string.IsNullOrEmpty(context.ExecutionStatus))
+        if (string.IsNullOrEmpty(context.Value))
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "expected status"));
+        }
+
+        if (string.IsNullOrEmpty(context.ExecutionStatus))
+        {
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                ResultDetails.Create("Rule", Name, "Value", "execution status"));
         }
 
         var result = string.Equals(context.ExecutionStatus, context.Value, StringComparison.OrdinalIgnoreCase);

@@ -16,6 +16,7 @@ using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
+using Fdw.Configuration;
 
 namespace Fdw.Services.Data;
 
@@ -45,6 +46,17 @@ public sealed class CompoundDataSetType : DataSetTypeBase
 
     /// <inheritdoc />
     public override IDataQuery CreateQuery() => new DataQueryBuilder<object>(Name);
+
+    /// <inheritdoc />
+    public override bool ConvertsToGraph => true;
+
+    /// <inheritdoc/>
+    /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+
+    /// <inheritdoc/>
+    /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
 
     /// <inheritdoc />
     /// <remarks>
@@ -250,12 +262,11 @@ public sealed class CompoundDataSetType : DataSetTypeBase
                 // A join whose left side is not the primary source continues from the container an earlier join brought in (FDW-4991).
                 SourceContainerName = string.Equals(leftContainerName, primaryContainerName, StringComparison.Ordinal) ? null : leftContainerName,
                 // The join type's own option, by its name; the translator states it by the option's SQL keyword, never by the stored text
-                // (FDW-5099). A type with no condition (Cross) takes no join columns.
+                // (FDW-5099).
                 JoinType = StatedJoinType.Of(join.JoinType).Name,
-                // Both columns are mapped: CompoundMappingRules refused a join column its source does not map (FDW-5022).
-                JoinConditions = StatedJoinType.Of(join.JoinType).RequiresConditions
-                    ? [(leftSource.FieldMappings[join.LeftFieldName], rightSource.FieldMappings[join.RightFieldName])]
-                    : [],
+                // Both columns of a pair are mapped: CompoundMappingRules refused a join column its source does not map (FDW-5022). A type with no
+                // condition (Cross) states no pair, which JoinedDataSetRules checked (FDW-6808).
+                JoinConditions = [.. join.OrderedColumns().Select(pair => (leftSource.FieldMappings[pair.LeftFieldName], rightSource.FieldMappings[pair.RightFieldName]))],
             });
         }
 

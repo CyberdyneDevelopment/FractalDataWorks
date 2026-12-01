@@ -65,6 +65,9 @@ public sealed class CustomerMetricsDataSet : DataSetTypeBase
 
     public override IDataQuery CreateQuery() => new DataQueryBuilder<Customer>(Name);
 
+    // Every kind states whether PATCH /datasets/{name}/convert turns it into a Graph data set.
+    public override bool ConvertsToGraph => false;
+
     private static IReadOnlyCollection<IDataField> CreateFields()
     {
         return
@@ -87,7 +90,7 @@ public sealed class CustomerMetricsDataSet : DataSetTypeBase
 
 Best for: Ops-managed configuration, CI/CD pipelines.
 
-DataSet entities live under the `data` schema in ConfigurationDb (`data.DataSet` parent + child tables `data.DataSetField`, `data.DataSetKeyField`, `data.DataSetSource`, `data.DataSetFieldMapping`, `data.DataSetJoin`, `data.DataSetNote`, `data.DataSetFieldNote`). The parent row carries `Id` (logical identity), `Name`, `Implementation`, `Version`, `Category`, `RecordTypeName`, version/audit columns, and tenant/visibility scoping.
+DataSet entities live under the `data` schema in ConfigurationDb (`data.DataSet` parent + child tables `data.DataSetField`, `data.DataSetKeyField`, `data.DataSetSource`, `data.DataSetFieldMapping`, `data.DataSetJoin`, `data.DataSetJoinColumn`, `data.DataSetNote`, `data.DataSetFieldNote`). The parent row carries `Id` (logical identity), `Name`, `Implementation`, `Version`, `Category`, `RecordTypeName`, version/audit columns, and tenant/visibility scoping.
 
 Example SQL seed (mirror the idempotent pattern from `databases/ConfigurationDb/seed/*`):
 
@@ -144,6 +147,24 @@ public sealed partial class DataSetConfiguration
 }
 ```
 
+A join states its two sources (`LeftSourceName`, `RightSourceName`), its `JoinType`, and in `Columns` the pairs of fields it matches, saved to `data.DataSetJoinColumn`. Every pair must match. A type that matches columns (`Inner`, `Left`, `Right`, `Full`) states at least one pair and `Cross` states none; a save or a read of anything else is refused. In a request and an answer:
+
+```json
+"joins": [
+  {
+    "leftSource": "Orders",
+    "rightSource": "Customers",
+    "joinType": "Left",
+    "columns": [
+      { "leftField": "CustomerId", "rightField": "Id" },
+      { "leftField": "Region",     "rightField": "Region" }
+    ]
+  }
+]
+```
+
+An editor holds none of these facts itself. `GET /type-collections/DataSetCompositionTypes/values` answers `allowsMultipleSources` and `requiresJoins` on each way a data set's sources combine (`sourceCombination`), and `GET /type-collections/JoinTypes/values` answers `joinsSources` and `requiresConditions` on each join type. A join type with `joinsSources` false (`None`) is refused on a data set's join.
+
 #### IDataSetProvider
 
 From [`IDataSetProvider.cs`](../src/data/Fdw.Services.Data.Abstractions/IDataSetProvider.cs):
@@ -196,6 +217,24 @@ public IGenericResult RegisterProgrammaticDataSets()
 ### 4. TUI/API (Manual)
 
 Use the Management TUI (`fdw tui`) or POST to `/api/admin/datasets`.
+
+## Text Case in Joins Run in Memory
+
+Some joins run inside FDW, not in a database: a **Federated** data set's join, a **Graph**'s merge join and lookup, and the joins of the **file connection**'s row reader. Each server configures whether they ignore case when they match text.
+
+| | |
+|---|---|
+| Setting | `InMemoryJoinIgnoresCase` (Boolean, a server setting) |
+| Not set | `true`: `abc` matches `ABC` |
+| `false` | text matches exactly, case included |
+| Where to set it | the platform's setting, acting in the global tenant. A server holds no record of it until one is created, and until then `PATCH /platform/settings/InMemoryJoinIgnoresCase` answers 404 `SETTINGS-32900`: create it first with `POST /settings/server` and `{ "settingName": "InMemoryJoinIgnoresCase", "settingValue": "false", "dataType": "Boolean" }`, then change it with `PATCH /platform/settings/InMemoryJoinIgnoresCase` (a tenant's or organization's value is not read); or at host registration, `ServiceTypeDefaults.Override(InMemoryJoinOption.Instance, InMemoryJoinOption.InMemoryJoinIgnoresCase, false)` (the platform's setting wins) |
+| When it cannot be read | a join that reads it fails with a coded message, and so does one over a settings record with no value row or a value that is neither true nor false; the default stands in only where the setting is read and not set (no row, or an inactive one). The file connection's reader reads it only when two key texts of a join differ in case alone, so a join with no such pair does not depend on it. A connection built without the policy (the one a host reads its server configuration through while it starts) refuses a join with such a pair |
+
+**What a host registers.** Reading the setting needs the Settings service type. A host with a data gateway that does not register it is refused when it starts.
+
+**The setting is never read inside its own read.** Where the settings are kept in files, the read of the setting goes through a connection that can join in memory. The read joins nothing, so it asks nothing; one that met a join on key texts differing only in case would be refused. So is such a join made through the start-time configuration gateway, or while a host registers; no read the framework makes there joins (a join is made by a point-in-time read, a read of one owner's child rows, or a caller's own join).
+
+**A join a database runs is not governed by this setting.** A join pushed into a data store (a Compound data set, a pushed-down Graph) compares text as the database's collation says: SQL Server's usual collation ignores case; SQLite and PostgreSQL do not unless a column states otherwise. Distinct, latest-by, grouping and filters are not joins and ignore case whatever the setting says. Numbers match by value whatever their type.
 
 ## Querying DataSets
 

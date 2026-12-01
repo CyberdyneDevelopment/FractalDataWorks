@@ -58,7 +58,7 @@ public abstract class PipelineEventBatchEndpointBase : Endpoint<PipelineEventBat
                 return;
             }
 
-            if (!await kind.Relay(_broadcaster, events[index]).ConfigureAwait(false))
+            if (!await kind.Relay(_broadcaster, events[index], ct).ConfigureAwait(false))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.BatchEventBodyMissing(EndpointLogger, index, kind.Name)), HttpContext)).ConfigureAwait(false);
                 return;

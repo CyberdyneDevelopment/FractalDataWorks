@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Transforms;
@@ -42,6 +43,7 @@ public sealed class FlowLookup : IFlowComponent
     private readonly IReadOnlyList<FlowFieldMap> _bring;
     private readonly FlowUnmatched _unmatched;
     private readonly int _batchSize;
+    private readonly KeyValuesComparer _comparer;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowLookup"/> class.</summary>
@@ -51,6 +53,7 @@ public sealed class FlowLookup : IFlowComponent
     /// <param name="bring">The columns brought across: each target field from a field of the reference row; at least one.</param>
     /// <param name="unmatched">What happens to a row with no reference row.</param>
     /// <param name="batchSize">How many rows go in an output batch; at least one.</param>
+    /// <param name="ignoreCase">Whether key text that differs only in case matches: the server's choice (<c>IInMemoryJoinPolicy</c>, FDW-8053).</param>
     /// <param name="logger">The logger.</param>
     public FlowLookup(
         string name,
@@ -59,6 +62,7 @@ public sealed class FlowLookup : IFlowComponent
         IReadOnlyList<FlowFieldMap> bring,
         FlowUnmatched unmatched,
         int batchSize,
+        bool ignoreCase,
         ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -84,6 +88,7 @@ public sealed class FlowLookup : IFlowComponent
         _bring = bring;
         _unmatched = unmatched;
         _batchSize = batchSize;
+        _comparer = new KeyValuesComparer(ignoreCase);
         Outputs = unmatched.Output is null ? [OutputName] : [OutputName, unmatched.Output];
         _logger = logger ?? NullLogger.Instance;
     }
@@ -143,7 +148,7 @@ public sealed class FlowLookup : IFlowComponent
     private async Task<IGenericResult<Dictionary<object?[], IDictionary<string, object?>>>> BuildReference(
         IFlowInput input, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
-        var table = new Dictionary<object?[], IDictionary<string, object?>>(new KeyValuesComparer());
+        var table = new Dictionary<object?[], IDictionary<string, object?>>(_comparer);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             held?.Hold(batch);

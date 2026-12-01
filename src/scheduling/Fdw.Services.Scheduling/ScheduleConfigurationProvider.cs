@@ -25,14 +25,14 @@ public sealed class ScheduleConfigurationProvider
     : DomainConfigurationProviderBase<IScheduleImplementationConfiguration>,
       IScheduleConfigurationProvider,
       IConfigurationWriteObserver<IScheduleImplementationConfiguration>,
-      IConfigurationReadObserver<IScheduleImplementationConfiguration>,
+      IConfigurationOwnText<IScheduleImplementationConfiguration>,
       IReferencedConfigurationProvider<IScheduleImplementationConfiguration>
 {
-    private const string DescriptionType = ScheduleDescriptionType.OptionName;
+    private const string OwnType = ScheduleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
-    private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="ScheduleConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -41,7 +41,7 @@ public sealed class ScheduleConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each schedule's description in the unit of the schedule's save (FDW-6208).</param>
-    /// <param name="reader">Reads the descriptions of the schedules a read has just composed, once for the set (FDW-6208).</param>
+    /// <param name="queries">Supplies the parts of the one query that searches the list of schedules and reads each one's own description with its row (FDW-8147).</param>
     public ScheduleConfigurationProvider(
         ILogger<ScheduleConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -49,25 +49,36 @@ public sealed class ScheduleConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
-        _reader = reader;
+        _queries = queries;
     }
 
     /// <inheritdoc />
     /// <remarks>A schedule saved with no text removes the one it had; nothing invents one.</remarks>
     public Task<IGenericResult> Written(IScheduleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     /// <remarks>A schedule with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<IScheduleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, schedule => schedule.Id, (schedule, text) => schedule.Description = text, cancellationToken);
+    public void SetOwnText(IScheduleImplementationConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
     /// <remarks>A schedule's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

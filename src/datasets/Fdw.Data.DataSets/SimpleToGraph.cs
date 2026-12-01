@@ -33,16 +33,19 @@ public static class SimpleToGraph
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// The Graph configuration, or the refusal: <c>DataSetAlreadyGraph</c> for a Graph data set, <c>DataSetConversionRefused</c> naming every part
-    /// that has no place in a Graph data set (and a Compound or Federated data set, whose conversion is FDW-6973's).
+    /// that has no place in a Graph data set, or its kind: one whose kind does not convert (<see cref="IDataSetType.ConvertsToGraph"/>), and a
+    /// joined data set, whose conversion is <see cref="JoinedToGraph"/>'s.
     /// </returns>
     public static IGenericResult<GraphDataSetConfiguration> Convert(
         IDataSetImplementationConfiguration stored, int batchSize, IReadOnlyCollection<string> chainedFields, ILogger logger)
     {
-        if (stored is IGraphDataSetConfiguration)
+        // Whether a data set converts is its kind's own statement (FDW-7986), the one GET /datasets/types answers.
+        var converts = DataSetTypes.ByName(stored.Implementation).ConvertsToGraph;
+        if (!converts && stored is IGraphDataSetConfiguration)
             return GenericResult<GraphDataSetConfiguration>.Failure(
                 DataSetsResultCodes.ByName("DataSetAlreadyGraph"), logger, ResultDetails.Create("name", stored.Name));
 
-        var refused = Refusals(stored, batchSize, chainedFields);
+        var refused = Refusals(stored, converts, batchSize, chainedFields);
         var source = stored.Sources.Count == 1 ? stored.Sources[0] : null;
         var stream = Stream(stored, source);
         var filter = GraphFilters.Component(stored.Filters, stream, [.. stored.Sources.Select(s => s.SourceName)], refused);
@@ -77,10 +80,11 @@ public static class SimpleToGraph
     }
 
     // Every part the data set carries that a Graph data set has no place for, each named; empty when it converts whole.
-    private static List<string> Refusals(IDataSetImplementationConfiguration stored, int batchSize, IReadOnlyCollection<string> chainedFields)
+    private static List<string> Refusals(IDataSetImplementationConfiguration stored, bool converts, int batchSize, IReadOnlyCollection<string> chainedFields)
     {
         var refused = new List<string>();
-        if (stored is not ISimpleDataSetConfiguration)
+        // A joined data set converts through JoinedToGraph, never as the one source this builds.
+        if (!converts || stored is IJoinedDataSetConfiguration)
         {
             refused.Add($"its kind {stored.Implementation}");
             return refused;

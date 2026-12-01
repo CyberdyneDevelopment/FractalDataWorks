@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Results;
 using Fdw.Web.RestEndpoints.Models;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.Pagination;
@@ -13,7 +14,7 @@ namespace Fdw.UI.Themes.Endpoints;
 
 /// <summary>
 /// Base endpoint to list all available UI themes.
-/// Subclasses must implement <see cref="LoadThemes"/> to provide the theme data.
+/// Subclasses override <see cref="LoadThemes"/> to provide the theme data.
 /// </summary>
 /// <typeparam name="TSummary">The theme summary DTO type.</typeparam>
 public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<PaginatedResponse<TSummary>>
@@ -46,7 +47,8 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
         Summary(s =>
         {
             s.Summary = $"List available {ResourceName}";
-            s.Description = $"Returns a list of all available UI {ResourceName}.";
+            s.Description = $"Returns the available UI {ResourceName}, paged. ?q= finds text in the name and the description, as far as the " +
+                "DescriptionSearchReach setting reaches, in the one query that reads them; ?match= says how the text is compared; ?id= keeps those ids.";
         });
     }
 
@@ -61,9 +63,29 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
             return;
         }
 
-        await Send.OkAsync(paging.Value!.Apply(LoadThemes()), ct).ConfigureAwait(false);
+        var themes = await Selected(ct).ConfigureAwait(false);
+        if (themes.IsFailure || themes.Value is not { } loaded)
+        {
+            // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(themes.IsFailure ? themes : GenericResult.Failure(themes.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(paging.Value!.Apply(loaded), ct).ConfigureAwait(false);
     }
 
-    /// <summary>Loads all available themes. Override to provide theme data.</summary>
-    protected virtual IReadOnlyList<TSummary> LoadThemes() => [];
+    /// <summary>Loads the themes a request selects.</summary>
+    /// <param name="search">What the request asks for: <c>?q=</c> and <c>?match=</c>, which the theme provider's one query searches, and <c>?id=</c> (FDW-8147).</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>The themes, or the failure the route answers with its code and status (FDW-8232).</returns>
+    protected abstract Task<IGenericResult<IReadOnlyList<TSummary>>> LoadThemes(ListSearch search, CancellationToken ct);
+
+    // The themes the request selects; a search the request states wrongly is refused before anything is read.
+    private async Task<IGenericResult<IReadOnlyList<TSummary>>> Selected(CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, Logger);
+        return search.IsFailure || search.Value is not { } asked
+            ? search.ToNewResult<IReadOnlyList<TSummary>>()
+            : await LoadThemes(asked, ct).ConfigureAwait(false);
+    }
 }

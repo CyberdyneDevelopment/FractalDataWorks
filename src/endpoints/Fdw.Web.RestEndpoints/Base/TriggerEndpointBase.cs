@@ -13,6 +13,7 @@ using Fdw.Results;
 using Fdw.Results.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.Endpoints.Contracts;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Web.RestEndpoints.Logging;
 using FdwErrorResponse = Fdw.Web.RestEndpoints.Models.ErrorResponse;
 using Microsoft.AspNetCore.Http;
@@ -175,24 +176,24 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
             }
 
             // Create execution item
-            // The run belongs to the tenant the caller acts in; the tracker refuses an item with none.
+            // The run belongs to the tenant RunTenantOf states (the caller's own unless the trigger states its run's); the tracker refuses an item
+            // with none, with the empty tenant (FDW-7989), or with a tenant the caller may not change.
             var createResult = await tracker.CreateItem(
                 ItemType,
                 req.Name,
-                new ClaimsPrincipalAuthenticationContext(HttpContext.User).ActiveTenantId,
+                RunTenantOf(req),
                 parentId: null,
                 correlationId: correlationId,
                 triggerSource: triggerSource,
                 parameters: (IReadOnlyDictionary<string, object?>?)req.Parameters,
                 cancellationToken: ct).ConfigureAwait(false);
 
+            // Why the tracker's own refusal is the answer (FDW-7989): its code says whose mistake it is. The empty tenant, no tenant and a tenant the
+            // caller may not act in are the caller's (400); a store that cannot be written is not. A fixed 500 called every one a server error.
             if (!createResult.IsSuccess)
             {
-                var errorMessage = createResult.FailureReason().Message;
-                var failCode = OperationsResultCodes.ByName("TriggerValidationFailed");
-                OnTriggerFailed(req.Name, errorMessage);
-                await SendResultCodeResponse(failCode, 500,
-                    ResultDetails.Create("Reason", errorMessage), ct).ConfigureAwait(false);
+                OnTriggerFailed(req.Name, createResult.FailureReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(createResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
@@ -241,6 +242,20 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
             }, statusCode: 500)).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Gets the tenant the triggered run belongs to, which its execution item is recorded in (FDW-7989).
+    /// </summary>
+    /// <param name="req">The trigger request.</param>
+    /// <returns>The run's tenant, or <see langword="null"/> when there is none, which the tracker refuses.</returns>
+    /// <remarks>
+    /// The base answers the tenant the caller acts in, its token's <c>tenantId</c> claim. A trigger whose run belongs to another tenant than its caller
+    /// states that tenant here: an event trigger called by a workload, say, whose run is the global tenant's. What it states is judged by the tracker
+    /// all the same: the empty tenant is refused (OPERATIONS-21007), and so is a tenant the caller may not change (OPERATIONS-21006), so stating one
+    /// widens nothing. A caller that acts in no tenant of its own (a workload whose token states none) is accepted only when the trigger acts as a
+    /// tenant run of the run's tenant around the call, as the reference pipeline trigger does with its relayed view.
+    /// </remarks>
+    protected virtual Guid? RunTenantOf(TRequest req) => new ClaimsPrincipalAuthenticationContext(HttpContext.User).ActiveTenantId;
 
     // The caller states its own correlation id and trigger source; the endpoint makes up neither (FDW-3990).
     private async Task RefuseMissingField(TRequest req, CancellationToken ct)

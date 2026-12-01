@@ -25,7 +25,9 @@ public sealed class TimeWindowCondition : NotificationConditionTypeBase
     {
         if (context.DurationTicks is null)
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                ResultDetails.Create("Rule", Name, "Setting", "time window"));
         }
 
         var windowDuration = TimeSpan.FromTicks(context.DurationTicks.Value);

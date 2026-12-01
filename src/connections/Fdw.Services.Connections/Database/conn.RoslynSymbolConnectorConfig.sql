@@ -1,0 +1,39 @@
+CREATE TABLE conn.RoslynSymbolConnectorConfig
+    (
+         RowId                INT IDENTITY(1,1) NOT NULL
+        ,Id                   UNIQUEIDENTIFIER   NOT NULL
+        ,ConnectorRowId       INT   NOT NULL
+        -- Why: denormalized for fast lookup without joining back to Connection.
+        ,ConnectionName       VARCHAR(200)      NOT NULL
+        ,TenantId             UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId    UNIQUEIDENTIFIER   NULL
+        ,IsCurrent            BIT                NOT NULL DEFAULT 1
+        ,IsDeleted            BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate        DATETIMEOFFSET     NULL
+        ,CreateDate           DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy             VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf     VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate           DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy             VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf     VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CONSTRAINT FK_RoslynSymbolConnectorConfig_Connector FOREIGN KEY (ConnectorRowId) REFERENCES conn.Connector(RowId)
+        ,CONSTRAINT PK_RoslynSymbolConnectorConfig PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE INDEX IX_RoslynSymbolConnectorConfig_IsCurrent
+    ON conn.RoslynSymbolConnectorConfig(IsCurrent);
+GO
+
+CREATE INDEX IX_RoslynSymbolConnectorConfig_IsDeleted
+    ON conn.RoslynSymbolConnectorConfig(IsDeleted);
+GO
+
+CREATE UNIQUE INDEX UX_RoslynSymbolConnectorConfig_ConnectorRowId_Current
+    ON conn.RoslynSymbolConnectorConfig(ConnectorRowId)
+    WHERE IsCurrent = 1;
+GO
+
+CREATE INDEX IX_RoslynSymbolConnectorConfig_TenantId
+    ON conn.RoslynSymbolConnectorConfig(TenantId);
+GO

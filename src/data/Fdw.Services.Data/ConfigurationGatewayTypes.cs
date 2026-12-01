@@ -172,6 +172,9 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
 
             builder.Services.TryAddSingleton(slotRole);
 
+            // What the domain providers fill a row's slot placeholders with, where the row is used (FDW-8433).
+            builder.Services.TryAddSingleton<ISlotValues>(sp => new SlotValues(sp.GetService<ILogger<SlotValues>>()));
+
             var registered = collectOptions(builder, loggerFactory);
             if (registered.IsFailure)
                 return registered;
@@ -232,20 +235,15 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
             // Endpoint bases take IConfigurationGateway directly rather than the provider -- this is
             // the bare, unnamed instance for ConfigurationConnection. Resolved now, from a snapshot,
             // rather than lazily inside a DI factory: a factory delegate has no GenericResult channel,
-            // only throw, and this codebase fails loud through GenericResult instead. Get() memoizes,
-            // so this doesn't duplicate the gateway a named lookup later produces for the same
-            // connection -- it just builds it here instead of at first ask.
+            // only throw, and this codebase fails loud through GenericResult instead. It is the temporary
+            // provider's instance: a named lookup on the running host's provider builds its own.
             using var built = builder.Services.BuildServiceProvider();
             var gateways = built.GetRequiredService<IConfigurationGatewayProvider>();
 
-            // ServerConfiguration first, and deliberately. It is the store the logging domain reads
-            // its own rows from, and it is reached over a FileSystem connection -- no secret, no
-            // database. Building it first means logging can stand up before anything opens
-            // PlatformConfiguration, which is MsSql and whose factory asks for a logger. Built the
-            // other way round, that request re-enters Serilog's configure callback, which reads the
-            // logging row, which comes back through this gateway: a cycle DI turns into
-            // cross-thread waits, so the host parks with no exception and no log line.
-            // Get() memoizes, so the named lookup a caller makes later reuses this instance.
+            // Both start-time gateways are built here so that a host whose declarations cannot give one stops now, with its coded refusal.
+            // Building one opens nothing, so the order of the two decides only which refusal is reported first. Both belong to this temporary
+            // provider: the running host's provider builds its own on the first ask for each connection, and only the platform one below is
+            // kept, as the injected IConfigurationGateway.
             var serverGateway = gateways.Get(ServerTierConnectionName);
             if (serverGateway.IsFailure || serverGateway.Value is null)
             {
@@ -340,10 +338,9 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
                     log, connectionName, declared.Implementation));
 
         // The kind's own provider, built from the kind's factory and the secret managers the schema declares: one path for every host. The
-        // factory is resolved from the container, and its registration takes no secret-manager provider, so nothing resolved here reads the
-        // configuration store. The genuine cycle is the logger: the MsSql factory asks for ILogger<MsSqlConnectionFactory>, which re-enters
-        // the logging domain's configure callback, which reads the logging row back through this gateway. It is broken by the order the
-        // gateways are built in (the server tier first, see Register), not by leaving the provider out.
+        // factory is resolved from the container, and its registration takes no secret-manager provider. Nothing resolved here may read the
+        // configuration store while it is being built: that read comes back to this method, and the host does not finish starting. A service
+        // a factory takes that a later registration supplies is an optional dependency, absent while the host is built.
         if (services.GetService(connectionType.FactoryType) is not IConnectionFactory factory)
             return GenericResult<IConfigurationGateway>.Failure(
                 ConfigurationGatewayProviderLog.ConnectionFactoryUnavailable(

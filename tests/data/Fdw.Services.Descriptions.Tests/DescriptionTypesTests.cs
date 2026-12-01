@@ -14,7 +14,7 @@ public sealed class DescriptionTypesTests
     // Each domain of FDW-6208 that moves its description into the descriptions table adds its own type here, in the commit that adds the type (FDW-6271).
     public void TheShippedTypesAreTheOnesTheMovedDomainsDeclare()
     {
-        DescriptionTypes.All().Select(type => type.Name).Order(System.StringComparer.Ordinal).ToArray().ShouldBe(["AuthenticationFlow", "Calculation", "CalculationVersion", "CatalogCategory", "Connection", "DataConfigurationRule", "DataConfigurationRuleValue", "DataContainer", "DataContainerField", "DataContainerKey", "DataPath", "DataSet", "DataSetAggregate", "DataSetAnnotation", "DataSetAnnotationField", "DataSetField", "DataSetJoin", "DataSetSample", "DataStore", "EscalationPolicy", "Identity", "Messaging", "Notification", "NotificationList", "NotificationRule", "OrchestrationNode", "OrganizationRole", "Permission", "Pipeline", "PipelineParameter", "QualityRule", "QualityRuleReferenceValue", "Role", "Schedule", "SecretManager", "ServerSetting", "SqlScript", "Tag", "Theme", "Threshold", "TokenManager", "Transformation", "WebhookTrigger", "Workspace"]);
+        DescriptionTypes.All().Select(type => type.Name).Order(System.StringComparer.Ordinal).ToArray().ShouldBe(["AuthenticationFlow", "Calculation", "CalculationVersion", "CatalogCategory", "Connection", "DataConfigurationRule", "DataConfigurationRuleValue", "DataContainer", "DataContainerField", "DataContainerKey", "DataPath", "DataSet", "DataSetAggregate", "DataSetAnnotation", "DataSetAnnotationField", "DataSetField", "DataSetJoin", "DataSetSample", "DataStore", "EscalationPolicy", "Evaluation", "Identity", "Messaging", "Notification", "NotificationList", "NotificationRule", "OrchestrationNode", "OrganizationRole", "Permission", "Pipeline", "PipelineParameter", "QualityRule", "QualityRuleReferenceValue", "Role", "Schedule", "SecretManager", "ServerSetting", "SqlScript", "Tag", "Theme", "TokenManager", "Transformation", "WebhookTrigger", "Workspace"]);
     }
 
     [Fact]
@@ -126,12 +126,12 @@ public sealed class DescriptionTypesTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnEscalationPolicyAndAThresholdDescriptionIsReadByWhoeverReadsThatThing()
+    public void AnEscalationPolicyAndAEvaluationDescriptionIsReadByWhoeverReadsThatThing()
     {
         DescriptionTypes.ByName("EscalationPolicy").ReadPermission.ShouldBe("escalation:read");
-        DescriptionTypes.ByName("Threshold").ReadPermission.ShouldBe("thresholds:read");
+        DescriptionTypes.ByName("Evaluation").ReadPermission.ShouldBe("evaluations:read");
         DescriptionTypes.ByName("EscalationPolicy").HasOwner.ShouldBeFalse();
-        DescriptionTypes.ByName("Threshold").HasOwner.ShouldBeFalse();
+        DescriptionTypes.ByName("Evaluation").HasOwner.ShouldBeFalse();
     }
 
     [Fact]

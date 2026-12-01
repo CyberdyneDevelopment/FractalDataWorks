@@ -201,6 +201,9 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// (e.g., <c>@</c> for default, <c>@where_</c> to namespace WHERE parameters
     /// when SET parameters are added with a different prefix). Default is <c>@</c>.
     /// </param>
+    /// <param name="related">
+    /// What the statement reads besides its own table; with it the filter can hold related rows conditions. Without it such a condition is refused.
+    /// </param>
     /// <returns>
     /// The SQL WHERE clause body (without the <c>WHERE</c> keyword), or
     /// <see cref="string.Empty"/> when the filter is empty.
@@ -210,12 +213,13 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
         ISqlDialect dialect,
         Action<string, object?> addParam,
         string? primaryTableQualifier = null,
-        string parameterPrefix = "@")
+        string parameterPrefix = "@",
+        SqlRelatedTables? related = null)
     {
         if (filter?.Root == null)
             return string.Empty;
 
-        var context = new SqlBuildContext(dialect, addParam, parameterPrefix, primaryTableQualifier);
+        var context = new SqlBuildContext(dialect, addParam, parameterPrefix, primaryTableQualifier) { Related = related };
         return SqlWhereBuilder.BuildNode(filter.Root, context);
     }
 
@@ -262,6 +266,8 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
                 return join.TargetContainerName;
             if (join.SourceContainerName is { } source && !IsValidColumnName(source))
                 return source;
+            if (join.Gathered is { } gathered && InvalidGatheredIdentifier(gathered) is { } invalidGathered)
+                return invalidGathered;
 
             foreach (var (left, right) in join.JoinConditions)
             {
@@ -326,9 +332,13 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
             return $" {kind.SqlKeyword} {targetQuoted}";
 
         var leftTable = join.SourceContainerName is { } joinedSource ? joinedSource : primaryTable;
-        return $" {kind.SqlKeyword} {targetQuoted} ON " + string.Join(" AND ", join.JoinConditions.Select(condition =>
-            $"{dialect.QuoteIdentifier(leftTable)}.{dialect.QuoteIdentifier(condition.LeftField)} = {dialect.QuoteIdentifier(join.TargetContainerName)}.{dialect.QuoteIdentifier(condition.RightField)}"));
+        return $" {kind.SqlKeyword} {targetQuoted} ON " + JoinKeys(join, leftTable, join.TargetContainerName, dialect);
     }
+
+    // The ON clause's text: each key condition, the left column under the table the join continues from and the right under the name the target is joined as.
+    private static string JoinKeys(IJoinExpression join, string leftTable, string rightTable, ISqlDialect dialect)
+        => string.Join(" AND ", join.JoinConditions.Select(condition =>
+            $"{dialect.QuoteIdentifier(leftTable)}.{dialect.QuoteIdentifier(condition.LeftField)} = {dialect.QuoteIdentifier(rightTable)}.{dialect.QuoteIdentifier(condition.RightField)}"));
 
     /// <summary>
     /// The ORDER BY and paging clauses of a joined SELECT (FDW-4991): each ordered column qualified as the WHERE clause qualifies it, a bare

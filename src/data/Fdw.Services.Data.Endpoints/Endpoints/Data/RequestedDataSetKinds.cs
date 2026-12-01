@@ -56,6 +56,6 @@ internal static class RequestedDataSetKinds
         var root = query.Filter?.Root is { } caller
             ? (IFilterNode)new FilterGroup { Operator = LogicalOperator.And, Nodes = [caller, kind] }
             : kind;
-        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal);
+        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search);
     }
 }

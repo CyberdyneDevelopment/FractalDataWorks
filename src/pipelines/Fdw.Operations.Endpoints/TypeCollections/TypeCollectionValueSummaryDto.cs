@@ -34,7 +34,7 @@ public sealed class TypeCollectionValueSummaryDto
     /// </summary>
     public IReadOnlyList<string> InheritableProperties { get; set; } = [];
 
-    /// <summary>Gets or sets the levels the option may be stated at (FDW-3161); null for an option that does not say. A mode of thresholds on waiting runs states the levels it applies to, so the console offers the server only the modes that list the server.</summary>
+    /// <summary>Gets or sets the levels the option may be stated at (FDW-3161); null for an option that does not say. A mode of evaluations on waiting runs states the levels it applies to, so the console offers the server only the modes that list the server.</summary>
     public IReadOnlyList<string>? Levels { get; set; }
 
     /// <summary>Gets or sets the parameters the option takes, for the console to build its picker from; empty when it declares none.</summary>
@@ -101,4 +101,34 @@ public sealed class TypeCollectionValueSummaryDto
     /// null for a kind that has fewer than two such settings and for an option that is not a component kind.
     /// </summary>
     public string? SummarySeparator { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a way of combining a data set's sources takes more than one source (FDW-8068); null for an option that is not such a way.
+    /// The save rules refuse a data set of several sources that states one that does not.
+    /// </summary>
+    public bool? AllowsMultipleSources { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a way of combining a data set's sources is made of joins (FDW-8068); null for an option that is not such a way. The save
+    /// rules refuse a way of several sources that requires joins when the data set has none, and one that does not when it has any.
+    /// </summary>
+    public bool? RequiresJoins { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a join type matches column pairs (FDW-8068); null for an option that is not a join type. The save rules require at least
+    /// one pair of a join whose type joins sources and requires them, and refuse any pair on one whose type joins sources and does not.
+    /// </summary>
+    public bool? RequiresConditions { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a join type joins two sources, on column pairs or every row with every row (FDW-8068); null for an option that is not a
+    /// join type. The save rules refuse a join of a data set whose type does not.
+    /// </summary>
+    public bool? JoinsSources { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a data set key may have this key type (FDW-8042); null for an option that is not a key type. The data set create and
+    /// update routes and the data set builder refuse any key type whose value is not true; the provider's save does not yet (FDW-8092).
+    /// </summary>
+    public bool? AllowsDataSetKey { get; set; }
 }

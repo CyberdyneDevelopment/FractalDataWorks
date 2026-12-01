@@ -6,6 +6,7 @@ using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Conventions;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Connections.MsSql.Authentication;
 using Fdw.Services.Connections.MsSql.Limits;
 
@@ -31,7 +32,7 @@ namespace Fdw.Services.Connections.MsSql;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Connection", ServiceType = "MsSql")]
-public partial class MsSqlConnectionConfiguration : IDatabaseConnectionConfiguration
+public partial class MsSqlConnectionConfiguration : IDatabaseConnectionConfiguration, ISlotPlaceholderConfiguration
 {
     /// <inheritdoc/>
     // Why [NotStored]: a connection's description is a row of the descriptions table under the description type Connection, filled by the connection provider once for every
@@ -99,9 +100,16 @@ public partial class MsSqlConnectionConfiguration : IDatabaseConnectionConfigura
     public string Server { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the database name.
+    /// Gets or sets the database name. May state a slot placeholder <c>${name}</c>, filled where the connection is built (FDW-8433).
     /// </summary>
     public string Database { get; set; } = string.Empty;
+
+    // Why explicit and [NotStored]: this declares which field may state a slot placeholder (FDW-8433); it is not a column of the row.
+    [NotStored]
+    IReadOnlyList<SlotPlaceholderField> ISlotPlaceholderConfiguration.SlotPlaceholderFields =>
+        [new SlotPlaceholderField(nameof(Database), () => Database, value => Database = value)];
+
+    ISlotPlaceholderConfiguration ISlotPlaceholderConfiguration.CopyForSlotValues() => (MsSqlConnectionConfiguration)MemberwiseClone();
 
     /// <summary>
     /// Gets or sets the SQL Server port.

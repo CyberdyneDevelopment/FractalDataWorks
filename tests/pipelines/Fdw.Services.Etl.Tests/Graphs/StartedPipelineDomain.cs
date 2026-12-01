@@ -1,4 +1,4 @@
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines;
@@ -15,7 +15,7 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 /// the host is built once and every test reads it.
 /// </summary>
 /// <remarks>
-/// The host names no operational store, so it runs no pipelines and is not asked for runners; the gateway provider and threshold evaluator are mocks
+/// The host names no operational store, so it runs no pipelines and is not asked for runners; the gateway provider and evaluation evaluator are mocks
 /// nothing calls.
 /// </remarks>
 public sealed class StartedPipelineDomain : IDisposable
@@ -32,9 +32,12 @@ public sealed class StartedPipelineDomain : IDisposable
         builder.Services.AddLogging();
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
+        builder.Services.AddSingleton(queries.Object);
         PlatformHostServices.Add(builder.Services);
         builder.Services.AddSingleton(new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Mock<IThresholdEvaluator>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
 
         // Why each option is registered here, forced, before the domain registers (FDW-6270): an option's phases run once per process, so this host
         // gets every option's registrations whatever ran before it in this process. The domain's own Register then skips them.

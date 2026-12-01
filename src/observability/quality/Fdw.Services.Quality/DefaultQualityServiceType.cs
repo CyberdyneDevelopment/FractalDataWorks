@@ -36,6 +36,12 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
             "Default Quality Services",
             "Default quality, catalog, and promotion services")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<GlossaryTermConfigurationProvider>();
+        AttachesAtStart<GlossaryTermVersionConfigurationProvider>();
+        AttachesAtStart<DataSetAnnotationConfigurationProvider>();
+        AttachesAtStart<QualityRuleConfigurationProvider>();
+
         // The quality rule and data set annotation providers describe each thing in the unit of its write (FDW-6208): a host without the Descriptions service type stops at
         // Initialize with its own message, never given a provider that fails on its first save.
         Requires<IDescriptionWriter>(QualityDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
@@ -50,6 +56,18 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
     
                     return GenericResult<IHostApplicationBuilder>.Success(builder);
 });
+
+        // The quality rule and annotation lists search the descriptions and read each one's own in their one query (FDW-8147): a store that holds either table and
+        // declares no descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var queries = host.Services.GetRequiredService<IDescriptionQueries>();
+            var declared = queries.DeclaredBeside(QualityServiceTypes.ConfigurationConnection, "QualityRule");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(QualityServiceTypes.ConfigurationConnection, "DataSetAnnotation");
+
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -81,7 +99,7 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
                 var domain = new DataSetAnnotationConfigurationProvider(
                     sp.GetRequiredService<ILogger<DataSetAnnotationConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "catalog", "DataSetAnnotation",
-                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("DataSetAnnotation", sp.GetRequiredService<IDataSetAnnotationImplementationConfigurationProvider>());
                 return domain;
             });
@@ -94,7 +112,7 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
                 var domain = new QualityRuleConfigurationProvider(
                     sp.GetRequiredService<ILogger<QualityRuleConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "quality", "QualityRule",
-                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("QualityRule", sp.GetRequiredService<IQualityRuleImplementationConfigurationProvider>());
                 return domain;
             });

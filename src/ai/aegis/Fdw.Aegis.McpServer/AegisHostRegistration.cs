@@ -13,6 +13,7 @@ using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.Descriptions;
+using Fdw.Services.Abstractions;
 using Fdw.ServiceTypes;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.Settings;
@@ -147,6 +148,14 @@ public static class AegisHostRegistration
         {
             AegisLog.HostPhaseFailed(logger, nameof(Initialize), secretManagersInitialized.CurrentMessage);
             return secretManagersInitialized;
+        }
+
+        // The command domain Register builds, built here so a refused attach stops the host at start, not at the first command (FDW-8314).
+        var attached = DomainAttachments.Check(host, loggerFactory, [typeof(IAegisCommandConfigurationProvider)], nameof(AegisHostRegistration));
+        if (attached.IsFailure)
+        {
+            AegisLog.HostPhaseFailed(logger, nameof(Initialize), attached.CurrentMessage);
+            return attached;
         }
 
         AegisLog.HostPhaseCompleted(logger, nameof(Initialize));

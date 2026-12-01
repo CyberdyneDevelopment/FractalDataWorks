@@ -22,22 +22,23 @@ namespace Fdw.Services.Notifications;
 /// <summary>Supplies the Notification configuration.</summary>
 /// <remarks>
 /// A notification's <c>Description</c> is not a column of <c>notify.Notification</c> (FDW-7203, a group of FDW-6208): it is a row of the descriptions table under the
-/// description type <c>Notification</c>, written in the unit of the notification's save, filled once for every set of composed notifications and once for every page of
-/// domain records this provider reads, and removed with the notification.
+/// description type <c>Notification</c>, written in the unit of the notification's save, filled once for every set of composed notifications, joined to its row in
+/// every page of domain records this provider reads (FDW-8145), and removed with the notification. A list search finds a notification by its name and its description.
 /// </remarks>
 public sealed class NotificationConfigurationProvider
     : DomainConfigurationProviderBase<INotificationImplementationConfiguration, NotificationDomainConfiguration>,
       INotificationConfigurationProvider,
       IConfigurationWriteObserver<INotificationImplementationConfiguration>,
       IConfigurationReadObserver<INotificationImplementationConfiguration>,
-      IConfigurationDomainReadObserver<NotificationDomainConfiguration>,
+      IConfigurationOwnText<NotificationDomainConfiguration>,
       IReferencedConfigurationProvider<INotificationImplementationConfiguration>
 {
-    private const string DescriptionType = NotificationDescriptionType.OptionName;
+    private const string OwnType = NotificationDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
 
     /// <summary>Initializes a new instance of the <see cref="NotificationConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -46,7 +47,8 @@ public sealed class NotificationConfigurationProvider
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each notification's description in the unit of the notification's save (FDW-7203).</param>
-    /// <param name="reader">Reads the descriptions of the notifications a read has just composed or paged, once for the set (FDW-7203).</param>
+    /// <param name="reader">Reads the descriptions of the notifications a read has just composed, once for the set (FDW-7203).</param>
+    /// <param name="queries">The query parts a list search over the notifications' descriptions and the list's joined read of them are made of (FDW-8145).</param>
     public NotificationConfigurationProvider(
         ILogger<NotificationConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -54,30 +56,42 @@ public sealed class NotificationConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _reader = reader;
+        _queries = queries;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(NotificationDomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    public void SetOwnText(NotificationDomainConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
     /// <remarks>A notification saved with no text removes the one it had; nothing invents one.</remarks>
     public Task<IGenericResult> Written(INotificationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A notification with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public Task<IGenericResult> Read(IReadOnlyList<INotificationImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, notification => notification.Id, (notification, text) => notification.Description = text, cancellationToken);
-
-    /// <inheritdoc />
-    /// <remarks>The notifications list reads pages of domain records, which the domain table answers without the text: it is filled here, once for the page.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<NotificationDomainConfiguration> records, CancellationToken cancellationToken = default)
-        => _reader.Fill(DescriptionType, DescriptionSubType, records, notification => notification.Id, (notification, text) => notification.Description = text, cancellationToken);
+        => _reader.Fill(OwnType, DescriptionSubType, records, notification => notification.Id, (notification, text) => notification.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A notification's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

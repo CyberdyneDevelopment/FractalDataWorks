@@ -33,7 +33,7 @@ public static class StatedJoinType
     /// </returns>
     public static bool Joins(IJoinType kind)
     {
-        return !ReferenceEquals(kind, JoinTypes.NotFound) && (kind.RequiresConditions || (kind.IncludesAllLeft && kind.IncludesAllRight));
+        return !ReferenceEquals(kind, JoinTypes.NotFound) && kind.JoinsSources;
     }
 
     /// <summary>Gets whether an SQL statement can state a join of this type: one that joins two sources and has an SQL join keyword.</summary>

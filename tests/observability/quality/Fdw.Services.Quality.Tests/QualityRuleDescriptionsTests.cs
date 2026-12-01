@@ -20,7 +20,8 @@ namespace Fdw.Services.Quality.Tests;
 
 /// <summary>
 /// A quality rule's description, and that of each reference value, live in the descriptions table and in neither quality table (FDW-6208): the provider describes the rule in the unit
-/// of its save with its values owned by it, fills both once for the set it reads, and removes them with the rule. The writer and reader are strict stand-ins.
+/// of its save with its values owned by it, fills the values' texts once for the set it reads, and removes them with the rule; the domain provider's base
+/// reads the rule's own text with its row (FDW-8147). The writer, reader and query parts are strict stand-ins.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class QualityRuleDescriptionsTests
@@ -31,11 +32,12 @@ public sealed class QualityRuleDescriptionsTests
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
     private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
+    private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
 
     private QualityRuleConfigurationProvider Provider()
         => new(
             NullLogger<QualityRuleConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "quality", "QualityRule",
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, _queries.Object);
 
     private static QualityRuleImplementationConfiguration Rule(string? description, params (Guid Id, string Name, string? Description)[] values)
         => new()
@@ -48,13 +50,30 @@ public sealed class QualityRuleDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void TheProviderDeclaresTheWriteAndReadObserversAndTheRemovalSoEveryPathOfTheBaseCallsThem()
+    public void TheProviderDeclaresTheWriteAndReadObserversTheOwnTextAndTheRemovalSoEveryPathOfTheBaseCallsThem()
     {
         var provider = Provider();
 
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IQualityRuleImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IConfigurationReadObserver<IQualityRuleImplementationConfiguration>>();
+        provider.ShouldBeAssignableTo<IConfigurationOwnText<IQualityRuleImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IQualityRuleImplementationConfiguration>>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheProviderReadsItsOwnTextWithItsRowAndItsListSearchesTheNameThatTextAndWhatItContains()
+    {
+        var provider = Provider();
+        var record = new QualityRuleImplementationConfiguration { Id = Guid.NewGuid(), Name = "described" };
+
+        provider.SetOwnText(record, "The text the row read");
+
+        record.Description.ShouldBe("The text the row read");
+        provider.DescriptionType.ShouldBe("QualityRule");
+        provider.SearchedFields.ShouldBe(["Name"]);
+        provider.ContainedDescriptionTypes.ShouldBe(["QualityRuleReferenceValue"]);
+        provider.Descriptions.ShouldBeSameAs(_queries.Object);
     }
 
     [Theory]
@@ -103,20 +122,13 @@ public sealed class QualityRuleDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AReadFillsTheRuleAndTheValuesOfTheSetFromTwoReads()
+    public async Task AReadFillsTheValuesOfTheSetFromOneReadAndLeavesTheRulesOwnTextToItsRow()
     {
         var owner = new DescriptionOwner(RuleId, "no-null-ids");
         IReadOnlyDictionary<Guid, DescriptionEntry> held = new Dictionary<Guid, DescriptionEntry>
         {
             [ValueA] = new(new DescriptionKey("QualityRuleReferenceValue", "Text", ValueA, "en-US"), "ok", owner, "A good id"),
         };
-        _reader
-            .Setup(r => r.Fill(
-                "QualityRule", "Text", It.IsAny<IReadOnlyList<IQualityRuleImplementationConfiguration>>(), It.IsAny<Func<IQualityRuleImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IQualityRuleImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, IReadOnlyList<IQualityRuleImplementationConfiguration>, Func<IQualityRuleImplementationConfiguration, Guid>, Action<IQualityRuleImplementationConfiguration, string>, CancellationToken>(
-                (_, _, rules, idOf, fill, _) => fill(rules.Single(), "Ids are never null"))
-            .ReturnsAsync(GenericResult.Success());
         _reader
             .Setup(r => r.ReadOwnedBy("QualityRuleReferenceValue", "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { RuleId })), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
@@ -125,7 +137,7 @@ public sealed class QualityRuleDescriptionsTests
         var read = await Provider().Read([rule], null, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        rule.Description.ShouldBe("Ids are never null");
+        rule.Description.ShouldBeNull();
         rule.ReferenceValues[0].Description.ShouldBe("A good id");
         rule.ReferenceValues[1].Description.ShouldBeNull();
         _reader.VerifyAll();
@@ -135,11 +147,6 @@ public sealed class QualityRuleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task ARuleThatHoldsNoValueCostsNoReadOfValueTexts()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "QualityRule", "Text", It.IsAny<IReadOnlyList<IQualityRuleImplementationConfiguration>>(), It.IsAny<Func<IQualityRuleImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IQualityRuleImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
 
         var read = await Provider().Read([Rule(null)], null, TestContext.Current.CancellationToken);
 
@@ -151,11 +158,6 @@ public sealed class QualityRuleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task AFailedReadOfTheValueTextsFailsTheRead()
     {
-        _reader
-            .Setup(r => r.Fill(
-                "QualityRule", "Text", It.IsAny<IReadOnlyList<IQualityRuleImplementationConfiguration>>(), It.IsAny<Func<IQualityRuleImplementationConfiguration, Guid>>(),
-                It.IsAny<Action<IQualityRuleImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
         _reader
             .Setup(r => r.ReadOwnedBy("QualityRuleReferenceValue", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));

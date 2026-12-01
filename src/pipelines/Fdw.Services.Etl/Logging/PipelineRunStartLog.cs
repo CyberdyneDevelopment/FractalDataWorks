@@ -48,7 +48,7 @@ public static partial class PipelineRunStartLog
         Message = "PipelineTypes.OperationalConnection is not set; the host must name the operational store a run's start and end are kept in, so pipeline '{pipeline}' was not started")]
     public static partial IGenericMessage OperationalStoreNotNamed(ILogger logger, string pipeline);
 
-    /// <summary>Logs a start whose request the queue did not accept: the queue is full, or a threshold on waiting runs stops new runs (FDW-3161).</summary>
+    /// <summary>Logs a start whose request the queue did not accept: the queue is full, or an evaluation on waiting runs stops new runs (FDW-3161).</summary>
     [MessageLogging(EventId = 20806, Level = LogLevel.Error,
         Message = "Pipeline '{pipeline}' (execution '{executionId}') was not started: {reason}")]
     public static partial IGenericMessage RunNotTaken(ILogger logger, string pipeline, Guid executionId, string reason);
@@ -139,7 +139,7 @@ public static partial class PipelineRunStartLog
     [MessageLogging(EventId = 150830, Level = LogLevel.Warning, Message = "{reason}")]
     public static partial IGenericMessage OpenedRunQueueFull(ILogger logger, string reason);
 
-    /// <summary>The refusal of a run whose caller opened its execution, because a threshold on waiting runs stops new runs (FDW-6131); its text is the queue's reason.</summary>
+    /// <summary>The refusal of a run whose caller opened its execution, because an evaluation on waiting runs stops new runs (FDW-6131); its text is the queue's reason.</summary>
     [MessageLogging(EventId = 150831, Level = LogLevel.Warning, Message = "{reason}")]
     public static partial IGenericMessage OpenedRunStopped(ILogger logger, string reason);
 

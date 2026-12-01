@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Tags;
 using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Models;
@@ -41,7 +40,7 @@ public abstract class ListDataSetsEndpointBase
     /// <summary>Initializes a new instance of the <see cref="ListDataSetsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="dataSetProvider">Reads the page of data sets.</param>
-    /// <param name="records">Finds the data sets a <c>?q=</c> search keeps, in one query on the domain table (FDW-6119).</param>
+    /// <param name="records">Selects the ids the list's ids, kinds, tags and search keep, in one query on the domain table that reads no text (FDW-6119, FDW-8143, FDW-8332).</param>
     /// <param name="categories">Reads the category tree the data sets are organised in.</param>
     /// <param name="statuses">The data set domain's answer to a data set's status (FDW-4488).</param>
     /// <param name="tags">The Tags service that answers <c>?tag=</c>; absent on a host that does not run it, which then refuses a request that sends <c>tag</c>.</param>
@@ -69,7 +68,8 @@ public abstract class ListDataSetsEndpointBase
 
     /// <inheritdoc />
     protected override string EndpointDescription =>
-        "Streams one page of data sets. ?q= finds text in the name, the display name and the abbreviation as ?match= says; ?id= keeps those ids; " +
+        "Streams one page of data sets. ?q= finds text in the name, the display name, the abbreviation, the description and the descriptions of the fields, " +
+        "aggregates, joins and samples, as ?match= says and as far as the DescriptionSearchReach setting reaches; ?id= keeps those ids; " +
         "?category= keeps the data sets under a category and the categories below it; ?kind= keeps the data set types named; ?tag= keeps the data sets that carry every tag " +
         "named; ?description=false leaves out each data set's description text and the read of it, and leftOut says so; " +
         "?total=true adds how many data sets the selections keep in all. hasMore says whether another page follows.";
@@ -107,46 +107,40 @@ public abstract class ListDataSetsEndpointBase
         }
 
         var kinds = RequestedDataSetKinds.Of(HttpContext.Request, Logger);
-        if (kinds.IsFailure)
+        if (kinds.IsFailure || kinds.Value is not { } asked)
         {
             return kinds.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        var found = await DataSetListSearch.Found(_records, Search, Logger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-        {
-            return found.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
-        }
+        return await Listed(paging, tree.Value, asked, selection.Value, options, ct).ConfigureAwait(false);
+    }
 
+    // With no id, search, category, kind or tag asked for, the provider pages the list itself. Otherwise the ids, kinds, tags and search narrow one query on
+    // the domain table, which reads no text; the category, which sits on the implementation tables, narrows what it selects; only the page shown is composed
+    // (FDW-8332), so a data set off the page, damaged or not, is never read with its text.
+    private async Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Listed(
+        PaginatedListRequest paging, CategoryTree tree, IReadOnlyList<string> kinds, TagSelection tagged, ConfigurationReadOptions options, CancellationToken ct)
+    {
         var requested = HttpContext.Request.Query["category"].ToString();
-        if (SelectsByTagOnly(requested, kinds.Value!.Count, found.Value))
+        if (!DataSetListSearch.Asks(Search) && string.IsNullOrWhiteSpace(requested) && kinds.Count == 0 && !tagged.Applies)
         {
-            return await selection.Value.Read(
-                (skip, take, token) => _dataSetProvider.Get(skip, take, ConfigurationLevels.RecordOnly, options, token),
-                dataSet => dataSet.Id,
-                paging.Skip,
-                paging.Take,
-                ct).ConfigureAwait(false);
+            return await _dataSetProvider.Get(paging.Skip, paging.Take, ConfigurationLevels.RecordOnly, options, ct).ConfigureAwait(false);
         }
 
-        var categoryIds = CategoryIds(tree.Value, requested);
+        var categoryIds = CategoryIds(tree, requested);
         if (categoryIds.IsFailure)
         {
             return categoryIds.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        var under = await DataSetCategoryLinks.Matching(_dataSetProvider, categoryIds.Value, kinds.Value!, options, ct).ConfigureAwait(false);
-        if (under.IsFailure || under.Value is null)
-        {
-            return under.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
-        }
-
-        var tagged = selection.Value;
-        var kept = DataSetListSearch.Keep(under.Value, found.Value).Where(dataSet => tagged.Keeps(dataSet.Id)).ToList();
-        var window = kept.Skip(paging.Skip).Take(paging.Take).ToList();
-        return GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
-            new ConfigurationPage<IDataSetImplementationConfiguration>(
-                paging.Skip, paging.Take, paging.Skip + window.Count < kept.Count, _ => Stream(window, ct), kept.Count));
+        var query = kinds.Count > 0 ? RequestedDataSetKinds.Narrow(DataSetListSearch.Query(Search), kinds) : DataSetListSearch.Query(Search);
+        return await new DataSetListSelection(_dataSetProvider, _records, Logger).Page(
+            new DomainQuery(tagged.Narrow(query.Filter, nameof(DataSetDomainConfiguration.Id)), query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search),
+            categoryIds.Value,
+            paging.Skip,
+            paging.Take,
+            options,
+            ct).ConfigureAwait(false);
     }
 
     // What the request says about the description: shown as before when it says nothing, and left out, with the page saying so, when it says false. A value that is
@@ -164,10 +158,6 @@ public abstract class ListDataSetsEndpointBase
         return GenericResult<ConfigurationReadOptions>.Success(
             _showsDescription ? ConfigurationReadOptions.Whole : ConfigurationReadOptions.WithoutFilledMembers);
     }
-
-    // No category, data set type or search is asked for: only the tag selection narrows the list, so the provider pages it itself.
-    private static bool SelectsByTagOnly(string requested, int kindCount, IReadOnlySet<Guid>? found) =>
-        string.IsNullOrWhiteSpace(requested) && kindCount == 0 && found is null;
 
     // The category asked for and every category below it, or nothing when the request names none.
     private IGenericResult<IReadOnlyCollection<Guid>?> CategoryIds(CategoryTree tree, string requested)
@@ -216,17 +206,5 @@ public abstract class ListDataSetsEndpointBase
         }
 
         return GenericResult<DataSetSummaryResponse>.Success(summary);
-    }
-
-    private static async IAsyncEnumerable<IDataSetImplementationConfiguration> Stream(
-        IReadOnlyList<IDataSetImplementationConfiguration> items, [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        foreach (var item in items)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return item;
-        }
-
-        await Task.CompletedTask.ConfigureAwait(false);
     }
 }

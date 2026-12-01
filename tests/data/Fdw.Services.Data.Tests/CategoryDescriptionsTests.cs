@@ -32,7 +32,7 @@ public sealed class CategoryDescriptionsTests
     private CategoryConfigurationProvider Categories()
         => new(
             NullLogger<CategoryConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "catalog", "Category",
-            _writer.Object, _reader.Object);
+            _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     // The reader answers with the texts it holds, put on each category through the provider's own Id and fill delegates.
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)

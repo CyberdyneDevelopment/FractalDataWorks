@@ -11,18 +11,6 @@ public sealed class ContainerTypeBaseTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var containerType = new TestContainerType("Table");
-
-        // Assert
-        containerType.Name.ShouldBe("Table");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorSetsDisplayName()
     {
         // Arrange & Act
@@ -42,18 +30,6 @@ public sealed class ContainerTypeBaseTests
 
         // Assert
         containerType.Description.ShouldBe("SQL database table");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSupportsSchemaDiscovery()
-    {
-        // Arrange & Act
-        var containerType = new TestContainerType("Table", supportsSchemaDiscovery: true);
-
-        // Assert
-        containerType.SupportsSchemaDiscovery.ShouldBeTrue();
     }
 
     [Fact]

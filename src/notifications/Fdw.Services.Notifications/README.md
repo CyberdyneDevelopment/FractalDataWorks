@@ -36,9 +36,13 @@ Configuration classes are `[ManagedConfiguration]`: they generate their own DDL,
 dotnet add package Fdw.Services.Notifications --prerelease
 ```
 
+## Database tables
+
+The package owns the `notify` schema, `notify.Notification` and its row-level policy (`security.NotifyPolicy`, which calls the functions of `Fdw.Services.Multitenancy.Database`) and ships them as `.sql` under `database\`, with a `buildTransitive` props file. A host's database project that references this package builds them into its dacpac (see `Fdw.Schema.Database.Build`). The same files are still in `databases/ConfigurationDb` until FDW-6923 retires that project.
+
 ## Dependencies
 
-`Fdw.Commands.Data` · `Fdw.Commands.Data.Abstractions` · `Fdw.Commands.Data.Fluency` · `Fdw.Configuration` · `Fdw.Data.Abstractions` · `Fdw.MessageLogging.Abstractions` · `Fdw.Results` · `Fdw.Services` · `Fdw.Services.Abstractions` · `Fdw.Services.Connections.Abstractions` · `Fdw.Services.Data.Abstractions` · `Fdw.Services.Notifications.Abstractions` · `Fdw.Validation`
+`Fdw.Commands.Data` · `Fdw.Commands.Data.Abstractions` · `Fdw.Commands.Data.Fluency` · `Fdw.Configuration` · `Fdw.Data.Abstractions` · `Fdw.MessageLogging.Abstractions` · `Fdw.Results` · `Fdw.Schema.Database.Build` · `Fdw.Services.Multitenancy.Database` · `Fdw.Services` · `Fdw.Services.Abstractions` · `Fdw.Services.Connections.Abstractions` · `Fdw.Services.Data.Abstractions` · `Fdw.Services.Notifications.Abstractions` · `Fdw.Validation`
 
 Build-time only (generators and analyzers, not runtime dependencies): `Fdw.Collections.SourceGenerators` · `Fdw.Configuration.SourceGenerators` · `Fdw.Data.SourceGenerators` · `Fdw.MessageLogging.SourceGenerators`
 

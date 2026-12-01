@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>Fdw.Schema.Database.Build</PackageId>
+    <Authors>Fdw</Authors>
+    <Description>MSBuild check for a host's database project: the packages that ship database tables must be the same set in the host and in its database project</Description>
+    <PackageTags>schema;database;dacpac;sql;msbuild</PackageTags>
+
+    <!-- A package of MSBuild files only: the files below are the package, there is no assembly to ship. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="build\**\*" Pack="true" PackagePath="build\" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+</Project>

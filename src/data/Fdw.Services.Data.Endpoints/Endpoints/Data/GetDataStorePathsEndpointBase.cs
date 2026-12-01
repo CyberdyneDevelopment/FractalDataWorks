@@ -51,12 +51,16 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
         if (paths.IsFailure)
             return paths.ToNewResult<List<DataStorePathResponse>?>();
 
-        var owners = await DataStoreItemOwnerReads.Of(_dataStoreProvider, Resolve<IDataStoreItemOwnership>(), request.Name, Logger, ct).ConfigureAwait(false);
-        if (owners.IsFailure)
-            return owners.ToNewResult<List<DataStorePathResponse>?>();
+        var store = await DataStoreItemOwnerReads.Store(_dataStoreProvider, request.Name, Logger, ct).ConfigureAwait(false);
+        if (store.IsFailure)
+            return store.ToNewResult<List<DataStorePathResponse>?>();
 
-        return GenericResult<List<DataStorePathResponse>?>.Success(
-            paths.Value!.Select(path => DataStoreItemOwnerReads.Show(MapPath(path), path, owners.Value!)).ToList());
+        var mapped = paths.Value!.Select(MapPath).ToList();
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(store.Value!.Id, request.Name, mapped), ct).ConfigureAwait(false);
+        return shown.IsFailure
+            ? shown.ToNewResult<List<DataStorePathResponse>?>()
+            : GenericResult<List<DataStorePathResponse>?>.Success(mapped);
     }
 
     /// <summary>Maps a path configuration to a path DTO.</summary>
@@ -142,6 +146,11 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
             PathValue = path.PathValue,
             Description = path.Description,
             ClassificationId = path.ClassificationId,
+            Owner = path.Owner,
+            MaySetOwner = path.MaySetOwner,
+            MayReleaseOwner = path.MayReleaseOwner,
+            OwnerChangeByOverride = path.OwnerChangeByOverride,
+            OwnerChangeRecorded = path.OwnerChangeRecorded,
         }).ToList();
 
         await Send.ResultAsync(TypedResults.Json(paths)).ConfigureAwait(false);

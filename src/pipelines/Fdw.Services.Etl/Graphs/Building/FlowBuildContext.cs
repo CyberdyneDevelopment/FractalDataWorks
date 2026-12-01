@@ -47,6 +47,7 @@ public sealed class FlowBuildContext
     /// <param name="clock">The run's clock, which a stage's transform context offers a calculation that reads the time (optional; absent when the host has none).</param>
     /// <param name="commitReportInterval">How often a destination writes the rows it has committed to the run's record (FDW-4957); zero writes after every commit.</param>
     /// <param name="unmatchedKeySample">How many unmatched keys an update or delete destination's report carries (FDW-4988); zero carries only the count.</param>
+    /// <param name="joinIgnoresCase">The answer to whether a merge join or lookup of this run matches key text that differs only in case (<c>IInMemoryJoinPolicy</c>, FDW-8053); on a failure, neither builds.</param>
     /// <param name="contributions">
     /// The build contributions the host registered, which a builder's needs are judged against (FDW-6132). Required (FDW-6240), so no place that builds a graph
     /// leaves them out by omission: a graph pipeline hands over the ones the graph type registered, and a place that has none says so with
@@ -65,6 +66,7 @@ public sealed class FlowBuildContext
         ILogger logger,
         TimeSpan commitReportInterval,
         int unmatchedKeySample,
+        IGenericResult<bool> joinIgnoresCase,
         FlowBuildContributions contributions,
         IEtlGateway? etlGateway = null,
         IRuleNotifier? notifier = null,
@@ -95,6 +97,7 @@ public sealed class FlowBuildContext
         CommitReportInterval = commitReportInterval;
         ArgumentOutOfRangeException.ThrowIfNegative(unmatchedKeySample);
         UnmatchedKeySample = unmatchedKeySample;
+        JoinIgnoresCase = joinIgnoresCase;
         _inputs = links.ToLookup(link => link.ToComponent, link => link.ToInput, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -125,6 +128,7 @@ public sealed class FlowBuildContext
         Logger = shared.Logger;
         CommitReportInterval = shared.CommitReportInterval;
         UnmatchedKeySample = shared.UnmatchedKeySample;
+        JoinIgnoresCase = shared.JoinIgnoresCase;
     }
 
     /// <summary>
@@ -181,6 +185,12 @@ public sealed class FlowBuildContext
 
     /// <summary>Gets how many unmatched keys an update or delete destination's report carries (FDW-4988); zero carries only the count.</summary>
     public int UnmatchedKeySample { get; }
+
+    /// <summary>
+    /// Gets the answer to whether a merge join or lookup of this run matches key text that differs only in case: the server's choice, or the
+    /// failure to read it, which stops either of them from building (FDW-8053).
+    /// </summary>
+    public IGenericResult<bool> JoinIgnoresCase { get; }
 
     /// <summary>Gets the chains of named transformations the mappings on the graph's component inputs run, by mapping id; none when no mapping states one.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>> FieldChains { get; }

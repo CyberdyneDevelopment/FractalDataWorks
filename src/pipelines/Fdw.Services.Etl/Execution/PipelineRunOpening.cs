@@ -218,7 +218,8 @@ internal sealed class PipelineRunOpening
             : GenericResult.Success();
     }
 
-    // The execution item exists by now, so a start that is refused afterwards closes it as failed with the reason.
+    // The execution item exists by now, so a start that is refused afterwards closes it as failed with the reason. The close takes no token (None): it has to
+    // happen however the start ended, or the item stays open for ever.
     internal async Task<IGenericResult<Guid>> Refuse(Guid executionId, string code, IGenericResult refusal)
     {
         var closed = await _tracker.Complete(executionId, false, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false);

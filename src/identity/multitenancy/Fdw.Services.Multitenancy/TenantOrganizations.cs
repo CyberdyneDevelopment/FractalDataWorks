@@ -60,7 +60,7 @@ public static class TenantOrganizations
                     Value = tenantId,
                 },
             },
-            null, skip, take, false);
+            null, skip, take, false, null);
 
     /// <summary>Reads every organization of one tenant, as domain records, in one page.</summary>
     /// <param name="organizations">The organization provider.</param>

@@ -4,6 +4,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Execution;
+using Fdw.Services.Data.Graphs.Logging;
 using Fdw.Services.Data.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs;
@@ -35,6 +36,7 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
     private readonly GraphDataSetReadOptions _options;
     private readonly IServiceScopeFactory _scopes;
     private readonly FederationSettings? _federation;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy? _joinPolicy;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GraphDataSetRunner"/> class.</summary>
@@ -45,12 +47,18 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
     /// The FDW-level federation settings (FDW-6806): the strategy a graph's reads across data stores run under (FDW-6970). Without them a graph that joins
     /// reads of more than one store is refused; every other graph reads as before.
     /// </param>
+    /// <param name="joinPolicy">
+    /// Says whether a join run in memory ignores case when it matches text (FDW-8053), asked on each read. Without it, or when it cannot answer, a graph
+    /// with a merge join or a lookup that runs in memory is refused; every other graph reads as before, one whose joins are all pushed into a store included.
+    /// </param>
     public GraphDataSetRunner(
-        GraphDataSetReadOptions options, IServiceScopeFactory scopes, ILogger<GraphDataSetRunner>? logger = null, FederationSettings? federation = null)
+        GraphDataSetReadOptions options, IServiceScopeFactory scopes, ILogger<GraphDataSetRunner>? logger = null, FederationSettings? federation = null,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
     {
         _options = options;
         _scopes = scopes;
         _federation = federation;
+        _joinPolicy = joinPolicy;
         _logger = logger ?? NullLogger<GraphDataSetRunner>.Instance;
     }
 
@@ -102,7 +110,8 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
             return RunFailed(dataSet, contributions);
         }
 
-        var built = Build(graph, BuildContext(graph, gateway, test, contributions.Value), new GraphReadTerminal(end.Component, end.Output, collector.Write), plan, dataSet, federationStrategy, federationOptions);
+        var context = BuildContext(graph, gateway, test, await JoinTextRule(dataSet, cancellationToken).ConfigureAwait(false), contributions.Value);
+        var built = Build(graph, context, new GraphReadTerminal(end.Component, end.Output, collector.Write), plan, dataSet, federationStrategy, federationOptions);
         if (built.IsFailure || built.Value is null)
         {
             return RunFailed(dataSet, built);
@@ -115,6 +124,12 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
         var ran = await built.Value.Run(step, stop.Token).ConfigureAwait(false);
         return Outcome(dataSet, ran, collector, stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested);
     }
+
+    // Whether this read's merge joins and lookups ignore case (FDW-8053), as the answer it is: only those steps refuse to build on a failed one.
+    private async Task<IGenericResult<bool>> JoinTextRule(string dataSet, CancellationToken cancellationToken) =>
+        _joinPolicy is null
+            ? GenericResult<bool>.Failure(GraphRunnerLog.JoinPolicyMissing(_logger, dataSet))
+            : await _joinPolicy.IgnoresCase(cancellationToken).ConfigureAwait(false);
 
     // A graph with no reads across data stores builds as before; one with them gets the gate its federation strategy lets them run through (FDW-6970).
     private IGenericResult<FlowPipeline> Build(
@@ -162,7 +177,8 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
     }
 
     // Why no run record, tracking or live view: a read has nothing to record, so the context states only what the sources need, the gateway the read arrived on.
-    private FlowBuildContext BuildContext(GraphPipelineConfiguration graph, IDataGateway gateway, GraphTestRun? test, FlowBuildContributions contributions) => new(
+    private FlowBuildContext BuildContext(
+        GraphPipelineConfiguration graph, IDataGateway gateway, GraphTestRun? test, IGenericResult<bool> joinIgnoresCase, FlowBuildContributions contributions) => new(
         graph.Name,
         graph.Id,
         Guid.NewGuid(),
@@ -175,6 +191,7 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
         _logger,
         TimeSpan.Zero,
         0,
+        joinIgnoresCase,
         contributions,
         test: test);
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using Fdw.Data.Abstractions;
@@ -31,7 +32,13 @@ public static class CategoryMapper
     /// <summary>Writes a node with every node under it.</summary>
     /// <param name="node">The node.</param>
     /// <returns>The payload.</returns>
-    public static CategoryNodePayload Branch(CategoryTreeNode node)
+    public static CategoryNodePayload Branch(CategoryTreeNode node) => Branch(node, null);
+
+    /// <summary>Maps a category and the categories under it, saying of each whether the request's search found it (FDW-8147).</summary>
+    /// <param name="node">The category.</param>
+    /// <param name="found">The categories the search found; null when the request searched nothing, and then no node says either way.</param>
+    /// <returns>The branch.</returns>
+    public static CategoryNodePayload Branch(CategoryTreeNode node, IReadOnlySet<Guid>? found)
     {
         return new CategoryNodePayload
         {
@@ -43,7 +50,8 @@ public static class CategoryMapper
             Path = node.Path,
             TenantId = node.Node.TenantId,
             VisibilityGroupId = node.Node.VisibilityGroupId,
-            Children = [.. node.Children.Select(Branch)],
+            Found = found?.Contains(node.Node.Id),
+            Children = [.. node.Children.Select(child => Branch(child, found))],
         };
     }
 }

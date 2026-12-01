@@ -92,6 +92,26 @@ public sealed class ComputeRowFailureTests
     }
 
     [Fact]
+    public async Task ACancelledTokenStopsTheStageBeforeTheSetIsEvaluated()
+    {
+        // FDW-7428: Evaluate is synchronous and takes no token, so the rows are checked as they are copied in and the token once more before and after the call.
+        var stage = Stage("Fail");
+        var resolved = await Resolve(stage);
+        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
+        var context = new TransformContext(
+            Guid.NewGuid(),
+            NullLogger.Instance,
+            new Dictionary<string, object?>(),
+            builtCalculations: resolved.Value!.Calculations,
+            builtSets: resolved.Value.Sets);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ComputeTransformType().TransformBatch(Trades(), stage, context, cancelled.Token));
+        context.Rejections.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task FailStopsTheStageAndWritesNothing()
     {
         var (result, context) = await Run("Fail");

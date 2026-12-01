@@ -56,9 +56,11 @@ public sealed class ServerSettingDescriptionLanguageTests
         accessor.SetupGet(a => a.Current).Returns((IAuthenticationContext?)null);
         var services = new ServiceCollection();
         services.AddSingleton(sp => new ServerSettingConfigurationProvider(
-            NullLogger<ServerSettingConfigurationProvider>.Instance, _gateways.Object, "PlatformConfiguration", "settings", "ServerSetting", sp.GetRequiredService<Lazy<IDescriptionWriter>>()));
+            NullLogger<ServerSettingConfigurationProvider>.Instance, _gateways.Object, "PlatformConfiguration", "settings", "ServerSetting", sp.GetRequiredService<Lazy<IDescriptionWriter>>(),
+            sp.GetRequiredService<Lazy<IDescriptionQueries>>()));
         services.AddSingleton<IServerSettingConfigurationProvider>(sp => sp.GetRequiredService<ServerSettingConfigurationProvider>());
         services.AddSingleton(sp => new Lazy<IDescriptionWriter>(() => sp.GetRequiredService<IDescriptionWriter>()));
+        services.AddSingleton(sp => new Lazy<IDescriptionQueries>(() => sp.GetRequiredService<IDescriptionQueries>()));
         services.AddSingleton<IEffectiveSettingsProvider>(sp => new DefaultEffectiveSettingsProvider(
             sp.GetRequiredService<IServerSettingConfigurationProvider>(), _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance));
         services.AddSingleton(sp => new DescriptionService(
@@ -75,7 +77,8 @@ public sealed class ServerSettingDescriptionLanguageTests
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
         var service = new DescriptionService(_descriptions.Object, settings, _gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
         return new ServerSettingConfigurationProvider(
-            NullLogger<ServerSettingConfigurationProvider>.Instance, _gateways.Object, "PlatformConfiguration", "settings", "ServerSetting", new Lazy<IDescriptionWriter>(() => service));
+            NullLogger<ServerSettingConfigurationProvider>.Instance, _gateways.Object, "PlatformConfiguration", "settings", "ServerSetting", new Lazy<IDescriptionWriter>(() => service),
+            new Lazy<IDescriptionQueries>(() => throw new InvalidOperationException("not used")));
     }
 
     // Why a test never lets the container prove a cycle by recursing: Microsoft's container sees a cycle only in constructor injection, so two singleton factories that resolve each other

@@ -8,6 +8,8 @@ using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Logging;
 using Fdw.Results;
+using Fdw.Services.Configuration;
+using Fdw.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 using Fdw.Conventions;
 
@@ -66,6 +68,21 @@ public sealed class EscalationService : IEscalationService
     public Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
         CancellationToken cancellationToken = default)
         => ReadPolicies(enabledOnly: false, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>The filter is a condition of the one query that reads the policies, each composed whole; no description is read (FDW-8147).</remarks>
+    public async Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetPolicies(IFilterExpression? filter, CancellationToken cancellationToken = default)
+    {
+        OperationsLog.EscalationListingPolicies(_logger);
+
+        var read = await _provider.ReadEvery(filter, null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } found)
+            return read.ToNewResult<IReadOnlyList<IEscalationPolicy>>();
+
+        List<IEscalationPolicy> policies = [.. found.Select(policy => new EscalationPolicyRecord(policy))];
+        OperationsLog.EscalationPoliciesFound(_logger, policies.Count);
+        return GenericResult<IReadOnlyList<IEscalationPolicy>>.Success(policies);
+    }
 
     /// <inheritdoc />
     public Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetEnabledPolicies(

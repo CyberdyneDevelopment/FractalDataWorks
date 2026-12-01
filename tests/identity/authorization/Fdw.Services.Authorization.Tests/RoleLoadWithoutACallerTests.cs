@@ -47,7 +47,8 @@ public sealed class RoleLoadWithoutACallerTests
         var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
         return new RoleConfigurationProvider(
             NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "authz", "Role",
-            Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), descriptions, descriptions);
+            Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), descriptions, descriptions,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
     }
 
     private void TheServerSettingIs(ServerSettingImplementationConfiguration? setting)

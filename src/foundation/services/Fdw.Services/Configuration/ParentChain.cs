@@ -45,7 +45,8 @@ public sealed class ParentChain
     /// <summary>Reads the names each start key sits under.</summary>
     /// <param name="startKeys">The keys of the first step's rows.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>For each start key whose chain could be followed, the names outermost first; a key whose chain could not is absent.</returns>
+    /// <returns>For each start key whose chain could be followed, the names outermost first (a step that asks a row's Id reports it after that row's
+    /// name); a key whose chain could not is absent.</returns>
     public async Task<IGenericResult<IReadOnlyDictionary<long, IReadOnlyList<string>>>> Names(
         IReadOnlyCollection<long> startKeys, CancellationToken cancellationToken)
     {
@@ -99,6 +100,12 @@ public sealed class ParentChain
                 at.Remove(start);
                 names.Remove(start);
                 continue;
+            }
+
+            // Collected before the name, so that outermost first a row's name precedes its Id.
+            if (hop.IdColumn is not null)
+            {
+                names[start].Add(row.Text(hop.IdColumn) ?? string.Empty);
             }
 
             if (hop.NameColumn is not null)

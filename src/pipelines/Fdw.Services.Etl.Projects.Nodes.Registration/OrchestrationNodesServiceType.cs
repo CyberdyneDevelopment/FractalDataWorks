@@ -31,6 +31,9 @@ public sealed class OrchestrationNodesServiceType : PipelineServiceTypeBase
             "Orchestration Nodes",
             "Orchestration node providers and the read of which projects run each pipeline, without the orchestrator")
     {
+        // The domain provider the read registration builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<OrchestrationNodeConfigurationProvider>();
+
         Registration((builder, loggerFactory) =>
         {
             OrchestrationNodeReadRegistration.Register(builder.Services);

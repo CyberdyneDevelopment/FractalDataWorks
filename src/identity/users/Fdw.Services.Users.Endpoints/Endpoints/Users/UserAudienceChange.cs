@@ -1,0 +1,141 @@
+using System;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Audit;
+using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.TokenManagers.Abstractions;
+using Fdw.Services.Users.Abstractions;
+using Fdw.Services.Users.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Fdw.Services.Users.Endpoints;
+
+/// <summary>What the two audience routes share (FDW-8366): who may change a user's audience, and the change with its record.</summary>
+internal static class UserAudienceChange
+{
+    private const string UserItemKind = "User";
+
+    /// <summary>
+    /// Refuses, before anything is read, a caller who can change no audience: one who is not a platform administrator, unless the host lets
+    /// a tenant's administrator use its own tenant (FDW-8386). An audience says which tenant a user's credentials serve, so a tenant's
+    /// administrator could otherwise point one of its users at another tenant.
+    /// </summary>
+    /// <param name="roles">Answers what the caller holds.</param>
+    /// <param name="policy">Who besides a platform administrator may change an audience.</param>
+    /// <param name="caller">The calling principal.</param>
+    /// <param name="idOrName">The user the change is for.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>Success for a caller whose change is decided on the user; otherwise the refusal.</returns>
+    internal static IGenericResult Admit(
+        ISystemRoleConfiguration roles, UserAudiencePolicy policy, ClaimsPrincipal caller, string idOrName, ILogger logger)
+        => policy.TenantAdministratorsSetOwnAudience || roles.IsPlatformAdmin(caller)
+            ? GenericResult.Success()
+            : GenericResult.Failure(UserEndpointLog.UserAudienceForbidden(logger, idOrName));
+
+    /// <summary>
+    /// Reads the user and decides the change on it, before the tenant given is looked up, so that a refused caller does not learn whether
+    /// that tenant exists.
+    /// </summary>
+    /// <param name="users">The users.</param>
+    /// <param name="roles">Answers what the caller holds.</param>
+    /// <param name="caller">The calling principal, whom <see cref="Admit"/> admitted.</param>
+    /// <param name="idOrName">The user's id or username.</param>
+    /// <param name="audience">The tenant the user is to serve, or null for none.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The user the caller may make this change to; otherwise the reason it may not.</returns>
+    internal static async Task<IGenericResult<IUserImplementationConfiguration>> Permitted(
+        IUserConfigurationProvider users, ISystemRoleConfiguration roles, ClaimsPrincipal caller, string idOrName, Guid? audience, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var found = await UserRouteTarget.Resolve(users, caller, idOrName, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure)
+            return found;
+
+        if (found.Value is not { } user)
+            return GenericResult<IUserImplementationConfiguration>.Failure(UserEndpointLog.UserAudienceUserNotFound(logger, idOrName));
+
+        return MayChange(roles, caller, user, audience)
+            ? found
+            : GenericResult<IUserImplementationConfiguration>.Failure(UserEndpointLog.UserAudienceForbidden(logger, idOrName));
+    }
+
+    /// <summary>Stores a user's audience, ends the sign-ins the user already has, and records the change.</summary>
+    /// <remarks>
+    /// A token or a session keeps the audience it was given, so without this it would keep one that was cleared or replaced. Revoking a
+    /// role ends the user's sign-ins for the same reason (FDW-875). An API key is not ended: its owner is read on each request.
+    /// </remarks>
+    /// <param name="users">The users.</param>
+    /// <param name="revocations">Ends the user's sign-ins.</param>
+    /// <param name="audit">The administrative audit.</param>
+    /// <param name="roles">Answers what the caller holds.</param>
+    /// <param name="caller">The calling principal, whom <see cref="Permitted"/> permitted.</param>
+    /// <param name="userId">The id of the user <see cref="Permitted"/> answered.</param>
+    /// <param name="idOrName">The user's id or username, as the caller gave it.</param>
+    /// <param name="audience">The tenant the user serves, or null for none.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// Success when the change is stored and recorded and the sign-ins are ended; otherwise what failed. A change that is stored stays.
+    /// </returns>
+    internal static async Task<IGenericResult> Apply(
+        IUserConfigurationProvider users, ITokenRevocationStore revocations, IAdministrativeAudit audit, ISystemRoleConfiguration roles,
+        ClaimsPrincipal caller, Guid userId, string idOrName, Guid? audience, ILogger logger, CancellationToken cancellationToken)
+    {
+        // Decided again on the user as stored now: the one Permitted read may be old, and its audience may since have become another
+        // tenant's, which a tenant's administrator may not replace. What is recorded as the old value is the stored one too.
+        Guid? before = null;
+        var stored = await users.Change(
+            userId,
+            user =>
+            {
+                if (!MayChange(roles, caller, user, audience))
+                    return GenericResult.Failure(UserEndpointLog.UserAudienceForbidden(logger, idOrName));
+
+                before = user.AudienceTenantId;
+                user.AudienceTenantId = audience;
+                return GenericResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (stored.IsFailure)
+            return stored;
+
+        // After the store, so no sign-in made in between keeps the old audience. On every change, whatever the audience was: after a
+        // failure here the new one is already stored, and the same request sent again must still end them.
+        var ended = await revocations.RevokeAll(userId, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
+        if (ended.IsFailure)
+            UserEndpointLog.UserAudienceSignInsNotEnded(logger, idOrName, ended.CurrentMessage);
+
+        // Recorded even when they are not ended: the change is stored, and a later record would give the new audience as the old one.
+        var recorded = await audit.Record(
+            new AdministrativeChangeEntry(
+                audience is null ? "UserAudienceCleared" : "UserAudienceSet", UserItemKind, userId.ToString(),
+                AdministrativeLevels.ByName("Platform"), null, before?.ToString(), audience?.ToString(), null),
+            cancellationToken).ConfigureAwait(false);
+        if (recorded.IsFailure)
+        {
+            UserEndpointLog.UserAudienceNotAudited(logger, idOrName, recorded.CurrentMessage);
+            return ended.IsFailure ? ended : recorded;
+        }
+
+        if (ended.IsFailure)
+            return ended;
+
+        UserEndpointLog.UserAudienceChanged(logger, idOrName);
+        return GenericResult.Success();
+    }
+
+    private static bool MayChange(
+        ISystemRoleConfiguration roles, ClaimsPrincipal caller, IUserImplementationConfiguration user, Guid? audience)
+        => roles.IsPlatformAdmin(caller) || UsesOwnTenant(roles, caller, user, audience);
+
+    // A tenant's administrator, of the tenant the user is homed in, moving the user between that tenant and no audience. An audience that is
+    // another tenant is a platform administrator's, so it is neither replaced nor cleared here.
+    private static bool UsesOwnTenant(
+        ISystemRoleConfiguration roles, ClaimsPrincipal caller, IUserImplementationConfiguration user, Guid? audience)
+        => AccountAuthority.Administers(caller, user, roles)
+            && (audience is null || audience == user.TenantId)
+            && (user.AudienceTenantId is null || user.AudienceTenantId == user.TenantId);
+}

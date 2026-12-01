@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -5,9 +6,14 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Workspaces;
 
 /// <summary>Supplies the Workspace implementation's own configuration.</summary>
+/// <remarks>
+/// A workspace's display name and purpose are kept in this table, not on the workspace's domain row, so it declares them for the workspace list's search (FDW-8168):
+/// a workspace is found by the display name the list shows.
+/// </remarks>
 public sealed class WorkspaceImplementationConfigurationProvider
     : ImplementationProviderBase<WorkspaceImplementationConfiguration, IWorkspaceImplementationConfiguration>,
-      IWorkspaceImplementationConfigurationProvider
+      IWorkspaceImplementationConfigurationProvider,
+      IImplementationListSearch
 {
     /// <summary>Initializes a new instance of the <see cref="WorkspaceImplementationConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -24,4 +30,8 @@ public sealed class WorkspaceImplementationConfigurationProvider
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } =
+        [nameof(WorkspaceImplementationConfiguration.DisplayName), nameof(WorkspaceImplementationConfiguration.Purpose)];
 }

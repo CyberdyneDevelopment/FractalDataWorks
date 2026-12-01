@@ -1,7 +1,7 @@
-﻿using System.Collections.Generic;
-using System.Linq;
+﻿using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -13,7 +13,9 @@ using Fdw.Web.RestEndpoints.Models;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
-/// <summary>Lists the workspaces visible to the caller, one page at a time (FDW-951).</summary>
+/// <summary>
+/// Lists the workspaces visible to the caller, one page at a time (FDW-951). <c>?q=</c> finds a workspace by its name and its description (FDW-8146).
+/// </summary>
 public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspaceImplementationConfiguration, WorkspaceSummaryResponse>
 {
     private readonly IWorkspaceConfigurationProvider _provider;
@@ -39,12 +41,27 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
     protected override bool ResourceDecidesAccess => true;
 
     /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of the workspaces the caller may view, in name order, sized by ?skip= and ?take=. ?q= finds text in the name and in the description, as " +
+        "?match= says and as far as the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?total=true adds how many of those the caller may view. With " +
+        "any of the three, the page and hasMore count only workspaces the caller may view; without them a page can carry fewer workspaces than its size.";
+
+    /// <inheritdoc />
     /// <remarks>
-    /// One level down: the access policy reads each workspace's members, and nothing below them.
+    /// One level down: the access policy reads each workspace's members, and nothing below them. A request that searches, names ids or asks for a total is
+    /// answered after access is decided (FDW-8146, FDW-8294): the selected ids are read first, access is decided on them, and only the page of the
+    /// workspaces the caller may view is composed (<see cref="WorkspaceListSelection"/>). A workspace the caller may not view, or one on another page, changes
+    /// neither the page, hasMore nor the total, and cannot fail the request.
     /// </remarks>
     protected override Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => _provider.Get(paging.Skip, paging.Take, ConfigurationLevels.Children, ct);
+        => Search.Search is null && Search.Ids.Count == 0 && !Search.IncludeTotal
+            ? _provider.Get(paging.Skip, paging.Take, ConfigurationLevels.Children, ct)
+            : new WorkspaceListSelection(_provider, _access, Admits, Logger)
+                .Page(Search.IdFilter(nameof(DomainConfiguration.Id)), Search.Search, paging.Skip, paging.Take, Search.IncludeTotal, ConfigurationLevels.Children, ct);
 
     /// <summary>Leaves out a workspace the caller may not view.</summary>
     /// <param name="item">The workspace.</param>

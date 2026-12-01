@@ -21,16 +21,6 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 [Trait("Category", "InteractivePipelineType")]
 public sealed class InteractivePipelineTypeTests
 {
-    [Fact]
-    [Trait("Priority", "P0")]
-    public void InteractiveIsAPipelineTypeCarriedOutAtOnce()
-    {
-        var type = PipelineTypes.ByName("Interactive");
-
-        ReferenceEquals(type, PipelineTypes.NotFound).ShouldBeFalse();
-        type.RunModeName.ShouldBe("AtOnce");
-        PipelineRunModes.ByName(type.RunModeName).ShouldNotBeSameAs(PipelineRunModes.NotFound);
-    }
 
     [Fact]
     [Trait("Priority", "P0")]

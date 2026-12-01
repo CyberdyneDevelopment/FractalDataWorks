@@ -16,8 +16,8 @@ namespace Fdw.Services.Pipelines.Tests;
 
 /// <summary>
 /// A webhook trigger's description lives in the descriptions table and not on <c>pipe.WebhookTriggerConfiguration</c> (FDW-7323, a group of FDW-6208): the provider describes the member in the unit of its
-/// save, fills the text once for every set of composed members it reads, and removes it with the member. The text is kept under the Id of the domain row. The writer and reader
-/// are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
+/// save and removes it with the member; the domain provider's base reads the text for every read (FDW-8145). The text is kept under the Id of the domain row. The writer and the
+/// query parts are strict stand-ins; <c>DescriptionServiceTests</c> covers what they do.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class WebhookTriggerDescriptionsTests
@@ -26,24 +26,22 @@ public sealed class WebhookTriggerDescriptionsTests
     private static readonly Guid Second = Guid.Parse("00000000-0000-0000-0000-000000007362");
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
-    private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
 
     private WebhookTriggerConfigurationProvider Provider()
         => new(
             NullLogger<WebhookTriggerConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "pipe", "WebhookTrigger",
-            _writer.Object, _reader.Object);
+            _writer.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private static WebhookTriggerConfiguration Record(Guid id, string name, string? text = null)
         => new() { Id = id, Name = name, Description = text };
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void TheProviderDeclaresTheWriteAndReadObserversAndTheRemovalSoEveryPathOfTheBaseCallsThem()
+    public void TheProviderDeclaresTheWriteObserverAndTheRemovalSoEveryPathOfTheBaseCallsThem()
     {
         var provider = Provider();
 
         provider.ShouldBeAssignableTo<IConfigurationWriteObserver<IWebhookTriggerImplementationConfiguration>>();
-        provider.ShouldBeAssignableTo<IConfigurationReadObserver<IWebhookTriggerImplementationConfiguration>>();
         provider.ShouldBeAssignableTo<IReferencedConfigurationProvider<IWebhookTriggerImplementationConfiguration>>();
     }
 
@@ -86,44 +84,6 @@ public sealed class WebhookTriggerDescriptionsTests
 
         written.IsFailure.ShouldBeTrue();
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task OneFillPutsTheTextOnEveryComposedMemberAndOneWithNoneStaysEmpty()
-    {
-        var things = new List<IWebhookTriggerImplementationConfiguration> { Record(First, "OrderShipped"), Record(Second, "other") };
-        _reader
-            .Setup(r => r.Fill("WebhookTrigger", "Text", It.IsAny<IReadOnlyList<IWebhookTriggerImplementationConfiguration>>(), It.IsAny<Func<IWebhookTriggerImplementationConfiguration, Guid>>(), It.IsAny<Action<IWebhookTriggerImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, IReadOnlyList<IWebhookTriggerImplementationConfiguration>, Func<IWebhookTriggerImplementationConfiguration, Guid>, Action<IWebhookTriggerImplementationConfiguration, string>, CancellationToken>(
-                (_, _, found, idOf, fill, _) =>
-                {
-                    foreach (var thing in found)
-                    {
-                        if (idOf(thing) == First) fill(thing, "Starts the consolidation when an order ships");
-                    }
-                })
-            .ReturnsAsync(GenericResult.Success());
-
-        var read = await Provider().Read(things, null, TestContext.Current.CancellationToken);
-
-        read.IsSuccess.ShouldBeTrue();
-        things[0].Description.ShouldBe("Starts the consolidation when an order ships");
-        things[1].Description.ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public async Task AFailedFillFailsTheReadOfComposedMembers()
-    {
-        _reader
-            .Setup(r => r.Fill("WebhookTrigger", "Text", It.IsAny<IReadOnlyList<IWebhookTriggerImplementationConfiguration>>(), It.IsAny<Func<IWebhookTriggerImplementationConfiguration, Guid>>(), It.IsAny<Action<IWebhookTriggerImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
-
-        var read = await Provider().Read([Record(First, "OrderShipped")], null, TestContext.Current.CancellationToken);
-
-        read.IsFailure.ShouldBeTrue();
-        read.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
     }
 
     [Fact]

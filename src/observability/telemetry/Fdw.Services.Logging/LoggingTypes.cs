@@ -42,6 +42,9 @@ public partial class LoggingTypes : ServiceTypeCollectionBase<
 
     static LoggingTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ILoggingConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
 
         Registration((builder, loggerFactory) =>
@@ -52,12 +55,9 @@ public partial class LoggingTypes : ServiceTypeCollectionBase<
             // option's Register exists to hand this provider an implementation and cannot do that
             // against a provider the container does not have yet. Collecting first left every
             // option registering against nothing.
-            // Why NullLogger and not a resolved ILogger: this provider is what the logging system
-            // reads its own configuration from, so it sits INSIDE logger construction. Resolving
-            // ILogger<T> here asks the container for a logger in order to build the logger --
-            // AddSerilog's callback resolves this provider, whose ctor would resolve ILoggerFactory,
-            // which runs that callback again. DI turns that recursion into cross-thread waits via
-            // StackGuard, so it parks silently instead of throwing: the host never finishes starting.
+            // Why NullLogger and not a resolved ILogger: this provider is what the logging system reads its own configuration from.
+            // No logger construction of a shipped host reads it, but one that did would ask the container for a logger in order to build the
+            // logger; the container turns that recursion into cross-thread waits, and the host never finishes starting and says nothing.
             builder.Services.TryAddSingleton<ILoggingConfigurationProvider>(sp =>
                 new LoggingConfigurationProvider(
                     NullLogger<LoggingConfigurationProvider>.Instance,

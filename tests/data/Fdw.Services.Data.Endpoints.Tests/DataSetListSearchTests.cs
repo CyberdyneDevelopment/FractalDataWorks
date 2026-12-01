@@ -1,17 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using Fdw.Services.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
-using Fdw.Data.DataSets.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Fdw.Results;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -20,8 +14,9 @@ using Xunit;
 namespace Fdw.Services.Data.Endpoints.Tests;
 
 /// <summary>
-/// FDW-6119: <c>GET /datasets?q=</c> finds text in a data set's name, display name and abbreviation as <c>?match=</c> says, in one query on the domain
-/// table (all three sit on the domain row, FDW-6129). The ids it finds narrow the list the category, data set type and tag selections already make.
+/// FDW-6119: <c>GET /datasets?q=</c> is one query on the data set domain, whose search is the text and the way <c>?match=</c> says it matches; the domain looks
+/// for it in the data sets' names and descriptions (FDW-8143). The list narrows the same query to the kinds and tags asked for, and the category narrows what it
+/// selects (FDW-8332, DataSetListSelectionTests).
 /// </summary>
 [Trait("Priority", "P1")]
 [Trait("Category", "DataIntegrity")]
@@ -38,26 +33,41 @@ public sealed class DataSetListSearchTests
     }
 
     [Fact]
-    public void ARequestWithNoSearchAsksNoQueryAndKeepsEveryDataSet()
+    public void ARequestWithNoSearchAndNoIdsAsksForNothingAndItsQuerySelectsEveryDataSet()
     {
-        DataSetListSearch.Query(Search(string.Empty)).ShouldBeNull();
+        var search = Search(string.Empty);
+
+        DataSetListSearch.Asks(search).ShouldBeFalse();
+        var query = DataSetListSearch.Query(search);
+        query.Filter.ShouldBeNull();
+        query.Search.ShouldBeNull();
     }
 
-    [Fact]
-    public void TextIsFoundInTheNameTheDisplayNameAndTheAbbreviation()
+    [Theory]
+    [InlineData("?q=gas")]
+    [InlineData("?id=00000000-0000-0000-0000-0000000000a1")]
+    public void ASearchOrAnIdIsAskedFor(string request)
     {
-        var query = DataSetListSearch.Query(Search("?q=gas"))!;
+        DataSetListSearch.Asks(Search(request)).ShouldBeTrue();
+    }
 
-        var group = query.Filter!.Root.ShouldBeOfType<FilterGroup>();
-        group.Operator.ShouldBe(LogicalOperator.Or);
-        group.Nodes.OfType<FilterCondition>().Select(c => c.PropertyName).ShouldBe(["Name", "DisplayName", "Abbreviation"]);
-        group.Nodes.OfType<FilterCondition>().ShouldAllBe(c => (string?)c.Value == "gas");
+    [Theory]
+    [InlineData("?q=gas", "Contains")]
+    [InlineData("?q=gas&match=startsWith", "StartsWith")]
+    [InlineData("?q=gas&match=exact", "Equal")]
+    public void TheTextAndItsMatchAreTheQuerysSearch(string request, string operatorName)
+    {
+        var query = DataSetListSearch.Query(Search(request));
+
+        query.Filter.ShouldBeNull();
+        query.Search!.Text.ShouldBe("gas");
+        query.Search.Match.Name.ShouldBe(operatorName);
     }
 
     [Fact]
     public void TheQueryReadsEveryMatchInNameOrderWithNoTotal()
     {
-        var query = DataSetListSearch.Query(Search("?q=gas"))!;
+        var query = DataSetListSearch.Query(Search("?q=gas"));
 
         query.Skip.ShouldBe(0);
         query.Take.ShouldBe(int.MaxValue - 1);
@@ -70,77 +80,9 @@ public sealed class DataSetListSearchTests
     {
         var id = Guid.NewGuid();
 
-        var query = DataSetListSearch.Query(Search($"?id={id:D}"))!;
+        var query = DataSetListSearch.Query(Search($"?id={id:D}"));
 
         var condition = query.Filter!.Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("Id");
-    }
-
-    [Fact]
-    public void OnlyTheDataSetsTheSearchFoundAreKeptInTheOrderTheyWereRead()
-    {
-        var a = new SimpleDataSetConfiguration { Id = Guid.NewGuid(), Name = "A" };
-        var b = new CompoundDataSetConfiguration { Id = Guid.NewGuid(), Name = "B" };
-        var c = new FederatedDataSetConfiguration { Id = Guid.NewGuid(), Name = "C" };
-
-        var kept = DataSetListSearch.Keep([a, b, c], new HashSet<Guid> { c.Id, a.Id });
-
-        kept.ShouldBe([a, c]);
-    }
-
-    [Fact]
-    public void WithNoSearchEveryDataSetIsKept()
-    {
-        var a = new SimpleDataSetConfiguration { Id = Guid.NewGuid(), Name = "A" };
-
-        DataSetListSearch.Keep([a], null).ShouldBe([a]);
-    }
-
-    [Fact]
-    public async Task ASearchWithATokenAlreadyCancelledEndsWithTheCodedCancelledResultAndAsksNoOne()
-    {
-        var records = new Mock<IDataSetRecordProvider>(MockBehavior.Strict);
-        using var source = new CancellationTokenSource();
-        await source.CancelAsync();
-
-        var found = await DataSetListSearch.Found(records.Object, Search("?q=gas"), NullLogger.Instance, source.Token);
-
-        found.IsFailure.ShouldBeTrue();
-        found.Messages[^1].Code.ShouldBe("DATASETS-10010");
-        records.Verify(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ASearchCancelledWhileItIsReadEndsWithTheCodedCancelledResult()
-    {
-        using var source = new CancellationTokenSource();
-        var records = new Mock<IDataSetRecordProvider>(MockBehavior.Strict);
-        records
-            .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .Returns(async (DomainQuery _, CancellationToken token) =>
-            {
-                await source.CancelAsync();
-                token.ThrowIfCancellationRequested();
-                return GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Failure(new Fdw.Messages.GenericMessage("not reached"));
-            });
-
-        var found = await DataSetListSearch.Found(records.Object, Search("?q=gas"), NullLogger.Instance, source.Token);
-
-        found.IsFailure.ShouldBeTrue();
-        found.Messages[^1].Code.ShouldBe("DATASETS-10010");
-    }
-
-    [Fact]
-    public async Task ARequestThatSearchesNothingIsNotAskedAndIsNotCancelledByTheToken()
-    {
-        var records = new Mock<IDataSetRecordProvider>(MockBehavior.Strict);
-        using var source = new CancellationTokenSource();
-        await source.CancelAsync();
-
-        var found = await DataSetListSearch.Found(records.Object, Search(string.Empty), NullLogger.Instance, source.Token);
-
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
-        records.Verify(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

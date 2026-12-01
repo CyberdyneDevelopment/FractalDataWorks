@@ -342,6 +342,24 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
         };
     }
 
+    /// <summary>The rows a domain read selects, read with a join too: each row comes back as its columns, the join's among them (FDW-8143).</summary>
+    /// <param name="rows">A query this class built that selects domain rows.</param>
+    /// <param name="join">The join to add.</param>
+    /// <returns>The query, answering each row by column name.</returns>
+    public IDataCommand Joined(IDataCommand rows, IJoinExpression join)
+    {
+        var query = (IQueryCommand)rows;
+        return new QueryCommand<Dictionary<string, object?>>
+        {
+            Metadata = query.Metadata,
+            Filter = query.Filter,
+            Projection = query.Projection,
+            Ordering = query.Ordering,
+            Paging = query.Paging,
+            Joins = [.. query.Joins, join],
+        };
+    }
+
     /// <summary>Creates a retire, not a delete, of the current row whose durable id is <paramref name="id"/>.</summary>
     /// <param name="dataStoreName">The data store name.</param>
     /// <param name="pathName">The path (schema) name.</param>
@@ -409,6 +427,19 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <summary>Creates a retire of every current row whose fields hold <paramref name="fieldValues"/>.</summary>
     public virtual IDataCommand Retire(string dataStoreName, string pathName, IReadOnlyDictionary<string, object?> fieldValues, bool markDeleted)
         => new ConfigurationRetireCommand(fieldValues, markDeleted);
+
+    /// <summary>
+    /// Creates a retire of the current row whose fields hold <paramref name="fieldValues"/>, and only while it is still
+    /// <paramref name="expectedVersion"/> (FDW-8366). When it is not, the retire fails.
+    /// </summary>
+    /// <param name="dataStoreName">The data store name.</param>
+    /// <param name="pathName">The path (schema) name.</param>
+    /// <param name="fieldValues">The fields to match and their values.</param>
+    /// <param name="expectedVersion">What identifies the version that was read.</param>
+    /// <returns>The retire command.</returns>
+    public virtual IDataCommand RetireVersion(
+        string dataStoreName, string pathName, IReadOnlyDictionary<string, object?> fieldValues, IReadOnlyDictionary<string, object?> expectedVersion)
+        => new ConfigurationRetireCommand(fieldValues, markDeleted: false) { ExpectedVersion = expectedVersion };
 
     /// <summary>Builds a query returning all versions of a configuration record in descending order.</summary>
     public virtual IDataCommand ViewHistory(string dataStoreName, string pathName, Guid id)

@@ -163,6 +163,7 @@ public sealed class FlowBuildContributionTests
             NullLogger.Instance,
             TimeSpan.Zero,
             0,
+            GenericResult<bool>.Success(true),
             new FlowBuildContributions(contributions),
             test: test)
         {

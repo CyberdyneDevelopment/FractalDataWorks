@@ -30,9 +30,9 @@ namespace Fdw.Services.Configuration;
 /// holds at least a window of rows of its own class, because at most that many rows of the closer classes can be in it.
 /// </para>
 /// <para>
-/// When the description is not a column of the container's table but is kept in the descriptions table (FDW-6208), <see cref="IRowDescriptions"/> names the
-/// rows a text finds there, and they are read by Id in chunks of the gateway's key chunk size: the windows of the chunks are ranked together, which holds the
-/// closest rows because each chunk's window holds the closest of its own, and the count adds the rows each chunk finds that the name does not.
+/// When the description is not a column of the container's table but is kept in the descriptions table (FDW-6208), <see cref="IRowDescriptions"/> answers the
+/// condition that a row's description holds the text, which the database tests in the same query that reads the window and in the same query that counts
+/// (FDW-8149). There is no separate query for the rows a description finds.
 /// </para>
 /// <para>
 /// A row the database finds that the rank rule does not (the database compares accents or width differently) ranks 3: it matched, and
@@ -45,8 +45,6 @@ public sealed class RankedRowSearch
     private readonly string _nameColumn;
     private readonly string? _descriptionColumn;
     private readonly IRowDescriptions? _descriptions;
-    private readonly string _idColumn;
-    private readonly int _chunkSize;
     private readonly string _keyColumn;
     private readonly ILogger _logger;
 
@@ -57,28 +55,18 @@ public sealed class RankedRowSearch
     /// <param name="keyColumn">The column holding the row's own key, which settles the order of rows with the same name.</param>
     /// <param name="logger">The logger a search is traced through.</param>
     /// <param name="descriptions">Where the description is kept when the container's table has no column for it.</param>
-    /// <param name="idColumn">The column holding the logical Id, which names a row to <paramref name="descriptions"/>.</param>
-    /// <param name="chunkSize">How many Ids one read names; the gateway's key chunk size.</param>
     public RankedRowSearch(
-        ConfigurationRowReader reader, string nameColumn, string? descriptionColumn, string keyColumn, ILogger? logger = null,
-        IRowDescriptions? descriptions = null, string idColumn = "Id", int chunkSize = 0)
+        ConfigurationRowReader reader, string nameColumn, string? descriptionColumn, string keyColumn, ILogger? logger = null, IRowDescriptions? descriptions = null)
     {
         if ((descriptionColumn is null) == (descriptions is null))
         {
             throw new ArgumentException("A search is given the column of the description or where it is kept, one of the two", nameof(descriptions));
         }
 
-        if (descriptions is not null && chunkSize < 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(chunkSize), chunkSize, "A search that reads descriptions by Id names them in chunks of at least one");
-        }
-
         _reader = reader;
         _nameColumn = nameColumn;
         _descriptionColumn = descriptionColumn;
         _descriptions = descriptions;
-        _idColumn = idColumn;
-        _chunkSize = chunkSize;
         _keyColumn = keyColumn;
         _logger = logger ?? NullLogger.Instance;
     }
@@ -126,108 +114,56 @@ public sealed class RankedRowSearch
 
     private async Task<IGenericResult<int>> Find(string text, string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
     {
+        var described = InDescription(text);
+        if (described.IsFailure || described.Value is not { } inDescription)
+        {
+            return described.ToNewResult<int>();
+        }
+
         var starting = await _reader.Page(Condition(_nameColumn, "StartsWith", text), order, 0, window, true, cancellationToken).ConfigureAwait(false);
-        if (starting.IsFailure)
+        if (starting.IsFailure || starting.Value is not { } startingRows)
         {
             return starting.ToNewResult<int>();
         }
 
-        Add(found, starting.Value!, text);
-
-        var described = new List<Guid[]>();
-        if (_descriptions is not null)
-        {
-            var named = await _descriptions.RowsDescribedBy(text, cancellationToken).ConfigureAwait(false);
-            if (named.IsFailure)
-            {
-                return named.ToNewResult<int>();
-            }
-
-            described.AddRange(named.Value!.Chunk(_chunkSize));
-        }
+        Add(found, startingRows, text);
 
         // A full window of rows that start with the text holds the closest rows; only a short one leaves room for the wider classes.
-        if (starting.Value!.Count < window)
+        if (startingRows.Count < window)
         {
-            var wider = await ReadWider(text, order, window, found, described, cancellationToken).ConfigureAwait(false);
+            var wider = await ReadWider(text, order, window, found, inDescription, cancellationToken).ConfigureAwait(false);
             if (wider.IsFailure)
             {
                 return wider.ToNewResult<int>();
             }
         }
 
-        return _descriptions is null
-            ? await _reader.Count(Either(text), cancellationToken).ConfigureAwait(false)
-            : await CountDescribed(text, described, cancellationToken).ConfigureAwait(false);
+        return await _reader.Count(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [Condition(_nameColumn, "Contains", text), inDescription] }, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    // The rows whose name contains the text, and each chunk's rows the description finds that the name does not: the rows both find are counted once.
-    private async Task<IGenericResult<int>> CountDescribed(string text, List<Guid[]> described, CancellationToken cancellationToken)
-    {
-        var total = await _reader.Count(Condition(_nameColumn, "Contains", text), cancellationToken).ConfigureAwait(false);
-        if (total.IsFailure)
-        {
-            return total;
-        }
-
-        var matches = total.Value;
-        foreach (var chunk in described)
-        {
-            var all = await _reader.Count(IdsIn(chunk), cancellationToken).ConfigureAwait(false);
-            if (all.IsFailure)
-            {
-                return all;
-            }
-
-            var both = await _reader.Count(new FilterGroup { Operator = LogicalOperator.And, Nodes = [IdsIn(chunk), Condition(_nameColumn, "Contains", text)] }, cancellationToken)
-                .ConfigureAwait(false);
-            if (both.IsFailure)
-            {
-                return both;
-            }
-
-            matches += all.Value - both.Value;
-        }
-
-        return GenericResult<int>.Success(matches);
-    }
-
+    // The rows whose name contains the text, and those whose description does, twice the window of each.
     private async Task<IGenericResult> ReadWider(
-        string text, string[] order, int window, Dictionary<long, RankedRow> found, List<Guid[]> described, CancellationToken cancellationToken)
+        string text, string[] order, int window, Dictionary<long, RankedRow> found, IFilterNode inDescription, CancellationToken cancellationToken)
     {
-        var inName = await _reader.Page(Condition(_nameColumn, "Contains", text), order, 0, 2 * window, true, cancellationToken).ConfigureAwait(false);
-        if (inName.IsFailure)
+        foreach (var condition in new[] { Condition(_nameColumn, "Contains", text), inDescription })
         {
-            return inName;
-        }
-
-        Add(found, inName.Value!, text);
-
-        if (_descriptionColumn is not null)
-        {
-            var inDescription = await _reader.Page(Condition(_descriptionColumn, "Contains", text), order, 0, 2 * window, true, cancellationToken).ConfigureAwait(false);
-            if (inDescription.IsFailure)
+            var read = await _reader.Page(condition, order, 0, 2 * window, true, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is not { } rows)
             {
-                return inDescription;
+                return read;
             }
 
-            Add(found, inDescription.Value!, text);
-            return GenericResult.Success();
-        }
-
-        foreach (var chunk in described)
-        {
-            var inChunk = await _reader.Page(IdsIn(chunk), order, 0, 2 * window, true, cancellationToken).ConfigureAwait(false);
-            if (inChunk.IsFailure)
-            {
-                return inChunk;
-            }
-
-            Add(found, inChunk.Value!, text);
+            Add(found, rows, text);
         }
 
         return GenericResult.Success();
     }
+
+    // The description holds the text: a condition on its column, or the one where it is kept states, tested in the query that reads or counts the rows.
+    private IGenericResult<IFilterNode> InDescription(string text) => _descriptionColumn is { } column
+        ? GenericResult<IFilterNode>.Success(Condition(column, "Contains", text))
+        : _descriptions!.DescribedBy(text);
 
     // Ranks each row here, by the rule every source shares, and keeps one of a row that more than one window read.
     private void Add(Dictionary<long, RankedRow> found, IReadOnlyList<ConfigurationRow> rows, string text)
@@ -243,14 +179,4 @@ public sealed class RankedRowSearch
 
     private static FilterCondition Condition(string column, string operatorName, string text)
         => new() { PropertyName = column, Operator = FilterOperators.ByName(operatorName), Value = text };
-
-    private FilterCondition IdsIn(Guid[] ids)
-        => new() { PropertyName = _idColumn, Operator = FilterOperators.ByName("In"), Value = ids.Cast<object?>().ToList() };
-
-    // Name contains the text, or description does: the rows the text finds, whatever their rank. Only for a description held in a column.
-    private FilterGroup Either(string text) => new()
-    {
-        Operator = LogicalOperator.Or,
-        Nodes = [Condition(_nameColumn, "Contains", text), Condition(_descriptionColumn!, "Contains", text)],
-    };
 }

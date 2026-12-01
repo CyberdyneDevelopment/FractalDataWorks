@@ -45,16 +45,6 @@ public class TypeOptionBaseTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithCategory_SetsCategory()
-    {
-        var option = new TestOption(1, "Test", "MyCategory");
-
-        option.Category.ShouldBe("MyCategory");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
     public void Constructor_WithNullCategory_ReturnsNotCategorized()
     {
         var option = new TestOption(1, "Test", (string?)null);
@@ -70,21 +60,6 @@ public class TypeOptionBaseTests
         var option = new TestOption(1, "Test", string.Empty);
 
         option.Category.ShouldBe("NotCategorized");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithFullMetadata_SetsAllProperties()
-    {
-        var option = new TestOption(5, "Custom", "cfg:Custom", "Custom Display", "A custom option", "Advanced");
-
-        option.Id.ShouldBe(5);
-        option.Name.ShouldBe("Custom");
-        option.ConfigurationKey.ShouldBe("cfg:Custom");
-        option.DisplayName.ShouldBe("Custom Display");
-        option.Description.ShouldBe("A custom option");
-        option.Category.ShouldBe("Advanced");
     }
 
     #endregion

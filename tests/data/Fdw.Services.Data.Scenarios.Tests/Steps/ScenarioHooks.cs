@@ -22,7 +22,7 @@ internal sealed class ScenarioHooks
     public static void SkipWhenNoHostIsNamed()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ScenarioHost.AddressVariable)))
-            Assert.Skip($"No host is named: set {ScenarioHost.AddressVariable} to run the data option route scenarios.");
+            Assert.Skip($"No host is named: set {ScenarioHost.AddressVariable} to run the route scenarios.");
     }
 
     [AfterScenario]

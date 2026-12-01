@@ -22,6 +22,12 @@ public sealed record PipelineRunClaim(PipelineRunIdentity Run, IReadOnlySet<stri
     /// <summary>Gets the tenant the run belongs to, or <see langword="null"/> for a run that belongs to none.</summary>
     public Guid? TenantId => Run.TenantId;
 
+    /// <summary>
+    /// Gets the key the run's pipeline states for it, as the pipeline's template expands for the run (FDW-8012), or <see langword="null"/> when the pipeline states none, or its template cannot be expanded for
+    /// the run (the claim step then refuses the run). The scheduler's rules do not read it; the run queue answers it.
+    /// </summary>
+    public string? StatedKey { get; init; }
+
     /// <summary>Claims the tables a run writes.</summary>
     /// <param name="run">Which run it is.</param>
     /// <param name="writeKeys">The tables the run writes.</param>

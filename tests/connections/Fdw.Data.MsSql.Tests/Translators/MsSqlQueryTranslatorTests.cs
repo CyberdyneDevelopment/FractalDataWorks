@@ -149,8 +149,9 @@ public sealed class MsSqlQueryTranslatorTests
     {
         var order = CreateContainer(name: "Order", schema: "dbo", fields: [CreateField("order_id").Object, CreateField("status").Object]);
         var customer = CreateContainer(name: "Customer", schema: "dbo");
+        var region = CreateContainer(name: "Region", schema: "dbo");
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Containers).Returns([order.Object, customer.Object]);
+        path.Setup(p => p.Containers).Returns([order.Object, customer.Object, region.Object]);
         var store = new Mock<IDataStore>();
         store.Setup(s => s.Name).Returns("Store");
         store.Setup(s => s.Paths).Returns([path.Object]);
@@ -160,9 +161,12 @@ public sealed class MsSqlQueryTranslatorTests
     }
 
     // A Compound read joining Customer by the given type, with the one join condition or none (FDW-5099).
-    private static QueryCommand<object> JoinedRead(string joinType, bool withCondition) => new()
+    private static QueryCommand<object> JoinedRead(string joinType, bool withCondition) =>
+        Joined(new JoinExpression { TargetContainerName = "Customer", JoinType = joinType, JoinConditions = withCondition ? [("customer_code", "code")] : [] });
+
+    private static QueryCommand<object> Joined(params IJoinExpression[] joins) => new()
     {
-        Joins = [new JoinExpression { TargetContainerName = "Customer", JoinType = joinType, JoinConditions = withCondition ? [("customer_code", "code")] : [] }],
+        Joins = joins,
         Projection = new ProjectionExpression
         {
             Fields =
@@ -217,6 +221,41 @@ public sealed class MsSqlQueryTranslatorTests
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => string.Equals(message.Code, code, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    [InlineData(2, "INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code] AND [Order].[region] = [Customer].[home_region]")]
+    [InlineData(3, "INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code] AND [Order].[region] = [Customer].[home_region] AND [Order].[year] = [Customer].[joined_year]")]
+    public async Task AJoinOfSeveralPairsIsOneJoinWithEveryConditionAnded(int pairs, string clause)
+    {
+        var query = Joined(new JoinExpression { TargetContainerName = "Customer", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(pairs)] });
+
+        var result = await _sut.Translate(query, CompoundStore().Object, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var sql = result.Value!.CommandText;
+        sql.ShouldContain(clause, Case.Sensitive);
+        sql.Split("JOIN").Length.ShouldBe(2, "one join, however many pairs");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task AChainedJoinOfPairsQualifiesEveryLeftColumnWithTheContainerItContinuesFrom()
+    {
+        var query = Joined(
+            new JoinExpression { TargetContainerName = "Customer", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(2)] },
+            new JoinExpression { SourceContainerName = "Customer", TargetContainerName = "Region", JoinType = "Left", JoinConditions = [("region_code", "code"), ("country", "country_code")] });
+
+        var result = await _sut.Translate(query, CompoundStore().Object, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.CommandText.ShouldContain(
+            "LEFT JOIN [dbo].[Region] ON [Customer].[region_code] = [Region].[code] AND [Customer].[country] = [Region].[country_code]", Case.Sensitive);
+    }
+
+    private static readonly (string LeftField, string RightField)[] ThreePairs = [("customer_code", "code"), ("region", "home_region"), ("year", "joined_year")];
 
     // A Compound union (FDW-6946): Order's columns, and Customer's stacked under them under the same names.
     private static QueryCommand<object> UnionRead(IOrderingExpression? ordering, IPagingExpression? paging, string secondAlias = "Status") => new()

@@ -28,4 +28,14 @@ public interface IWorkspaceResourceKind : ITypeOption<int, WorkspaceResourceKind
     /// archive asks the kind and never a list of kind names.
     /// </remarks>
     bool ReleasedOnArchive { get; }
+
+    /// <summary>
+    /// Gets whether releasing a resource of this kind from the workspace that owns it is decided by who may change what that owner owns
+    /// (<c>IWorkspaceOwnedItemGate</c>, FDW-8121).
+    /// </summary>
+    /// <remarks>
+    /// True for what is lent to a workspace out of something shared, a path or a container of a data store: detaching it, closing the workspace and
+    /// deleting it each take it out of its owner's hands, so each asks the same decision a change of it does. False for what is the workspace's own.
+    /// </remarks>
+    bool ReleaseIsDecided { get; }
 }

@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Collections;
+using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -9,9 +13,12 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Configuration;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Configuration;
 using Fdw.Services.Connections.MsSql;
+using Fdw.Services.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -21,11 +28,11 @@ namespace Fdw.Services.Connections.Tests;
 
 /// <summary>
 /// The data gateway resolves a connection with no caller to ask for (<c>DataGatewayService.ResolveConnectionType</c>, before every cached command), and the connection health monitor
-/// and the health check read every connection in the system context (<c>ConnectionHealthMonitorWorker</c>, <c>ConnectionsHealthCheckable</c>); a connection's description is now
-/// filled on every such read (FDW-6208). With nobody authenticated, or a tenant-less system context, <c>DescriptionService.Language()</c> asks for the <c>DescriptionLanguage</c>
-/// setting with no tenant, which the real <c>DefaultEffectiveSettingsProvider</c> answers from the SERVER setting alone. These tests run the real description service and the real
-/// settings provider (only the tables are stand-ins) to prove both sides: the read answers when the server setting is stated, and fails with <c>DescriptionLanguageNotStated</c>
-/// when it is not.
+/// and the health check read every connection in the system context (<c>ConnectionHealthMonitorWorker</c>, <c>ConnectionsHealthCheckable</c>); a read of a connection takes its
+/// description (FDW-6208, FDW-8146). With nobody authenticated, or a tenant-less system context, <c>DescriptionService.Language()</c> asks for the <c>DescriptionLanguage</c>
+/// setting with no tenant, which the real <c>DefaultEffectiveSettingsProvider</c> answers from the SERVER setting alone. These tests run the real connection provider, query
+/// parts, description service and settings provider (only the tables are stand-ins) to prove both sides: the read of a connection answers when the server setting is stated,
+/// and fails with <c>DescriptionLanguageNotStated</c> when it is not.
 /// </summary>
 [Trait("Category", "Descriptions")]
 public sealed class ConnectionLoadWithoutACallerTests
@@ -37,17 +44,33 @@ public sealed class ConnectionLoadWithoutACallerTests
     private readonly Mock<IRoleSettingConfigurationProvider> _role = new(MockBehavior.Strict);
     private readonly Mock<IDescriptionConfigurationProvider> _descriptions = new(MockBehavior.Strict);
 
-    // The load with no caller: the connection provider over the real description service, the real settings provider and nobody authenticated.
+    // The read with no caller: the connection provider holding one connection, over the real query parts, description service and settings provider, and nobody
+    // authenticated.
     private ConnectionConfigurationProvider Reader()
     {
+        PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
+        var record = new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" };
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns((IAuthenticationContext?)null);
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway
+            .Setup(g => g.Execute<IEnumerable<ConnectionDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success(
+                [new ConnectionDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Connection", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(100);
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
         var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
-        return new ConnectionConfigurationProvider(
-            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", descriptions, descriptions);
+        var queries = new DescriptionQueries(
+            descriptions, descriptions, gateways.Object, Mock.Of<IServiceScopeFactory>(), accessor.Object, Mock.Of<ITypeOption>(), "Description");
+        var implementation = new Mock<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>>();
+        implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
+        var provider = new ConnectionConfigurationProvider(
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", descriptions, queries);
+        provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
+        return provider;
     }
 
     private void TheServerSettingIs(ServerSettingImplementationConfiguration? setting)
@@ -86,12 +109,11 @@ public sealed class ConnectionLoadWithoutACallerTests
                         ThingId = Warehouse, Language = "en-US", Ordinal = 1, ThingName = "warehouse", Text = "The warehouse database",
                     },
                 ]))));
-        var connections = new List<IConnectionImplementationConfiguration> { new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" } };
 
-        var read = await Reader().Read(connections, null, TestContext.Current.CancellationToken);
+        var read = await Reader().Get(Warehouse, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        connections[0].Description.ShouldBe("The warehouse database");
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull().Description.ShouldBe("The warehouse database");
         _tenant.VerifyNoOtherCalls();
         _role.VerifyNoOtherCalls();
     }
@@ -101,13 +123,11 @@ public sealed class ConnectionLoadWithoutACallerTests
     public async Task AReadWithNoCallerFailsWithLanguageNotStatedWhenTheServerSettingIsMissingAndReadsNoDescription()
     {
         TheServerSettingIs(null);
-        var connections = new List<IConnectionImplementationConfiguration> { new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" } };
 
-        var read = await Reader().Read(connections, null, TestContext.Current.CancellationToken);
+        var read = await Reader().Get(Warehouse, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
-        connections[0].Description.ShouldBeNull();
         _descriptions.VerifyNoOtherCalls();
         _tenant.VerifyNoOtherCalls();
     }
@@ -119,9 +139,8 @@ public sealed class ConnectionLoadWithoutACallerTests
         var inactive = Stated("en-US");
         inactive.IsActive = false;
         TheServerSettingIs(inactive);
-        var connections = new List<IConnectionImplementationConfiguration> { new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" } };
 
-        var read = await Reader().Read(connections, null, TestContext.Current.CancellationToken);
+        var read = await Reader().Get(Warehouse, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Code!.Name.ShouldBe("DescriptionLanguageNotStated");

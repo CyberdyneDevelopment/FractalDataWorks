@@ -45,7 +45,7 @@ public static partial class WorkspaceResourceOwnersLog
     /// <param name="count">How many resources were released.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11763, Level = LogLevel.Information,
-        Message = "Archiving workspace '{workspaceName}' released {count} resource(s) it owned")]
+        Message = "Archiving workspace '{workspaceName}' releases {count} resource(s) it owns, in the unit of its save")]
     public static partial IGenericMessage ReleasedOnArchive(ILogger logger, string workspaceName, int count);
 
     /// <summary>Refuses to record an owner of a kind no workspace may own.</summary>

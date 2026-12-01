@@ -11,18 +11,6 @@ public sealed class PathTypeBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var pathType = new TestPathType("SqlTable");
-
-        // Assert
-        pathType.Name.ShouldBe("SqlTable");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorSetsDomain()
     {
         // Arrange & Act

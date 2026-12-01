@@ -11,7 +11,7 @@ using Moq;
 namespace Fdw.Operations.Tests.Escalation;
 
 /// <summary>
-/// Tests for the alerts escalation policies walk (FDW-3863): a threshold that fires opens one alert on the policy it names, a second firing opens nothing while it is open, a
+/// Tests for the alerts escalation policies walk (FDW-3863): an evaluation that fires opens one alert on the policy it names, a second firing opens nothing while it is open, a
 /// resolved one cools down, a policy that cannot be used is a failure naming it, a person takes or closes an alert only when its state allows, and a level whose priority setting
 /// is missing is not sent and not recorded as sent.
 /// </summary>
@@ -42,10 +42,10 @@ public sealed class EscalationAlertsTests
         public Task<IGenericResult<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<EscalationAlertRow?>>(GenericResult<EscalationAlertRow?>.Success(Rows.FirstOrDefault(row => row.Id == id)));
 
-        public Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfThreshold(
-            Guid tenantId, string subjectKind, string subjectName, string thresholdName, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+            Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<IReadOnlyList<EscalationAlertRow>>>(GenericResult<IReadOnlyList<EscalationAlertRow>>.Success(
-                [.. Rows.Where(row => row.TenantId == tenantId && row.SubjectKind == subjectKind && row.SubjectName == subjectName && row.ThresholdName == thresholdName)]));
+                [.. Rows.Where(row => row.TenantId == tenantId && row.SubjectKind == subjectKind && row.SubjectName == subjectName && row.EvaluationName == evaluationName)]));
 
         public Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> List(string? state, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<IReadOnlyList<EscalationAlertRow>>>(GenericResult<IReadOnlyList<EscalationAlertRow>>.Success(
@@ -145,7 +145,7 @@ public sealed class EscalationAlertsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task AThresholdThatFiresOpensOneAlertOnThePolicyItNames()
+    public async Task AnEvaluationThatFiresOpensOneAlertOnThePolicyItNames()
     {
         var opened = await Sut(null, Ops()).Open(Fired(), TestContext.Current.CancellationToken);
 
@@ -162,7 +162,7 @@ public sealed class EscalationAlertsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task AThresholdThatFiresAgainWhileItsAlertIsOpenOpensNothingNew()
+    public async Task AnEvaluationThatFiresAgainWhileItsAlertIsOpenOpensNothingNew()
     {
         var sut = Sut(null, Ops());
         var first = await sut.Open(Fired(), TestContext.Current.CancellationToken);
@@ -177,7 +177,7 @@ public sealed class EscalationAlertsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task AThresholdResolvedWithinThePoliciesCooldownOpensNothingAndAfterItOpensANewAlert()
+    public async Task AnEvaluationResolvedWithinThePoliciesCooldownOpensNothingAndAfterItOpensANewAlert()
     {
         var sut = Sut(null, Ops(cooldown: 30));
         var first = await sut.Open(Fired(), TestContext.Current.CancellationToken);
@@ -227,10 +227,28 @@ public sealed class EscalationAlertsTests
     public async Task AnAlertOfAnotherTenantAnswersAsOneThatDoesNotExist()
     {
         var sut = Sut(null, Ops());
-        _store.Rows.Add(new EscalationAlertRow { TenantId = Guid.NewGuid(), State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "x", ThresholdName = "t" });
+        _store.Rows.Add(new EscalationAlertRow { TenantId = Guid.NewGuid(), State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "x", EvaluationName = "t" });
 
         (await sut.Acknowledge(_store.Rows[0].Id, "mike", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await sut.List(null, TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+    }
+
+    // A run acting in the global tenant reads executions of every tenant (FDW-7989); the alerts are not executions, and acknowledging or resolving one is a
+    // change, so such a run reaches only its own tenant's alerts, as before.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARunOfTheGlobalTenantReachesOnlyItsOwnTenantsAlerts()
+    {
+        var global = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+        var sut = Sut(null, Ops());
+        _auth.SetupGet(a => a.Current).Returns(new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", global, ["etl-runner"], []));
+        _store.Rows.Add(new EscalationAlertRow { TenantId = Tenant, State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "x", EvaluationName = "t" });
+        _store.Rows.Add(new EscalationAlertRow { TenantId = global, State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "y", EvaluationName = "t" });
+
+        (await sut.List(null, TestContext.Current.CancellationToken)).Value!.ShouldHaveSingleItem().TenantId.ShouldBe(global);
+        (await sut.Acknowledge(_store.Rows[0].Id, "run", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _store.Rows[0].State.ShouldBe(EscalationAlertStates.Firing);
     }
 
     [Fact]

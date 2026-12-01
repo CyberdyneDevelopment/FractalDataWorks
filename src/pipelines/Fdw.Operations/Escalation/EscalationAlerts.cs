@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Operations.Escalation;
 
 /// <summary>
-/// The alerts escalation policies walk (FDW-3863): opens one for a threshold that fired, sends the levels of its policy as they fall due, and lets a person acknowledge or
+/// The alerts escalation policies walk (FDW-3863): opens one for an evaluation that fired, sends the levels of its policy as they fall due, and lets a person acknowledge or
 /// resolve it. The rules of timing are <see cref="EscalationTimeline"/>; the alerts are kept by <see cref="IEscalationAlertStore"/>.
 /// </summary>
 /// <remarks>
@@ -61,7 +61,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
             return policy.ToNewResult<EscalationOpened>();
         }
 
-        var history = await _store.OfThreshold(request.TenantId, request.SubjectKind, request.SubjectName, request.ThresholdName, cancellationToken).ConfigureAwait(false);
+        var history = await _store.OfEvaluation(request.TenantId, request.SubjectKind, request.SubjectName, request.EvaluationName, cancellationToken).ConfigureAwait(false);
         if (history.IsFailure || history.Value is null)
         {
             return history.ToNewResult<EscalationOpened>();
@@ -69,14 +69,14 @@ public sealed class EscalationAlerts : IEscalationAlerts
 
         if (history.Value.FirstOrDefault(row => !string.Equals(row.State, EscalationAlertStates.Resolved, StringComparison.Ordinal)) is { } open)
         {
-            EscalationAlertLog.AlertAlreadyOpen(_logger, request.ThresholdName, request.SubjectKind, request.SubjectName, open.Id);
+            EscalationAlertLog.AlertAlreadyOpen(_logger, request.EvaluationName, request.SubjectKind, request.SubjectName, open.Id);
             return GenericResult<EscalationOpened>.Success(new EscalationOpened(EscalationOpenOutcomes.AlreadyOpen, Of(open)));
         }
 
         var now = _clock.GetUtcNow();
         if (!EscalationTimeline.CooldownPassed(policy.Value, history.Value.Select(row => row.ResolvedAt).Max(), now))
         {
-            EscalationAlertLog.AlertCoolingDown(_logger, request.ThresholdName, request.SubjectKind, request.SubjectName, request.PolicyName);
+            EscalationAlertLog.AlertCoolingDown(_logger, request.EvaluationName, request.SubjectKind, request.SubjectName, request.PolicyName);
             return GenericResult<EscalationOpened>.Success(new EscalationOpened(EscalationOpenOutcomes.CoolingDown, null));
         }
 
@@ -192,7 +192,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
             TenantId = request.TenantId,
             SubjectKind = request.SubjectKind,
             SubjectName = request.SubjectName,
-            ThresholdName = request.ThresholdName,
+            EvaluationName = request.EvaluationName,
             PolicyName = request.PolicyName,
             State = EscalationAlertStates.Firing,
             CurrentLevel = 0,
@@ -207,7 +207,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
             return added.ToNewResult<EscalationOpened>();
         }
 
-        EscalationAlertLog.AlertOpened(_logger, row.Id, request.ThresholdName, request.SubjectKind, request.SubjectName, request.PolicyName);
+        EscalationAlertLog.AlertOpened(_logger, row.Id, request.EvaluationName, request.SubjectKind, request.SubjectName, request.PolicyName);
         return GenericResult<EscalationOpened>.Success(new EscalationOpened(EscalationOpenOutcomes.Opened, Of(row)));
     }
 
@@ -283,7 +283,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
             new NotificationRequest(
                 service.ServiceType, [.. level.Recipients.Select(recipient => recipient.Recipient)], EscalationMessage.SubjectOf(row, step.Level), EscalationMessage.BodyOf(row, level),
                 NotificationPriorities.ByName(priorityName),
-                new Dictionary<string, object?>(StringComparer.Ordinal) { ["AlertId"] = row.Id, ["Policy"] = policy.Name, ["Level"] = step.Level, ["Threshold"] = row.ThresholdName }),
+                new Dictionary<string, object?>(StringComparer.Ordinal) { ["AlertId"] = row.Id, ["Policy"] = policy.Name, ["Level"] = step.Level, ["Evaluation"] = row.EvaluationName }),
             cancellationToken).ConfigureAwait(false);
         if (sent.IsFailure)
         {
@@ -315,6 +315,6 @@ public sealed class EscalationAlerts : IEscalationAlerts
     }
 
     private static EscalationAlert Of(EscalationAlertRow row) => new(
-        row.Id, row.TenantId, row.SubjectKind, row.SubjectName, row.ThresholdName, row.PolicyName, row.State, row.CurrentLevel, row.LevelReachedAt, row.FiredAt,
+        row.Id, row.TenantId, row.SubjectKind, row.SubjectName, row.EvaluationName, row.PolicyName, row.State, row.CurrentLevel, row.LevelReachedAt, row.FiredAt,
         row.AcknowledgedBy, row.AcknowledgedAt, row.ResolvedBy, row.ResolvedAt, row.Subject, row.Message);
 }

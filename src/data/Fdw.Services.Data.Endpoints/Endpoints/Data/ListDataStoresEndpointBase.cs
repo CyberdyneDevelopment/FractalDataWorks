@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
@@ -25,21 +27,29 @@ namespace Fdw.Services.Data.Endpoints;
 /// store's implementation, paths, containers or fields are read to list it (FDW-1003). The connections the
 /// page's stores name are read once for the whole page, from the connection domain's own provider.
 /// <para>
+/// <c>GET /datastores?q=&amp;match=&amp;id=&amp;tag=&amp;skip=&amp;take=&amp;total=true</c>. Which stores the list shows, the identities and tags the
+/// request names and the search are conditions of the page's one query, so a page is full and a total counts only what the list shows (FDW-8144).
+/// <c>q</c> is looked for in a store's name, its description and the descriptions of its paths, containers, fields and keys, as <c>?match=</c> says and
+/// as far as the <c>DescriptionSearchReach</c> setting reaches; each store's own description is read with its row.
+/// </para>
+/// <para>
 /// A store the host declares in configurationSchema.json is the platform's own and is never listed: the request-facing
 /// data gateway refuses requests over it (FDW-1068), so a row that bears its name could only mislead. Which stores those
 /// are is read off the stores the configuration gateway built (<c>IDataStore.DeclaredByHost</c>), not from a list of names.
+/// A row with no name or no implementation, or one that states the domain as its implementation, is not listed either. The configuration store
+/// compares those texts as it compares any other.
 /// </para>
 /// </remarks>
 public abstract class ListDataStoresEndpointBase
     : CrudPageEndpointBase<DataStoreDomainConfiguration, DataStoreSummaryResponse>
 {
+    // The implementation a row states when it states the domain itself, which no list shows.
+    private const string DomainImplementation = "DataStore";
+
     private readonly IDataStoreConfigurationProvider _dataStoreProvider;
     private readonly ConnectionNames _connectionNames;
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ITagService? _tags;
-
-    // The names of the stores the host declared, read once per page from the stores themselves.
-    private HashSet<string>? _hostDeclared;
 
     // What this request's page found for the connections it names. An endpoint serves one request, so the
     // page that fills this is the page its summaries are written from.
@@ -70,6 +80,15 @@ public abstract class ListDataStoresEndpointBase
     protected override string ResourceName => "datastores";
 
     /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of data stores in name order. ?q= finds text in the name, the description and the descriptions of the paths, containers, " +
+        "fields and keys, as ?match= says and as far as the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?tag= keeps the data stores " +
+        "that carry every tag named; ?total=true adds how many data stores the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
     protected override async Task<IGenericResult<ConfigurationPage<DataStoreDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
@@ -77,13 +96,11 @@ public abstract class ListDataStoresEndpointBase
         if (selection.IsFailure || selection.Value is null)
             return selection.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
 
-        // ?tag= keeps the stores that carry every tag named (FDW-3816).
-        var page = await selection.Value.Read(
-            (skip, take, token) => _dataStoreProvider.Get(new DomainQuery(null, null, skip, take, false), token),
-            store => store.Id,
-            paging.Skip,
-            paging.Take,
-            ct).ConfigureAwait(false);
+        var hostDeclared = HostDeclaredDataStores.Names(_configurationGateways);
+        if (hostDeclared.IsFailure || hostDeclared.Value is null)
+            return hostDeclared.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+
+        var page = await _dataStoreProvider.Get(Query(paging, selection.Value, hostDeclared.Value), ct).ConfigureAwait(false);
         if (!page.IsSuccess)
             return page;
 
@@ -99,32 +116,34 @@ public abstract class ListDataStoresEndpointBase
 
         _connectionNameLookup = names.Value;
 
-        var hostDeclared = HostDeclaredDataStores.Names(_configurationGateways);
-        if (hostDeclared.IsFailure)
-            return hostDeclared.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
-
-        _hostDeclared = hostDeclared.Value!;
         return GenericResult<ConfigurationPage<DataStoreDomainConfiguration>>.Success(new ConfigurationPage<DataStoreDomainConfiguration>(
             page.Value.Skip, page.Value.Take, page.Value.HasMore, _ => stores.ToAsyncEnumerable(), page.Value.Total));
     }
 
-    /// <summary>
-    /// Leaves out stores with no name or implementation, rows naming the domain as their implementation, and any row that
-    /// bears the name of a store the host declared.
-    /// </summary>
-    /// <param name="item">The store.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>True to list the store.</returns>
-    protected override ValueTask<bool> Include(DataStoreDomainConfiguration item, CancellationToken ct)
+    // The page's query: the stores the list shows, narrowed to the identities and tags the request names (FDW-3816) and searched for its text. A page
+    // narrowed by tags carries its total whether or not the request asked for one.
+    private DomainQuery Query(PaginatedListRequest paging, TagSelection selection, HashSet<string> hostDeclared)
     {
-        var hostDeclared = _hostDeclared
-            ?? throw new InvalidOperationException("A data store was filtered before its page was loaded.");
+        List<IFilterNode> kept =
+        [
+            NoneOf(nameof(DataStoreDomainConfiguration.Name), [string.Empty, .. hostDeclared]),
+            NoneOf(nameof(DataStoreDomainConfiguration.Implementation), [string.Empty, DomainImplementation]),
+        ];
+        if (Search.IdFilter(nameof(DataStoreDomainConfiguration.Id))?.Root is { } ids)
+            kept.Add(ids);
 
-        return ValueTask.FromResult(!string.IsNullOrWhiteSpace(item.Name)
-            && !string.IsNullOrWhiteSpace(item.Implementation)
-            && !string.Equals(item.Implementation, "DataStore", StringComparison.OrdinalIgnoreCase)
-            && !hostDeclared.Contains(item.Name));
+        return new DomainQuery(
+            selection.Narrow(
+                new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = kept } }, nameof(DataStoreDomainConfiguration.Id)),
+            null,
+            paging.Skip,
+            paging.Take,
+            Search.IncludeTotal || selection.Applies,
+            Search.Search);
     }
+
+    private static FilterCondition NoneOf(string property, List<object?> values) =>
+        new() { PropertyName = property, Operator = FilterOperators.ByName("NotIn"), Value = values };
 
     /// <summary>Maps a data store to its summary, naming the connection it is reached through.</summary>
     /// <param name="item">The store, as the data stores domain table holds it.</param>

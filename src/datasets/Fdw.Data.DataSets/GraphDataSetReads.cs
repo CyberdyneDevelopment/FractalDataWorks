@@ -44,6 +44,35 @@ public static class GraphDataSetReads
         return reads;
     }
 
+    /// <summary>States what a run reads through a Graph data set (FDW-8269): everything its graph reads, and nothing it only intends to read.</summary>
+    /// <param name="graph">The Graph data set, read whole.</param>
+    /// <returns>
+    /// The data sets, data stores and containers its components and stage tools name; or, for a graph that is not bound, that a run does not read it,
+    /// because the read refuses it (<c>GraphDataSetNotBound</c>).
+    /// </returns>
+    /// <remarks>
+    /// An intended source is left out because no run reads through it: a graph with intents and no components is not bound and the read refuses it, and
+    /// the save refuses intents on a bound graph (<c>GraphDataSetIntentOnBoundGraph</c>); outside the save and edit routes, intents are read only by
+    /// <see cref="Of"/> for listing and by the field states for display.
+    /// </remarks>
+    public static DataSetReach Reach(IGraphDataSetConfiguration graph)
+    {
+        if (!graph.IsBound())
+        {
+            return DataSetReach.NotRun("it is a Graph data set with no graph yet, which a read refuses");
+        }
+
+        var reads = Of(graph).Where(read => !read.IsIntended).ToList();
+        return DataSetReach.Of(
+            [.. reads.Where(read => IsKind(read, GraphDataSetReadKinds.DataSet)).Select(read => read.Name)],
+            [.. reads.Where(read => IsKind(read, GraphDataSetReadKinds.DataStore)).Select(read => read.Name)],
+            [.. reads.Where(read => IsKind(read, GraphDataSetReadKinds.Container))
+                .Select(read => new DataSetReachedContainer(read.Parents[0], read.Parents.Count > 1 ? read.Parents[1] : string.Empty, read.Name))],
+            []);
+    }
+
+    private static bool IsKind(GraphDataSetRead read, string kind) => string.Equals(read.Kind, kind, StringComparison.Ordinal);
+
     private static void AddComponent(List<GraphDataSetRead> reads, GraphDataSetComponentConfiguration component)
     {
         if (!string.IsNullOrWhiteSpace(component.DataSetName))

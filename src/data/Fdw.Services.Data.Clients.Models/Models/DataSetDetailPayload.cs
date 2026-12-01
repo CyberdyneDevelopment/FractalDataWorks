@@ -32,7 +32,7 @@ public sealed class DataSetDetailPayload
     /// <summary>Gets or sets the fields.</summary>
     public IReadOnlyList<DataSetFieldPayload> Fields { get; set; } = Array.Empty<DataSetFieldPayload>();
     /// <summary>Gets or sets the key field names.</summary>
-    public IReadOnlyList<string> KeyFields { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<DataSetKeyFieldPayload> KeyFields { get; set; } = [];
     /// <summary>Gets or sets the surrogate key field names.</summary>
     public IReadOnlyList<string> SurrogateKeyFields { get; set; } = Array.Empty<string>();
     /// <summary>Gets or sets the natural key field names.</summary>

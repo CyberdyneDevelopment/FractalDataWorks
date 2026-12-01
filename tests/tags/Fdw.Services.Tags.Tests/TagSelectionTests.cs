@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Tags.Results;
@@ -144,5 +146,43 @@ public sealed class TagSelectionTests
         (await Items(page.Value!)).ShouldBeEmpty();
         page.Value!.HasMore.ShouldBeFalse();
         page.Value.Total.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void WithNoTagTheQueryAsksWhatItAskedBefore()
+    {
+        var asked = new FilterExpression { Root = new FilterCondition { PropertyName = "Name", Operator = FilterOperators.ByName("Equal"), Value = "x" } };
+
+        TagSelection.None.Narrow(asked, "Id").ShouldBeSameAs(asked);
+        TagSelection.None.Narrow(null, "Id").ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TagsBecomeAConditionOfTheListsQueryBesideWhatItAlreadyAsks()
+    {
+        var selection = await TagSelection.Read(["finance"], ServiceFinding(A, C).Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var asked = new FilterExpression { Root = new FilterCondition { PropertyName = "Name", Operator = FilterOperators.ByName("Equal"), Value = "x" } };
+
+        var narrowed = selection.Value!.Narrow(asked, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+
+        narrowed.Operator.ShouldBe(LogicalOperator.And);
+        narrowed.Nodes[0].ShouldBeSameAs(asked.Root);
+        var carried = narrowed.Nodes[1].ShouldBeOfType<FilterCondition>();
+        carried.PropertyName.ShouldBe("Id");
+        carried.Operator.ShouldBe(FilterOperators.ByName("In"));
+        carried.Value.ShouldBeAssignableTo<IEnumerable<object?>>()!.ShouldBe([A, C], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TagsNoMemberCarriesMakeAConditionThatSelectsNothing()
+    {
+        var selection = await TagSelection.Read(["finance"], ServiceFinding().Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        var carried = selection.Value!.Narrow(null, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
+
+        carried.Value.ShouldBeAssignableTo<IEnumerable<object?>>()!.ShouldBeEmpty();
     }
 }

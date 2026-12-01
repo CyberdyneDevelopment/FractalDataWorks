@@ -11,6 +11,7 @@ using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration.Logging;
@@ -78,7 +79,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
 /// is no logic to put in one.
 /// </para>
 /// </remarks>
-public abstract class DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>
+public abstract partial class DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>
     : IDomainConfigurationProvider,
       IDomainConfigurationProvider<TImplementationConfiguration>,
       IDomainRecordProvider<TDomain>
@@ -91,6 +92,12 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
 
     // Keyed by the value a domain row carries in its Implementation column.
     private readonly ConcurrentDictionary<string, IImplementationConfigurationProvider<TImplementationConfiguration>> _implementations
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    // The implementations Register refused, by the same key (FDW-8314): a use of one answers why it was refused, never that nothing is registered,
+    // and AttachedImplementations answers the first of them, by name, for the host's start check. The refusal is passed on whole (ToNewResult), never its
+    // messages copied into a new result, so its chain is kept (FDW015).
+    private readonly ConcurrentDictionary<string, IGenericResult> _refusals
         = new(StringComparer.OrdinalIgnoreCase);
 
     // The record's properties beyond the four every domain has: derived once from its mapper, and the
@@ -139,14 +146,24 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     {
         if (implementationConfigurationProvider is not IImplementationConfigurationProvider<TImplementationConfiguration> typed)
         {
-            return GenericResult.Failure(
+            return Refuse(name, GenericResult.Failure(
                 DefaultConfigurationProviderLog.ProviderNotErasable(
-                    _logger, name, implementationConfigurationProvider?.GetType().FullName ?? LogPlaceholders.Null));
+                    _logger, name, implementationConfigurationProvider?.GetType().FullName ?? LogPlaceholders.Null)));
         }
 
         if (typed is IConfigurationWriteParticipant<TImplementationConfiguration> participant)
-            participant.AttachDomain(_commands.TableName);
+        {
+            // Why here: every domain attaches each implementation it saves through this call, so each is checked once, by being attached, and a
+            // type the host never attaches is never checked. Its save and read walk every child list through the list's mapper and save command;
+            // a type with neither fails every save and read (FDW-8295), so the provider is refused before it is attached.
+            var walked = ConfigurationChildCommands.Check(participant.ConfigurationType, _commands.TableName, name, _logger);
+            if (walked.IsFailure)
+                return Refuse(name, walked);
 
+            participant.AttachDomain(_commands.TableName);
+        }
+
+        _refusals.TryRemove(name, out _);
         _implementations[name] = typed;
         DefaultConfigurationProviderLog.TypedProviderRegistered(_logger, typeof(TImplementationConfiguration).Name, name);
         return GenericResult.Success();
@@ -154,10 +171,35 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
 
     /// <inheritdoc/>
     public IGenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>> Implementation(string implementationName)
-        => _implementations.TryGetValue(implementationName, out var provider)
-            ? GenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>>.Success(provider)
+    {
+        if (_implementations.TryGetValue(implementationName, out var provider))
+            return GenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>>.Success(provider);
+
+        return _refusals.TryGetValue(implementationName, out var refusal)
+            ? refusal.ToNewResult<IImplementationConfigurationProvider<TImplementationConfiguration>>()
             : GenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>>.Failure(
                 DefaultConfigurationProviderLog.ImplementationNotRegistered(_logger, typeof(TImplementationConfiguration).Name, implementationName));
+    }
+
+    /// <inheritdoc/>
+    public IGenericResult AttachedImplementations()
+        => _refusals.IsEmpty
+            ? GenericResult.Success()
+            : _refusals.OrderBy(refusal => refusal.Key, StringComparer.OrdinalIgnoreCase).First().Value;
+
+    // Records a refused attach under its name and answers it: the provider is not attached, and a later use of the name answers this refusal.
+    private IGenericResult Refuse(string name, IGenericResult refusal)
+    {
+        _implementations.TryRemove(name, out _);
+        _refusals[name] = refusal;
+        return refusal;
+    }
+
+    // What a use of an implementation nothing is attached under answers: the refusal Register recorded for it, passed on whole, or that no provider is registered.
+    private IGenericResult Unattached(string memberName, string? implementationName)
+        => implementationName is not null && _refusals.TryGetValue(implementationName, out var refusal)
+            ? refusal
+            : GenericResult.Failure(DefaultConfigurationProviderLog.NoImplementationProvider(_logger, memberName, implementationName ?? LogPlaceholders.None));
 
     /// <inheritdoc/>
     public Task<IGenericResult<TImplementationConfiguration>> Get(string name, CancellationToken ct = default)
@@ -284,16 +326,14 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         var gateway = _gatewayProvider.Get(DataStoreName);
         if (gateway.IsFailure) return gateway.ToNewResult<ConfigurationPage<TImplementationConfiguration>>();
 
-        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(
-            _commands.List(DataStoreName, PathName, skip, take + 1), Target, ct).ConfigureAwait(false);
-        if (!rows.IsSuccess) return rows.ToNewResult<ConfigurationPage<TImplementationConfiguration>>();
-        if (rows.Value is null)
+        var rows = await ListRows(gateway.Value!, _commands.List(DataStoreName, PathName, skip, take + 1), JoinsComposedText(options), take, ct).ConfigureAwait(false);
+        if (rows.IsFailure || rows.Value is not { } found) return rows.ToNewResult<ConfigurationPage<TImplementationConfiguration>>();
+        if (found.Rows is not { } read)
             return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Failure(
                 DefaultConfigurationProviderLog.DomainPageReturnedNoResult(_logger, typeof(TImplementationConfiguration).Name, skip, take));
 
-        var read = rows.Value.ToList();
         return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Success(new ConfigurationPage<TImplementationConfiguration>(
-            skip, take, read.Count > take, fail => Members(read.Take(take).ToList(), levels, options, fail, ct)));
+            skip, take, read.Count > take, fail => Members(read.Take(take).ToList(), levels, options, found.Texts, fail, ct)));
     }
 
     /// <inheritdoc/>
@@ -306,30 +346,13 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     /// </remarks>
     public async Task<IGenericResult<ConfigurationPage<TDomain>>> Get(DomainQuery query, CancellationToken ct = default)
     {
-        if (query.Skip < 0)
-            return GenericResult<ConfigurationPage<TDomain>>.Failure(
-                DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TDomain).Name, nameof(query.Skip), query.Skip));
-        if (query.Take is < 1 or int.MaxValue)
-            return GenericResult<ConfigurationPage<TDomain>>.Failure(
-                DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TDomain).Name, nameof(query.Take), query.Take));
+        var queried = await QueriedRows(query, this is IConfigurationOwnText<TDomain>, ct).ConfigureAwait(false);
+        if (queried.IsFailure || queried.Value is not { } found) return queried.ToNewResult<ConfigurationPage<TDomain>>();
 
-        var keys = KeyFields();
-        if (keys.IsFailure) return keys.ToNewResult<ConfigurationPage<TDomain>>();
-
-        var gateway = _gatewayProvider.Get(DataStoreName);
-        if (gateway.IsFailure) return gateway.ToNewResult<ConfigurationPage<TDomain>>();
-
-        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(
-            _commands.Get(DataStoreName, PathName, query, keys.Value!), Target, ct).ConfigureAwait(false);
-        if (!rows.IsSuccess) return rows.ToNewResult<ConfigurationPage<TDomain>>();
-        if (rows.Value is null)
-            return GenericResult<ConfigurationPage<TDomain>>.Failure(
-                DefaultConfigurationProviderLog.DomainPageReturnedNoResult(_logger, typeof(TDomain).Name, query.Skip, query.Take));
-
-        var total = await Total(gateway.Value!, query, ct).ConfigureAwait(false);
+        var total = await Total(found.Gateway, found.Asked, ct).ConfigureAwait(false);
         if (total.IsFailure) return total.ToNewResult<ConfigurationPage<TDomain>>();
 
-        var filled = await FilledDomainPage(rows.Value, query.Take, ct).ConfigureAwait(false);
+        var filled = await FilledDomainPage(found.Rows, found.Texts, query.Take, ct).ConfigureAwait(false);
         if (filled.IsFailure) return filled.ToNewResult<ConfigurationPage<TDomain>>();
 
         var read = filled.Value!;
@@ -364,7 +387,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
                 Value = wanted.Cast<object?>().ToList(),
             },
         };
-        var page = await Get(new DomainQuery(filter, null, 0, wanted.Count, false), ct).ConfigureAwait(false);
+        var page = await Get(new DomainQuery(filter, null, 0, wanted.Count, false, null), ct).ConfigureAwait(false);
         if (!page.IsSuccess) return page.ToNewResult<IReadOnlyList<TDomain>>();
 
         var found = await page.Value!.Items.ToListAsync(ct).ConfigureAwait(false);
@@ -473,6 +496,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         List<TDomain> rows,
         int levels,
         ConfigurationReadOptions options,
+        IReadOnlyDictionary<Guid, string>? texts,
         Action<IGenericResult> fail,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -498,7 +522,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
             if (loaded.Value is not null) members.Add(loaded.Value);
         }
 
-        var filled = await FillPage(members, options, ct).ConfigureAwait(false);
+        var filled = await FillOrLeaveOut(members, null, options, texts, ct).ConfigureAwait(false);
         if (filled.IsFailure)
         {
             fail(filled);
@@ -573,8 +597,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     private IGenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>> Provider(TDomain row)
         => row.Implementation is { } implementation && _implementations.TryGetValue(implementation, out var provider)
             ? GenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>>.Success(provider)
-            : GenericResult<IImplementationConfigurationProvider<TImplementationConfiguration>>.Failure(
-                DefaultConfigurationProviderLog.NoImplementationProvider(_logger, row.Name, row.Implementation ?? LogPlaceholders.None));
+            : Unattached(row.Name, row.Implementation).ToNewResult<IImplementationConfigurationProvider<TImplementationConfiguration>>();
 
     // The implementations of a list of domain rows, read a set to the implementation provider the rows name and not a row at a time: a
     // statement for each table at each level, whatever the number of rows (FDW-3906). A row whose implementation has no provider fails the
@@ -616,7 +639,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         ConfigurationReadOptions options,
         CancellationToken ct)
     {
-        if (asOf is not null && this is IConfigurationReadObserver<TImplementationConfiguration>)
+        if (asOf is not null && (this is IConfigurationReadObserver<TImplementationConfiguration> || this is IConfigurationOwnText<TImplementationConfiguration>))
             return GenericResult<TImplementationConfiguration>.Failure(
                 DefaultConfigurationProviderLog.ReadObserverAsOfNotSupported(_logger, typeof(TImplementationConfiguration).Name, row.Name));
 
@@ -624,21 +647,18 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         if (!loaded.IsSuccess) return loaded;
         if (loaded.Value is null) return loaded;
 
-        var filled = await FillOrLeaveOut([loaded.Value], asOf, options, ct).ConfigureAwait(false);
+        var filled = await FillOrLeaveOut([loaded.Value], asOf, options, null, ct).ConfigureAwait(false);
         return filled.IsFailure ? filled.ToNewResult<TImplementationConfiguration>() : loaded;
     }
 
-    // The members of a page, filled unless the read stated it leaves the fill out: then they stay as their own rows hold them, and the read says so (FDW-6124).
-    private Task<IGenericResult> FillPage(List<TImplementationConfiguration> members, ConfigurationReadOptions options, CancellationToken ct)
-        => FillOrLeaveOut(members, null, options, ct);
-
-    // The one rule of the read options (FDW-7326): a read that states it leaves the fill out runs no fill observer of any kind for the members it hands out. The members
-    // of the other reads that state no options are filled as they always were.
-    private Task<IGenericResult> FillOrLeaveOut(List<TImplementationConfiguration> members, DateTimeOffset? asOf, ConfigurationReadOptions options, CancellationToken ct)
+    // The one rule of the read options (FDW-7326): a read that states it leaves the fill out runs no fill observer of any kind for the members it hands out, and reads
+    // no description of theirs. The members of the other reads that state no options are filled as they always were. The texts are those the read joined, if it did.
+    private Task<IGenericResult> FillOrLeaveOut(
+        List<TImplementationConfiguration> members, DateTimeOffset? asOf, ConfigurationReadOptions options, IReadOnlyDictionary<Guid, string>? texts, CancellationToken ct)
     {
-        if (options.FillsMembers) return FillSet(members, asOf, ct);
+        if (options.FillsMembers) return FillSet(members, asOf, texts, ct);
 
-        if (this is not IConfigurationReadObserver<TImplementationConfiguration>)
+        if (this is not IConfigurationReadObserver<TImplementationConfiguration> && this is not IConfigurationOwnText<TImplementationConfiguration>)
             return Task.FromResult(GenericResult.Success());
 
         // Only a provider that fills has a member the read left empty; a record of any other provider reads the same either way and saves as it always did.
@@ -647,13 +667,61 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         return Task.FromResult(GenericResult.Success());
     }
 
-    // The members of one read, filled once by the provider that declares it fills them from another domain (FDW-6208); nothing happens for one that does not.
-    private async Task<IGenericResult> FillSet(List<TImplementationConfiguration> members, DateTimeOffset? asOf, CancellationToken ct)
+    // The members of one read, given their own descriptions (joined with their rows, or read for them) and then filled once by the provider that declares it fills
+    // them from another domain (FDW-6208).
+    private async Task<IGenericResult> FillSet(
+        List<TImplementationConfiguration> members, DateTimeOffset? asOf, IReadOnlyDictionary<Guid, string>? texts, CancellationToken ct)
     {
-        if (members.Count == 0 || this is not IConfigurationReadObserver<TImplementationConfiguration> observer)
+        if (members.Count == 0)
             return GenericResult.Success();
 
-        return await observer.Read(members, asOf, ct).ConfigureAwait(false);
+        if (this is IConfigurationOwnText<TImplementationConfiguration> own)
+        {
+            if (texts is null)
+            {
+                var read = await own.Descriptions.OwnTexts(own.DescriptionType, [.. members.Select(member => member.Id)], ct).ConfigureAwait(false);
+                if (read.IsFailure || read.Value is null) return read;
+                texts = read.Value;
+            }
+
+            GiveTexts(own, members, member => member.Id, texts);
+        }
+
+        return this is IConfigurationReadObserver<TImplementationConfiguration> observer
+            ? await observer.Read(members, asOf, ct).ConfigureAwait(false)
+            : GenericResult.Success();
+    }
+
+    private static void GiveTexts<TRecord>(
+        IConfigurationOwnText<TRecord> own, IEnumerable<TRecord> records, Func<TRecord, Guid> idOf, IReadOnlyDictionary<Guid, string> texts)
+    {
+        foreach (var record in records)
+        {
+            if (texts.TryGetValue(idOf(record), out var text)) own.SetOwnText(record, text);
+        }
+    }
+
+    // Whether a composed list read joins each thing's own description to its row: it fills members and the provider declares the implementation record takes it.
+    private bool JoinsComposedText(ConfigurationReadOptions options)
+        => options.FillsMembers && this is IConfigurationOwnText<TImplementationConfiguration>;
+
+    // The domain rows a command selects, with each thing's own description joined to its row when the read asks for it. A paged read states its page's size:
+    // the row it reads past the page gets no description, so nothing wrong with the next page's text fails this one.
+    private async Task<IGenericResult<ConfigurationRowsWithText<TDomain>>> ListRows(
+        IConfigurationGateway gateway, IDataCommand command, bool joinsText, int? pageSize, CancellationToken ct)
+    {
+        if (joinsText && this is IConfigurationListSearch declared)
+        {
+            var join = declared.Descriptions.OwnText(declared.DescriptionType, nameof(DomainConfiguration.Id));
+            return join.IsFailure || join.Value is not { } ownText
+                ? join.ToNewResult<ConfigurationRowsWithText<TDomain>>()
+                : await ConfigurationOwnTextRows.Read<TDomain>(gateway, _commands.Joined(command, ownText), Target, declared, ownText, pageSize, _logger, ct).ConfigureAwait(false);
+        }
+
+        var rows = await gateway.Execute<IEnumerable<TDomain>>(command, Target, ct).ConfigureAwait(false);
+        return rows.IsSuccess
+            ? GenericResult<ConfigurationRowsWithText<TDomain>>.Success(new ConfigurationRowsWithText<TDomain>(rows.Value?.ToList(), null))
+            : rows.ToNewResult<ConfigurationRowsWithText<TDomain>>();
     }
 
     // Reads a domain row's implementation through the provider the row names, then stamps the row's
@@ -781,7 +849,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
             if (loaded.Value is not null) composed.Add(loaded.Value);
         }
 
-        var filled = await FillOrLeaveOut(composed, null, options, ct).ConfigureAwait(false);
+        var filled = await FillOrLeaveOut(composed, null, options, null, ct).ConfigureAwait(false);
         if (filled.IsFailure) return filled.ToNewResult<IReadOnlyList<IImplementationConfiguration>>();
 
         foreach (var member in composed) members.Add(member);
@@ -792,7 +860,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     private IGenericResult<string> TreeLink(TImplementationConfiguration root)
     {
         if (!_implementations.TryGetValue(root.Implementation, out var provider))
-            return GenericResult<string>.Failure(DefaultConfigurationProviderLog.NoImplementationProvider(_logger, root.Name, root.Implementation));
+            return Unattached(root.Name, root.Implementation).ToNewResult<string>();
 
         var links = LinksToDomain(provider.ContainerName);
         if (links.IsFailure) return links.ToNewResult<string>();
@@ -862,10 +930,14 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
 
     // The rows of a domain page, copied and then filled by the observer the provider declares. The rows are the gateway cache's, shared by every caller of the same query: the fill
     // writes into the copies, never into them (FDW-7326).
-    private async Task<IGenericResult<List<TDomain>>> FilledDomainPage(IEnumerable<TDomain> rows, int take, CancellationToken ct)
+    private async Task<IGenericResult<List<TDomain>>> FilledDomainPage(
+        IEnumerable<TDomain> rows, IReadOnlyDictionary<Guid, string>? texts, int take, CancellationToken ct)
     {
         var copied = CopyDomainRows(rows);
-        if (copied.IsFailure || this is not IConfigurationDomainReadObserver<TDomain> observer || copied.Value!.Count == 0)
+        if (copied.IsFailure) return copied;
+        if (texts is not null && this is IConfigurationOwnText<TDomain> own)
+            GiveTexts(own, copied.Value!, record => record.Id, texts);
+        if (this is not IConfigurationDomainReadObserver<TDomain> observer || copied.Value!.Count == 0)
             return copied;
 
         var filled = await observer.Read(copied.Value.Take(take).ToList(), ct).ConfigureAwait(false);
@@ -974,15 +1046,49 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         var gateway = _gatewayProvider.Get(DataStoreName);
         if (gateway.IsFailure) return gateway.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
-        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(
-            _commands.List(DataStoreName, PathName), Target, ct).ConfigureAwait(false);
-        if (!rows.IsSuccess) return rows.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
+        var rows = await ListRows(gateway.Value!, _commands.List(DataStoreName, PathName), JoinsComposedText(options), null, ct).ConfigureAwait(false);
+        if (rows.IsFailure || rows.Value is not { } found) return rows.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
-        var sets = await ReadSets([.. rows.Value ?? []], levels, ct).ConfigureAwait(false);
+        return await ComposeSet(found.Rows ?? [], levels, options, found.Texts, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the members with these Ids, composed, in a statement for each table at each level for each key chunk of them (FDW-8015).</summary>
+    /// <param name="ids">The members' durable Ids, any number: they are read the gateway's key chunk at a time.</param>
+    /// <param name="levels">How many levels of children to read.</param>
+    /// <param name="options">Whether the members another domain supplies are filled.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The members found, read as the caller: one row-level security hides, or that is not there, is absent from the answer.</returns>
+    public async Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> GetSet(
+        IReadOnlyCollection<Guid> ids, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+    {
+        if (levels < 0)
+            return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Failure(
+                DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TImplementationConfiguration).Name, nameof(levels), levels));
+
+        var found = new List<TImplementationConfiguration>();
+        foreach (var chunk in ids.Distinct().Chunk(_gatewayProvider.KeyChunkSize))
+        {
+            var rows = await Get(chunk, ct).ConfigureAwait(false);
+            if (rows.IsFailure) return rows.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
+
+            var composed = await ComposeSet(rows.Value ?? [], levels, options, null, ct).ConfigureAwait(false);
+            if (composed.IsFailure) return composed;
+
+            found.AddRange(composed.Value ?? []);
+        }
+
+        return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found);
+    }
+
+    // The members of a list of domain rows: their implementations read a set at a time, each composed with its row, then filled as the read states.
+    private async Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> ComposeSet(
+        IReadOnlyList<TDomain> rows, int levels, ConfigurationReadOptions options, IReadOnlyDictionary<Guid, string>? texts, CancellationToken ct)
+    {
+        var sets = await ReadSets(rows, levels, ct).ConfigureAwait(false);
         if (sets.IsFailure) return sets.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
         var found = new List<TImplementationConfiguration>();
-        foreach (var row in rows.Value ?? [])
+        foreach (var row in rows)
         {
             var loaded = await Compose(row, _ => FromSet(sets.Value!, row), levels, null, options, ct).ConfigureAwait(false);
             if (!loaded.IsSuccess) return loaded.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
@@ -990,7 +1096,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
             found.Add(loaded.Value);
         }
 
-        var filled = await FillOrLeaveOut(found, null, options, ct).ConfigureAwait(false);
+        var filled = await FillOrLeaveOut(found, null, options, texts, ct).ConfigureAwait(false);
         if (filled.IsFailure) return filled.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
         return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found);
@@ -1041,14 +1147,25 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
                 _logger, typeof(TImplementationConfiguration).Name, implementationConfiguration.Name))
             : GenericResult.Success();
 
+    // Whether the provider's gate lets the caller write this member (FDW-8232); a provider that declares no gate admits every write.
+    private IGenericResult Admitted(TImplementationConfiguration implementationConfiguration)
+        => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.Admits(implementationConfiguration) : GenericResult.Success();
+
+    // Whether the provider's gate lets the caller remove this member (FDW-8232); a provider that declares no gate admits every removal.
+    private IGenericResult AdmittedRemoval(Guid id)
+        => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.AdmitsRemoval(id) : GenericResult.Success();
+
     // The write of a unit the caller opened: refused first when the record was read without the members another domain supplies.
     private Task<IGenericResult> WriteWhole<T>(
         T implementationConfiguration, string domain, string implementationName, string name, bool mayCreate, ConfigurationWriteScope unit, CancellationToken ct)
         where T : TImplementationConfiguration
     {
         var whole = RefuseReadWithoutFill(implementationConfiguration);
-        return whole.IsFailure
-            ? Task.FromResult(whole)
+        if (whole.IsFailure) return Task.FromResult(whole);
+
+        var admitted = Admitted(implementationConfiguration);
+        return admitted.IsFailure
+            ? Task.FromResult(admitted)
             : WriteMember(implementationConfiguration, domain, implementationName, name, mayCreate, mayReplace: true, unit, ct);
     }
 
@@ -1061,11 +1178,13 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         var whole = RefuseReadWithoutFill(implementationConfiguration);
         if (whole.IsFailure) return whole;
 
+        var admitted = Admitted(implementationConfiguration);
+        if (admitted.IsFailure) return admitted;
+
         // Checked before the unit is opened: a save naming an implementation nothing is registered
         // for cannot proceed however the transaction goes, so it should not take one out.
         if (!_implementations.ContainsKey(implementationName))
-            return GenericResult.Failure(
-                DefaultConfigurationProviderLog.NoImplementationProvider(_logger, name, implementationName));
+            return Unattached(name, implementationName);
 
         // What the write needs from other stores is resolved here, before any unit is open (FDW-7256): a read made on another connection while the unit holds
         // locks on rows it wrote waits for the unit, which waits for the read.
@@ -1111,11 +1230,52 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         where T : TImplementationConfiguration
         => WriteWhole(implementationConfiguration, domain, implementationName, name, mayCreate: false, unit, ct);
 
+    // Runs one write of a member and, for a provider that observes child removals (FDW-8006), hands it the children the write retired and did
+    // not write again, in the same unit. The unit records for this write only, and what it recorded for an enclosing write is put back. For any
+    // other provider the write runs as it is.
+    private async Task<IGenericResult> ObservingRemovals(
+        ConfigurationWriteScope unit, Func<Task<IGenericResult>> write, CancellationToken ct)
+    {
+        if (this is not IConfigurationChildRemovalObserver<TImplementationConfiguration> observer)
+            return await write().ConfigureAwait(false);
+
+        var enclosing = unit.Removals;
+        var removals = new ConfigurationChildRemovals(observer.ObservedChildTypes);
+        unit.Removals = removals;
+        try
+        {
+            var written = await write().ConfigureAwait(false);
+            if (written.IsFailure) return written;
+
+            foreach (var (childType, childIds) in removals.Removed())
+            {
+                DefaultConfigurationProviderLog.ChildrenRemoved(_logger, typeof(TImplementationConfiguration).Name, childType.Name, childIds.Count);
+                var released = await observer.Removed(childType, childIds, unit, ct).ConfigureAwait(false);
+                if (released.IsFailure) return released;
+            }
+
+            return written;
+        }
+        finally
+        {
+            unit.Removals = enclosing;
+        }
+    }
+
+    private Task<IGenericResult> WriteMember<T>(
+        T implementationConfiguration, string domain, string implementationName, string name, bool mayCreate, bool mayReplace,
+        ConfigurationWriteScope unit, CancellationToken ct)
+        where T : TImplementationConfiguration
+        => ObservingRemovals(
+            unit,
+            () => WriteMemberRows(implementationConfiguration, domain, implementationName, name, mayCreate, mayReplace, unit, ct),
+            ct);
+
     // The write Save, Update and Create make. Only a Save or a Create (mayCreate) may mint a member; an Update whose record identifies
     // none fails, so a read that outlived its row cannot bring the member back or overwrite one made since under its name.
     // Only a Save or an Update (mayReplace) may write over a member; a Create whose name or Id is taken fails, so a create cannot
     // overwrite the member it collides with.
-    private async Task<IGenericResult> WriteMember<T>(
+    private async Task<IGenericResult> WriteMemberRows<T>(
         T implementationConfiguration, string domain, string implementationName, string name, bool mayCreate, bool mayReplace,
         ConfigurationWriteScope unit, CancellationToken ct)
         where T : TImplementationConfiguration
@@ -1205,8 +1365,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         string implementationName, string name)
     {
         if (!_implementations.TryGetValue(implementationName, out var provider))
-            return GenericResult<IConfigurationWriteParticipant<TImplementationConfiguration>>.Failure(
-                DefaultConfigurationProviderLog.NoImplementationProvider(_logger, name, implementationName));
+            return Unattached(name, implementationName).ToNewResult<IConfigurationWriteParticipant<TImplementationConfiguration>>();
 
         return provider is IConfigurationWriteParticipant<TImplementationConfiguration> writable
             ? GenericResult<IConfigurationWriteParticipant<TImplementationConfiguration>>.Success(writable)
@@ -1451,14 +1610,24 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     private async Task<IGenericResult<(Guid Id, IReadOnlyDictionary<string, object?> Keys)>> ExistingDomainRow(
         TDomain row, ConfigurationWriteScope unit, CancellationToken ct)
     {
-        var fields = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
-            _commands.Get(DataStoreName, PathName, row.Id), Target, ct).ConfigureAwait(false);
+        var fields = await DomainRowFields(row.Id, unit, ct).ConfigureAwait(false);
         if (!fields.IsSuccess) return fields.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>)>();
 
-        return fields.Value?.FirstOrDefault() is { } values
+        return fields.Value is { } values
             ? GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Success((row.Id, values))
             : GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Failure(
                 DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, row.Id.ToString()));
+    }
+
+    // A domain row's configured fields, its keys among them; null when no current row has the id.
+    private async Task<IGenericResult<IReadOnlyDictionary<string, object?>?>> DomainRowFields(
+        Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var fields = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
+            _commands.Get(DataStoreName, PathName, id), Target, ct).ConfigureAwait(false);
+        return fields.IsSuccess
+            ? GenericResult<IReadOnlyDictionary<string, object?>?>.Success(fields.Value?.FirstOrDefault())
+            : fields.ToNewResult<IReadOnlyDictionary<string, object?>?>();
     }
 
     /// <summary>Writes the domain row a new record hangs from, inside the record's unit of work.</summary>
@@ -1502,6 +1671,10 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     /// <inheritdoc/>
     public async Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
     {
+        // Asked before a unit is opened, as a write's gate is (FDW-8232); the unit overload asks again for a caller that opened its own.
+        var admitted = AdmittedRemoval(id);
+        if (admitted.IsFailure) return admitted;
+
         var scope = await BeginWriteScope(ct).ConfigureAwait(false);
         if (scope.IsFailure) return scope;
 
@@ -1521,7 +1694,13 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
     /// For an operation made of several records, so they retire together. A single delete uses the
     /// overload without a unit, which opens and commits its own.
     /// </remarks>
-    public async Task<IGenericResult> Delete(Guid id, ConfigurationWriteScope unit, CancellationToken ct = default)
+    public Task<IGenericResult> Delete(Guid id, ConfigurationWriteScope unit, CancellationToken ct = default)
+    {
+        var admitted = AdmittedRemoval(id);
+        return admitted.IsFailure ? Task.FromResult(admitted) : ObservingRemovals(unit, () => DeleteRows(id, unit, ct), ct);
+    }
+
+    private async Task<IGenericResult> DeleteRows(Guid id, ConfigurationWriteScope unit, CancellationToken ct)
     {
         var found = await ResolveRowForDelete(id, unit, ct).ConfigureAwait(false);
         if (found.IsFailure) return found;
@@ -1530,8 +1709,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
                 DefaultConfigurationProviderLog.DeleteTargetNotFound(_logger, typeof(TImplementationConfiguration).Name, id.ToString()));
 
         if (row.Implementation is not { } implementation || !_implementations.TryGetValue(implementation, out var provider))
-            return GenericResult.Failure(
-                DefaultConfigurationProviderLog.NoImplementationProvider(_logger, row.Name, row.Implementation ?? LogPlaceholders.None));
+            return Unattached(row.Name, row.Implementation);
 
         // The implementation goes first: a domain row whose implementation outlived it is a row
         // that names something no longer there. Both retire in one unit, so neither can outlive the
@@ -1564,6 +1742,189 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
         DefaultConfigurationProviderLog.DomainRowDeleted(_logger, typeof(TImplementationConfiguration).Name, row.Id);
         return removed;
     }
+
+    /// <summary>Rereads a member in one unit of work, changes that record, and writes it only if no other change got there first (FDW-8366).</summary>
+    /// <remarks>
+    /// <para>
+    /// For a change to some of a member's fields. <c>Update</c> writes the whole record it is given, so a copy that is old, from a cache or
+    /// from a request that overlaps another, writes old values over newer ones. This writes the stored record with only the change made.
+    /// </para>
+    /// <para>
+    /// The version is read before anything the write uses. A change to a field the domain row holds also replaces the implementation's
+    /// version, so any change after that read makes this one a conflict: the caller is told and may send it again. Nothing is retried here.
+    /// </para>
+    /// <para>Protected: a domain offers it only when its records can be reread whole inside a unit.</para>
+    /// </remarks>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="change">Makes the change to the stored record, or refuses it; nothing is written when it refuses.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The record as it was written; otherwise why nothing was.</returns>
+    protected async Task<IGenericResult<TImplementationConfiguration>> ChangeStored(
+        Guid id, Func<TImplementationConfiguration, IGenericResult> change, CancellationToken ct = default)
+    {
+        var unit = await BeginWriteScope(ct).ConfigureAwait(false);
+        if (unit.IsFailure) return unit.ToNewResult<TImplementationConfiguration>();
+
+        await using var scope = unit.Value!;
+        var changed = await ChangeIn(id, change, scope, ct).ConfigureAwait(false);
+        if (changed.IsFailure)
+        {
+            await scope.Rollback(ct).ConfigureAwait(false);
+            return changed;
+        }
+
+        var committed = await scope.Commit(ct).ConfigureAwait(false);
+        return committed.IsSuccess ? changed : committed.ToNewResult<TImplementationConfiguration>();
+    }
+
+    /// <summary>Reads a member from the store and never from a cache (FDW-8366).</summary>
+    /// <remarks>It reads in a unit of work, which no cache answers, and ends it without writing. A failed read is answered as it is.</remarks>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The member; null when there is none; otherwise why it could not be read.</returns>
+    protected async Task<IGenericResult<TImplementationConfiguration>> GetStored(Guid id, CancellationToken ct = default)
+    {
+        var unit = await BeginWriteScope(ct).ConfigureAwait(false);
+        if (unit.IsFailure) return unit.ToNewResult<TImplementationConfiguration>();
+
+        await using var scope = unit.Value!;
+        var read = await ReadOnce(id, scope, ct).ConfigureAwait(false);
+        await scope.Rollback(ct).ConfigureAwait(false);
+        return read;
+    }
+
+    // Two reads: the domain row, which also says which provider holds the record, and the record. Nothing is written from them, so no
+    // version is read, and the domain row is not read again after one.
+    private async Task<IGenericResult<TImplementationConfiguration>> ReadOnce(Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var holder = await Holder(id, unit, ct).ConfigureAwait(false);
+        if (holder.IsFailure) return holder.ToNewResult<TImplementationConfiguration>();
+
+        return holder.Value is { Row: { } row, Participant: { } participant }
+            ? await StoredRecord(id, row, participant, unit, ct).ConfigureAwait(false)
+            : GenericResult<TImplementationConfiguration>.Success(default!);
+    }
+
+    private async Task<IGenericResult<TImplementationConfiguration>> ChangeIn(
+        Guid id, Func<TImplementationConfiguration, IGenericResult> change, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var read = await ReadMember(id, unit, ct).ConfigureAwait(false);
+        if (read.IsFailure) return read.ToNewResult<TImplementationConfiguration>();
+        if (read.Value is not { Row: { } row, Record: { } record, Version: { } version, Participant: { } participant })
+            return GenericResult<TImplementationConfiguration>.Failure(
+                DefaultConfigurationProviderLog.UpdateTargetNotFound(_logger, typeof(TImplementationConfiguration).Name, id.ToString()));
+
+        var changed = change(record);
+        if (changed.IsFailure) return changed.ToNewResult<TImplementationConfiguration>();
+
+        var admitted = Admitted(record);
+        if (admitted.IsFailure) return admitted.ToNewResult<TImplementationConfiguration>();
+
+        var domainContainer = unit.Container(PathName, _commands.TableName);
+        if (domainContainer.IsFailure) return domainContainer.ToNewResult<TImplementationConfiguration>();
+
+        var keys = await DomainRowFields(id, unit, ct).ConfigureAwait(false);
+        if (keys.IsFailure) return keys.ToNewResult<TImplementationConfiguration>();
+        if (keys.Value is not { } domainKeys) return GenericResult<TImplementationConfiguration>.Failure(ChangedWhileRead(id));
+
+        // The version goes first, as a write of its own: when it is no longer current, nothing is inserted, so no unique index is reached.
+        // The save after it finds no current row to close and writes the new version.
+        var retired = await participant.SupersedeVersion(domainContainer.Value!, domainKeys, version, unit, ct).ConfigureAwait(false);
+        if (retired.IsFailure) return retired.ToNewResult<TImplementationConfiguration>();
+
+        var saved = await WriteMember(
+            record, row.Domain, record.Implementation, row.Name, mayCreate: false, mayReplace: true, unit, ct).ConfigureAwait(false);
+        return saved.IsFailure
+            ? saved.ToNewResult<TImplementationConfiguration>()
+            : GenericResult<TImplementationConfiguration>.Success(record);
+    }
+
+    // A member as the store holds it, read in the unit. Every part is null when there is no such member, which only the first read decides.
+    private async Task<IGenericResult<(TDomain? Row, TImplementationConfiguration? Record, IReadOnlyDictionary<string, object?>? Version,
+        IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>> ReadMember(
+        Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        // Only the provider is kept from this read. Its domain row was read before the version, so nothing from it may reach a write.
+        var holder = await Holder(id, unit, ct).ConfigureAwait(false);
+        if (holder.IsFailure) return MemberNotRead(holder);
+        if (holder.Value.Participant is not { } participant) return NoMember();
+
+        var version = await participant.ReadVersion(id, unit, ct).ConfigureAwait(false);
+        if (version.IsFailure) return MemberNotRead(version);
+
+        // After the version: a domain row read before it could hold an old value beside the new version, and pass the check.
+        var current = await StoredDomainRow(id, unit, ct).ConfigureAwait(false);
+        if (current.IsFailure) return MemberNotRead(current);
+
+        // The member was there when this began, so a part missing now was replaced or removed by another change. It is not "not found": these
+        // reads take no lock that lasts, and one that joins the two tables finds no row when a change commits between reading them.
+        if (version.Value is not { } read || current.Value is not { } row)
+            return MemberNotRead(GenericResult.Failure(ChangedWhileRead(id)));
+
+        var record = await StoredRecord(id, row, participant, unit, ct).ConfigureAwait(false);
+        return record.IsFailure
+            ? MemberNotRead(record)
+            : GenericResult<(TDomain?, TImplementationConfiguration?, IReadOnlyDictionary<string, object?>?,
+                IConfigurationVersionParticipant<TImplementationConfiguration>?)>.Success((row, record.Value, read, participant));
+    }
+
+    // The member's record as stored, with what its domain row holds. The member was there when its domain row was read, so a record that is
+    // missing now was replaced or removed by another change.
+    private async Task<IGenericResult<TImplementationConfiguration>> StoredRecord(
+        Guid id, TDomain row, IConfigurationVersionParticipant<TImplementationConfiguration> participant, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var record = await participant.ReadStored(id, unit, ct).ConfigureAwait(false);
+        if (record.IsFailure) return record.ToNewResult<TImplementationConfiguration>();
+        if (record.Value is not { } found) return GenericResult<TImplementationConfiguration>.Failure(ChangedWhileRead(id));
+
+        return await Compose(
+            row,
+            _ => Task.FromResult(GenericResult<TImplementationConfiguration>.Success(found)),
+            ConfigurationLevels.RecordOnly, null, ConfigurationReadOptions.Whole, ct, attachTrees: false).ConfigureAwait(false);
+    }
+
+    // A member's domain row and the implementation provider that holds its record; both null when there is no such member.
+    private async Task<IGenericResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>> Holder(
+        Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (this is IConfigurationReadObserver<TImplementationConfiguration>
+            or IConfigurationOwnText<TImplementationConfiguration>
+            or IConfigurationWritePreparer<TImplementationConfiguration>)
+            return GenericResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>.Failure(
+                DefaultConfigurationProviderLog.StoredReadNotSupported(_logger, typeof(TImplementationConfiguration).Name));
+
+        var row = await StoredDomainRow(id, unit, ct).ConfigureAwait(false);
+        if (row.IsFailure) return row.ToNewResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>();
+        if (row.Value is not { } held) return GenericResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>.Success((null, null));
+
+        var provider = Provider(held);
+        if (provider.IsFailure) return provider.ToNewResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>();
+
+        return provider.Value is IConfigurationVersionParticipant<TImplementationConfiguration> participant
+            ? GenericResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>.Success((held, participant))
+            : GenericResult<(TDomain? Row, IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)>.Failure(
+                DefaultConfigurationProviderLog.StoredReadNotSupported(_logger, typeof(TImplementationConfiguration).Name));
+    }
+
+    private IGenericMessage ChangedWhileRead(Guid id)
+        => DefaultConfigurationProviderLog.ChangedWhileRead(_logger, typeof(TImplementationConfiguration).Name, id.ToString());
+
+    private async Task<IGenericResult<TDomain?>> StoredDomainRow(Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var rows = await unit.Read<IEnumerable<TDomain>>(
+            _commands.Get(DataStoreName, PathName, id), Target, ct).ConfigureAwait(false);
+        return rows.IsFailure ? rows.ToNewResult<TDomain?>() : OnlyRow(rows.Value, id.ToString());
+    }
+
+    private static IGenericResult<(TDomain? Row, TImplementationConfiguration? Record, IReadOnlyDictionary<string, object?>? Version,
+        IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)> MemberNotRead(IGenericResult failure)
+        => failure.ToNewResult<(TDomain?, TImplementationConfiguration?, IReadOnlyDictionary<string, object?>?,
+            IConfigurationVersionParticipant<TImplementationConfiguration>?)>();
+
+    private static IGenericResult<(TDomain? Row, TImplementationConfiguration? Record, IReadOnlyDictionary<string, object?>? Version,
+        IConfigurationVersionParticipant<TImplementationConfiguration>? Participant)> NoMember()
+        => GenericResult<(TDomain?, TImplementationConfiguration?, IReadOnlyDictionary<string, object?>?,
+            IConfigurationVersionParticipant<TImplementationConfiguration>?)>.Success((null, default, null, null));
 
     /// <summary>Opens a unit of work over this provider's store, for an operation of several records.</summary>
     /// <param name="ct">A token to cancel the operation.</param>

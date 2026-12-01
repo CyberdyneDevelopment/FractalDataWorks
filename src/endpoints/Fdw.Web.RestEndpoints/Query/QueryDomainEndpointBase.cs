@@ -203,7 +203,7 @@ public abstract class QueryDomainEndpointBase<TDomain>
         IFilterNode root = query.Filter?.Root is { } asked
             ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [asked, scope] }
             : scope;
-        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal);
+        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search);
     }
 
     // The fields the caller asked for, or every declared field when it asked for none.

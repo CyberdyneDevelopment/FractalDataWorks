@@ -1,0 +1,49 @@
+CREATE TABLE notify.EmailNotificationConfiguration
+    (
+         RowId               INT IDENTITY(1,1) NOT NULL
+        ,Id                  UNIQUEIDENTIFIER   NOT NULL
+        ,NotificationRowId   INT   NOT NULL
+        ,SmtpHost            VARCHAR(200)      NOT NULL
+        ,SmtpPort            INT                NOT NULL
+        ,UseSsl              BIT                NOT NULL
+        ,Username            VARCHAR(200)      NULL
+        ,Password            VARCHAR(500)      NULL
+        ,FromAddress         VARCHAR(256)      NOT NULL
+        ,FromName            VARCHAR(200)      NULL
+        ,ReplyToAddress      VARCHAR(200)      NULL
+        ,TenantId              UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId    UNIQUEIDENTIFIER   NULL
+        ,IsCurrent           BIT                NOT NULL DEFAULT 1
+        ,IsDeleted           BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate       DATETIMEOFFSET     NULL
+        ,CreateDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CONSTRAINT FK_EmailNotificationConfiguration_Notification FOREIGN KEY (NotificationRowId) REFERENCES notify.Notification(RowId)
+        ,CONSTRAINT PK_EmailNotificationConfiguration PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE INDEX IX_EmailNotificationConfiguration_IsCurrent
+    ON notify.EmailNotificationConfiguration(IsCurrent);
+GO
+
+CREATE INDEX IX_EmailNotificationConfiguration_IsDeleted
+    ON notify.EmailNotificationConfiguration(IsDeleted);
+GO
+
+CREATE INDEX IX_EmailNotificationConfiguration_SmtpHost
+    ON notify.EmailNotificationConfiguration(SmtpHost);
+GO
+
+CREATE UNIQUE INDEX UX_EmailNotificationConfiguration_NotificationRowId_Current
+    ON notify.EmailNotificationConfiguration(NotificationRowId)
+    WHERE IsCurrent = 1;
+GO
+
+CREATE INDEX IX_EmailNotificationConfiguration_TenantId
+    ON notify.EmailNotificationConfiguration(TenantId);
+GO

@@ -21,6 +21,8 @@ using Fdw.Configuration;
 using Fdw.Commands.Data;
 using Fdw.Data;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using CategoryDomainConfiguration = Fdw.Data.DataSets.Abstractions.CategoryDomainConfiguration;
+using CategoryDomainConfigurationPocoMapper = Fdw.Data.DataSets.Abstractions.CategoryDomainConfigurationPocoMapper;
 namespace Fdw.Services.Tests.Configuration;
 
 /// <summary>
@@ -66,7 +68,7 @@ public sealed class ConfigurationCacheIsolationTests
 
         // Act -- an implementation provider reads by the owning domain row's durable id, not by name.
         var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
-            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions());
+            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions(), NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
         domain.Register("MsSql", provider);
         var implementationId = store.Id;
         var first = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
@@ -99,12 +101,12 @@ public sealed class ConfigurationCacheIsolationTests
     public async Task TheDomainPageFillsACopyOfTheRowTheGatewayCachedAndNeverTheRowItself()
     {
         // Arrange -- the gateway hands the same domain row to every caller of the page, as its cache does.
-        var cached = new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = Guid.NewGuid(), Name = "AuthDb", Implementation = "MsSql" };
+        var cached = new CategoryDomainConfiguration { Id = Guid.NewGuid(), Name = "Premiums", Implementation = "DataSet" };
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, cached);
+        var categories = CategoriesWith(descriptions, cached);
 
         // Act
-        var page = await domain.Get(new DomainQuery(null, null, 0, 10, false), TestContext.Current.CancellationToken);
+        var page = await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken);
 
         // Assert -- the page shows the text, the cached row never does.
         page.IsSuccess.ShouldBeTrue(page.CurrentMessage?.ToString());
@@ -112,7 +114,7 @@ public sealed class ConfigurationCacheIsolationTests
         shown.ShouldHaveSingleItem().Description.ShouldBe("the stored text");
         shown[0].ShouldNotBeSameAs(cached);
         shown[0].Id.ShouldBe(cached.Id);
-        shown[0].Name.ShouldBe("AuthDb");
+        shown[0].Name.ShouldBe("Premiums");
         cached.Description.ShouldBeNull();
     }
 
@@ -123,15 +125,15 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange -- a text removed by a write that does not go through the domain's own save (a seed or a migration against a live database) leaves the cached row
         // as it was; a page that filled the cached row itself would show the old text for as long as the entry lives. No route does this today: the test guards the path.
-        var cached = new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = Guid.NewGuid(), Name = "AuthDb", Implementation = "MsSql" };
+        var cached = new CategoryDomainConfiguration { Id = Guid.NewGuid(), Name = "Premiums", Implementation = "DataSet" };
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, cached);
-        var first = await Rows((await domain.Get(new DomainQuery(null, null, 0, 10, false), TestContext.Current.CancellationToken)).Value!);
+        var categories = CategoriesWith(descriptions, cached);
+        var first = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).Value!);
         first.ShouldHaveSingleItem().Description.ShouldBe("the stored text");
 
         // Act
         descriptions.Text = null;
-        var second = await Rows((await domain.Get(new DomainQuery(null, null, 0, 10, false), TestContext.Current.CancellationToken)).Value!);
+        var second = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).Value!);
 
         // Assert
         second.ShouldHaveSingleItem().Description.ShouldBeNull();
@@ -148,7 +150,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
 
         // Act
         var first = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, wholeFirst ? ConfigurationReadOptions.Whole : ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
@@ -169,7 +171,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
         (await domain.Get("AuthDb", TestContext.Current.CancellationToken)).Value!.Description.ShouldBe("the stored text");
 
         // Act
@@ -187,7 +189,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
         var lean = ConfigurationReadOptions.WithoutFilledMembers;
         var token = TestContext.Current.CancellationToken;
 
@@ -216,7 +218,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange -- a lean read leaves the description empty, and the write observer would take the empty member for "cleared" and remove the stored text.
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
         var lean = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         var record = lean.Value!;
 
@@ -243,7 +245,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange -- the page read of FDW-6124 states WithoutFilledMembers; the members it hands out are for reading.
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
         var page = await domain.Get(0, 10, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         page.IsSuccess.ShouldBeTrue(page.CurrentMessage?.ToString());
         var members = new List<IDataStoreImplementationConfiguration>();
@@ -266,7 +268,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         // Arrange -- the lean record of one read does not mark the whole record of another: the registry is per instance, so the save goes on past the refusal.
         var descriptions = new HeldDescriptions { Text = "the stored text" };
-        var (domain, _) = DataStoreWith(descriptions, null);
+        var (domain, _) = DataStoreWith(descriptions);
         var lean = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         var whole = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
         whole.Value!.Description.ShouldBe("the stored text");
@@ -288,15 +290,14 @@ public sealed class ConfigurationCacheIsolationTests
     }
 
     // The data stores domain over a gateway that holds one store with a path and a container, as the first test builds it; the descriptions are the ones the test holds.
-    private static (DataStoreConfigurationProvider Domain, ComposingReadGateway Gateway) DataStoreWith(
-        HeldDescriptions descriptions, global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration? sharedDomainRow)
+    private static (DataStoreConfigurationProvider Domain, ComposingReadGateway Gateway) DataStoreWith(HeldDescriptions descriptions)
     {
         PocoMapperCollection.RegisterMember(new DataStoreImplementationConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new global::Fdw.Services.Data.Configuration.DataStoreDomainConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new DataPathConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new DataContainerConfigurationPocoMapper());
         var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" };
-        var gateway = new ComposingReadGateway(store, cacheRows: true) { SharedDomainRow = sharedDomainRow };
+        var gateway = new ComposingReadGateway(store, cacheRows: true);
         gateway.SeedRows("DataStore", Row(1, ("Id", store.Id), ("Name", "AuthDb")));
         gateway.SeedRows("DataStoreConfiguration", Row(11, ("DataStoreRowId", 1), ("Id", Guid.NewGuid()), ("Name", "AuthDb")));
         gateway.SeedRows("DataPath", Row(21, ("DataStoreConfigurationRowId", 11), ("Id", Guid.NewGuid()), ("Name", "auth")));
@@ -306,18 +307,31 @@ public sealed class ConfigurationCacheIsolationTests
             NullLogger<DataStoreImplementationConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStoreConfiguration");
         var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(),
             Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
-            descriptions.Writer, descriptions.Reader);
+            descriptions.Writer, descriptions.Reader, NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
         domain.Register("MsSql", implementation);
         return (domain, gateway);
     }
 
-    private static async Task<List<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>> Rows(
-        ConfigurationPage<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration> page)
+    // The categories domain, which fills a domain page by a read observer, over a gateway that answers every page with the one row given.
+    private static CategoryConfigurationProvider CategoriesWith(HeldDescriptions descriptions, CategoryDomainConfiguration cached)
     {
-        var rows = new List<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>();
+        PocoMapperCollection.RegisterMember(new CategoryDomainConfigurationPocoMapper());
+        var gateway = new ComposingReadGateway(new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" }, cacheRows: true) { SharedCategoryRow = cached };
+        return new CategoryConfigurationProvider(
+            NullLogger<CategoryConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "Category", descriptions.Writer, descriptions.Reader,
+            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionQueries>(Moq.MockBehavior.Strict).Object);
+    }
+
+    private static async Task<List<CategoryDomainConfiguration>> Rows(ConfigurationPage<CategoryDomainConfiguration> page)
+    {
+        var rows = new List<CategoryDomainConfiguration>();
         await foreach (var row in page.Items) rows.Add(row);
         return rows;
     }
+
+    // No test here pages the data stores, so a call to the description queries is a thrown failure.
+    private static Fdw.Services.Descriptions.IDescriptionQueries NoQueries() =>
+        new Moq.Mock<Fdw.Services.Descriptions.IDescriptionQueries>(Moq.MockBehavior.Strict).Object;
 
     // The descriptions a test holds for the data stores: the text the reader fills (none when it is null) and how often each side was asked. The writer is strict, so a write
     // through it, which would remove or replace a stored text, is a thrown failure as well as a count.
@@ -329,7 +343,7 @@ public sealed class ConfigurationCacheIsolationTests
         public HeldDescriptions()
         {
             _reader
-                .Setup(r => r.Fill("DataStore", "Text", Moq.It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
+                .Setup(r => r.Fill(Fdw.Services.Descriptions.Abstractions.DataStoreDescriptionType.OptionName, Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
                     Moq.It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(), Moq.It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
                 .Callback<string, string, IReadOnlyList<IDataStoreImplementationConfiguration>, Func<IDataStoreImplementationConfiguration, Guid>, Action<IDataStoreImplementationConfiguration, string>, CancellationToken>(
                     (_, _, things, _, fill, _) =>
@@ -340,11 +354,9 @@ public sealed class ConfigurationCacheIsolationTests
                     })
                 .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
             _reader
-                .Setup(r => r.Fill("DataStore", "Text", Moq.It.IsAny<IReadOnlyList<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>>(),
-                    Moq.It.IsAny<Func<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration, Guid>>(),
-                    Moq.It.IsAny<Action<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
-                .Callback<string, string, IReadOnlyList<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>,
-                    Func<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration, Guid>, Action<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration, string>, CancellationToken>(
+                .Setup(r => r.Fill(Fdw.Services.Descriptions.Abstractions.CategoryDescriptionType.OptionName, Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyList<CategoryDomainConfiguration>>(),
+                    Moq.It.IsAny<Func<CategoryDomainConfiguration, Guid>>(), Moq.It.IsAny<Action<CategoryDomainConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
+                .Callback<string, string, IReadOnlyList<CategoryDomainConfiguration>, Func<CategoryDomainConfiguration, Guid>, Action<CategoryDomainConfiguration, string>, CancellationToken>(
                     (_, _, things, _, fill, _) =>
                     {
                         if (Text is { } text)
@@ -353,7 +365,7 @@ public sealed class ConfigurationCacheIsolationTests
                 .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
             // The store read has a path and a container: their descriptions are read for the set too, and none is held.
             _reader
-                .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), "Text", Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
+                .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
                 .Returns(Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
                     GenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>.Success(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
         }
@@ -377,12 +389,12 @@ public sealed class ConfigurationCacheIsolationTests
     {
         var reader = new Moq.Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(Moq.MockBehavior.Strict);
         reader
-            .Setup(r => r.Fill("DataStore", "Text", Moq.It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
+            .Setup(r => r.Fill(Fdw.Services.Descriptions.Abstractions.DataStoreDescriptionType.OptionName, Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
                 Moq.It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(), Moq.It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
         // The store read here has a path and a container: their descriptions are read for the set too (FDW-6589), and none is held.
         reader
-            .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), "Text", Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
                 GenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>.Success(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
         return reader.Object;
@@ -429,8 +441,8 @@ public sealed class ConfigurationCacheIsolationTests
 
         public List<Type> ChildReads { get; } = [];
 
-        /// <summary>The domain row every read of the data stores domain answers with, the same object each time, when one is set.</summary>
-        public global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration? SharedDomainRow { get; init; }
+        /// <summary>The domain row every read of the categories domain answers with, the same object each time, when one is set.</summary>
+        public CategoryDomainConfiguration? SharedCategoryRow { get; init; }
 
         /// <summary>The containers read as rows, one entry per statement, in order.</summary>
         public List<string> RowReads { get; } = [];
@@ -457,9 +469,9 @@ public sealed class ConfigurationCacheIsolationTests
 
             // The data stores domain reads its rows as its own record, which carries the fields its list shows
             // (FDW-1003); a double that answered only the plain domain record would answer this read with no row.
-            // With a shared row the same object is handed back on every read, as the gateway's cache does.
-            if (typeof(T) == typeof(IEnumerable<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>) && SharedDomainRow is not null)
-                return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { SharedDomainRow }));
+            // A shared category row is handed back as the same object on every read, as the gateway's cache does.
+            if (typeof(T) == typeof(IEnumerable<CategoryDomainConfiguration>) && SharedCategoryRow is not null)
+                return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { SharedCategoryRow }));
 
             if (typeof(T) == typeof(IEnumerable<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>))
                 return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = _originalId, Name = "AuthDb", Implementation = "MsSql" } }));
@@ -593,7 +605,9 @@ public sealed class ConfigurationCacheIsolationTests
 
             var implementationContainer = Container("DataStoreConfiguration", [Binding("DataStoreConfigurationRowId", pathContainer), Binding("DataStoreConfigurationRowId", workingPathContainer)], [Key("Physical", "PK_Impl", "RowId", null), Key("Logical", "AK_Impl", "Id", null), Key("Foreign", "FK_Impl", "DataStoreRowId", storeContainer)]);
             storeReferencing.Add(Binding("DataStoreRowId", implementationContainer));
-            var containers = new List<IDataContainer> { storeContainer, implementationContainer, pathContainer, containerContainer, fieldContainer, pagingSettingContainer, keyContainer, keyFieldContainer, policyContainer, segmentContainer, handlerOverrideContainer, workingPathContainer };
+            var categoryContainer = Container("Category", [],
+                [Key("Physical", "PK_Category", "RowId", null), Key("Logical", "AK_Category", "Id", null)]);
+            var containers = new List<IDataContainer> { storeContainer, implementationContainer, pathContainer, containerContainer, fieldContainer, pagingSettingContainer, keyContainer, keyFieldContainer, policyContainer, segmentContainer, handlerOverrideContainer, workingPathContainer, categoryContainer };
 
             var path = new Mock<IDataNodePath>();
             path.Setup(p => p.Name).Returns("data");

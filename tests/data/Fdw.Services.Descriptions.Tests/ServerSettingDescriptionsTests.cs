@@ -29,7 +29,7 @@ public sealed class ServerSettingDescriptionsTests
 
     private ServerSettingConfigurationProvider Provider()
         => new(NullLogger<ServerSettingConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "settings", "ServerSetting",
-            new Lazy<IDescriptionWriter>(() => _writer.Object));
+            new Lazy<IDescriptionWriter>(() => _writer.Object), new Lazy<IDescriptionQueries>(() => throw new InvalidOperationException("not used")));
 
     private static ServerSettingImplementationConfiguration Record(string? text)
         => new() { Id = ThingId, Name = "MaxRows", Description = text };
@@ -170,5 +170,19 @@ public sealed class ServerSettingDescriptionsTests
 
         removed.IsSuccess.ShouldBeTrue();
         _writer.VerifyAll();
+    }
+
+    // The base reads a description on a plain read only for a provider that reads its own text with the row (IConfigurationOwnText) or fills it after
+    // (IConfigurationReadObserver): this one declares neither, so a whole read with no search asks nothing of the descriptions service (FDW-8147). Its other
+    // reads are on the path of every request, so a text must not be joined into them by mistake.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheProviderDeclaresItsListSearchOnlySoAPlainReadAsksNothingOfTheDescriptions()
+    {
+        var provider = Provider();
+
+        provider.ShouldBeAssignableTo<IConfigurationListSearch>();
+        provider.ShouldNotBeAssignableTo<IConfigurationOwnText<IServerSettingImplementationConfiguration>>();
+        provider.ShouldNotBeAssignableTo<IConfigurationReadObserver<IServerSettingImplementationConfiguration>>();
     }
 }

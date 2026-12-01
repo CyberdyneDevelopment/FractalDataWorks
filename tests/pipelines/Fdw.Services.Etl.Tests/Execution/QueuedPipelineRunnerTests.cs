@@ -69,7 +69,7 @@ public sealed class QueuedPipelineRunnerTests : IDisposable
             .ReturnsAsync(GenericResult<int>.Success(1));
         Accepting(PipelineEnqueueResult.Accepted);
         _broadcaster
-            .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>()))
+            .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
     }
 

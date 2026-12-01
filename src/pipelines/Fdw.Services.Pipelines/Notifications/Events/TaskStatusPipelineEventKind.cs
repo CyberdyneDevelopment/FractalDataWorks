@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -14,11 +15,11 @@ public sealed class TaskStatusPipelineEventKind : PipelineEventKindBase
     }
 
     /// <inheritdoc />
-    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request)
+    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Task is { } update)
         {
-            await broadcaster.BroadcastTaskStatus(update.ExecutionId, update.TaskId, update.Status, update.RecordsIn, update.RecordsOut, update.RecordsDiscarded, update.RecordsHeld, update.SampleBufferAtCapacity).ConfigureAwait(false);
+            await broadcaster.BroadcastTaskStatus(update.ExecutionId, update.TaskId, update.Status, update.RecordsIn, update.RecordsOut, update.RecordsDiscarded, update.RecordsHeld, update.SampleBufferAtCapacity, cancellationToken).ConfigureAwait(false);
             return true;
         }
 

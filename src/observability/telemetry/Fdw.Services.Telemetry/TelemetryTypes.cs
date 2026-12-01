@@ -42,6 +42,9 @@ public partial class TelemetryTypes : ServiceTypeCollectionBase<
 
     static TelemetryTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ITelemetryConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
 
         Registration((builder, loggerFactory) =>

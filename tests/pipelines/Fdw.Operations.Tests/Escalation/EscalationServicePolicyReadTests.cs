@@ -1,4 +1,6 @@
+using Fdw.Data.Abstractions;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Escalation;
@@ -86,5 +88,30 @@ public sealed class EscalationServicePolicyReadTests
 
         _provider.Verify(p => p.Get(NotInForce.Id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()), Times.Once);
         _provider.Verify(p => p.Get(InForce.Id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheListsFilterIsAConditionOfTheOneQueryThatReadsThePoliciesWithoutTheirDescriptions()
+    {
+        var filter = Mock.Of<IFilterExpression>();
+        _provider
+            .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<IEscalationPolicyImplementationConfiguration>>.Success(
+                new ConfigurationPage<IEscalationPolicyImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(InForce))));
+
+        var result = await new EscalationService(_provider.Object, NullLoggerFactory.Instance).GetPolicies(filter, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.Select(p => p.Name).ShouldBe(new[] { "InForce" });
+        _provider.Verify(
+            p => p.Get(It.Is<DomainQuery>(q => q.Filter == filter && q.Search == null && q.Skip == 0), ConfigurationLevels.WholeAggregate,
+                It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    private static async IAsyncEnumerable<IEscalationPolicyImplementationConfiguration> Stream(IEscalationPolicyImplementationConfiguration policy)
+    {
+        yield return policy;
+        await Task.CompletedTask.ConfigureAwait(false);
     }
 }

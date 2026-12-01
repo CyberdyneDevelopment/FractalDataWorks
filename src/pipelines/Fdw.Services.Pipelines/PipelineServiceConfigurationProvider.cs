@@ -21,6 +21,10 @@ namespace Fdw.Services.Pipelines;
 /// A pipeline's <c>Description</c> and its parameters' are not columns of the pipeline tables (FDW-7323, a group of FDW-6208): they are rows of the descriptions table under the
 /// description types <c>Pipeline</c> and <c>PipelineParameter</c>, written in the unit of the save, filled once for every set of composed members, and removed with the pipeline.
 /// The text is kept under the Id of the domain row, which the provider stamps onto the implementation; a parameter's under its own Id, owned by the pipeline.
+/// <para>
+/// A list search (FDW-8145) finds a pipeline by its name, by its description and by the descriptions of its parameters, as far as the search reach setting says.
+/// The list shows no description, so none is read with it.
+/// </para>
 /// </remarks>
 public sealed class PipelineServiceConfigurationProvider
     : DomainConfigurationProviderBase<IPipelineImplementationConfiguration>,
@@ -28,14 +32,18 @@ public sealed class PipelineServiceConfigurationProvider
       IPlacedConfigurationProvider<IPipelineImplementationConfiguration>,
       IConfigurationWriteObserver<IPipelineImplementationConfiguration>,
       IConfigurationReadObserver<IPipelineImplementationConfiguration>,
-      IReferencedConfigurationProvider<IPipelineImplementationConfiguration>
+      IConfigurationListSearch,
+      IReferencedConfigurationProvider<IPipelineImplementationConfiguration>,
+      IConfigurationChildRemovalObserver<IPipelineImplementationConfiguration>
 {
-    private const string DescriptionType = PipelineDescriptionType.OptionName;
+    private const string OwnType = PipelineDescriptionType.OptionName;
     private const string ParameterType = PipelineParameterDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
+    private readonly IDescriptionQueries _queries;
+    private readonly IReadOnlyList<IPipelineChildRemovalRelease> _releases;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineServiceConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -46,6 +54,8 @@ public sealed class PipelineServiceConfigurationProvider
     /// <param name="placement">Places each member this provider makes, in the unit of work that makes it (FDW-3692).</param>
     /// <param name="writer">Writes each pipeline's description, and its parameters', in the unit of its save (FDW-7323).</param>
     /// <param name="reader">Reads the descriptions of the pipelines a read has just composed, once for the set (FDW-7323).</param>
+    /// <param name="queries">The query parts a list search over the pipelines' descriptions is made of (FDW-8145).</param>
+    /// <param name="releases">Close, in the unit of a write, what refers to the children a pipeline no longer holds (FDW-8120).</param>
     public PipelineServiceConfigurationProvider(
         ILogger<PipelineServiceConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -54,13 +64,29 @@ public sealed class PipelineServiceConfigurationProvider
         string containerName,
         IConfigurationPlacement placement,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IDescriptionQueries queries,
+        IEnumerable<IPipelineChildRemovalRelease> releases)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         Placement = placement;
         _writer = writer;
         _reader = reader;
+        _queries = queries;
+        _releases = [.. releases];
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [ParameterType];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
     public IConfigurationPlacement Placement { get; }
@@ -78,7 +104,7 @@ public sealed class PipelineServiceConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Written(IPipelineImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var own = await _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
+        var own = await _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
         return own.IsFailure
             ? own
             : await _writer.DescribeOwned(
@@ -93,7 +119,7 @@ public sealed class PipelineServiceConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Read(IReadOnlyList<IPipelineImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
-        var own = await _reader.Fill(DescriptionType, DescriptionSubType, records, member => member.Id, (member, text) => member.Description = text, cancellationToken).ConfigureAwait(false);
+        var own = await _reader.Fill(OwnType, DescriptionSubType, records, member => member.Id, (member, text) => member.Description = text, cancellationToken).ConfigureAwait(false);
         if (own.IsFailure) return own;
 
         var parameters = records.SelectMany(record => record.DescribedParameters).ToList();
@@ -114,9 +140,32 @@ public sealed class PipelineServiceConfigurationProvider
     /// <remarks>A pipeline's descriptions, and its parameters', name it, so they go with it, in every language, before it is retired.</remarks>
     public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var own = await _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken).ConfigureAwait(false);
+        var own = await _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken).ConfigureAwait(false);
         return own.IsFailure
             ? own
             : await _writer.DeleteOwnedBy(ParameterType, memberId, unit, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<Type> ObservedChildTypes => [.. _releases.Select(release => release.ChildType).Distinct()];
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A child a pipeline no longer holds, by an update or by its delete, may be referred to by id: each release for its type closes that in this write's
+    /// unit, and one that cannot be closed fails the write (FDW-8120).
+    /// </remarks>
+    public async Task<IGenericResult> Removed(
+        Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        foreach (var release in _releases.Where(candidate => candidate.ChildType == childType))
+        {
+            var released = await release.Release(childIds, unit, cancellationToken).ConfigureAwait(false);
+            if (released.IsFailure)
+            {
+                return released;
+            }
+        }
+
+        return GenericResult.Success();
     }
 }

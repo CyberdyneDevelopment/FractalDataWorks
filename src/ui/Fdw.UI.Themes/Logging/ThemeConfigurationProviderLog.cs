@@ -101,4 +101,23 @@ public static partial class ThemeConfigurationProviderLog
         Message = "Theme '{themeName}' states no {colorName} color",
         ClientMessage = "Theme '{themeName}' states no {colorName} color: state it on the theme")]
     public static partial IGenericMessage ThemeStatesNoTextColor(ILogger logger, string themeName, string colorName);
+
+    /// <summary>Logs that a write of the default theme was refused because the caller does not act in the global tenant (FDW-8232): the default theme is one for the whole server.</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="themeName">The theme the write was about.</param>
+    /// <param name="tenant">The tenant the caller acts in, or a placeholder when it acts in none.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 102951, Level = LogLevel.Warning,
+        Message = "The default theme was not changed through theme '{themeName}': the default theme is one for the whole server and is set only while acting in the global tenant, and the caller acts in tenant '{tenant}'",
+        ClientMessage = "The default theme is set only while acting in the global tenant")]
+    public static partial IGenericMessage DefaultThemeWriteNotGlobal(ILogger logger, string themeName, string tenant);
+
+    /// <summary>Logs that the theme provider was built without the authentication accessor, so it cannot tell who sets the default theme (FDW-8232).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="themeName">The theme the write was about.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60389, Level = LogLevel.Error,
+        Message = "The default theme was not changed through theme '{themeName}': the theme provider was built without an IAuthenticationContextAccessor, so who sets it cannot be judged; build the provider with the accessor",
+        ClientMessage = "The default theme could not be changed: the host cannot tell who is changing it")]
+    public static partial IGenericMessage DefaultThemeWriterUnknown(ILogger logger, string themeName);
 }

@@ -55,7 +55,7 @@ public abstract class GetContainerByIdEndpointBase : CrudGetEndpointBase<Contain
         }
 
         var found = stores.Value!
-            .SelectMany(store => store.Paths.SelectMany(path => path.Containers.Select(container => (store, container))))
+            .SelectMany(store => store.Paths.SelectMany(path => path.Containers.Select(container => (store, path, container))))
             .FirstOrDefault(pair => pair.container.Id == request.Id);
         if (found.container is null)
         {
@@ -72,7 +72,13 @@ public abstract class GetContainerByIdEndpointBase : CrudGetEndpointBase<Contain
 
         var detail = MapToDetail(found.container, fields.Value!);
         detail.Paging = paging.Value;
-        return GenericResult<DataStoreContainerDetailDto?>.Success(detail);
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(),
+            [DataStoreItemOwnerReads.Container(
+                found.store.Id, found.store.Name, found.path.Id, found.path.Name, found.container.Id, found.container.Name, detail)], ct).ConfigureAwait(false);
+        return shown.IsFailure
+            ? shown.ToNewResult<DataStoreContainerDetailDto?>()
+            : GenericResult<DataStoreContainerDetailDto?>.Success(detail);
     }
 
     /// <summary>Maps a container configuration and its fields to a detail DTO.</summary>

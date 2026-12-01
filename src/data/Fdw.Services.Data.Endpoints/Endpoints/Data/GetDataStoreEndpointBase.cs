@@ -77,14 +77,13 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
                 DataStoreEndpointLog.ConnectionNameUnresolved(Logger, configResult.Value.ConnectionId, configResult.Value.Name));
         }
 
-        var owners = await Resolve<IDataStoreItemOwnership>().Owners(configResult.Value.Id, ct).ConfigureAwait(false);
-        if (owners.IsFailure)
-            return owners.ToNewResult<DataStoreDetailResponse?>();
-
         var detail = MapToDetail(configResult.Value);
         detail.ConnectionName = connectionNames.Value!.Of(configResult.Value.ConnectionId, configResult.Value.Name);
-        DataStoreItemOwnerReads.ShowAll(detail.Paths, configResult.Value.Paths ?? [], owners.Value!);
-        return GenericResult<DataStoreDetailResponse?>.Success(detail);
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(configResult.Value.Id, configResult.Value.Name, detail.Paths), ct).ConfigureAwait(false);
+        return shown.IsFailure
+            ? shown.ToNewResult<DataStoreDetailResponse?>()
+            : GenericResult<DataStoreDetailResponse?>.Success(detail);
     }
 
     /// <summary>Maps a data store configuration to a detail DTO. Override for type-specific fields.</summary>

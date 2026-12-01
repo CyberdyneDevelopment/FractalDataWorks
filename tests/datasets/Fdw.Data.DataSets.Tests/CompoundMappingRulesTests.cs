@@ -92,7 +92,7 @@ public sealed class CompoundMappingRulesTests
             Implementation = "Federated",
             Sources = compound.Sources,
             SourceCombination = "Join",
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Ghost", LeftFieldName = "Code", RightSourceName = "Customers", RightFieldName = "Code", JoinType = "Inner" }],
+            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Ghost", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "Code", RightFieldName = "Code" }], JoinType = "Inner" }],
         };
 
         var result = JoinedDataSetRules.Validate(federated, NullLogger.Instance);
@@ -140,10 +140,11 @@ public sealed class CompoundMappingRulesTests
 
     [Fact]
     [Trait("Category", "DataSets.FDW5099")]
-    public void ACrossJoinReadsNoJoinColumnsSoItNeedsNoneMapped()
+    public void ACrossJoinStatesNoColumnPairSoItNeedsNoneMapped()
     {
-        var dataSet = Compound(leftJoinField: "NotMapped");
+        var dataSet = Compound();
         dataSet.Joins[0].JoinType = "Cross";
+        dataSet.Joins[0].Columns = [];
 
         CompoundMappingRules.Validate(dataSet, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
@@ -169,7 +170,7 @@ public sealed class CompoundMappingRulesTests
                 Source("Customers", customerMappings),
             ],
             SourceCombination = "Join",
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", LeftFieldName = leftJoinField, RightSourceName = "Customers", RightFieldName = "Code", JoinType = "Inner" }],
+            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = leftJoinField, RightFieldName = "Code" }], JoinType = "Inner" }],
         };
     }
 

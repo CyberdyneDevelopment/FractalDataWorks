@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Abstractions;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -44,6 +45,9 @@ public abstract class EtlPipelineBase : IEtlPipeline
 
     /// <inheritdoc />
     public abstract Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(PipelineExecutionOptions options, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc />
+    public abstract Task<IGenericResult<Evaluated<IEtlPipelineExecutionResult>>> Evaluate(PipelineExecutionOptions options, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
     public abstract IGenericResult Validate();

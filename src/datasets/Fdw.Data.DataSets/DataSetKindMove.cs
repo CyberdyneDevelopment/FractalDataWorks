@@ -14,9 +14,9 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// <remarks>
 /// Everything a data set is keeps its identity: the domain Id and name (so references by either still resolve), the fields with their Ids
 /// (so their descriptions and notes follow), the sources with their mappings and transformation chains keyed by mapping Id, the key fields,
-/// filters, caching, category, classification, owner, version and audit trail. A part the target kind has no place for is refused naming it,
-/// never dropped: aggregates going to a joined kind, joins or a stated combination going to Simple. The provider's write of the moved
-/// record retires the old kind's row in the same unit (DomainConfigurationProviderBase), so nothing is half moved.
+/// filters, caching, category, classification, owner, version and audit trail. A part the target kind has no place for is refused,
+/// never dropped (<see cref="DataSetLeftoverRules"/>, FDW-6807). The provider's write of the moved record retires the old kind's row in the
+/// same unit (DomainConfigurationProviderBase), so nothing is half moved.
 /// </remarks>
 public static class DataSetKindMove
 {
@@ -25,27 +25,25 @@ public static class DataSetKindMove
     /// <param name="kind">The kind the data set moves to: Simple, Compound or Federated.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
-    /// The moved configuration, or the refusal: <c>AggregatesNotAllowed</c> for aggregates going to a joined kind, <c>JoinsNotAllowed</c> for
-    /// joins or a stated combination going to Simple, <c>ImplementationInvalid</c> for a kind with no configuration here.
+    /// The moved configuration, or the refusal: <c>PartsLeftBehind</c> listing everything the kind has no place for, or
+    /// <c>ImplementationInvalid</c> for a kind with no configuration here.
     /// </returns>
     public static IGenericResult<IDataSetImplementationConfiguration> To(IDataSetImplementationConfiguration stored, string kind, ILogger logger)
     {
-        var aggregates = stored.AggregatesOrNone();
-        var joins = stored.JoinsOrNone();
-        var combination = stored.SourceCombinationOrNone();
+        // Every source is carried, so the rule judges only what the kind has no place for.
+        if (DataSetLeftoverRules.Validate([.. stored.Sources], stored, kind, logger) is { IsFailure: true } refused)
+            return refused.ToNewResult<IDataSetImplementationConfiguration>();
 
         if (string.Equals(kind, SimpleDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
-        {
-            return joins.Count > 0 || !string.IsNullOrWhiteSpace(combination)
-                ? Refused("JoinsNotAllowed", stored, kind, logger)
-                : Carried(stored, new SimpleDataSetConfiguration { Aggregates = [.. aggregates] }, kind);
-        }
-
-        if (aggregates.Count > 0)
-            return Refused("AggregatesNotAllowed", stored, kind, logger);
+            return Carried(stored, new SimpleDataSetConfiguration { Aggregates = [.. stored.AggregatesOrNone()] }, kind);
 
         if (string.Equals(kind, CompoundDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
-            return Carried(stored, new CompoundDataSetConfiguration { Joins = [.. joins], SourceCombination = combination }, kind);
+        {
+            return Carried(
+                stored,
+                new CompoundDataSetConfiguration { Joins = [.. stored.JoinsOrNone()], SourceCombination = stored.SourceCombinationOrNone() },
+                kind);
+        }
 
         if (string.Equals(kind, FederatedDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
         {
@@ -53,8 +51,8 @@ public static class DataSetKindMove
                 stored,
                 new FederatedDataSetConfiguration
                 {
-                    Joins = [.. joins],
-                    SourceCombination = combination,
+                    Joins = [.. stored.JoinsOrNone()],
+                    SourceCombination = stored.SourceCombinationOrNone(),
                     FederationStrategy = stored.FederationStrategyOrNone(),
                     FederationOptions = [.. stored.FederationOptionsOrNone()],
                 },
@@ -64,11 +62,6 @@ public static class DataSetKindMove
         return GenericResult<IDataSetImplementationConfiguration>.Failure(
             DataSetsResultCodes.ImplementationInvalid, logger, ImplementationInvalidCode.Describe(stored.Name, kind));
     }
-
-    private static IGenericResult<IDataSetImplementationConfiguration> Refused(
-        string code, IDataSetImplementationConfiguration stored, string kind, ILogger logger) =>
-        GenericResult<IDataSetImplementationConfiguration>.Failure(
-            DataSetsResultCodes.ByName(code), logger, ResultDetails.Create("name", stored.Name, "implementation", kind));
 
     // Every member a data set of any kind carries, onto the target; the conversion to a Graph data set (FDW-6972) carries it the same way.
     internal static IGenericResult<IDataSetImplementationConfiguration> Carried(

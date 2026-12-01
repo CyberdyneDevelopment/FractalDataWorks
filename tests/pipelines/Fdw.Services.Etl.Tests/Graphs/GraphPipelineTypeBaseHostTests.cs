@@ -1,5 +1,6 @@
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
+using Fdw.ServiceTypes;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines;
@@ -46,7 +47,7 @@ public sealed class GraphPipelineTypeBaseHostTests : IDisposable
         builder.Services.AddSingleton(new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Mock<IThresholdEvaluator>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
 
         graph.Configure(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         request.Configure(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
@@ -64,5 +65,33 @@ public sealed class GraphPipelineTypeBaseHostTests : IDisposable
         request.Container.ShouldBe(graph.Container);
         domain.Verify(provider => provider.Register(GraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>()), Times.Once);
         domain.Verify(provider => provider.Register(RequestGraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "CoreFramework")]
+    public void AGraphTypeWhoseEvaluationDrainLimitIsBelowOneRefusesRegistrationAndSaysWhichKey()
+    {
+        PipelineTypes.OperationalConnection = null;
+        var request = new RequestGraphPipelineType();
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddLogging();
+        PlatformHostServices.Add(builder.Services);
+
+        // Why the declared value is put back: an override is process-wide, and the other tests of this class register the same type.
+        var declared = request.DeclaredDefaults[GraphPipelineTypeBase<string, string>.EvaluationDrainSeconds];
+        ServiceTypeDefaults.Override(request, GraphPipelineTypeBase<string, string>.EvaluationDrainSeconds, 0);
+        try
+        {
+            request.Configure(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+            var registered = request.Register(builder, NullLoggerFactory.Instance);
+
+            registered.IsSuccess.ShouldBeFalse();
+            registered.CurrentMessage.ShouldNotBeNull().ShouldContain(GraphPipelineTypeBase<string, string>.EvaluationDrainSeconds);
+        }
+        finally
+        {
+            ServiceTypeDefaults.Override(request, GraphPipelineTypeBase<string, string>.EvaluationDrainSeconds, declared);
+        }
     }
 }

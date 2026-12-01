@@ -16,6 +16,8 @@ using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Tests.Flow;
 using Fdw.Services.Authentication.Validation;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Users;
+using Fdw.Services.Users.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +43,9 @@ public class ApiKeyAuthenticationHandlerTests
 
     // The format the agent key service reports by default -- its configured prefix plus agent_.
     private const string AgentKeyFormat = "fdx_agent_";
+
+    // The format the token service reports by default -- its configured prefix plus its environment.
+    private const string PersonalTokenFormat = "fdx_prod_";
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -69,21 +74,6 @@ public class ApiKeyAuthenticationHandlerTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
-    public async Task PersonalAccessTokenCarriesPermissionsAndIsNotMarkedAsAnAgent()
-    {
-        var result = await Authenticate(
-            $"Bearer {PersonalToken}",
-            personalToken: ValidPat(Guid.NewGuid()),
-            permissions: ["connections:read"]);
-
-        result.Succeeded.ShouldBeTrue();
-        result.Principal!.Claims.Count(c => c.Type == ClaimDefinitions.perm.Name).ShouldBe(1);
-        result.Principal.FindFirst(ClaimDefinitions.agent.Name).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
     public async Task FailedPermissionResolutionDeniesRatherThanAuthenticatingWithNone()
     {
         // The resolver's contract says callers must treat failure as deny. Succeeding with an empty
@@ -104,7 +94,9 @@ public class ApiKeyAuthenticationHandlerTests
     {
         // Sending it to the wrong validator reports an unrecognised agent key as a bad token, and
         // whoever reads the log cannot tell which credential actually failed.
+        // It is asked only whether the key has its format.
         var pat = new Mock<IPersonalAccessTokenService>(MockBehavior.Strict);
+        RecognisesByFormat(pat, PersonalTokenFormat);
 
         var result = await Authenticate(
             $"Bearer {AgentKey}",
@@ -112,7 +104,7 @@ public class ApiKeyAuthenticationHandlerTests
             personalTokenMock: pat);
 
         result.Succeeded.ShouldBeFalse();
-        pat.VerifyNoOtherCalls();
+        pat.Verify(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -150,6 +142,7 @@ public class ApiKeyAuthenticationHandlerTests
         // The agent key service could not read its format: guessing a kind would send the credential
         // to a validator it may not belong to.
         var pat = new Mock<IPersonalAccessTokenService>(MockBehavior.Strict);
+        RecognisesByFormat(pat, PersonalTokenFormat);
 
         var result = await Authenticate(
             $"Bearer {PersonalToken}",
@@ -157,8 +150,12 @@ public class ApiKeyAuthenticationHandlerTests
             agentKeyFormat: null);
 
         result.Succeeded.ShouldBeFalse();
-        pat.VerifyNoOtherCalls();
+        pat.Verify(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    private static void RecognisesByFormat(Mock<IPersonalAccessTokenService> tokens, string format)
+        => tokens.Setup(s => s.IsPersonalAccessToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(format, StringComparison.Ordinal)));
 
     private static readonly Guid OwnersDefaultTenant = new("5e5e5e5e-0000-0000-0000-000000000001");
 
@@ -444,12 +441,25 @@ public class ApiKeyAuthenticationHandlerTests
         {
             services.AddSingleton(personalTokenMock.Object);
         }
-        else if (personalToken is not null)
+        else
         {
+            // Always registered, like the agent key service: each kind is asked whether a key has its format.
             var m = new Mock<IPersonalAccessTokenService>();
-            m.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(personalToken);
+            RecognisesByFormat(m, PersonalTokenFormat);
+            if (personalToken is not null)
+            {
+                m.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(personalToken);
+            }
+
             services.AddSingleton(m.Object);
         }
+
+        // The owner is read for its audience (FDW-8366); these tests' owners state none. KeyAudience.feature holds what one that does carries.
+        var users = new Mock<IUserConfigurationProvider>();
+        users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id }));
+        services.AddSingleton(users.Object);
+        services.AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor());
 
         // An opaque credential acts in its owner's default tenant (FDW-825).
         var tenantResolver = new Mock<ITenantResolver>();

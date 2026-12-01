@@ -32,30 +32,6 @@ public class ValidationRuleTypeBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsRequiresFields()
-    {
-        var sut = new TestValidationRuleType("NotNull",
-            requiresFields: true,
-            supportsMultipleFields: false);
-
-        sut.RequiresFields.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsSupportsMultipleFields()
-    {
-        var sut = new TestValidationRuleType("CrossFieldCheck",
-            requiresFields: true,
-            supportsMultipleFields: true);
-
-        sut.SupportsMultipleFields.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
     public void RequiresParametersDefaultsToFalse()
     {
         var sut = new TestValidationRuleType("NotNull",

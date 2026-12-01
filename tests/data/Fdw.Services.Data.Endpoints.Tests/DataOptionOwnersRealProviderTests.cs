@@ -58,18 +58,25 @@ public sealed class DataOptionOwnersRealProviderTests
 
     private static RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration> Workspaces()
     {
-        var reader = new Mock<IDescriptionReader>();
-        reader
-            .Setup(r => r.Fill(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<IWorkspaceImplementationConfiguration>>(), It.IsAny<Func<IWorkspaceImplementationConfiguration, Guid>>(), It.IsAny<Action<IWorkspaceImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
         var store = RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.Empty(
             gateways => new WorkspaceConfigurationProvider(
                 NullLogger<WorkspaceConfigurationProvider>.Instance, gateways, RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.StoreName, "workspace", "Workspace",
-                Mock.Of<IDescriptionWriter>(), reader.Object),
+                Mock.Of<IDescriptionWriter>(), NoDescriptions()),
             "Workspaces");
         store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new WorkspaceImplementationConfiguration { Id = Scouting, Name = "Scouting" });
         store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new WorkspaceImplementationConfiguration { Id = Hidden, Name = "Secret" });
         return store;
+    }
+
+    // The picker reads every workspace, each with its description joined to its row: here no workspace holds one.
+    private static IDescriptionQueries NoDescriptions()
+    {
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.OwnText("Workspace", "Id")).Returns(GenericResult<IJoinExpression>.Success(Mock.Of<IJoinExpression>()));
+        queries
+            .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), "Workspace", It.IsAny<Guid>(), It.IsAny<Action<string>>()))
+            .Returns(GenericResult.Success());
+        return queries.Object;
     }
 
     private const int OwnerReadSize = 100;

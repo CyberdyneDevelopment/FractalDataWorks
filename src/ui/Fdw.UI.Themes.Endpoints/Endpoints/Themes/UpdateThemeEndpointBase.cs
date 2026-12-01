@@ -48,29 +48,49 @@ public abstract class UpdateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
         });
     }
 
-    /// <summary>Updates the theme identified by name, returning the updated configuration or 404 if not found.</summary>
+    /// <summary>
+    /// Updates the theme identified by name. Every failure, a refusal of the provider included, is answered through
+    /// <see cref="ResultHttpStatusMapper"/> with its own code and status (FDW-8232: a refused default theme write answered 500).
+    /// </summary>
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
-        
-        var name = GetThemeName(req);
+        var existing = await FindTheme(GetThemeName(req), ct).ConfigureAwait(false);
+        if (existing.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(existing, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
-        var existing = FindTheme(name);
-        if (existing == null)
+        if (existing.Value is not { } found)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UIThemesAnswerLog.UpdateThemeNotFound(Logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var updated = ApplyUpdate(req, existing);
-        await Send.OkAsync(updated, ct).ConfigureAwait(false);
+        var updated = await ApplyUpdate(req, found, ct).ConfigureAwait(false);
+        if (updated.IsFailure || updated.Value is not { } answer)
+        {
+            // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(updated.IsFailure ? updated : GenericResult.Failure(updated.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(answer, ct).ConfigureAwait(false);
     }
 
     /// <summary>Extracts the theme name from the request. Override to provide the name.</summary>
     protected virtual string GetThemeName(TRequest req) => string.Empty;
 
-    /// <summary>Finds a theme by name. Override to implement lookup logic.</summary>
-    protected virtual TDetail? FindTheme(string name) => null;
+    /// <summary>Finds a theme by name.</summary>
+    /// <param name="name">The theme's name.</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>The theme; a success holding no value when no theme the caller can read has the name; a failure the route answers with its code.</returns>
+    protected abstract Task<IGenericResult<TDetail?>> FindTheme(string name, CancellationToken ct);
 
-    /// <summary>Applies the update request to the existing theme. Override to implement merge logic.</summary>
-    protected virtual TDetail ApplyUpdate(TRequest req, TDetail existing) => existing;
+    /// <summary>Applies the update request to the existing theme and saves it.</summary>
+    /// <param name="req">The update request.</param>
+    /// <param name="existing">The theme <see cref="FindTheme"/> found.</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>The updated theme, or the failure the route answers with its code (a refusal of the provider's write gate among them).</returns>
+    protected abstract Task<IGenericResult<TDetail>> ApplyUpdate(TRequest req, TDetail existing, CancellationToken ct);
 }

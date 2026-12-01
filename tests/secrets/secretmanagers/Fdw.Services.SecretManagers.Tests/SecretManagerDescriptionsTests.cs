@@ -50,7 +50,8 @@ public sealed class SecretManagerDescriptionsTests
     }
 
     private SecretManagerConfigurationProvider Provider()
-        => new(NullLogger<SecretManagerConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "sec", "SecretManager", _writer.Object);
+        => new(NullLogger<SecretManagerConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "sec", "SecretManager", _writer.Object,
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private void ExpectDescribe(string? text)
         => _writer
@@ -218,5 +219,19 @@ public sealed class SecretManagerDescriptionsTests
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
         _reader.VerifyNoOtherCalls();
         shown.ContainsKey("Description").ShouldBeFalse();
+    }
+
+    // The base reads a description on a plain read only for a provider that reads its own text with the row (IConfigurationOwnText) or fills it after
+    // (IConfigurationReadObserver): this one declares neither, so a whole read with no search asks nothing of the descriptions service (FDW-8147). Its other
+    // reads are on the path of every request, so a text must not be joined into them by mistake.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void TheProviderDeclaresItsListSearchOnlySoAPlainReadAsksNothingOfTheDescriptions()
+    {
+        var provider = Provider();
+
+        provider.ShouldBeAssignableTo<IConfigurationListSearch>();
+        provider.ShouldNotBeAssignableTo<IConfigurationOwnText<ISecretManagerImplementationConfiguration>>();
+        provider.ShouldNotBeAssignableTo<IConfigurationReadObserver<ISecretManagerImplementationConfiguration>>();
     }
 }

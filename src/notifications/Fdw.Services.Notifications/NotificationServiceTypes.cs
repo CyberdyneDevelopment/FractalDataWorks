@@ -69,11 +69,34 @@ public partial class NotificationServiceTypes
     /// </remarks>
     static NotificationServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<NotificationConfigurationProvider>();
+        AttachesAtStart<NotificationRuleConfigurationProvider>();
+
         // The notification and rule providers write each description with the descriptions writer, in the unit of the write (FDW-7203): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
         Requires<IDescriptionWriter>(NotificationDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
 
         var providerService = typeof(INotificationServiceProvider).ToString();
+        var initializeOptions = InitializationFunc;
+
+        // The notification, rule and recipient list lists search the descriptions and read each one's own in their one query (FDW-8145, FDW-8147): a store that holds
+        // one of those tables and declares no descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var queries = host.Services.GetRequiredService<IDescriptionQueries>();
+            var declared = queries.DeclaredBeside(ConfigurationConnection, "Notification");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(ConfigurationConnection, "NotificationRule");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(ConfigurationConnection, "NotificationList");
+
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -86,7 +109,7 @@ public partial class NotificationServiceTypes
 
             // One singleton, reached through each interface it serves: the domain configuration contract, and the
             // page read of the domain table the list and query endpoints take (FDW-1005, FDW-4626).
-            builder.Services.AddSingleton<NotificationConfigurationProvider>(sp => new NotificationConfigurationProvider(sp.GetRequiredService<ILogger<NotificationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), NotificationServiceTypes.ConfigurationConnection, "notify", "Notification", sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>()));
+            builder.Services.AddSingleton<NotificationConfigurationProvider>(sp => new NotificationConfigurationProvider(sp.GetRequiredService<ILogger<NotificationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), NotificationServiceTypes.ConfigurationConnection, "notify", "Notification", sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>()));
             builder.Services.AddSingleton<INotificationConfigurationProvider>(sp => sp.GetRequiredService<NotificationConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<INotificationImplementationConfiguration>>(
                 sp => sp.GetRequiredService<INotificationConfigurationProvider>());
@@ -99,7 +122,7 @@ public partial class NotificationServiceTypes
                 var domain = new NotificationRuleConfigurationProvider(
                     sp.GetRequiredService<ILogger<NotificationRuleConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), NotificationServiceTypes.ConfigurationConnection, "notify", "NotificationRule",
-                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>());
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("NotificationRule", sp.GetRequiredService<INotificationRuleImplementationConfigurationProvider>());
                 return domain;
             });
@@ -151,6 +174,7 @@ public partial class NotificationServiceTypes
                 sp.GetRequiredService<IConfigurationGatewayProvider>(),
                 NotificationServiceTypes.ConfigurationConnection,
                 sp.GetRequiredService<IDescriptionReader>(),
+                sp.GetRequiredService<IDescriptionQueries>(),
                 sp.GetService<ILogger<NotificationLists>>()));
 
             // Sends a notification through a named rule. Scoped because the rule's notification service is resolved

@@ -151,7 +151,8 @@ internal static class LineageSearchReader
         null,
         skip,
         PageSize,
-        false);
+        false,
+        null);
 
     private static bool Matches(DomainConfiguration row, LineageSearchQuery query)
     {

@@ -9,7 +9,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// Sent when the caller asks for a store's paths with <c>?containers=false</c>. It has no containers member at all, so
 /// a path that has containers is never described as having none; the containers are read per path, paged.
 /// </remarks>
-public class DataStorePathSummaryResponse
+public class DataStorePathSummaryResponse : IDataStoreItemOwnerAnswer
 {
     /// <summary>Gets or sets the path identifier.</summary>
     public Guid Id { get; set; }
@@ -28,4 +28,19 @@ public class DataStorePathSummaryResponse
 
     /// <summary>Gets or sets the <c>ClassificationId</c> of the path's data classification level.</summary>
     public int ClassificationId { get; set; }
+
+    /// <inheritdoc />
+    public DataStoreItemOwnerResponse? Owner { get; set; }
+
+    /// <inheritdoc />
+    public bool MaySetOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool MayReleaseOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeByOverride { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeRecorded { get; set; }
 }

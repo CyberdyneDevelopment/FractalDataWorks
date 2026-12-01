@@ -210,7 +210,7 @@ public static class PlaceVersions
         VersionSource<TRow> source, IFilterExpression filter, int take, CancellationToken cancellationToken = default)
         where TRow : class, IDomainConfiguration
     {
-        var page = await source.Provider.Get(new DomainQuery(filter, null, 0, take, false), cancellationToken).ConfigureAwait(false);
+        var page = await source.Provider.Get(new DomainQuery(filter, null, 0, take, false, null), cancellationToken).ConfigureAwait(false);
         if (page.IsFailure || page.Value is not { } read)
         {
             return page.ToNewResult<IReadOnlyList<TRow>>();

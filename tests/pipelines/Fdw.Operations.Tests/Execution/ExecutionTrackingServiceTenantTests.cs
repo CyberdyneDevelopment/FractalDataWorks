@@ -7,12 +7,14 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Operations.Data;
 using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Connections.Abstractions.Logging;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -96,6 +98,48 @@ public sealed class ExecutionTrackingServiceTenantTests
         FilterGroup g => g.Nodes.SelectMany(Conditions),
         _ => []
     };
+
+    [Fact]
+    [Trait("Category", "FDW8038")]
+    public async Task AnItemTheReadDoesNotFindIsNotFound()
+    {
+        Returns();
+
+        var result = await Tracker(ActingIn(TenantA)).GetItem(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        FailureCategory.IsMissing(result).ShouldBeTrue();
+        result.Messages.ShouldHaveSingleItem().Code.ShouldBe("OPERATIONS-31000");
+    }
+
+    [Fact]
+    [Trait("Category", "FDW8038")]
+    public async Task AReadThatFailsPassesItsFailureUpAndIsNotAnsweredAsNotFound()
+    {
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<ExecutionItem>>.Failure(new GenericMessage("the database is away")));
+
+        var result = await Tracker(ActingIn(TenantA)).GetItem(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        FailureCategory.IsMissing(result).ShouldBeFalse();
+        result.Messages.ShouldHaveSingleItem().Message.ShouldBe("the database is away");
+    }
+
+    [Fact]
+    [Trait("Category", "FDW8038")]
+    public async Task ACancelledReadStaysTheGatewaysCancelAndIsNotAnsweredAsNotFound()
+    {
+        var cancelled = ConnectionLimitLog.OperationCancelled(NullLogger.Instance, Guid.Empty);
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<ExecutionItem>>.Failure(cancelled));
+
+        var result = await Tracker(ActingIn(TenantA)).GetItem(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.Messages.ShouldHaveSingleItem().Code.ShouldBe(cancelled.Code);
+    }
 
     [Fact]
     public async Task RootItemWithoutTenantIsRefusedAndNotWritten()

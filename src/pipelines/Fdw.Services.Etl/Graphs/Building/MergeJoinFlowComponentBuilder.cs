@@ -35,7 +35,13 @@ public sealed class MergeJoinFlowComponentBuilder : FlowComponentBuilderBase
                 GraphLog.ChoiceUnknown(context.Logger, component.Name, "joinKind", joinKindName, nameof(JoinKinds)));
         }
 
+        var joinIgnoresCase = context.JoinIgnoresCase;
+        if (!joinIgnoresCase.IsSuccess)
+        {
+            return joinIgnoresCase.ToNewResult<IFlowComponent>();
+        }
+
         return GenericResult<IFlowComponent>.Success(new FlowMergeJoin(
-            component.Name, Columns(component, "leftKeys"), Columns(component, "rightKeys"), kind, rightPrefix, batchSize, context.Logger));
+            component.Name, Columns(component, "leftKeys"), Columns(component, "rightKeys"), kind, rightPrefix, batchSize, joinIgnoresCase.Value, context.Logger));
     }
 }

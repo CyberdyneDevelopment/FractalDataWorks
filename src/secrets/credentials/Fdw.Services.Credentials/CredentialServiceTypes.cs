@@ -64,6 +64,9 @@ public partial class CredentialServiceTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static CredentialServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ICredentialServiceConfigurationProvider>();
+
         var providerService = typeof(ICredentialServiceProvider).ToString();
 
         Registration((builder, loggerFactory) =>

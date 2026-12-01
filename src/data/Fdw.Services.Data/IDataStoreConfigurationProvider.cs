@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -36,4 +37,15 @@ public interface IDataStoreConfigurationProvider
     /// <returns>The tenant; a failure when the store or its tenant cannot be read.</returns>
     /// <remarks>Who owns a path or a container of the store is read as this tenant, so the answer does not depend on who asks.</remarks>
     Task<IGenericResult<Guid>> TenantOf(Guid storeId, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the tenants of several data stores in one read, whatever their number (FDW-8015).</summary>
+    /// <param name="storeIds">The data stores' durable Ids.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>Each store's tenant by its Id; a failure when the rows cannot be read or one of the stores has no current row the reader can see.</returns>
+    Task<IGenericResult<IReadOnlyDictionary<Guid, Guid>>> TenantsOf(IReadOnlyCollection<Guid> storeIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The question <see cref="PermitWrite"/> asks, for a tenant already read: whether the caller's tenant may change a data store of that tenant (FDW-8015).</summary>
+    /// <param name="ownerTenantId">The tenant the data store belongs to.</param>
+    /// <returns>Success; a Forbidden failure that names the setting when the caller's tenant may not change it; another failure when the setting is declared nowhere.</returns>
+    IGenericResult PermitWriteOf(Guid ownerTenantId);
 }

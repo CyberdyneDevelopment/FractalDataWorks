@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>
-/// Releases the hold on a key (FDW-6939): <c>DELETE /pipeline-keys/{Key}/hold</c>, which lets the waiting runs the hold was stopping start, in the order they asked.
+/// Releases the hold on a key (FDW-6939): <c>DELETE /pipeline-keys/hold?key=</c>, which lets the waiting runs the hold was stopping start, in the order they asked.
 /// </summary>
 /// <remarks>
 /// Any caller with <c>pipelines:hold</c> in the tenant may release a hold, not only the person who placed it (no ownership rule in 1.6.0). A key that is not held is refused.
@@ -40,7 +40,7 @@ public abstract class ReleasePipelineKeyHoldEndpointBase : Endpoint<ReleasePipel
     /// <inheritdoc />
     public override void Configure()
     {
-        Delete("/pipeline-keys/{Key}/hold");
+        Delete("/pipeline-keys/hold");
 #if DEVELOP
         AllowAnonymous();
 #else
@@ -49,7 +49,7 @@ public abstract class ReleasePipelineKeyHoldEndpointBase : Endpoint<ReleasePipel
         Summary(s =>
         {
             s.Summary = "Release the hold on a key";
-            s.Description = "Lets the waiting runs the hold was stopping start, in the order they asked. Any caller with the permission in the tenant may release it. A key that is not held is refused.";
+            s.Description = "Lets the waiting runs the hold was stopping start, in the order they asked. The query value key states the key, percent-encoded. Any caller with the permission in the tenant may release it. A key that is not held is refused.";
         });
     }
 

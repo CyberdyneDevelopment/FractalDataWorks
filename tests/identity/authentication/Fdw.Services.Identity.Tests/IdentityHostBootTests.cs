@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Data;
 using Fdw.Services.Descriptions;
+using Fdw.Results;
 using Moq;
 
 namespace Fdw.Services.Identity.Tests;
@@ -53,6 +54,11 @@ public sealed class IdentityHostBootTests
 
         // The descriptions writer the identity provider writes each description with (FDW-6208): the Descriptions service type registers it in a real host. Strict, because no case here saves.
         builder.Services.AddSingleton<IDescriptionWriter>(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
+
+        // The query parts the identity list searches with (FDW-8145): Initialize asks them whether the store that holds identities declares the descriptions.
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.DeclaredBeside(IdentityServiceTypes.ConfigurationConnection, "Identity")).Returns(GenericResult.Success());
+        builder.Services.AddSingleton(queries.Object);
 
         return builder;
     }

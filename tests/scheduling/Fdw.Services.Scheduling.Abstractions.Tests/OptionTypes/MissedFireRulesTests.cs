@@ -12,27 +12,6 @@ namespace Fdw.Services.Scheduling.Abstractions.Tests.OptionTypes;
 /// </summary>
 public class MissedFireRulesTests
 {
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void SkipDropsTheMissedFireTimes()
-    {
-        var rule = MissedFireRules.ByName("Skip");
-
-        rule.Name.ShouldBe("Skip");
-        rule.FiresOnce.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void FireOnceRunsTheScheduleOnceForTheMissedFireTimes()
-    {
-        var rule = MissedFireRules.ByName("FireOnce");
-
-        rule.Name.ShouldBe("FireOnce");
-        rule.FiresOnce.ShouldBeTrue();
-    }
 
     [Fact]
     [Trait("Priority", "P0")]

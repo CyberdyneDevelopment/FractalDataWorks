@@ -5,7 +5,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Abstractions.Thresholds;
+using Fdw.Services.Etl.Abstractions.Evaluations;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -152,10 +152,10 @@ public sealed class PipelineExecutionQueueTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ARunAThresholdStopsIsNotRecordedNotQueuedAndAnswersServerBusyWithTheThresholdsReason()
+    public async Task ARunAEvaluationStopsIsNotRecordedNotQueuedAndAnswersServerBusyWithTheEvaluationsReason()
     {
         var store = Store();
-        var stops = Stops(GenericResult<PipelineRunStopCheck>.Success(new PipelineRunStopCheck(true, "Queue full", "The server is not taking new runs: the threshold 'Queue full' fires")));
+        var stops = Stops(GenericResult<PipelineRunStopCheck>.Success(new PipelineRunStopCheck(true, "Queue full", "The server is not taking new runs: the evaluation 'Queue full' fires")));
         var queue = new PipelineExecutionQueue(5, store.Object, stops);
 
         var result = await queue.Enqueue(Request(), TestContext.Current.CancellationToken);
@@ -169,10 +169,10 @@ public sealed class PipelineExecutionQueueTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task AServerWhoseThresholdsCannotBeReadThrowsNamingWhyAndNeverTakesTheRunUnjudged()
+    public async Task AServerWhoseEvaluationsCannotBeReadThrowsNamingWhyAndNeverTakesTheRunUnjudged()
     {
         var store = Store();
-        var stops = Stops(GenericResult<PipelineRunStopCheck>.Failure(new GenericMessage("the pipeline 'Monthly' has no level of thresholds")));
+        var stops = Stops(GenericResult<PipelineRunStopCheck>.Failure(new GenericMessage("the pipeline 'Monthly' has no level of evaluations")));
         var queue = new PipelineExecutionQueue(5, store.Object, stops);
 
         var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await queue.Enqueue(Request(), TestContext.Current.CancellationToken));

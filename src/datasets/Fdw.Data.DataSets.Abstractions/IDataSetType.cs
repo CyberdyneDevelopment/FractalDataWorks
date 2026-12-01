@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
 using Fdw.Results;
 
 namespace Fdw.Data.DataSets.Abstractions;
@@ -57,6 +58,11 @@ public interface IDataSetType : ITypeOption<int, DataSetTypeBase>
     bool AggregatesInStore { get; }
 
     /// <summary>
+    /// Gets whether a data set of this kind can be converted to a Graph data set (<c>PATCH /datasets/{name}/convert</c>, FDW-6972, FDW-6973).
+    /// </summary>
+    bool ConvertsToGraph { get; }
+
+    /// <summary>
     /// Executes a data command against an instance of this dataset type.
     /// </summary>
     /// <typeparam name="T">The expected result type.</typeparam>
@@ -67,5 +73,15 @@ public interface IDataSetType : ITypeOption<int, DataSetTypeBase>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the typed execution outcome.</returns>
     Task<IGenericResult<T>> Execute<T>(IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default);
+
+    /// <summary>States what a run reads through a data set of this kind (FDW-8269): the data sets, data stores and containers its read uses.</summary>
+    /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
+    /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
+    IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet);
+
+    /// <summary>States what a run writes through a data set of this kind (FDW-8269): what a load of it writes.</summary>
+    /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
+    /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
+    IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet);
 }
 

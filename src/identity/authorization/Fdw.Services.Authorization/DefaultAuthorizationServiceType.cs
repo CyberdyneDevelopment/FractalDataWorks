@@ -63,9 +63,31 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
             "Default authorization service with ASP.NET Core policy bridge and database-backed permissions",
             defaultContainerName: "Role")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<RoleConfigurationProvider>();
+        AttachesAtStart<UserRoleConfigurationProvider>();
+        AttachesAtStart<OrganizationRoleConfigurationProvider>();
+        AttachesAtStart<PermissionConfigurationProvider>();
+        AttachesAtStart<RolePermissionConfigurationProvider>();
+        AttachesAtStart<IRoleMappingConfigurationProvider>();
+
         // The permission, role and organization role providers write each description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this service
         // type without the Descriptions service type is refused at Initialize with a coded message, never given a provider that fails on its first save.
         Requires<Fdw.Services.Descriptions.IDescriptionWriter>(AuthorizationDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The role, permission and organization role lists search the descriptions and read each one's own in their one query (FDW-8145, FDW-8147): a store that
+        // holds one of those tables and declares no descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var queries = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>();
+            var declared = queries.DeclaredBeside(AuthorizationServiceTypes.ConfigurationConnection, "Role");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(AuthorizationServiceTypes.ConfigurationConnection, "Permission");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(AuthorizationServiceTypes.ConfigurationConnection, "OrganizationRole");
+
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -161,7 +183,8 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                     sp.GetRequiredService<IUserRoleConfigurationProvider>(),
                     sp.GetRequiredService<IRolePermissionConfigurationProvider>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
                 domain.Register("Role", sp.GetRequiredService<IRoleImplementationConfigurationProvider>());
                 return domain;
             });
@@ -200,7 +223,7 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                     sp.GetRequiredService<ILogger<OrganizationRoleConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "tenant", "OrganizationRole",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
                 domain.Register("OrganizationRole", sp.GetRequiredService<IOrganizationRoleImplementationConfigurationProvider>());
                 return domain;
             });
@@ -245,7 +268,8 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                     sp.GetRequiredService<ILogger<PermissionConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "authz", "Permission",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
                 domain.Register("Permission", sp.GetRequiredService<IPermissionImplementationConfigurationProvider>());
                 return domain;
             });

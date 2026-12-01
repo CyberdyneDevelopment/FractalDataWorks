@@ -36,6 +36,17 @@ public interface IPersonalAccessTokenService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether a raw token is in this service's personal access token format (FDW-8372): the form its tokens are generated with. Every
+    /// token it ever minted has it, whatever its prefix and environment settings were then, so a change of either refuses no token.
+    /// </summary>
+    /// <param name="rawToken">The token as presented.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when the token is a personal access token of this service; a failure when its format cannot be read.</returns>
+    Task<IGenericResult<bool>> IsPersonalAccessToken(
+        string rawToken,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns all non-revoked tokens for the specified user (summary view only — no raw values).
     /// </summary>
     /// <param name="userId">The ID of the user whose tokens to list.</param>

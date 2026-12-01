@@ -78,7 +78,12 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
     protected override string EndpointSummary => "List all calculation entities";
 
     /// <inheritdoc/>
-    protected override string EndpointDescription => "Streams one page of the configured calculation entities in name order.";
+    protected override bool Searchable => true;
+
+    /// <inheritdoc/>
+    protected override string EndpointDescription =>
+        "Streams one page of the configured calculation entities in name order. ?q= finds text in the name and the description, as far as the " +
+        "DescriptionSearchReach setting reaches; ?tag= keeps the calculations that carry every tag stated; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc/>
     protected override async Task<IGenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>> LoadPage(
@@ -90,13 +95,10 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
             return selection.ToNewResult<ConfigurationPage<CalculationEntityDomainConfiguration>>();
         }
 
-        // ?tag= keeps the calculations that carry every tag named (FDW-3816).
-        var page = await selection.Value.Read(
-            (skip, take, token) => _provider.Get(new DomainQuery(null, null, skip, take, false), token),
-            calculation => calculation.Id,
-            paging.Skip,
-            paging.Take,
-            ct).ConfigureAwait(false);
+        // ?tag= keeps the calculations that carry every tag stated (FDW-3816), in the query that searches, pages and counts them (FDW-8145).
+        var kept = selection.Value.Narrow(
+            Search.IdFilter(nameof(CalculationEntityDomainConfiguration.Id)), nameof(CalculationEntityDomainConfiguration.Id));
+        var page = await _provider.Get(new DomainQuery(kept, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false);
         if (page.IsFailure || page.Value is not { } read)
         {
             return page;

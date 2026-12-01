@@ -12,6 +12,7 @@ fractaldataworks:
 - `Fdw.Schema.Abstractions`: Schema abstractions for Fdw including PropertyRole type system
 - `Fdw.Schema.Clients`: API clients and DTOs for schema operations.
 - `Fdw.Schema.Clients.Abstractions`: DTO models for schema API client operations.
+- `Fdw.Schema.Database.Build`: MSBuild check that a host's database project references the same packages as the host (FDW-6917).
 - `Fdw.Schema.Ddl`: DDL command interfaces and definitions for generating database schema scripts
 - `Fdw.Schema.Ddl.Tasks` (not a package)
 - `Fdw.Schema.Endpoints`: HTTP endpoints for the Schema domain, extracted from Fdw.Web.Api.

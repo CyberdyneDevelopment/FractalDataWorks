@@ -58,4 +58,20 @@ public static class AuthConstants
     /// </para>
     /// </remarks>
     public static readonly Guid NoAccessPrincipalId = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+
+    /// <summary>
+    /// The global tenant: acting in it reaches every tenant's rows but the system tenant's (<c>security.fn_TenantFilter</c>).
+    /// </summary>
+    /// <remarks>
+    /// Here because the database's tenant rule fixes the value: <c>security.fn_TenantFilter</c> and <c>security.fn_TenantWriteFilter</c> compare the
+    /// acting tenant with it literally, so code that must give the same answer where no row-level security stands (the operational store, FDW-7989)
+    /// compares with the same value, not with whichever tenant row says <c>IsGlobal</c>.
+    /// </remarks>
+    public static readonly Guid GlobalTenantId = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+
+    /// <summary>
+    /// The system tenant: its rows are read only from the system context, whoever acts in the global tenant (<c>security.fn_TenantFilter</c>).
+    /// </summary>
+    /// <remarks>Here for the reason <see cref="GlobalTenantId"/> is: the database's tenant rule states the value literally, and no tenant row marks it.</remarks>
+    public static readonly Guid SystemTenantId = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
 }

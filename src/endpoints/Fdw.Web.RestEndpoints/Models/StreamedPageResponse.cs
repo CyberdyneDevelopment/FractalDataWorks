@@ -22,8 +22,9 @@ namespace Fdw.Web.RestEndpoints.Models;
 /// absent total means not asked, where a zero would say the list is empty.
 /// </para>
 /// <para>
-/// A page whose request asked for something to be left out (<c>?description=false</c> on the data set list) says what it left out in <see cref="LeftOut"/>, so a client
-/// can tell a member left out from a member that has none. The property is left out of the response when nothing was asked to be left out (FDW-6124).
+/// A page that leaves a member out of its items says which in <see cref="LeftOut"/>, so a client can tell a member left out from a member that has none: because the
+/// request asked for it (<c>?description=false</c> on the data set list, FDW-6124), or because the caller may not read it (the descriptions of the list of all
+/// containers, which that list then does not search either, FDW-8144). The property is left out of the response when nothing was left out.
 /// </para>
 /// </remarks>
 public sealed class StreamedPageResponse<T>
@@ -37,7 +38,7 @@ public sealed class StreamedPageResponse<T>
     /// <param name="items">The page's items, produced as they are written.</param>
     /// <param name="error">Reads how producing the items ended; asked only after they are written.</param>
     /// <param name="total">How many items the query selects in all, or <see langword="null"/> when the caller did not ask.</param>
-    /// <param name="leftOut">The names of the members of each item the request asked to leave out, or <see langword="null"/> when it asked for none.</param>
+    /// <param name="leftOut">The names of the members left out of each item, or <see langword="null"/> when none was.</param>
     public StreamedPageResponse(
         int skip, int take, bool hasMore, IAsyncEnumerable<T> items, Func<ProblemDetails?> error, int? total = null, IReadOnlyList<string>? leftOut = null)
     {
@@ -67,7 +68,7 @@ public sealed class StreamedPageResponse<T>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Total { get; }
 
-    /// <summary>Gets the names of the members of each item the request asked to leave out, or nothing when it asked for none.</summary>
+    /// <summary>Gets the names of the members left out of each item, or nothing when none was.</summary>
     [JsonPropertyOrder(4)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? LeftOut { get; }

@@ -105,18 +105,31 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
         var permitted = await MayMove(row, newRole, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto>();
 
-        row.MemberRole = request.MemberRole;
+        // A role that stands higher than the one held gives standing, which passes the owned item gate, asked before the role is changed (FDW-8121).
+        var saved = Raises(WorkspaceMemberRoles.ByName(row.MemberRole), newRole)
+            ? await Resolve<IWorkspaceOwnedItemGate>().Admit(
+                _workspace!, WorkspaceStandingGrant.RoleRaised(row.SubjectType, row.SubjectId, request.MemberRole),
+                token => Save(row, request.MemberRole, token), ct).ConfigureAwait(false)
+            : await Save(row, request.MemberRole, ct).ConfigureAwait(false);
+        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMemberDto>();
+
+        return GenericResult<WorkspaceMemberDto>.Success(ToDto(row));
+    }
+
+    // Whether the new role stands higher than the one held: it ranks higher, or it writes or manages members where the held one did not.
+    private static bool Raises(IWorkspaceMemberRole from, IWorkspaceMemberRole to) =>
+        to.Rank > from.Rank || (to.MayWrite && !from.MayWrite) || (to.MayManageMembers && !from.MayManageMembers);
+
+    // row is the instance inside the aggregate's Members, so saving the aggregate carries the change.
+    private async Task<IGenericResult> Save(WorkspaceMemberConfiguration row, string role, CancellationToken ct)
+    {
+        row.MemberRole = role;
         // Why stamped here: ConfigurationSaveCommand's insert writes every mapped
         // column explicitly, same as the create/attach sites (FDW-793) -- CreateDate is left as the
         // value already on `row`, though FDW-798 means that value is dropped regardless of what it
         // is (the save excludes it from the insert unconditionally), not just here.
         row.ModifyDate = DateTimeOffset.UtcNow;
-
-        // row is the instance inside the aggregate's Members, so the aggregate already carries the change.
-        var saved = await _workspaces.Update(_workspace!, _workspace!.Domain, _workspace.Implementation, _workspace.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMemberDto>();
-
-        return GenericResult<WorkspaceMemberDto>.Success(ToDto(row));
+        return await _workspaces.Update(_workspace!, _workspace!.Domain, _workspace.Implementation, _workspace.Name, ct).ConfigureAwait(false);
     }
 
     // Both ends of the move are inside the caller's rank, and the owner's own membership stays Owner.

@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections;
+using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
 
@@ -34,6 +35,12 @@ public abstract class DataTypeBase : TypeOptionBase<DataTypeBase>, IDataType
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The collection answers <c>DataTypes.ByClrType(type)</c> with every data type that reads that CLR type: more than one when two data types
+    /// share it (<c>Date</c> and <c>DateTime</c> both read <see cref="DateTime"/>), an empty list when none reads it. A caller that needs exactly
+    /// one checks the count and refuses on any other; nothing here picks one for it.
+    /// </remarks>
+    [TypeLookup("ByClrType", isUnique: false)]
     public abstract Type ClrType { get; }
 
     /// <inheritdoc />

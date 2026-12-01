@@ -103,7 +103,7 @@ public sealed class DataSetOwnFilterReadTests
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Reader()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
     }
 
     private static List<string> ConditionNames(IDataCommand sent) =>
@@ -216,12 +216,13 @@ public sealed class DataSetOwnFilterReadTests
                 Source("Customers", "Customer", ("CustomerId", "id"), ("CustomerName", "name")),
             ],
             SourceCombination = "Join",
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", LeftFieldName = "CustomerId", RightSourceName = "Customers", RightFieldName = "CustomerId", JoinType = "Inner", Ordinal = 1 }],
+            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", RightSourceName = "Customers", Columns = [new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerId", RightFieldName = "CustomerId" }], JoinType = "Inner", Ordinal = 1 }],
             Filters = [OpenOnly()],
         };
         var context = new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance,
+            joinPolicy: FederatedDataSetTypeTests.Joins(ignoresCase: true));
 
         var result = await new FederatedDataSetType().Execute<IEnumerable<DataRecord>>(
             context, new QueryCommand<DataRecord>(), TestContext.Current.CancellationToken);

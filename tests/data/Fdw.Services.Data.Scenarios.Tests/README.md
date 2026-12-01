@@ -16,7 +16,399 @@ A run writes a Cucumber Messages file to `report/cucumber_messages.ndjson` (reqn
 
 The option rows scenarios use two containers named "Teams" and "Players" under that data store and path, each with the columns "Division" and "Conference" (Teams) and "Name" (Players), and a data options table named by the host's three server settings. They remove every row they wrote.
 
+## Test people and settings (every story's scenarios: `Fixture/people.sh`)
+
+One script sets up and removes the people and checks the settings. build-agent runs it around a host run.
+
+**What the run needs from the host owner, before the run:**
+
+- A file holding a bearer token of an administrator who acts in the **global** tenant and may switch into the two tenants below. In each of them it creates and deletes users (`users:write`, `users:delete`) and roles, and reads and sets a role's permissions (`settings/role:read`, `:write`, `:delete`).
+- The slugs of two tenants, neither the global nor the default tenant: `FDW_SCENARIO_TENANT`, where the scenario people act, and `FDW_SCENARIO_OTHER_TENANT`, for the people of another tenant. Rows of the global and the default tenant are read by every tenant, so a person of another tenant would find what the scenarios make there.
+- The scenarios' data store and its connection must be readable from `FDW_SCENARIO_TENANT`: owned by it, by the global tenant or by the default tenant.
+- A host that states the server setting `DescriptionLanguage`. The script stops without it and sets none.
+
+**On dev** (checked 2026-11-29): the dev test administrator's token is the one file. It acts in the global tenant `fdw` and, switched into either tenant below, holds the five permissions above. Use `FDW_SCENARIO_TENANT=afc` and `FDW_SCENARIO_OTHER_TENANT=nfc`. The script looks up their ids with `GET /tenants`, because a rebuilt database gives the seeded tenants new ids (it did on 2026-11-29).
+
+**Tenants of the people.** The settings person acts in the administrator's own (global) tenant: a server setting row is written under the tenant its writer acts in, and only a row of the global or default tenant is read by every tenant. The other-tenant people act in `FDW_SCENARIO_OTHER_TENANT` and everyone else in `FDW_SCENARIO_TENANT`. `create` checks that each sign-in lands in its tenant.
+
+**The order of a run.** The token file and the people directory are mode 600 and 700, outside every git work tree.
+
+```
+export FDW_SCENARIO_HOST=<host>  FDW_SCENARIO_CONFIRM=<the same host>
+export FDW_SCENARIO_PEOPLE_DIR=<an empty directory>            # mkdir -m 700
+export FDW_ADMIN_TOKEN_FILE=<file>  FDW_SCENARIO_TENANT=<tenant slug>  FDW_SCENARIO_OTHER_TENANT=<tenant slug>
+Fixture/people.sh create
+for p in read write containers none settings lists configuration console secrets other-tenant other-tenant-lists; do
+  v=${p^^}; export "FDW_SCENARIO_TOKEN_${v//-/_}=$(< "$FDW_SCENARIO_PEOPLE_DIR/token-$p")"
+done
+export FDW_SCENARIO_RUN_ROLE=scenario-lists-role
+# ... the other variables below, then the run. If a token has expired: Fixture/people.sh token, then export again.
+Fixture/people.sh remove
+```
+
+| Person (user `scenario_<person>` with `-` as `_`; role `scenario-<person>-role`) | Variable | Permissions | Added for |
+|---|---|---|---|
+| read | FDW_SCENARIO_TOKEN_READ | `datastores:read` | FDW-5663 |
+| write | FDW_SCENARIO_TOKEN_WRITE | data stores, data sets, `connections:read`, container read, data views, tags (read, write, delete) | FDW-5663, FDW-8007, FDW-8143, FDW-8144 |
+| containers | FDW_SCENARIO_TOKEN_CONTAINERS | `datastore-containers:read`, not `datastores:read` | FDW-8144 |
+| none | FDW_SCENARIO_TOKEN_NONE | no role | FDW-5663, FDW-8146 |
+| settings (the administrator's tenant) | FDW_SCENARIO_TOKEN_SETTINGS | `settings/server:read`, `:write` | FDW-8143, FDW-8145, FDW-8146 |
+| lists | FDW_SCENARIO_TOKEN_LISTS | the nine lists: read, write, delete where there is a delete route; tags; `organizations:read`, to read the id of the organization a new pipeline is made in and that organization's roles (a tenant role's permissions hold at every organization of the tenant, so no membership is needed); for the lists that read every row: `schedules:read`, `notifications/lists:read`, `settings/server:read`, `configurations:read`, `quality/rules:read`, `datastores:read`, `categories:read`, `datasets:write` (the escalation policies) | FDW-8145, FDW-8147 |
+| configuration | FDW_SCENARIO_TOKEN_CONFIGURATION | connections and workspaces: read, write, delete; data sets (the transformation routes): read, write, delete; evaluations: read, write | FDW-8146 |
+| console | FDW_SCENARIO_TOKEN_CONSOLE | `pipelines:read`, `:hold`, `:offer`, `:answer`; `users:read`; `settings/role:read`; the Studio's entry reads (`categories:read`, `configurations:read`, `messages:read`, `quality/rules:read`, `schedules:read`, `workspaces:read`); the data set editors (`datasets:read`, `datasets:write`, `datastores:read`, `connections:read`). It edits a data set its tenant owns (on dev `AfcPlayers`, AFC's own); the setup makes no data set, no pipeline and no run that asks this person: an offer needs a pipeline on the host, an answer a run that asks this person. | 1.7.0 console screens (RUI-1487, RUI-1488) |
+| other-tenant (second tenant) | FDW_SCENARIO_TOKEN_OTHER_TENANT | `datasets:read`, `datastores:read`, `datastore-containers:read`, `data-views:read`, `connections:read`, `evaluations:read` | FDW-8143, FDW-8144, FDW-8146 |
+| secrets (the administrator's tenant) | FDW_SCENARIO_TOKEN_SECRETS | no role of its own: the seeded `Admin` role, held in the global tenant. The secret manager list asks `system:admin`, the platform administrator's policy, which no permission grants (`PermissionClaimsPreProcessor` answers it from the Admin role and the global-tenant claim). `remove` deletes the user; the seeded role stays | FDW-8147 |
+| other-tenant-lists (second tenant) | FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS | the read permissions of the nine lists; `schedules:read`, `tags:read`, `notifications/lists:read`, `organizations:read`, `quality/rules:read`, `datastores:read` | FDW-8145, FDW-8147 |
+
+A new user's first password is always marked must-change (`PasswordSignInMethod`), and a sign-in with it is refused (403, USER-51002). So `create` changes it at once through `POST /auth/password`, the anonymous route for a password that must be changed, and keeps only the new password. The host must serve that route. `create` reads each person's tenant from the `tenantId` claim of its token, not from `GET /tenants/current`, which asks `tenants:read`.
+
+Every user also holds the seeded platform role `PasswordSignIn` (permission `signin:password`): the password sign-in flows require it, and a user without it is refused with 403 however correct the password. The `none` person holds only that role.
+
+**A story that needs another person or permission** adds it to the script's `PEOPLE` and `perms_of`, adds its row here and says so in its own section.
+
+- `create` records in the people directory each role and user it made. A second `create` changes no role, user or setting: it makes what is missing, sets a recorded role's permissions only where they differ, and signs the people in again.
+- A role or user of one of these names that this directory did not create stops `create`. It is not changed, and `remove` does not delete it.
+- **A server setting cannot be deleted** (no route removes one). `create` notes the record the host holds for `DescriptionSearchReach` in `reach-before`: that there is none, or its value and whether it is active (a record that is switched off, `isActive` false, is read as not stated; the settings reader skips it). `remove`, and the scenarios' after-hook, put back that record: the same value and the same active flag, written only when the record differs from what was found. A host that held no record ends with the record at `FDW_SCENARIO_DECLARED_REACH`, active (see the variable), written only when the record now differs from that and read back by `GET`; the after-hook fails the scenario if the read-back differs, and `remove` stops if it does. A `reach-before` in the old form (a bare value) stops `remove`: delete it, and the reach is left as it is. A switched-off record is not covered by the upgrade steps' calls except `PATCH /settings/server/DescriptionSearchReach` with `"isActive": true` (FDW-8356), so a cleanup writes `isActive` false only to put back a record it found switched off, and never to a record it found active or to a host that held none.
+- `remove` deletes what the record lists, users first, and the files the script wrote. A second `remove` changes nothing.
+- If the host's database was rebuilt between `create` and `remove`, the people can no longer sign in: `remove` says to delete `reach-before` and run it again.
+- No token or password is printed, passed as an argument or kept anywhere but the mode-600 files.
+
+The script has not been run against a host. Its own logic was run against a stand-in that answers the routes it calls.
+
+## The description features run one at a time
+
+Every feature of FDW-7441 (the description and field searches) is tagged `@nonparallelizable`, and `reqnroll.json` turns that tag into
+xUnit v3's `ReqnrollNonParallelizableFeatures` collection, which runs alone (`@xunit:collection` is ignored by the xUnit v3 generator).
+They share the host's one `DescriptionSearchReach` server setting, and each writes descriptions the others read: run side by side on
+1.7.0 dev (scen-desc-170) they set the setting at the same moment (a unique-key refusal, then 409) and deadlocked on the descriptions
+read (503 MSSQL-81000). A new feature of FDW-7441 takes the tag too.
+
+## Data set kinds (FDW-8007: `Features/DataSetKinds.feature`)
+
+A data set gains and loses sources and its kind follows (FDW-6806, FDW-6807). The scenarios create their own data sets and delete them. They need a host that carries FDW-6807 and FDW-6808 (a join is sent with its list of column pairs), `FDW_SCENARIO_HOST`, `FDW_SCENARIO_TOKEN_WRITE` (the writer holds the data set permissions, `connections:read` and `datastores:delete`: `Fixture/people.sh`), `FDW_SCENARIO_DATASTORE` and `FDW_SCENARIO_PATH`.
+
+A data set over two data stores is Federated. The scenarios that need the second one make it in a Given step through the API and delete it afterwards: a data store of their own over the connection of `FDW_SCENARIO_DATASTORE`, with the same path and the container `KindRegions`. So no second data store is seeded or configured, and no further secret is needed.
+
+The routes are called under `/api/v1`. The fixture is `Fixture/setup-kinds-data.sql` (tables `KindOrders` rows 1 to 3, `KindCustomers` rows 1 and 2, `KindRegions` row 7, all in the path's schema) and `Fixture/setup-kinds-configuration.sql`, removed by the two `teardown-kinds-*` scripts; it does not need the data option fixture. A failure forced in the middle of a move has no scenario: a running host gives no way to force one and no switch is built for it; `RecursiveCascadeSaveTests` (FDW-7136) holds it. A Federated data set does not page in the store, so the row route refuses a page of it (DATA-20004); its scenario records that refusal and reads no rows. The proof is that the kind follows the sources on a real host; rows from a Federated set on the row route are the product work of FDW-876 and FDW-884, not planned into 1.7.0 (release manager, 2026-11-29).
+
 Nothing assumes tst. The run is started by TechCom's runner (TC-1578) or by build-agent, after the build, against the host named by the variables.
+
+**Every request the seven scenarios send (audited 2026-11-29 after the first dev run, before the second).** Routes are under `/api/v1`; every request is sent as the writer (`FDW_SCENARIO_TOKEN_WRITE`). Read from FDW `internal` e2c6025fe1 and reference-servicetypes e3b37446 (the host's own validators). The first run (build-agent, 2026-11-29, `.worktree-gate/runs/20261129-155023-scen-8007-kinds-dev.log`, hosts on pack 6154) passed 1 of 7; the last column says what it showed and what changed.
+
+| Request (step) | Route and verb as the endpoint declares them | Validator and endpoint refusals read | Permission | Rows it needs | First run, and the change |
+|---|---|---|---|---|---|
+| Create the data set (`a data set of one source over the orders container`) | `POST /datasets`, 201 (`CrudCreateEndpointBase`) | Host `CreateDataSetRequestValidator`: `name`, `version`, every field states `isFilterable`. FDW: `isNullable` and `isFilterable` chosen on a new field; the kind is derived from the sources | `datasets:write` | the data store and path of `FDW_SCENARIO_DATASTORE`/`_PATH`; containers `KindOrders`, `KindCustomers` with a key each (`setup-kinds-configuration.sql`); their tables (`setup-kinds-data.sql`) | 201 in all seven. The `OrderKey` field now states `isKey: true` (`CustomerKey` states `false`): see the row read |
+| Read the data set (snapshot, kind, strategy) | `GET /datasets/{Name}` (`GetDataSetEndpointBase`, `ReadByBody` false) | host `DataSetNameRequestValidator`: name | `datasets:read` | the data set | 200 |
+| Field history (snapshot) | `GET /datasets/{Name}/fields/{Field}/history` (`GetDataSetFieldHistoryEndpointBase`) | none beyond the data set and field existing | `datasets:read` | the data set | 200 |
+| Change the sources (every `When` and `Given ... has gained`) | `PATCH /datasets/{Name}` (`CrudUpdateEndpointBase`) | Host `UpdateDataSetRequestValidator`: name; `version` only when sent. FDW: `ValidateKindParts` (a Simple set takes no joins and no combination; options only on Federated), `ValidateFederationStrategy` (an unknown strategy on a Federated set: DATASETS-20003), `DataSetLeftoverRules` (DATASETS-20042). Join members are `leftSource`, `rightSource`, `joinType`, `columns` of `leftField`/`rightField` (`DataSetJoinPayload`) | `datasets:write` | for the regions bodies, the second data store | 200 for join and union, 400 DATASETS-20042 as written, 200 for the full removal. The join's `ordinal` member is gone: `DataSetJoinPayload` has none and the route dropped it |
+| Read rows (`reading the data set answers {int} rows`, `the person reads the data set a page at a time`) | `POST /data/{DataSetName}` with `skip` 0, `take` 50 (`QueryDataSetDataEndpointBase`) | `DataSetReadGate.Readable`: a kind that does not page in the store is refused (DATA-20004); `DataSetKeyOrder.For`: a page is read in the order of the data set's key fields, and a set that declares none is refused (DATA-20004); the order is never taken from the source container | `datasets:read` | `KindOrders` rows 1 to 3, `KindCustomers` 1 and 2, `KindRegions` 7 | 400 DATA-20004 "declares none" in the three scenarios that read (join, union, back to Simple): the data set declared no key field. Fixed by `isKey` on `OrderKey`. A Federated set is refused by its kind (FDW-876, FDW-884), so the Federated scenario now expects that refusal instead of 4 rows |
+| Read the scenario data store (`a second data store ... holds the regions container`) | `POST /datastores/get` with `name` in the body (`GetDataStoreEndpointBase.ReadByBody`, FDW-978); no GET names one | host `DataStoreNameRequestValidator`: name. The answer gives `connectionName` only to a caller who holds `connections:read` | `datastores:read` | the scenario data store | 405: the step sent `GET /datastores/{name}`, a route the host has not served since 2026-11-01. Fixed |
+| Create the second data store | `POST /datastores`, 201 (`CreateDataStoreEndpointBase`) | Host `CreateDataStoreRequestValidator`: `name` 3 to 128, `connectionName`. FDW: classification ids (none sent: NotYetClassified), datum type ids (none sent: NotYetTyped), `frameworkDataType` a `DataTypes` name (`Int32`), `storeType` one the connection offers (taken from the read answer), container refusals (file options, name, paging: none stated), Surrogate key on `Id` | `datastores:write` | the connection of the scenario store, readable from `FDW_SCENARIO_TENANT`; table `KindRegions` in the path's schema | not reached (the read before it failed) |
+| Remove the data set (after the scenario) | `DELETE /datasets/{Name}`, 204 (`CrudDeleteEndpointBase`) | exists | `datasets:delete` | the data set | 204 (the passing scenario's clean-up) |
+| Remove the second data store (after the scenario, after the data set) | `DELETE /datastores/{Name}`, 204 | exists | `datastores:delete` | the store | not reached |
+
+What only a run can show: whether the host takes a second data store that declares a path of the same name and physical path over the same connection (`POST /datastores` reads no rule against it); whether the union of `KindOrders` and `KindCustomers` answers 5 rows (two of them share an `OrderKey`, which is the key a page is ordered by; one page of 50 holds them all); and the federated scenarios' kinds and refusals after the store is made.
+
+## Description search (FDW-8143: `Features/DataSetDescriptionSearch.feature`)
+
+The data set list finds a data set by its names, its description and the descriptions of its fields and samples. The scenarios create their own data sets over the kinds fixture (`KindOrders`) and delete them. They need a host that carries FDW-8143, states `DescriptionLanguage`, and, beside `FDW_SCENARIO_HOST`, `FDW_SCENARIO_DATASTORE`, `FDW_SCENARIO_PATH` and `FDW_SCENARIO_TOKEN_WRITE`:
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_SETTLE_SECONDS | Required by the domain list scenarios (FDW-8145, FDW-8147): how long after the run last wrote `DescriptionSearchReach` a search waits before it asks, so that a host that answers a list for the host the setting was written on (the ETL host's pipelines, scripts and webhooks) has dropped its cached reach. A host drops a changed setting at its next cache-change poll, every `CacheChangePollIntervalSeconds` (the stated server setting, or the 10 the host declares at registration where none is stated; `GET /settings/server/CacheChangePollIntervalSeconds` says which), so set it to that number plus one. A whole number above zero; no wait when the run has written no reach. |
+| FDW_SCENARIO_TOKEN_SETTINGS | A person who may read and change server settings: the scenarios set `DescriptionSearchReach` (and switch it on) and put back the record the host held (its value and active flag; a record cannot be deleted, so a host that held none ends with the record at `FDW_SCENARIO_DECLARED_REACH`, active). |
+| FDW_SCENARIO_TOKEN_OTHER_TENANT | A person of another tenant who holds `datasets:read`. |
+| FDW_SCENARIO_PART_LENGTH | The host's description part length (`DescriptionServiceTypes.PartLength`). The data set scenarios do not read it; the other stories' scenarios below do. |
+| FDW_SCENARIO_DECLARED_REACH | **Required when the host held no record of `DescriptionSearchReach` when the run started**, and then only: the run owner's statement of the reach the host registers for it, which must equal what `DefaultDescriptionServiceType` declares (dev: `Everything`). No route returns the declared value, so the script and the hooks cannot read it from the host, and nothing stands in for it: with no record and the variable unset, `people.sh create` and `remove` stop and the first scenario that sets a reach fails, before anything is written. A record cannot be deleted, so the cleanup leaves the record the scenarios made at this value, active, which is how a host with no record behaves; it writes only when the record differs, then reads it back. The equality with the host's registration is checked by behavior, once per proof round: the clean run's baseline (a host with no record finds a word in a description, as the declared value says) must agree with this variable, and a baseline that disagrees fails the round. |
+| FDW_SCENARIO_TWO_PARTS_DATASETS, _FIRST_DATASETS, _SECOND_DATASETS | For `@two-parts-fixture`: a data set whose description the fixture stored in two parts, its first part and its second part. The data set routes refuse a description of more than 500 characters (the reference `CreateDataSetRequestValidator` and `UpdateDataSetRequestValidator`), far below the part length, so no data set gets two parts through the API. Make a data set through the API with a description of 20 to 500 characters whose first ten and last ten characters appear nowhere else in it, then run `Fixture/setup-list-two-parts.sql` with `DescriptionType=DataSet`, `Thing=<its name>` and `First=<the first part>` (at least 10 characters, and the rest at least 10). Set the three variables to the name, `First` and the rest. Restart the host after the script and after `teardown-list-two-parts.sql`. |
+| FDW_SCENARIO_BROKEN_DATASET | For the `broken-parts` scenario: a data set whose description is in two parts, made as for `@two-parts-fixture` (its own data set, not that one), then broken with `Fixture/setup-search-broken.sql` (restart the host; `teardown-search-broken.sql` restores it). |
+
+The scenarios change a server setting, so they run alone, in the same window as the other fixture runs. This story added the people `settings` and `other-tenant` (see Test people and settings). Neither the scripts nor the scenarios have been run by their author.
+
+## Domain list description search (FDW-8145: `Features/DomainListDescriptionSearch.feature`)
+
+The pipeline, script, webhook, calculation, notification, notification rule, role, permission and identity lists find a thing by its name and its
+description, and a pipeline by a parameter's. The scenarios make their things through the create routes and delete them. Notification rules and
+identities have no delete route: what a scenario makes of them stays on the host, a rule switched off and an identity nothing uses. Permissions have no
+create route: their scenarios search a seeded permission. **Their author has not run the scenarios or the scripts: the first run is their test.**
+
+They need a host that carries FDW-8145 and states `DescriptionLanguage`, with the routes under `/api/v1` (an API host that forwards the pipeline, script
+and webhook routes to the ETL host serves them all), and, beside `FDW_SCENARIO_HOST`, `FDW_SCENARIO_DATASTORE`, `FDW_SCENARIO_TOKEN_SETTINGS` and
+`FDW_SCENARIO_PART_LENGTH` (see the description search section):
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_TOKEN_LISTS | A person with the read and write permissions of the nine lists (`pipelines`, `scripts`, `webhooks`, `calculation-entities`, `notifications`, `notifications/rules`, `settings/role`, `identities`), delete where there is a delete route, the right to link tags, and `organizations:read` (a new pipeline is made in an organization, stated in `orgId`). |
+| FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS | A person of another tenant with the read permissions of the nine lists. |
+| FDW_SCENARIO_RUN_ROLE | A role the person holds, stated as a webhook's run role. |
+| FDW_SCENARIO_ORGANIZATION | The slug of the organization the scenario pipelines belong to (on dev `default`): `POST /pipelines/graph` refuses a pipeline that states no `orgId` when its maker acts in no organization (PIPELINEOWNER-20006). Its id is found with `GET /api/v1/organizations` as the lists person. |
+| FDW_SCENARIO_NOTIFICATION | A console notification service the host holds, for the notification rules (the dev seed has `DevConsole`). |
+| FDW_SCENARIO_SECRET_MANAGER | A secret manager the host holds, for the identities. No secret is read. |
+| FDW_SCENARIO_TAG | A tag that exists and that the person may link to pipelines and calculations. |
+| FDW_SCENARIO_PERMISSION, FDW_SCENARIO_PERMISSION_WORD | A seeded permission (its stored name, without an organization prefix) and a word of its description that is not in its name or display name. |
+| FDW_SCENARIO_TWO_PARTS_<LIST>, _FIRST_<LIST>, _SECOND_<LIST> | For `@two-parts-fixture`, with `<LIST>` ROLES, NOTIFICATION_RULES and PERMISSIONS: see `Fixture/setup-list-two-parts.sql`. |
+| FDW_SCENARIO_BROKEN_<LIST> | For `@broken-parts`, with `<LIST>` PIPELINES, SCRIPTS, WEBHOOKS, CALCULATIONS, NOTIFICATIONS, NOTIFICATION_RULES, ROLES, PERMISSIONS and IDENTITIES: see `Fixture/setup-list-broken.sql`. |
+| FDW_SCENARIO_HOST_WITHOUT_LANGUAGE | For `@no-language`: a host that states no `DescriptionLanguage`, accepting the token of FDW_SCENARIO_TOKEN_LISTS. |
+
+The scenarios change a server setting, so they run alone, in the same window as the other fixture runs. This story added the people `lists` and `other-tenant-lists` and uses `settings` (see Test people and settings).
+
+## Data store, container and data view description search (FDW-8144)
+
+`Features/DataStoreDescriptionSearch.feature`, `Features/ContainerDescriptionSearch.feature` and `Features/DataViewDescriptionSearch.feature`. The scenarios create their own data stores (over the connection of `FDW_SCENARIO_DATASTORE`), data views (over a data set they make on the kinds fixture, `KindOrders`) and one tag, and delete them. They need a host that carries FDW-8144, states `DescriptionLanguage`, the kinds fixture, `Fixture/setup-search-containers.sql` (no route sets a container's description, so the fixture declares three containers and describes two), the variables of the description search above, and:
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_TOKEN_CONTAINERS | A person who holds `datastore-containers:read` and not `datastores:read` (`Fixture/people.sh` makes one). |
+| FDW_SCENARIO_BROKEN_DATASTORE | For `@broken-parts` of the data store feature: a data store whose name starts with `Z`, created through the API with a short description (the route refuses one over 1000 characters, FDW-8303), split into two parts with `Fixture/setup-list-two-parts.sql` (`DescriptionType=DataStore Thing=<its name> First=<its first words>`), then broken with `Fixture/setup-description-broken.sql` (`Type=DataStore`). |
+| FDW_SCENARIO_BROKEN_CONTAINER | For `@broken-container`: `SearchParts`, set only while `Fixture/setup-description-broken.sql` (`Type=DataContainer Thing=SearchParts`) is in force. |
+| FDW_SCENARIO_BROKEN_VIEW, FDW_SCENARIO_BROKEN_VIEW_CHILD | For `@broken-parts` of the data view feature: such a data view, its name starting with `Z` (`Type=DataSet`), and a view made from it before it was broken, whose name does not hold the broken view's name. |
+
+The `@broken-container` scenarios run only between `setup-description-broken.sql` (`Type=DataContainer Thing=SearchParts`) and its teardown, with the host restarted after each; the other container scenarios run outside that window, since they read the same containers. This story added the person `containers`, gave `write` the permissions `datastore-containers:read`, the data view permissions and `tags:read`, `tags:write` and `tags:delete` (the tagged scenario makes its tag for the first owner `GET /tags/owners` offers that person, so the host must offer at least one, links it and deletes it), and gave `other-tenant` `datastores:read`, `datastore-containers:read` and `data-views:read`. The scenarios change the search reach setting, so they run alone. Neither the scripts nor the scenarios have been run by their author.
+
+**On a fresh database, in this order, before the three features (scen-desc-170 ran after a reset with step 4 missing, and every container scenario failed):**
+
+1. The dev deploy and its seed, with `DescriptionLanguage` stated.
+2. `Fixture/people.sh create` (the writer, the containers person, the settings person and the other-tenant person), then export their tokens.
+3. `Fixture/setup-kinds-data.sql` on the data database, then `Fixture/setup-kinds-configuration.sql` on devConfigurationDb (`KindOrders`, which the data views' data set reads).
+4. `Fixture/setup-search-containers.sql` on devConfigurationDb with the data store and path of `FDW_SCENARIO_DATASTORE`/`_PATH` (`SearchOwn`, `SearchParts`, `SearchBare`).
+5. Restart the host: container declarations and description reads are cached.
+6. Run the three features without the `@broken-parts` and `@broken-container` scenarios.
+7. For the broken windows, one at a time: `Fixture/setup-description-broken.sql` with `Type=DataContainer Thing=SearchParts`, restart, set `FDW_SCENARIO_BROKEN_CONTAINER=SearchParts`, run only `@broken-container`, then `teardown-description-broken.sql` and restart. The same for `Type=DataStore` with `FDW_SCENARIO_BROKEN_DATASTORE` (made short and split first, as its row above says) and `Type=DataSet` with the two `FDW_SCENARIO_BROKEN_VIEW` variables (a view made through the API with a description over the part length: the data view route takes it), running `@broken-parts` of that feature.
+
+The data store feature leaves out two scenarios, the two-part ones that need a data store description over 1000 characters through its route (Release-Supervisor, 2026-11-30; FDW-8303): the reason and their text are comments in the feature.
+
+A container scenario's Background now looks for the three fixture containers first and fails naming `setup-search-containers.sql` when one is missing. Each `@broken-container` scenario needs `FDW_SCENARIO_BROKEN_CONTAINER` set to `SearchParts` and fails naming the variable without it, so neither runs silently outside its fixture.
+
+**They must not run in parallel with any feature that changes `DescriptionSearchReach`** (all the description search features do; scen-desc-170 ran four stories in parallel and got 409s on the setting, 503 deadlocks and reach-dependent scenarios with the wrong answer). This is enforced by the `@nonparallelizable` tag on each `@FDW-7441` feature, with `generator.addNonParallelizableMarkerForTags` in `reqnroll.json`. fdw-descriptions:FDW-7981 owns that shared change and makes it for every description feature. Until it is on internal, a run selects one feature at a time.
+
+Every request these scenarios send, checked against the endpoint's route, verb, permission and refusals on FDW internal (2026-11-29, after FDW-8007's
+audit found the data store read wrong; only a run shows what the code does not):
+
+| Request | Sent as | Permission | What the host checks |
+|---|---|---|---|
+| Read the scenario data store, a store's id or a path's id | `POST /datastores/get` `{name}` (read by body, FDW-978) | `datastores:read`; `connectionName` only with `connections:read` | 404 for an unknown store |
+| Make a data store | `POST /datastores` (name, description, connectionName, storeType, isActive, paths with name, physicalPath, description, containers) | `datastores:write` | a known connection; frameworkDataType and datumTypeId known; a key's typeId a key type; a container has no description member |
+| Describe a data store | `PATCH /datastores/{name}` `{description}` | `datastores:write` | paths left out stay as they are |
+| Remove a data store | `DELETE /datastores/{name}` | `datastores:delete` | |
+| The tag owners | `GET /tags/owners` | `tags:read` | answers `items` of kind, id, name; the host must offer one |
+| Make, link and remove a tag | `POST /tags` (name, ownerKind, ownerId); `POST /tags/{name}/things/DataStore/{id}`; `DELETE /tags/{name}` | `tags:write`; `tags:write`; `tags:delete` | DataStore is a taggable kind; a link already there is refused |
+| Make a data view | `POST /data-views` (name, displayName, description, subjectDataSetId, parentName) | `data-views:write` | a name of 2 to 63 letters, digits and dashes that no data set has; the subject data set exists, or the parent view does and the subject is empty or its data set |
+| Describe and remove a data view | `PATCH /data-views/{name}` `{description}`; `DELETE /data-views/{name}` | `data-views:write`; `data-views:delete` | |
+| A data set's id; remove it | `GET /datasets/{name}`; `DELETE /datasets/{name}` | `datasets:read`; `datasets:delete` | the data set and its sample are made by FDW-8143's steps (`DescriptionSearchCalls`) |
+| The searched lists | `GET /datastores`, `GET /data-views`, `GET /datastore-containers`, `GET /datastores/{name}/containers`, `GET /datastores/{name}/paths/{pathId}/containers` | `datastores:read`; `data-views:read`; `datastore-containers:read`; `datastores:read`; `datastores:read` | `?match=` and `?id=` a list cannot read are refused |
+| The search reach | FDW-8143's settings steps | the settings person | |
+
+## Ranked field search by description (FDW-8149: `Features/FieldDescriptionSearch.feature`)
+
+The catalog search finds data set fields and container fields by their descriptions in the query that ranks and counts them. The search finds by description in its own queries; the text of the fields it returns is one further read of that window. The behavior does not change
+in this story, so these scenarios pass before and after it; the single query is proven by `RankedRowSearchTests` and `FieldDescriptionSearchSqliteTests` in
+`Fdw.Services.Data.Tests`. The scenarios make their data sets (the FDW-8143 calls, on the kinds fixture) and data stores (the FDW-8144 calls, over the
+connection of `FDW_SCENARIO_DATASTORE`) and delete them. They need what the FDW-8143 and FDW-8144 sections above need, and no other variable. The search
+reach setting is not touched: it does not limit the catalog search. **Their author has not run them.**
+
+Every request, checked against the endpoint's route, verb, permission and refusals on FDW internal (2026-11-30):
+
+| Request | Sent as | Permission | What the host checks |
+|---|---|---|---|
+| Make a data set with a described field | `POST /datasets` (FDW-8143's `DescriptionSearchCalls.Create`) | `datasets:write` | as the FDW-8143 section states |
+| Make a data store with a described or named field | `POST /datastores` (FDW-8144's `ListSearchCalls.CreateStore`, `Container` or `NamedField`) | `datastores:write` | the FDW-8144 table above; a field name of letters and digits |
+| Search the fields | `GET /catalog/search?q=...&entityTypes=DataSetField` or `ContainerField`, `&take=` 50 or 1 | `datastores:read` (`SearchCatalogEndpointBase.ReadPolicy`) | a known kind (`CatalogKindSet`), `take` within `MaxPaginationSize` (1000 on dev), `skip + take` within the gateway's `KeyChunkSize` (1000); answers `items` (`name`, `description`) and `total` |
+| The same as another tenant | the same route | `datastores:read` on the other-tenant person | rows of the first tenant are kept out by row-level security, the description rows included |
+| Remove what was made | `DELETE /datastores/{name}`, `DELETE /datasets/{name}` | `datastores:delete`, `datasets:delete` | |
+
+## Connection, evaluation, transformation and workspace list search (FDW-8146: `Features/ConfigurationListDescriptionSearch.feature`)
+
+Those four lists find a thing by its name and by its own description. The scenarios create their own things (names beginning `ScenarioList`) and delete them. They need a host that carries FDW-8146 and states `DescriptionLanguage`, and, beside `FDW_SCENARIO_HOST` and `FDW_SCENARIO_TOKEN_SETTINGS`:
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_TOKEN_CONFIGURATION | A person who holds `connections:read`, `:write` and `:delete`, `evaluations:read`, `:write` and `:delete`, `datasets:read`, `:write` and `:delete` (the transformation routes) and `workspaces:read`, `:write` and `:delete`. |
+| FDW_SCENARIO_TOKEN_OTHER_TENANT | A person of another tenant who holds `connections:read`, `evaluations:read` and `datasets:read`. |
+| FDW_SCENARIO_TOKEN_NONE | A person with no permission: the one who must not find a private workspace. |
+| FDW_SCENARIO_CONNECTION_BODY | A file holding the JSON body of `POST /api/v1/connections` for a connection this host accepts, without `name` and `description` (the scenario adds the name, and the description as `configuration.description`: the create and update requests have no description of their own) (the type, where it points and its discovery option). It states no secret that should not be in a file. |
+| FDW_SCENARIO_PART_LENGTH | The host's description part length (`DescriptionServiceTypes.PartLength`). |
+| FDW_SCENARIO_BROKEN_CONNECTION, _EVALUATION, _TRANSFORMATION, _WORKSPACE | For the `broken-parts` scenarios: a thing of each kind with a description of one part, created through the API and then broken with `Fixture/setup-list-broken.sql` (restart the host; `teardown-list-broken.sql` restores it). |
+
+The create bodies are written from the routes' code: an evaluation of type `ComponentIo` with one rule that stops a run, a `Field` transformation of type `Trim`, a private closed workspace. The scenarios change a server setting, so they run alone, in the same window as the other fixture runs. `people.sh` creates none of these people. Neither the scripts nor the scenarios have been run by their author.
+
+`Features/ConfigurationListFieldSearch.feature` (FDW-8168) finds a workspace by its display name and purpose and a connection by its environment. It needs the same host, people and variables. It sends a workspace's `displayName` and `purpose` in its create body and a connection's `environment` inside the `configuration` of the body that `FDW_SCENARIO_CONNECTION_BODY` holds. Its author has not run it.
+
+`Features/ListWithoutImplementation.feature` (FDW-8294, FDW-8332) checks that a workspace, connection or data set with no implementation row fails only the list page that would show it, and only to a person who may see it. Its `@broken-parts` scenario checks the same of a data set whose description is broken. It needs the same host and people (the configuration person also links the fixture tag) and, made before the run:
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_DAMAGED_WORKSPACE, FDW_SCENARIO_DAMAGED_WORKSPACE_ID | For `@damaged-workspace`: the name and id of a private, closed workspace that the person of FDW_SCENARIO_TOKEN_NONE neither owns nor is a member of, whose name sorts after `ScenarioList` (start it with `zz`), made through the API and then damaged with `Fixture/setup-member-without-implementation.sql` (`-v DomainTable=workspace.Workspace ImplementationTable=workspace.WorkspaceConfiguration Thing=<name>`; it prints the id). |
+| FDW_SCENARIO_TAG | For `@damaged-connection`: the fixture tag, which no connection carries except the damaged one. |
+| FDW_SCENARIO_DAMAGED_CONNECTION_ID | For `@damaged-connection`: the id of the damaged connection (the script prints it). One scenario takes the fixture tag off it and puts it back. |
+| FDW_SCENARIO_DAMAGED_DATASET_ID | For `@damaged-dataset` (FDW-8332): the id of a data set of kind Simple (one data store source, as the scenarios' own) whose name sorts after `ScenarioSearch` (start it with `zz`), made through the API by the writer's tenant and then damaged with `Fixture/setup-member-without-implementation.sql` (`-v DomainTable=data.DataSet ImplementationTable=data.SimpleDataSetConfiguration Thing=<name>`; it prints the id). Before the run no data set but the scenarios' carries the fixture tag `FDW_SCENARIO_TAG`; the tagged scenario links it to the damaged data set and its own two, and the hook unlinks them. |
+| FDW_SCENARIO_BROKEN_DATASET | Also read by the data set `@broken-parts` scenario of this feature: its name must sort after `ScenarioSearch` (start it with `zz`) so it is on the last page of a list of three. |
+
+For `@damaged-connection` make a connection whose name sorts after `ScenarioList` (start it with `zz`), link the fixture tag to it, then damage it with the same script (`-v DomainTable=conn.Connection ImplementationTable=<its type's table, such as conn.MsSqlConnectionConfiguration> Thing=<name>`). Restart the host after the scripts and after `teardown-member-without-implementation.sql`, which takes the same variables. Neither the scripts nor the scenarios have been run by their author.
+
+## Lists that read every row (FDW-8147: `Features/EveryRowListDescriptionSearch.feature`)
+
+Filter the runs by tag, never by a list's name: `@broken-parts` is the ten broken-fixture scenarios (stop on `FDW_SCENARIO_EVERY_ROW_BROKEN_<LIST>_KEY`), `@no-language`
+the ten with no description language (stop on `FDW_SCENARIO_HOST_WITHOUT_LANGUAGE`), `@categories` the two category scenarios, `@escalation-policies` the escalation
+policy scenario and `@secret-managers` the three secret manager scenarios (their names hold no list name, so a filter on a list's name leaves them out). The lists that answer a bare array (authentication flows, quality rules,
+annotations, escalation policies) are read as the list itself.
+
+The schedule, tag, notification recipient list, server setting, theme, secret manager, authentication flow, organization role, quality rule and annotation
+lists find a thing by its stored name and its own description, a quality rule also by a reference value's description and an annotation by a field's. The
+scenarios make nothing and change no thing: each list's thing is one that exists on the host, described through its route where the route takes a
+description and with `Fixture/setup-every-row-description.sql` where none does (a notification recipient list, a reference value, an annotation and its
+fields). **Their author has not run the scenarios or the scripts: the first run is their test.** They need a host that carries FDW-8147 and states
+`DescriptionLanguage`, `FDW_SCENARIO_TOKEN_SETTINGS` for the reach steps, `FDW_SCENARIO_HOST_WITHOUT_LANGUAGE` for the 61400 rows (see FDW-8145), and, for
+each `<LIST>` of SCHEDULES, TAGS, NOTIFICATION_LISTS, SERVER_SETTINGS, THEMES, SECRET_MANAGERS, AUTHENTICATION_FLOWS, ORGANIZATION_ROLES, QUALITY_RULES and
+ANNOTATIONS, and of CATEGORIES and ESCALATION_POLICIES for their own scenarios below:
+
+| Variable | Meaning |
+|---|---|
+| FDW_SCENARIO_EVERY_ROW_<LIST>_NAME | The thing's stored name, which `?q=` is compared with (an organization role's stored name carries its organization). |
+| FDW_SCENARIO_EVERY_ROW_<LIST>_KEY | The value the list shows the thing by: `name`, a server setting's `settingName`, a quality rule's `id`, an annotation's `dataSetName`. |
+| FDW_SCENARIO_EVERY_ROW_<LIST>_WORD | A word of the thing's description that is in no name and in no other description on the host. |
+| FDW_SCENARIO_EVERY_ROW_QUALITY_RULES_CONTAINED_WORD, _ANNOTATIONS_CONTAINED_WORD | A word of a reference value's, or a field's, description, in nothing else. |
+| FDW_SCENARIO_EVERY_ROW_BROKEN_<LIST>_NAME, _KEY | For the broken scenarios: another thing of the list, described in one part and then broken with `Fixture/setup-list-broken.sql`. |
+| FDW_SCENARIO_ORGANIZATION | The slug of the organization whose roles are listed (on dev `default`); its id is found with `GET /api/v1/organizations` as the lists person, since a rebuild makes the id anew. The same organization owns the pipelines the FDW-8145 scenarios make. |
+| FDW_SCENARIO_EVERY_ROW_CATEGORIES_PARENT_KEY | The name of the category directly above the categories fixture thing, which must not be found by its word. |
+| FDW_SCENARIO_ANNOTATED_DATA_SET | The data set whose annotations are listed. |
+
+`FDW_SCENARIO_TOKEN_LISTS` needs, beyond the nine lists of FDW-8145, `categories:read`, `datasets:write` (the escalation policies), `schedules:read`, `tags:read`, `notifications/lists:read`, `settings/server:read`,
+`configurations:read`, `organizations:read`, `quality/rules:read` and `datastores:read`; `FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS` needs the same reads in its own
+tenant. `Fixture/people.sh` gives them (the table under "Test people and settings"). No organization membership is needed: a tenant role's permissions hold at
+every organization of the tenant (`UserPermissions`), and on dev the lists person read the `default` organization's roles with `organizations:read` alone (200).
+The secret manager list asks `system:admin`, the platform administrator's policy, which no permission grants, so it is read as `FDW_SCENARIO_TOKEN_SECRETS`, a person who holds the seeded Admin role in the global tenant.
+Server settings, themes, secret managers and authentication flows are the platform's, which every tenant reads, so they have no row in the other-tenant
+scenario. The category tree answers the categories found and every category above them, each saying whether it was `found`; its scenarios need
+`categories:read` and the parent variable above. The escalation policy list searches names only, by the release manager's answer on FDW-8147: its
+permission, `datasets:write`, does not read escalation policy descriptions and the list shows none. Its scenario needs `datasets:write` and a policy
+described with a word in nothing else (escalation policies are tenant-owned, but their list needs no other-tenant row: a name search is the old name filter).
+
+Where each list finds and where it reads the text it shows: every list finds in the one query that reads its things; the text is read in that query, in one
+further read of what the query found, or not at all.
+
+| List | Finds | Its own text |
+|---|---|---|
+| Schedules | in the one query | not read: the list shows none (`ScheduleSummaryDto` has no description) |
+| Tags | in the one query | in the same query |
+| Notification recipient lists | in the one query (`NotificationLists`) | in one further read of what the query found |
+| Server settings | in the one query | in one further read of what the query found: the provider's reads also serve the description language |
+| Themes | in the one query | in one further read of what the query found (reference `ListThemesEndpoint`): the provider's reads also serve the tenant's theme |
+| Secret managers | in the one query | not read: the list shows none |
+| Authentication flows | in the one query | in one further read of what the query found: the provider's reads also serve every sign-in |
+| Organization roles | in the one query | in the same query |
+| Quality rules | in the one query | in the same query; the reference values' texts in one further read |
+| Annotations | in the one query | not read: the list shows none (`DataSetAnnotationPayload` has no description) |
+| Categories | in the one query, then the tree is read once | filled for what the search found and again with the tree, as before |
+| Escalation policies | names only, in the one query | not read: the list shows none |
+
+Every request these scenarios send, checked against the endpoint on the FDW-8147 branch (2026-11-30). They are all reads; the only refusals are the list
+search's own (`ListSearch.Parse`: a `?match=` that is not contains, startsWith or exact, an `?id=` that is not a GUID), and the scenarios send none.
+
+| Request | Route and verb as the endpoint declares them | Permission | What it needs |
+|---|---|---|---|
+| Schedules | `GET /schedules` (`ListSchedulesEndpointBase`, `CrudListEndpointBase` with its request) | `schedules:read` | answers `items`; the list's own filters are left out |
+| Tags | `GET /tags` (`ListTagsEndpointBase`) | `tags:read` | answers `items` |
+| Notification recipient lists | `GET /notifications/lists` (`ListNotificationListsEndpointBase`) | `notifications/lists:read` | answers `items` |
+| Server settings | `GET /settings/server` (`ListServerSettingsEndpointBase`) | `settings/server:read` | answers `items` of `settingName` |
+| Themes | `GET /themes` (reference `ListThemesEndpoint`, policy stated there) | `configurations:read` | answers `items`; needs the reference half |
+| Secret managers | `GET /secret-managers` (`ListSecretManagersEndpointBase`) | `system:admin` | answers `items`; needs the reference half |
+| Authentication flows | `GET /auth/flows` (`ListAuthenticationFlowsEndpointBase`) | `settings/server:read` | answers an array; needs the reference half |
+| Organization roles | `GET /organizations/{OrganizationId}/roles` (`ListOrganizationRolesEndpointBase`; the reference endpoint states the policy) | `organizations:read`, then the read right at the organization (`IOrganizationScope`) | answers `roles`; takes no `?id=` (a role answers no id) |
+| Quality rules | `GET /quality/rules` (`ListQualityRulesEndpointBase`) | `quality/rules:read` | answers an array of rules by `id` |
+| Annotations | `GET /catalog/datasets/{DataSetName}/annotations` (`ListDataSetAnnotationsEndpointBase`) | `datastores:read` | the data set exists; answers an array by `dataSetName` |
+| Categories | `GET /categories` (`GetCategoryTreeEndpointBase`) | `categories:read` | answers `categories`, a tree with `children`; with `?q=` or `?id=` the found categories and those above them, each with `found` |
+| Escalation policies | `GET /escalation/policies` (`ListEscalationPoliciesEndpointBase`) | `datasets:write` | answers an array by `name`; `?q=` searches names only |
+| The scenario organization | `GET /api/v1/organizations?skip=&take=100` | `organizations:read` (the lists person, from `people.sh` at c483bd7daa) | answers `items` with `slug` and `id`; read once per run |
+| The search reach | FDW-8143's settings steps | the settings person | |
+
+### Fixtures for the 13 scenarios of FDW-8145 that need them (dev runbook)
+
+**Not run: read from the scripts, the scenario code and devConfigurationDb on 2026-11-30.** The other 74 scenarios of `DomainListDescriptionSearch.feature` passed on dev (scen-desc-8145-dev2). These 13 run LAST, after the other proofs, one group at a time, each with a restart of the hosts before it and after its teardown, because description reads are cached and the scripts write the descriptions table directly: **restart the API and ETL hosts** (all three dev hosts when in doubt).
+
+Who makes the things: the lists person (`pipelines:write scripts:write webhooks:write calculation-entities:write notifications:write notifications/rules:write settings/role:write identities:write`, from `people.sh`). Names: start each with `FixtureTwo` or `FixtureBroken` so nothing else matches. A fixture thing's description is ONE part when made (under the route's 500 characters); the scripts then split or break it.
+
+**Group 1: `@two-parts-fixture` (3 scenarios: roles, notification rules, permissions).** Make, as the lists person, with the routes and bodies the scenario's own `Make` uses (`Steps/DomainListCalls.cs`, `Steps/DomainListBodies.cs`):
+- roles: `POST /api/v1/roles` `{"name":"FixtureTwoRole","displayName":null,"description":"Zkfirst01234SECONDpartStarts Qmlast56789","isTenantScoped":true}`;
+- notification rules: `POST /api/v1/notifications/rules` `{"name":"FixtureTwoRule","description":"Nrfirst01234SECONDpartStarts Nrlast56789","isEnabled":false,"notificationServiceType":"Console","notificationServiceName":"<FDW_SCENARIO_NOTIFICATION>","severity":"Info"}`;
+- permissions: no create route: use a seeded described permission other than FDW_SCENARIO_PERMISSION (`SELECT ThingName, [Text] FROM catalog.Description WHERE DescriptionType = 'Permission' AND IsCurrent = 1 AND IsDeleted = 0 AND Ordinal = 1`); its text is longer than ten characters and its first ten and last ten characters occur nowhere else in it; First is its first 12 characters and the second part the rest, read from that SELECT.
+Then, against devConfigurationDb: `sqlcmd -S <server> -d devConfigurationDb -b -I -v DescriptionType=Role Thing=FixtureTwoRole First="Zkfirst01234" -i Fixture/setup-list-two-parts.sql`, the same with `DescriptionType=NotificationRule Thing=FixtureTwoRule First="Nrfirst01234"`, and `DescriptionType=Permission Thing=<the permission> First="<its first 12 characters>"`. Restart the hosts. Set `FDW_SCENARIO_TWO_PARTS_ROLES=FixtureTwoRole`, `FDW_SCENARIO_TWO_PARTS_FIRST_ROLES=Zkfirst01234`, `FDW_SCENARIO_TWO_PARTS_SECOND_ROLES="SECONDpartStarts Qmlast56789"`; the same three for `NOTIFICATION_RULES` (`FixtureTwoRule`, `Nrfirst01234`, `"SECONDpartStarts Nrlast56789"`) and `PERMISSIONS`. Run `--filter Category=two-parts-fixture` alone. Teardown: `Fixture/teardown-list-two-parts.sql` with the same `DescriptionType` and `Thing` for each, restart, delete the made things through their routes.
+
+**Group 2: `@broken-parts` (9 scenarios: scripts, webhooks, calculations, notifications, notification rules, roles, permissions, pipelines, identities).** Make one thing per list as the lists person, with a ONE-part description, using the same `Make` bodies: `POST /api/v1/pipelines/graph` (needs the organization's id: `GET /api/v1/organizations`, the one whose slug is `FDW_SCENARIO_ORGANIZATION`, and `FDW_SCENARIO_DATASTORE`), `POST /api/v1/scripts`, `POST /api/v1/webhooks` (needs a pipeline name and `FDW_SCENARIO_RUN_ROLE`), `POST /api/v1/calculation-entities`, `POST /api/v1/notifications`, `POST /api/v1/notifications/rules`, `POST /api/v1/roles`, `POST /api/v1/identities/client-credentials` (needs `FDW_SCENARIO_SECRET_MANAGER`); permissions: a seeded described permission that is neither FDW_SCENARIO_PERMISSION nor the one of group 1. Break each: `sqlcmd ... -v DescriptionType=<Pipeline|SqlScript|WebhookTrigger|Calculation|Notification|NotificationRule|Role|Permission|Identity> Thing=<its name> -i Fixture/setup-list-broken.sql`; restart the hosts; set `FDW_SCENARIO_BROKEN_<LIST>` (PIPELINES, SCRIPTS, WEBHOOKS, CALCULATIONS, NOTIFICATIONS, NOTIFICATION_RULES, ROLES, PERMISSIONS, IDENTITIES) to each name. Run `--filter Category=broken-parts` alone. While a thing is broken, a list that SHOWS descriptions fails when its page holds it (Descriptions-91400): the other proofs must not run in that window. Teardown: `Fixture/teardown-list-broken.sql` with the same variables, restart, delete the things.
+
+**Group 3: `@no-language` (1 scenario, identities).** Where a host's description language is stated: the server setting `DescriptionLanguage`, row `settings.ServerSetting` with its value in `settings.ServerSettingConfiguration` (on dev: `en-US`, active, stated in the default tenant, so every tenant reads it); read by `DescriptionService.Language()`, which refuses a search with `DescriptionLanguageNotStated` (Descriptions-61400) when the effective settings hold no active value. It is not in a file or appsettings. The scenario needs a host that states none; on dev that is the SAME host with the row switched off, for the one run: as the settings person, `PATCH /api/v1/settings/server/DescriptionLanguage` `{"isActive":false}` (the settings reader skips an inactive row; the value is kept), wait one cache poll (the declared 10 s; dev states no `CacheChangePollIntervalSeconds`) so the other hosts drop it too, set `FDW_SCENARIO_HOST_WITHOUT_LANGUAGE` to the same address as `FDW_SCENARIO_HOST` (the API host answers the request: the `identities` route, with the lists person's token), run `--filter Category=no-language` alone, then `PATCH` `{"isActive":true}` and wait one poll again. No host restart is needed: a setting is read through the host's cache, which the PATCH invalidates on the host that took it and the other hosts drop at their next poll. While the row is off, NO description can be written and every description search of every list fails with 61400: nothing else runs in that window. A scratch host started by the hosts step would serve only if it accepted the lists person's token, which needs the same authentication authority and signing key; that is more than switching the row off, so dev's own host is the way.
+
+**Not checked:** every script and sqlcmd line above has never run; the part names `Zk...`/`Nr...` are mine and assume the roles and rule routes accept a description of that length and that no other description holds those characters; for the permissions the First and Second values must be read from the SELECT, not guessed.
+
+### Dev setup for the lists that read every row (FDW-8147)
+
+**Not run: everything below was read from source and from devConfigurationDb on 2026-11-30; the first run is its test.** Run `Features/EveryRowListDescriptionSearch.feature` alone: it changes `DescriptionSearchReach`. The databases were rebuilt at 00:17 on 2026-11-30, and the values below were read again after it. A subset of lists runs by the example value in the generated test's name.
+
+| List | The thing | How it exists on dev | What a run proves |
+|---|---|---|---|
+| Authentication flows | `TenantSwitch` (broken: `PasswordReference`) | seeded and described | the read of a stored, described row |
+| Server settings | `DescriptionLanguage` (broken: `TagOwnerReadSize`) | seeded and described | the same |
+| Themes | `Default`; the broken scenario needs a second theme | `Default` is seeded; the second is made through `POST /themes` (`configurations:write`): `{"name":"scenariosecond","displayName":"Scenario second","description":"<one-part text>"}`; a value left out takes the default theme's | the same; the second theme proves a write too |
+| Secret managers | `MsSqlSecrets` (no broken one, see below) | seeded and described | found by its name and by no description (it is stamped for the system tenant); the made manager below is found by its description |
+| Categories | `nfl` under `football` | seeded and described | the same |
+| Escalation policies | `DevFailureAlerts` | seeded and described | the same (names only) |
+
+**Secret managers: a seeded one and a made one (FDW-8147, FDW-8410).** The `@secret-managers` scenarios search two things. `MsSqlSecrets`, seeded: its description is stamped with the system tenant, which row security (`security.fn_TenantFilter`) shows to no user session, so the list finds it by its name and by no word of its description, at any reach; this is a limit, stated here so a run does not take it for a fault, and FDW-8410 is the story that would lift it. The made one: the scenarios make a HashiCorpVault manager as `FDW_SCENARIO_TOKEN_SECRETS` through `POST /secret-managers`, with `Description` inside `configuration` and every member of the configuration stated (`DomainListBodies.SecretManager`: a placeholder address under `.invalid` that nothing calls, the Jwt auth method, which stores no secret of its own), under a name of its own and with a word of its own in the description; it takes the maker's tenant, so the list finds it by that word at the reach Everything and by nothing of it at the reach Names. HashiCorpVault is the one kind whose body takes a description. The delete after each scenario is a soft delete: the manager's row and its description rows stay on the host, marked deleted, and no route removes them, so each scenario makes a manager under a fresh name. The seeded `SqliteSecrets` is not used: a description no session reads cannot be broken for a search to fail on, so the broken-fixture rows of the secret manager list are gone.
+
+**One call outside the scenarios, for the limit of rows stamped with the system tenant (FDW-8147, FDW-8410).** As the platform administrator (`FDW_SCENARIO_TOKEN_SECRETS`), find the organization of the system tenant in `GET /api/v1/organizations` (on dev it is named `System`; its id is made anew by each rebuild), then `GET /api/v1/organizations/<its id>/roles?q=Reads`. Expected: 0 found, and no description on any role the list shows. The reason, which is a limit and not a failure: the descriptions of that organization's two roles are stamped with the system tenant, and the row policy of `catalog.Description` (`security.fn_TenantFilter`) shows a row of that tenant to no user session, so a search that reaches descriptions finds none of them although the roles are listed. The same call on another organization of the host (the roles share the texts "Defines the roles of the organization" and "Reads the organization") finds its roles. Record both answers.
+| Tags | one tag | `POST /tags` (`tags:write`): `{"name":"<letters and digits>","ownerKind":"Organization","ownerId":"<the organization's id>","description":"<text with a word found nowhere else>"}`; `ownerKind` is Organization, Tenant or Workspace | a route-made row, description written by the route |
+| Quality rules | one rule | `POST /quality/rules` (`quality/rules:write`): `{"dataSetName":"NflTeams","ruleType":"NotNull","severity":"Info","isEnabled":false,"description":"<text with a word found nowhere else>"}`; a field name is not required to create a rule (it is required only when the rule is run: `QualityRuleEvaluator`); the stored name is `<dataSetName>:<ruleType>`, so a second rule of the same data set and type collides; `KEY` is the rule's id from the 201 answer | a route-made row; the reference value row below is inserted |
+| Quality rules, reference value | one reference value of that rule | `Fixture/setup-thing-reference-value.sql`, then `setup-every-row-description.sql` | an inserted row, read through the contained-description search |
+| Annotations | the annotation of one data set | `POST /catalog/datasets/{DataSetName}/annotations` (`datastores:write`): `{"dataSetName":"NflTeams"}` (only the data set name is required; owner, steward and classification are optional); then its description: `setup-every-row-description.sql` with `DescriptionType=DataSetAnnotation ThingId=<its id> ThingName=<the data set name>` (the annotation id: `SELECT Id FROM catalog.DataSetAnnotation WHERE Name = '<data set>' AND IsCurrent = 1`) | a route-made row with an inserted description |
+| Annotations, field | one field entry of that annotation | `Fixture/setup-thing-annotation-field.sql`, then `setup-every-row-description.sql` | an inserted row |
+| Notification lists | one list | `Fixture/setup-thing-notification-list.sql`, then `setup-every-row-description.sql` (`DescriptionType=NotificationList`): no route makes one | an inserted row |
+| Schedules | one schedule | `Fixture/setup-thing-schedule.sql`, then `setup-every-row-description.sql` (`DescriptionType=Schedule`): the create route needs a pipeline, run roles and a time zone, and the request has no description | an inserted row; whether it reads back with no run-role row is not checked |
+| Organization roles | one role | the six organizations' built-in roles share two texts, so `Fixture/setup-thing-role-text.sql` gives one of them a text with a word of its own; `FDW_SCENARIO_EVERY_ROW_ORGANIZATION_ROLES_NAME` is its stored name (`<organization id>:<role name>`), `_KEY` its role name | an existing role with an edited text, not a new role |
+
+Values for the seeded things (checked after the rebuild; each word is in one current description of the table and in no server setting's name, and not checked against other domains' names):
+
+```
+FDW_SCENARIO_ORGANIZATION=default
+FDW_SCENARIO_EVERY_ROW_AUTHENTICATION_FLOWS_NAME=TenantSwitch
+FDW_SCENARIO_EVERY_ROW_AUTHENTICATION_FLOWS_KEY=TenantSwitch
+FDW_SCENARIO_EVERY_ROW_AUTHENTICATION_FLOWS_WORD=Re-issues
+FDW_SCENARIO_EVERY_ROW_BROKEN_AUTHENTICATION_FLOWS_NAME=PasswordReference
+FDW_SCENARIO_EVERY_ROW_BROKEN_AUTHENTICATION_FLOWS_KEY=PasswordReference
+FDW_SCENARIO_EVERY_ROW_SERVER_SETTINGS_NAME=DescriptionLanguage
+FDW_SCENARIO_EVERY_ROW_SERVER_SETTINGS_KEY=DescriptionLanguage
+FDW_SCENARIO_EVERY_ROW_SERVER_SETTINGS_WORD=copied into
+FDW_SCENARIO_EVERY_ROW_BROKEN_SERVER_SETTINGS_NAME=TagOwnerReadSize
+FDW_SCENARIO_EVERY_ROW_BROKEN_SERVER_SETTINGS_KEY=TagOwnerReadSize
+FDW_SCENARIO_EVERY_ROW_THEMES_NAME=Default
+FDW_SCENARIO_EVERY_ROW_THEMES_KEY=Default
+FDW_SCENARIO_EVERY_ROW_THEMES_WORD=Built-in
+FDW_SCENARIO_EVERY_ROW_SECRET_MANAGERS_NAME=MsSqlSecrets
+FDW_SCENARIO_EVERY_ROW_SECRET_MANAGERS_KEY=MsSqlSecrets
+FDW_SCENARIO_EVERY_ROW_SECRET_MANAGERS_WORD=non-bootstrap
+FDW_SCENARIO_EVERY_ROW_CATEGORIES_NAME=nfl
+FDW_SCENARIO_EVERY_ROW_CATEGORIES_KEY=nfl
+FDW_SCENARIO_EVERY_ROW_CATEGORIES_WORD=National
+FDW_SCENARIO_EVERY_ROW_CATEGORIES_PARENT_KEY=football
+FDW_SCENARIO_EVERY_ROW_ESCALATION_POLICIES_NAME=DevFailureAlerts
+FDW_SCENARIO_EVERY_ROW_ESCALATION_POLICIES_KEY=DevFailureAlerts
+FDW_SCENARIO_EVERY_ROW_ESCALATION_POLICIES_WORD=on-call
+FDW_SCENARIO_ANNOTATED_DATA_SET=NflTeams
+```
+
+The variables of the made things (`_TAGS_`, `_QUALITY_RULES_` and `_QUALITY_RULES_CONTAINED_WORD`, `_ANNOTATIONS_` and `_ANNOTATIONS_CONTAINED_WORD`, `_NOTIFICATION_LISTS_`, `_SCHEDULES_`, `_ORGANIZATION_ROLES_`, `_BROKEN_THEMES_`, and the broken ones of the lists that show a description) take the names, keys and words used above, in the order: make the thing, describe it, restart the host, set the variables, run. The `_KEY` of a quality rule is its id; of an annotation, the data set name; of a role, its role name; of a notification list, a schedule, a tag and a theme, the name. The two `Fixture/setup-list-broken.sql` runs for a thing described through a script use the `DescriptionType` of that thing.
+
+**What an inserted row does not prove:** that a route writes it. The scenarios only read, so each still proves what the framework half changed: the one query that finds and the one read that shows. A row made through a route (tags, quality rules, annotations, the second theme) proves the same read, and that the create route and the search agree on the stored name and description.
+
+## Domain query filter on a description (FDW-8148: `Features/DomainQueryDescriptionFilter.feature`)
+
+`POST /{resource}/query` filters on a description with `Contains`, `StartsWith` or `Equal`, in the one query that reads the page. The scenarios query the roles, make their roles through the create route and delete them. They need a host that carries FDW-8148 and its reference half (the roles route declares its description with `QueryableField.Description`), states `DescriptionLanguage`, and the people `lists` and `other-tenant-lists` of `Fixture/people.sh` (`FDW_SCENARIO_TOKEN_LISTS`, `FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS`). No fixture script and no other variable. The search reach setting does not apply to a filter, so the scenarios leave it alone.
+
+Every request the scenarios send, checked against the route before the first run:
+
+| Request | Route (where declared) | Permission | Validator and body |
+|---|---|---|---|
+| Create a role | `POST /api/v1/roles` (`CreateRoleEndpointBase`) | `settings/role:write` (lists) | `CreateRoleRequestValidator`: `name`, `isTenantScoped` stated (`DomainListBodies.Role` sends both); description at most 500 characters |
+| Delete a role | `DELETE /api/v1/roles/{name}` (`DeleteRoleEndpointBase`) | `settings/role:delete` (lists) | none |
+| Query the roles | `POST /api/v1/roles/query` (`QueryDomainEndpointBase`, `ResourceName` `roles`) | `settings/role:read` (`QueryRolesEndpointBase.ReadPolicy`; lists and other-tenant-lists hold it) | no validator; body `filter` (field, operator, value, or logic and nodes), `sort` (field, direction), `includeTotal` |
 
 ## The fixture (`Fixture/`)
 
@@ -41,6 +433,4 @@ settings after a restart if it caches them. Then set `FDW_SCENARIO_DATASTORE`, `
 
 **The dev window (Release-Supervisor, 2026-11-18).** The scenarios run on dev only, after the 1.6.0 dev deploy has passed and dev answers, in a window build-agent announces and never during a database reset. Every SQL script refuses any database but `devDataDb` or `devConfigurationDb` (it THROWs and `sqlcmd -b` stops). The setup scripts print the three DataOptions settings as they were (`OLD <name>=<value>`, `(none)` if absent) and change them to the fixture's; keep those lines, the teardown takes them as `-v OldDataStore=.. OldPath=.. OldContainer=..` and puts the settings back (or deletes the rows the setup added). **Restart the host after the setup and after the teardown**: settings and container declarations are cached. Only build-agent runs the setup, on a deploy-kind queue entry naming the repo and the window.
 
-**The three test people (`Fixture/people.sh`).** `people.sh create` makes the roles `scenario-read-role` (datastores:read) and `scenario-write-role` (datastores:read and datastores:write: the scenarios list rows as the writer) and the users `scenario-read`, `scenario-write` and `scenario-none` (no role) through the admin API, signs each in and writes a token to a mode-600 file in a directory outside any git work tree; `people.sh token` signs them in again (an access token expires: run it just before the run); `people.sh remove` deletes the users, the roles and the files. It needs four variables (none has a default): `FDW_SCENARIO_HOST`, `FDW_SCENARIO_CONFIRM` (the same host typed again), `FDW_ADMIN_TOKEN_FILE` (an administrator's token in a file the host owner supplies) and `FDW_SCENARIO_PEOPLE_DIR`. No token or password is printed, passed as an argument or kept anywhere but those files. Not run: the first run is its test.
-
-**What the fixture does not create:** the administrator's token for `people.sh` (the host owner supplies it) and the variables of a run: `FDW_SCENARIO_TOKEN_READ`, `_WRITE` and `_NONE` are set from the three token files without printing them. A token is never written into the repo, a message, an item or a commit. Nor can it create the second host the DATA-121670 scenario needs: that scenario is alone in `Features/DataOptionsTableNotNamed.feature`, tagged `options-table-not-named`, with no Background (a Background that lists or clears rows would itself be refused when the table is not named). Decision (Release-Supervisor, 2026-11-18): the project is NOT run twice. With a host named and no second host that scenario FAILS naming the missing variable `FDW_SCENARIO_HOST_WITHOUT_OPTIONS_TABLE` (it does not skip: a host was named, so a missing variable is a fault), and the report shows that reason. FDW-6792 asks for the second host; when it exists, set that variable to its address. The tag `options-table-not-named` also lets a run exclude or select the scenario; that Reqnroll turns the tag into a trait `dotnet test --filter` can select is not verified.
+**What the fixtures do not create:** the administrators' tokens for `people.sh` (the host owner supplies them) and the other variables of a run. A token is never written into the repo, a message, an item or a commit. Nor can they create the second host the DATA-121670 scenario needs: that scenario is alone in `Features/DataOptionsTableNotNamed.feature`, tagged `options-table-not-named`, with no Background (a Background that lists or clears rows would itself be refused when the table is not named). Decision (Release-Supervisor, 2026-11-18): the project is NOT run twice. With a host named and no second host that scenario FAILS naming the missing variable `FDW_SCENARIO_HOST_WITHOUT_OPTIONS_TABLE` (it does not skip: a host was named, so a missing variable is a fault), and the report shows that reason. FDW-6792 asks for the second host; when it exists, set that variable to its address. The tag `options-table-not-named` also lets a run exclude or select the scenario; that Reqnroll turns the tag into a trait `dotnet test --filter` can select is not verified.
