@@ -61,7 +61,8 @@ public static partial class OperationsLog
     /// <summary>
     /// Logs when a root execution item is created without the tenant it runs for.
     /// </summary>
-    [MessageLogging(EventId = 21004, Level = LogLevel.Error, Message = "Execution item '{name}' was not given the tenant it runs for")]
+    [MessageLogging(EventId = 21004, Level = LogLevel.Error, Message = "Execution item '{name}' was not given the tenant it runs for",
+        ClientMessage = "The run has no tenant: your sign-in states none and the request states none. State the tenant the run belongs to, or sign in to a tenant.")]
     public static partial IGenericMessage ExecutionTenantRequired(ILogger logger, string name);
 
     /// <summary>
@@ -73,13 +74,15 @@ public static partial class OperationsLog
     /// <summary>
     /// Logs when a caller creates an execution item for a tenant it does not act in.
     /// </summary>
-    [MessageLogging(EventId = 21006, Level = LogLevel.Error, Message = "Execution item '{name}' states tenant '{tenantId}', which is not a tenant the caller acts in")]
+    [MessageLogging(EventId = 21006, Level = LogLevel.Error, Message = "Execution item '{name}' states tenant '{tenantId}', which is not a tenant the caller acts in",
+        ClientMessage = "The run's tenant is not one you act in. State a tenant you act in, or sign in to that tenant.")]
     public static partial IGenericMessage ExecutionTenantNotCallers(ILogger logger, string name, Guid tenantId);
 
     /// <summary>
     /// Logs when an execution item states the empty tenant (FDW-7989): an item belongs to a tenant, and no tenant is assumed in place of the one missing.
     /// </summary>
-    [MessageLogging(EventId = 21007, Level = LogLevel.Error, Message = "Execution item '{name}' states the empty tenant; an execution item is recorded only in the tenant it runs for")]
+    [MessageLogging(EventId = 21007, Level = LogLevel.Error, Message = "Execution item '{name}' states the empty tenant; an execution item is recorded only in the tenant it runs for",
+        ClientMessage = "The run's tenant is the empty tenant (00000000-0000-0000-0000-000000000000), which is no tenant. State a real tenant for the run, or sign in to a tenant.")]
     public static partial IGenericMessage ExecutionTenantEmpty(ILogger logger, string name);
 
     /// <summary>
@@ -387,4 +390,63 @@ public static partial class OperationsLog
     /// </summary>
     [MessageLogging(EventId = 11311, Level = LogLevel.Debug, Message = "Read the latest run of {found} of {asked} pipeline name(s) in {pieces} piece(s) of at most {chunkSize}")]
     public static partial IGenericMessage LatestRunsRead(ILogger logger, int found, int asked, int pieces, int chunkSize);
+
+    // =============================================================================
+    // How far a caller reaches (FDW-8429, FDW-8194)
+    // =============================================================================
+
+    /// <summary>Logs, as the host starts, that a server setting widening what callers reach is on.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11020, Level = LogLevel.Information, Message = "The reach of callers is widened: the server setting '{setting}' is on")]
+    public static partial IGenericMessage ExecutionReachWidened(ILogger logger, string setting);
+
+    /// <summary>Logs that a reach setting's server row could not be read; the read's own failure is the cause.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 71006, Level = LogLevel.Error, Message = "The server setting '{setting}' could not be read, so what it decides (what a caller reaches, which tenant a run is recorded in) is not known; nothing is assumed for it")]
+    public static partial IGenericMessage ExecutionReachSettingUnread(ILogger logger, string setting);
+
+    /// <summary>Logs that the memberships of a principal could not be read; the read's own failure is the cause.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="principalId">The principal.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 71007, Level = LogLevel.Error, Message = "The memberships of '{principalId}' could not be read, so whether it is a member of the global tenant is not known")]
+    public static partial IGenericMessage ExecutionReachMembershipUnread(ILogger logger, Guid principalId);
+
+    /// <summary>Logs that a reach setting's row states neither true nor false.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <param name="value">What the row states.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61001, Level = LogLevel.Error, Message = "The server setting '{setting}' states '{value}', which is neither true nor false")]
+    public static partial IGenericMessage ExecutionReachSettingNotTrueOrFalse(ILogger logger, string setting, string value);
+
+    /// <summary>Logs that a setting that needs memberships is on in a host that registers no reader of them.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61002, Level = LogLevel.Critical,
+        Message = "The server setting '{setting}' is on, but nothing registered IUserTenantsHeld, which says who is a member of the global tenant; register the Users service type, or turn the setting off")]
+    public static partial IGenericMessage ExecutionReachMembershipsNotRegistered(ILogger logger, string setting);
+
+    /// <summary>Logs that the server setting that chooses the tenant of a person's manual trigger states a value that is none of the choices (FDW-8428).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <param name="value">What the setting states.</param>
+    /// <param name="choices">The choices there are, in order.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61005, Level = LogLevel.Error,
+        Message = "The server setting '{setting}' states '{value}', which is none of its choices ({choices}); the tenant of a manual trigger's run is not known, and nothing is assumed for it",
+        ClientMessage = "The server setting that chooses the tenant of a manual trigger's run states a value that is not one of its choices; ask a platform administrator to correct it")]
+    public static partial IGenericMessage ManualTriggerChoiceUnknown(ILogger logger, string setting, string value, string choices);
+
+    /// <summary>Logs that a reach setting has neither a server row nor a declared value.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61003, Level = LogLevel.Error, Message = "The server setting '{setting}' has no row and the operations service option declares no value for it")]
+    public static partial IGenericMessage ExecutionReachSettingNotDeclared(ILogger logger, string setting);
 }

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -53,9 +54,11 @@ public abstract class SetPlatformInheritedSettingEndpointBase : Endpoint<SetPlat
         }
 
         var scope = SettingScope.ForPlatform();
-        var before = await _settings.Get(scope, req.SettingName, ct).ConfigureAwait(false);
         // The setting as it stood is what the audit records as before, so a read that fails stops the change before anything is written (FDW-5189).
-        if (before.IsFailure)
+        // It is asked as what is in force: where the platform holds no record yet there is no value before, which is not a failure, and Set creates
+        // the record of a declared setting (FDW-8356).
+        var before = await _settings.InForce(scope, [req.SettingName], ct).ConfigureAwait(false);
+        if (before.IsFailure || before.Value is not { } held)
         {
             await Send.ResultAsync(InheritedSettingProblem.Of(before, HttpContext)).ConfigureAwait(false);
             return;
@@ -69,7 +72,7 @@ public abstract class SetPlatformInheritedSettingEndpointBase : Endpoint<SetPlat
         }
 
         var audited = await InheritedSettingAudit.Record(_audit, "SettingSet", scope.Level, InheritedSettingAudit.ItemOf(scope, req.SettingName), null,
-            before.Value, set.Value, ct).ConfigureAwait(false);
+            held.SingleOrDefault(), set.Value, ct).ConfigureAwait(false);
         if (audited.IsFailure)
         {
             InheritedSettingsEndpointLog.ChangeNotAudited(EndpointLogger, "setting", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);

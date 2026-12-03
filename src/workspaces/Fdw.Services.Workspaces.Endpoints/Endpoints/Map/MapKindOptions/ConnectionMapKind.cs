@@ -1,8 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
-using Fdw.Configuration;
 using Fdw.Results;
-using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
@@ -19,6 +19,6 @@ public sealed class ConnectionMapKind : MapKindOptionBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IDomainRecordProvider<DomainConfiguration>> Records(MapCountProviders providers, ILogger logger)
-        => MapSources.Records(providers.Connections as IDomainRecordProvider<DomainConfiguration>, Name, logger);
+    public override Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
+        => MapSummaryReader.Total(providers.Connections, cancellationToken);
 }

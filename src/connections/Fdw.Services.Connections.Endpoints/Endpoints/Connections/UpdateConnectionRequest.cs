@@ -21,7 +21,7 @@ public class UpdateConnectionRequest : ResourceUpdateRequest
     /// <summary>Gets or sets the updated authentication type discriminator (e.g., "WindowsAuth", "SqlAuth", "EntraId"). Null means no change.</summary>
     public string? AuthenticationType { get; set; }
 
-    /// <summary>Gets or sets the updated authentication key-value properties. Null means no change; empty dictionary clears all values.</summary>
+    /// <summary>Gets or sets the updated authentication key-value properties, merged into the stored ones. Null or empty means no change; an entry sent blank clears that value.</summary>
     public IDictionary<string, string?>? Authentication { get; set; }
 
     /// <summary>Gets or sets the updated trust server certificate flag.</summary>
@@ -53,7 +53,7 @@ public class UpdateConnectionRequest : ResourceUpdateRequest
     /// <summary>Gets or sets the security type discriminator (Http connections). Null means no change.</summary>
     public string? SecurityType { get; set; }
 
-    /// <summary>Gets or sets the security key-value properties (Http connections). Null means no change; empty dictionary clears all values.</summary>
+    /// <summary>Gets or sets the security key-value properties (Http connections), merged into the stored ones. Null or empty means no change; an entry sent blank clears that value.</summary>
     public IDictionary<string, string?>? Security { get; set; }
 
     /// <summary>Gets or sets whether to use mutual TLS (Http connections). Null means no change.</summary>

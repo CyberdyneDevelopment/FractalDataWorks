@@ -61,7 +61,14 @@ public sealed class EscalationBackgroundService : BackgroundService
         using var scope = _scopes.CreateScope();
         using (new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>()))
         {
-            if (scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds, out var seconds) && seconds > 0)
+            var read = scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds);
+            if (read.IsFailure || read.Value is not { } stated)
+            {
+                EscalationAlertLog.AdvanceIntervalUnreadable(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds, string.Concat(read.CurrentMessage));
+                return null;
+            }
+
+            if (stated.TryGetValue(out var seconds) && seconds > 0)
             {
                 return TimeSpan.FromSeconds(seconds);
             }

@@ -22,10 +22,10 @@ namespace Fdw.Services.Users.Endpoints;
 /// </summary>
 /// <remarks>
 /// A read of one record is a POST, not a GET: a GET is a plain paged list and nothing else. The user is
-/// read from the users domain table with one query for one row, which is everything a user response
-/// shows, so no account is composed to answer it. A user that is not there answers 404; a store that
-/// could not be read answers with its own status, because "not found" and "could not look" are
-/// different facts.
+/// read from the users domain table with one query for one row. The tenant the user serves is on the account,
+/// not on that row, so the account is then read from the store and never a cache, which could still hold an
+/// audience since changed (FDW-8531). A user that is not there answers 404; a store that could not be read
+/// answers with its own status, because "not found" and "could not look" are different facts.
 /// </remarks>
 public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResponse>
 {
@@ -105,10 +105,26 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
                 return;
             }
 
+            UserEndpointLog.ReadingUserAudience(EndpointLogger, req.IdOrName);
+            var account = await _userProvider.GetUncached(user.Id, ct).ConfigureAwait(false);
+            if (account.IsFailure)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(account, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            // Gone between the two reads: it is not there, which is the answer a missing user gets.
+            if (account.Value is not { } stored)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             var response = MapToResponse(user);
 
             // Absent from the log is "never signed in": the response carries no time, which a screen reads as never.
             response.LastLoginAt = signedIn.Value!.TryGetValue(user.Id, out var at) ? at : null;
+            response.Audience = new UserAudienceAnswer { TenantId = stored.AudienceTenantId };
             await Send.OkAsync(response, ct).ConfigureAwait(false);
             return;
         }

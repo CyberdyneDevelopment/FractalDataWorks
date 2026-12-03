@@ -61,8 +61,8 @@ public sealed class UserPermissions : IUserPermissions
         _ = Guid.TryParse(userId, out var subjectId);
         var grantsResult = await _grants.Get(subjectId, cancellationToken).ConfigureAwait(false);
         if (!grantsResult.IsSuccess || grantsResult.Value is null)
-            return GenericResult<EffectiveAuthorization>.Failure(
-                AuthorizationLog.UserRoleAssignmentLoadFailed(_logger, userId));
+            return UpstreamFailure.Of(grantsResult, AuthorizationLog.UserRoleAssignmentLoadFailed(_logger, userId))
+                .ToNewResult<EffectiveAuthorization>();
 
         var grants = grantsResult.Value;
         var assignedRoles = grants.Select(g => g.RoleId).Distinct().Count();

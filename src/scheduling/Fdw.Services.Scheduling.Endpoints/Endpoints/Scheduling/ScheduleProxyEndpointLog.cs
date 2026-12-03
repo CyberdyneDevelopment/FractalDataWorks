@@ -16,7 +16,7 @@ public static partial class ScheduleProxyEndpointLog
     public static partial IGenericMessage ProxyRequest(ILogger logger, string method, string service, string path);
 
     /// <summary>Logs a successful proxy response.</summary>
-    [MessageLogging(EventId = 11001, Level = LogLevel.Information, Message = "Proxy response from {service}: {statusCode}")]
+    [MessageLogging(EventId = 11001, Level = LogLevel.Information, Message = "Proxy response from {service}: {statusCode}", TypeCode = new[] { 'S', 'C', 'H', 'E', 'D', 'P', 'R', 'O', 'X', 'Y' })]
     public static partial IGenericMessage ProxyResponse(ILogger logger, string service, int statusCode);
 
     /// <summary>Logs a proxy failure.</summary>

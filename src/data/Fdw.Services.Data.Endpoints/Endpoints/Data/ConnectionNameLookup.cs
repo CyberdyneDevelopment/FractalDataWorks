@@ -26,11 +26,14 @@ internal sealed class ConnectionNameLookup
     }
 
     /// <summary>Gets the name of a connection, or null when this caller may not see it.</summary>
-    /// <param name="connectionId">The connection the data store names.</param>
+    /// <param name="stated">The connection the data store states; null for an abstract store (FDW-8723).</param>
     /// <param name="dataStoreName">The data store, for the log.</param>
-    /// <returns>The name; null when the caller may not read connections or the row is not visible to them.</returns>
-    public string? Of(Guid connectionId, string dataStoreName)
+    /// <returns>The name; null when the store is abstract and has no connection (FDW-8723), the caller may not read connections or the row is not visible to them.</returns>
+    public string? Of(Guid? stated, string dataStoreName)
     {
+        if (stated is not { } connectionId)
+            return null;
+
         if (!_mayReadConnections)
         {
             DataStoreEndpointLog.ConnectionNameLeftOut(_logger, connectionId, dataStoreName, "the caller may not read connections");

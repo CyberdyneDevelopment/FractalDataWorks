@@ -24,4 +24,10 @@ public sealed class MessageCodeStatusTests
     [Trait("Priority", "P1")]
     public void ADeleteThatStatesNoRowsAnswersBadRequest()
         => StatusOf(DeleteScopeLog.Refused(NullLogger.Instance, "Orders", "no filter")).ShouldBe(400);
+
+    // FDW-8698: an update that could set a field its read withheld to its default is the caller's mistake, refused 400 like a delete with no rows.
+    [Fact]
+    [Trait("Priority", "P1")]
+    public void AnUpdateThatCouldBlankAWithheldFieldAnswersBadRequest()
+        => StatusOf(UpdateScopeLog.Refused(NullLogger.Instance, "ExecutionItem", "it states no fields")).ShouldBe(400);
 }

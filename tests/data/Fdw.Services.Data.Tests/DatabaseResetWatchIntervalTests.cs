@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Settings;
@@ -39,8 +40,8 @@ public sealed class DatabaseResetWatchIntervalTests
 
     private static Mock<IEffectiveSettingsProvider> Settings(int seconds)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null)).Returns(seconds);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
         return settings;
     }
 
@@ -120,6 +121,6 @@ public sealed class DatabaseResetWatchIntervalTests
         using var services = Host(withCache: false).AddSingleton(settings.Object).BuildServiceProvider();
 
         DatabaseResetWatcher.Create(services).Interval.ShouldBeNull();
-        settings.Verify(s => s.GetEffectiveValue<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
+        settings.Verify(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 }

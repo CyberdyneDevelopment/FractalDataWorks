@@ -84,7 +84,11 @@ internal sealed class UiFeedbackAnswerers
         string? value;
         try
         {
-            if (!_settings.Value.TryGetEffectiveValue(setting, out value, tenantId) || string.IsNullOrWhiteSpace(value))
+            var stated = _settings.Value.Read<string>(setting, tenantId);
+            if (stated.IsFailure || stated.Value is not { } found)
+                return stated.ToNewResult<IReadOnlyList<UiFeedbackAnswererRoute>>();
+
+            if (!found.TryGetValue(out value) || string.IsNullOrWhiteSpace(value))
                 return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Success([]);
         }
         catch (InvalidOperationException ex)

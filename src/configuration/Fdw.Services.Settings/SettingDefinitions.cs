@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Fdw.Operations.Abstractions.Execution;
 
 namespace Fdw.Services.Settings;
 
@@ -310,14 +312,43 @@ public static class SettingDefinitions
     /// </para>
     /// <para>
     /// Read for the caller's tenant: the tenant's value wins over the server's unless the server locked it. No seed states it, so a database holds no record
-    /// of it: <c>PATCH /settings/server/DescriptionSearchReach</c> with <c>{ "settingValue": "Names", "isActive": true }</c>, acting in the global tenant, creates the
-    /// server's record, active, and later changes it and makes it active. A record that is not active is skipped by every reader (the declared value applies), and a PATCH
-    /// that omits <c>isActive</c> keeps the stored flag. Until an active record exists, <c>PATCH /platform/settings/DescriptionSearchReach</c> and
-    /// <c>PATCH /tenants/{TenantId}/settings/DescriptionSearchReach</c> answer 404 (<c>SETTINGS-32900</c>), also for a record that is switched off (FDW-8356); after it,
-    /// the tenant route states a tenant's own value and the platform route can lock the server's.
+    /// of it: <c>PATCH /platform/settings/DescriptionSearchReach</c> with <c>{ "value": "Names", "locked": false }</c>, by a platform administrator, creates the
+    /// server's record, active, and later changes it (FDW-8356). A record that is not active is skipped by every reader (the declared value applies): the platform
+    /// and tenant routes answer 409 (<c>SETTINGS-42902</c>) until <c>PATCH /settings/server/DescriptionSearchReach</c> states <c>isActive</c> true; a PATCH there
+    /// that omits <c>isActive</c> keeps the stored flag. Until a record exists, <c>PATCH /tenants/{TenantId}/settings/DescriptionSearchReach</c> answers 404
+    /// (<c>SETTINGS-32900</c>); after it, the tenant route states a tenant's own value and the platform route can lock the server's.
     /// </para>
     /// </remarks>
     public const string DescriptionSearchReach = "DescriptionSearchReach";
+
+    /// <summary>
+    /// The most characters a description may have, whatever it describes (FDW-8303). DataType: Int32. Zero or more; 0 means no limit.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Not set: the value the descriptions service type declares applies (0, no limit), which a host overrides at registration. A value that is not a whole number
+    /// of 0 or more, set or declared, refuses every save of a description (result code 61403, DescriptionMaximumLengthInvalid): it is never read as no limit.
+    /// </para>
+    /// <para>
+    /// Judged where a description is saved, which is the only place a description's length is limited: a longer text is refused (21409, DescriptionTextTooLong)
+    /// and nothing of it is saved. A stored description is not judged again until it is written with a different text, name or owner name. Read for the caller's tenant.
+    /// </para>
+    /// </remarks>
+    public const string DescriptionMaximumLength = "DescriptionMaximumLength";
+
+    /// <summary>
+    /// Whether a platform administrator may write and remove the description of a secret manager or a system-organization role that the system tenant owns
+    /// (FDW-8411). DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// Read at the platform level only: a tenant cannot state it. Not set: the value the descriptions service type declares applies (false), which a host
+    /// overrides at registration. A value that is not true or false refuses the description write that asked (61404, SystemOwnedAdministrationInvalid); it is
+    /// never read as false. When it allows it, such a write runs after the thing's own save, in a unit of its own with a system session stamped for the system
+    /// tenant, so it is not atomic with the save: when it fails, the thing stays saved and the answer says its description was not (DESC-91403). Only the
+    /// description rows are reached, only of those two kinds, only for a caller who holds the administrator role with the global-tenant claim, and every
+    /// such write is logged (DESC-11910).
+    /// </remarks>
+    public const string SystemOwnedDescriptionAdministration = "SystemOwnedDescriptionAdministration";
 
     /// <summary>
     /// Whether founding a tenant or an organization makes a default workspace (FDW-4599). DataType: Boolean.
@@ -535,6 +566,17 @@ public static class SettingDefinitions
     /// </summary>
     public const string SessionAbsoluteLifetimeHours = "SessionAbsoluteLifetimeHours";
 
+    /// <summary>
+    /// Whether a token or a session is compared, after it is issued, with the endings of its user's sign-ins, so that a sign-in overtaken
+    /// by an access change does not keep the old access (FDW-8503). DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// A server row states it. Where there is none, the value <c>AccessRecheckOption</c> declares applies (true), which a host overrides at
+    /// registration. A row that states neither true nor false, or cannot be read, fails the sign-in. A sign-in reads the row each time, from
+    /// the configuration cache while the row exists.
+    /// </remarks>
+    public const string RecheckAccessAfterIssue = Fdw.Services.Authentication.Abstractions.Recheck.AccessRecheckOption.RecheckAccessAfterIssue;
+
     /// <summary>Whether two-factor authentication is required for all users.</summary>
     public const string Enable2FA = "Enable2FA";
 
@@ -605,10 +647,53 @@ public static class SettingDefinitions
     /// <remarks>Required, with no default, and at least one: while it is not set, the tag owners list answers a refusal naming it. Nothing caps what it states.</remarks>
     public const string TagOwnerReadSize = "TagOwnerReadSize";
 
+    /// <summary>
+    /// Whether a caller acting in the global tenant without the global tenant claim, whose principal holds a membership in the global tenant,
+    /// reaches every tenant's execution items, for reads and changes (FDW-8429). DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// A server row states it for the server; only a platform administrator writes it. Where there is none, the value the operations service
+    /// option declares applies (false), which a host overrides at registration. The system tenant stays out unless
+    /// <see cref="GlobalCallerReachesSystemTenant"/> is on too.
+    /// </remarks>
+    public const string GlobalWorkloadReachesEveryTenant = "GlobalWorkloadReachesEveryTenant";
+
+    /// <summary>Whether a run of the global tenant also reads the system tenant's execution items (FDW-8429). DataType: Boolean.</summary>
+    /// <remarks>
+    /// A server row states it for the server; only a platform administrator writes it. Where there is none, the value the operations service
+    /// option declares applies (false), which a host overrides at registration. It widens reading only.
+    /// </remarks>
+    public const string GlobalRunReachesSystemTenant = "GlobalRunReachesSystemTenant";
+
+    /// <summary>
+    /// Whether a caller acting in the global tenant also reaches the system tenant's rows: execution items, the administrative audit,
+    /// escalation alerts and UI feedback (FDW-8194). DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// A server row states it for the server; only a platform administrator writes it. Where there is none, the value the operations service
+    /// option declares applies (false), which a host overrides at registration: the system tenant's rows are for the system context.
+    /// </remarks>
+    public const string GlobalCallerReachesSystemTenant = "GlobalCallerReachesSystemTenant";
+
+    /// <summary>
+    /// Which tenant a person's manual trigger of a pipeline records its run in (FDW-8428): <c>Caller</c>, the tenant the person acts in, or <c>Pipeline</c>, the
+    /// tenant the pipeline belongs to. DataType: String.
+    /// </summary>
+    /// <remarks>
+    /// A server row states it for the server; only a platform administrator writes it. Where there is none, the value the operations service option declares applies
+    /// (<c>Caller</c>), which a host overrides at registration. A value that is neither choice is a failure when it is read. It changes only the tenant the trigger
+    /// states: the run's item is still recorded only in a tenant the caller may change, and the person's run is still judged in that tenant.
+    /// </remarks>
+    public const string ManualTriggerRecordsTenantOf = "ManualTriggerRecordsTenantOf";
+
     private static readonly Dictionary<string, SettingDefinition> KnownSettings =
         new Dictionary<string, SettingDefinition>(StringComparer.OrdinalIgnoreCase)
         {
             [MaxPaginationSize] = new("Int32", "The largest page a paginated list endpoint returns."),
+            [GlobalWorkloadReachesEveryTenant] = new("Boolean", "Whether a global tenant token without the global tenant claim, whose principal is a global member, reaches every tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
+            [GlobalRunReachesSystemTenant] = new("Boolean", "Whether a run of the global tenant also reads the system tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
+            [ManualTriggerRecordsTenantOf] = new("String", "Which tenant a person's manual trigger of a pipeline records its run in: Caller (the tenant the person acts in) or Pipeline (the tenant the pipeline belongs to). Not set: the value the host or the service type declares applies (Caller).") { PlatformAdministratorOnly = true, AllowedValues = [.. RunTenantChoices.All().Select(choice => choice.Name).Order(StringComparer.Ordinal)] },
+            [GlobalCallerReachesSystemTenant] = new("Boolean", "Whether a caller acting in the global tenant also reaches the system tenant's rows. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [DataOptionsDataStore] = new("String", "The data store holding the options table the option-row routes read and write. Not set: every option-row route refuses and names this setting."),
             [DataOptionsPath] = new("String", "The path of the options table in its data store. Not set: every option-row route refuses and names this setting."),
             [DataOptionsContainer] = new("String", "The container that is the options table. Not set: every option-row route refuses and names this setting."),
@@ -652,6 +737,8 @@ public static class SettingDefinitions
             [CrossTenantDataStoreWrite] = new("Boolean", "Whether an administrator of one tenant may change a data store that belongs to another tenant when they can see it. Not set: the value the host or the service type declares applies."),
             [DataStoreOwnerNonMemberWrite] = new("String", "What happens when someone who is no member of the workspace that owns a data store path or container, but may change any workspace, writes it: Record (made and recorded in the administrative audit), Allow (made, not recorded) or Refuse (only members and the platform administrator's override). Not set: the value the host or the service declares applies (Record)."),
             [DescriptionSearchReach] = new("String", "How far a domain list's search reaches into descriptions: Names (names only), Own (names and the thing's own description) or Everything (names, the thing's own description and the descriptions of what it contains). Not set: the value the host or the service type declares applies (Everything). Any other value fails the search."),
+            [DescriptionMaximumLength] = new("Int32", "The most characters a description may have; 0 means no limit. Not set: the value the host or the descriptions service type declares applies (0). A value that is not a whole number of 0 or more refuses every save of a description."),
+            [SystemOwnedDescriptionAdministration] = new("Boolean", "Whether a platform administrator may write and remove the descriptions of the secret managers and the system organization's roles that the system tenant owns. Read at the platform level only. Not set: the value the host or the descriptions service type declares applies (false). A value that is not true or false refuses the description write that asked."),
             [EscalationAlertsRefreshSeconds] = new("Int32", "How often, in seconds, the console reads the escalation alerts again while the alerts page is open. Not set: the page does not read again by itself."),
             [EscalationAdvanceIntervalSeconds] = new("Int32", "How often, in seconds, the host looks at its open escalation alerts and sends the levels that have fallen due. Not set: the host does not start the escalation timer and says so."),
             [EscalationNotificationPriority] = new("String", "The notification priority an escalation level is sent with: the name of a notification priority such as Normal, High or Critical. Not set, or naming no priority: the level is not sent, and the next pass tries again."),
@@ -679,6 +766,7 @@ public static class SettingDefinitions
             [DateFormat] = new("String", "Default date-format pattern for the management UI."),
             [SessionTimeoutMinutes] = new("Int32", "Idle session timeout, in minutes."),
             [SessionAbsoluteLifetimeHours] = new("Int32", "Longest a server-side session lives from sign-in, in hours, however active it stays."),
+            [RecheckAccessAfterIssue] = new("Boolean", "Whether a token or a session is compared, after it is issued, with the endings of its user's sign-ins, so a sign-in overtaken by an access change does not keep the old access. Not set: the value the host or the service type declares applies (true).") { PlatformAdministratorOnly = true },
             [Enable2FA] = new("Boolean", "Whether two-factor authentication is required for all users."),
             [NotifyPipelineFailures] = new("Boolean", "Whether pipeline-failure notifications are enabled."),
             [NotifyScheduleTriggers] = new("Boolean", "Whether schedule-trigger notifications are enabled."),

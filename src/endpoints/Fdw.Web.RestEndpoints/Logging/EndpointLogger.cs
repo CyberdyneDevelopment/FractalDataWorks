@@ -99,7 +99,7 @@ public static partial class EndpointLogger
     /// <param name="reason">The reason for authorization failure.</param>
     /// <returns>A generic message containing the warning information.</returns>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 109001,
         Level = LogLevel.Warning,
         Message = "Authorization failed for endpoint {endpointType}: {reason}")]
     public static partial IGenericMessage AuthorizationFailed(

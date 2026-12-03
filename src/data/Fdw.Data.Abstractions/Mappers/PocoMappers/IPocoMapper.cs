@@ -59,7 +59,17 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// <param name="instance">The POCO instance to mutate.</param>
     /// <param name="columnName">The mapped column (property) name to set.</param>
     /// <param name="value">The value to assign.</param>
-    void SetValue(object instance, string columnName, object? value);
+    /// <returns>
+    /// Success when the property was set, and for a column the type does not map; a failure when the column is a mapped init-only property, which can only be set in an
+    /// object initializer, so nothing was set (FDW-8590). The value is never skipped silently.
+    /// </returns>
+    IGenericResult SetValue(object instance, string columnName, object? value);
+
+    /// <summary>
+    /// Gets the names of the mapped properties <see cref="SetValue"/> cannot set because they are init-only (FDW-8590), so a start check can refuse a type that a read or a
+    /// save needs to set a property of without trying it.
+    /// </summary>
+    IReadOnlyList<string> InitOnlyPropertyNames { get; }
 
     /// <summary>
     /// Creates an empty strongly-typed <see cref="List{T}"/> for this mapper's type.

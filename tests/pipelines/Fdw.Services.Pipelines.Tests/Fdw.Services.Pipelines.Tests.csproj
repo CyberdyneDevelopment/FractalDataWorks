@@ -34,5 +34,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\Shared\GatewayWriteTransaction.cs" Link="TestSupport\GatewayWriteTransaction.cs" />
+    <!-- Why linked: the configuration store held in memory is the data tests', and the tenant read of a pipeline runs the real row reader over it (FDW-8428). -->
+    <Compile Include="..\..\data\Fdw.Services.Data.Tests\Search\InMemoryConfigurationStore.cs" Link="TestSupport\InMemoryConfigurationStore.cs" />
   </ItemGroup>
 </Project>

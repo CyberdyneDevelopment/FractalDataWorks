@@ -21,6 +21,9 @@ internal static class DataStoreRecordedActions
     /// <summary>A path or a container was given back to its store.</summary>
     internal const string Release = "Release";
 
+    /// <summary>A pipeline run was admitted to write a path or a container (FDW-8482).</summary>
+    internal const string Run = "Run";
+
     /// <summary>Follows a kind in the second entry recorded when the write the first one was kept for failed.</summary>
     internal const string FailedSuffix = "Failed";
 

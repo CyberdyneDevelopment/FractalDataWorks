@@ -210,11 +210,91 @@ public sealed class TenantFoundingTests
     {
         var rig = new Rig();
         rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(null!));
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("USERS-32730");
+        rig.NothingMade();
+    }
+
+    // FDW-5271: a dropped request (the proxy or client gave up) cancels the caller's token. Before the first write that stops the founding and nothing is made.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingCancelledBeforeItsFirstWriteMakesNothing()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        await dropped.CancelAsync();
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("USERS-10010");
+        rig.NothingMade();
+    }
+
+    // FDW-5271: once the tenant is written, a dropped request no longer stops the founding: every later write is made with a token it does not cancel,
+    // so the first administrator holds the role. Before, the next step answered the cancel and the undo was cancelled too, leaving the tenant half made.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingWhoseRequestIsDroppedAfterTheTenantIsMadeIsFinished()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        rig.Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()))
+            .Callback(() => dropped.Cancel())
+            .ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        rig.Organizations.Verify(o => o.Create(It.IsAny<NewOrganization>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Memberships.Verify(m => m.Save(It.IsAny<UserTenantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Roles.Verify(r => r.Assign(Administrator, "Admin", NewTenantId, It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Tenants.Verify(t => t.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-5271: a founding whose request was dropped and whose role then fails is undone whole: each removal is made with a token the dropped request does not cancel.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingWhoseRequestIsDroppedAndThenFailsIsUndoneWhole()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        rig.Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()))
+            .Callback(() => dropped.Cancel())
+            .ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
+        rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("role refused");
+        rig.Memberships.Verify(m => m.Delete($"{Administrator}:{NewTenantId}", It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Remove(It.IsAny<NewDefaultWorkspace>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Tenants.Verify(w => w.Delete(NewTenantId, It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+    }
+
+    // A read of the person that failed is passed up with its own failure, not answered as "no account" (FDW-5271, the FDW-7144 pattern).
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task APersonWhoseReadFailedIsAnsweredWithThatFailureAndMakesNothing()
+    {
+        var rig = new Rig();
+        rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.CurrentMessage.ShouldBe("the store is down");
         rig.NothingMade();
     }
 
@@ -291,7 +371,7 @@ public sealed class TenantFoundingTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
-    public async Task AnUndoThatFailsStillReportsTheOriginalFailureAndTriesTheTenant()
+    public async Task AnUndoThatFailsSaysTheTenantWasLeftHalfFoundedKeepsTheStepsFailureAsTheCauseAndTriesTheTenant()
     {
         var rig = new Rig();
         rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
@@ -299,8 +379,25 @@ public sealed class TenantFoundingTests
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 
+        // FDW-5271 review: a repeat of this request would answer 409, so the answer says the tenant was left half-founded; the step's failure is still first.
         result.IsFailure.ShouldBeTrue();
-        result.CurrentMessage.ShouldNotBeNull().ShouldContain("role refused");
+        result.Messages[0].Message.ShouldBe("role refused");
+        result.Messages[^1].Code.ShouldBe("USERS-72734");
         rig.Tenants.Verify(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A failed step whose undo removed everything answers the step's own failure alone: nothing is left, so a repeat can succeed.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AFailedStepUndoneWholeAnswersTheStepsOwnFailureAlone()
+    {
+        var rig = new Rig();
+        rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("role refused");
+        result.Messages.ShouldNotContain(message => message.Code == "USERS-72734");
     }
 }

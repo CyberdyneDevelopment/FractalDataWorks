@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
 using Microsoft.Extensions.Logging;
@@ -99,12 +101,36 @@ public abstract class DeleteRoleEndpointBase : Endpoint<GetRoleRequest>
             return;
         }
 
+        // Why before anyone is signed out (FDW-8504): the row policy refuses the same write later, and the holders would have been signed out
+        // for a delete that never happened. The rule is the one the route that sets a role's permissions asks.
+        var owner = RoleChangeScope.Owner(
+            existing.Value, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), Resolve<IAuthenticationContextAccessor>().Current?.ActiveTenantId, EndpointLogger,
+            () => AuthorizationEndpointLog.DeleteRoleTenantNotRecorded(EndpointLogger, req.Name),
+            () => AuthorizationEndpointLog.DeleteRoleSharedRoleRefused(EndpointLogger, req.Name),
+            () => AuthorizationEndpointLog.DeleteRoleOtherTenantRoleRefused(EndpointLogger, req.Name));
+        if (owner.IsFailure)
+        {
+            await Send.ResultAsync(RoleChangeRefusal.Of(owner, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         // Why before the delete: deleting the role removes its assignments with it (FDW-5222), so afterwards nothing says who held it, and
         // their sessions, which still carry the role's grants, could not be found to end.
         var holders = await RoleHolderSessions.Holders(_userRoles, existing.Value.Id, req.Name, EndpointLogger, ct).ConfigureAwait(false);
         if (holders.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(holders, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        // Why also before the delete (FDW-8504): once the role is gone the request cannot be sent again, so sessions that cannot be ended
+        // are found out while nothing has changed.
+        var endedBefore = await RoleHolderSessions.End(_revocations, holders.Value!, req.Name, EndpointLogger, ct).ConfigureAwait(false);
+        if (endedBefore.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(endedBefore, AuthorizationEndpointLog.RoleNotDeletedSessionsNotEnded(EndpointLogger, req.Name)),
+                HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -115,30 +141,52 @@ public abstract class DeleteRoleEndpointBase : Endpoint<GetRoleRequest>
         if (!result.IsSuccess)
         {
             AuthorizationEndpointLog.RoleWriteFailed(EndpointLogger, "delete", req.Name, result.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            await AnswerNotDeleted(req.Name, result, ct).ConfigureAwait(false);
             return;
         }
 
         AuthorizationEndpointLog.RoleDeleted(EndpointLogger, req.Name);
 
-        // The role's grants are gone, so no holder may keep a token that still carries them (FDW-875).
-        var ended = await RoleHolderSessions.End(_revocations, holders.Value!, req.Name, EndpointLogger, ct).ConfigureAwait(false);
+        await EndSessionsAndRecord(req.Name, holders.Value!,
+            RoleChangeAudit.Describe(existing.Value.DisplayName, existing.Value.Description), ct).ConfigureAwait(false);
+    }
+
+    // The holders' sign-ins were ended before the delete, and the delete failed: the answer says so, and the audit records it, because
+    // nothing else shows that people were signed out by a change that did not happen (FDW-8504).
+    private async Task AnswerNotDeleted(string roleName, IGenericResult failed, CancellationToken ct)
+    {
+        var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RoleHoldersSignedOut", roleName, null, null, ct).ConfigureAwait(false);
+        await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(failed, audited.IsFailure
+            ? AuthorizationEndpointLog.RoleNotDeletedHoldersSignedOutNotAudited(EndpointLogger, roleName, audited.CurrentMessage)
+            : AuthorizationEndpointLog.RoleNotDeletedHoldersSignedOut(EndpointLogger, roleName, failed.CurrentMessage)), HttpContext)).ConfigureAwait(false);
+    }
+
+    // The role's grants are gone, so no holder may keep a token that still carries them (FDW-875): the sessions started while the role was
+    // being deleted are ended too, and the delete is recorded. A failure here says the role is deleted (FDW-8504).
+    private async Task EndSessionsAndRecord(string roleName, IReadOnlyList<string> holderIds, string before, CancellationToken ct)
+    {
+        var ended = await RoleHolderSessions.End(_revocations, holderIds, roleName, EndpointLogger, ct).ConfigureAwait(false);
+
+        // Recorded even when they are not ended: the role is gone, and the request cannot be sent again.
+        var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RoleDeleted", roleName,
+            before, null, ct).ConfigureAwait(false);
         if (ended.IsFailure)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(ended, audited.IsFailure
+                ? AuthorizationEndpointLog.RoleDeletedSessionsNotEndedNorAudited(EndpointLogger, roleName, audited.CurrentMessage)
+                : AuthorizationEndpointLog.RoleDeletedSessionsNotEnded(EndpointLogger, roleName, ended.CurrentMessage)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RoleDeleted", req.Name,
-            RoleChangeAudit.Describe(existing.Value.DisplayName, existing.Value.Description), null, ct).ConfigureAwait(false);
         if (audited.IsFailure)
         {
-            AuthorizationEndpointLog.RoleDefinitionNotAudited(EndpointLogger, "RoleDeleted", req.Name, audited.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(audited, AuthorizationEndpointLog.RoleDeletedNotAudited(EndpointLogger, roleName, audited.CurrentMessage)),
+                HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OnRoleDeleted(req.Name);
+        OnRoleDeleted(roleName);
 
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }

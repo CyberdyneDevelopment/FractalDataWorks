@@ -20,7 +20,11 @@ public sealed class PipelineCutOffRunsTests
     {
         public int Reads { get; private set; }
 
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

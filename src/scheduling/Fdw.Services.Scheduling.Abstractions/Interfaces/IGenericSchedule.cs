@@ -58,7 +58,7 @@ public interface IGenericSchedule
 
     /// <summary>
     /// Gets the kind of trigger that decides when this schedule fires: the name of a TriggerTypes
-    /// option (Cron, Interval, Once, Window, Event, Manual).
+    /// option (Cron, Interval, Once, Event, Manual).
     /// </summary>
     /// <remarks>
     /// Why an engine needs it (FDW-902): <see cref="CronExpression"/> alone describes only a Cron

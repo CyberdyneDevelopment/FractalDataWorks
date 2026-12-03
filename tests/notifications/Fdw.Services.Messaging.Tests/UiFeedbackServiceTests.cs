@@ -14,6 +14,10 @@ using Fdw.Services.Messaging.Abstractions;
 using Fdw.Services.Messaging.Configuration;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Tests.Shared;
+using Fdw.Commands.Data;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Services.Messaging.Tests;
 
@@ -28,6 +32,7 @@ public sealed class UiFeedbackServiceTests
     private static readonly Guid TenantB = Guid.NewGuid();
     private static readonly Guid Ana = Guid.NewGuid();
     private static readonly Guid Ben = Guid.NewGuid();
+    private static readonly Guid SystemTenant = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
 
     private sealed class StubGatewayProvider(IDataGateway gateway) : IDataGatewayProvider
     {
@@ -42,8 +47,11 @@ public sealed class UiFeedbackServiceTests
     // The settings the service reads: only the setting that maps routes to the permissions that answer them, as the fixture states it.
     private sealed class StubSettings(Fixture fixture) : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : throw new InvalidOperationException(settingName + " is not set");
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -70,7 +78,11 @@ public sealed class UiFeedbackServiceTests
             var gateway = new Mock<IDataGateway>(MockBehavior.Loose);
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackRow>>.Success(Rows.ToList()));
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
+                {
+                    RowReads.Add(command);
+                    return GenericResult<IEnumerable<UiFeedbackRow>>.Success(Rows.ToList());
+                });
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackAnchorRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackAnchorRow>>.Success(Anchors.ToList()));
@@ -155,7 +167,8 @@ public sealed class UiFeedbackServiceTests
                     : GenericResult<string>.Failure(new GenericMessage("the signed-in person has no account")));
 
             Service = new UiFeedbackService(
-                NullLogger<UiFeedbackService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, names.Object, holders.Object, messages.Object, limits,
+                NullLogger<UiFeedbackService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, Reach.Scopes(Accessor), names.Object, holders.Object,
+                messages.Object, limits,
                 new Lazy<IEffectiveSettingsProvider>(() => new StubSettings(this)));
         }
 
@@ -179,6 +192,12 @@ public sealed class UiFeedbackServiceTests
         public UiFeedbackService Service { get; }
 
         public StubAccessor Accessor { get; } = new();
+
+        /// <summary>The server settings that widen what a caller reaches (FDW-8429).</summary>
+        public ExecutionReachStore Reach { get; } = new();
+
+        /// <summary>The reads of comment rows the service asked the store for.</summary>
+        public List<IDataCommand> RowReads { get; } = [];
 
         public List<UiFeedbackRow> Rows { get; } = [];
 
@@ -1065,6 +1084,64 @@ public sealed class UiFeedbackServiceTests
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Count.ShouldBe(2);
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APlatformAdministratorsListAsksTheStoreToLeaveOutTheSystemTenant()
+    {
+        var fixture = new Fixture().SignedInAs(Ana, TenantA, "Ana", globalTenant: true);
+        fixture.Add(TenantB, Cy);
+
+        var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        result.IsSuccess.ShouldBeTrue();
+        var read = fixture.RowReads.ShouldHaveSingleItem().ShouldBeAssignableTo<QueryCommand<UiFeedbackRow>>().ShouldNotBeNull();
+        var tenant = Conditions((read.Filter as FilterExpression)?.Root).Single(c => c.PropertyName == "TenantId");
+        tenant.Operator.Name.ShouldBe("NotEqual");
+        tenant.Value.ShouldBe(SystemTenant);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APlatformAdministratorReachesASystemTenantCommentOnlyWhereTheSettingIsOn(bool on)
+    {
+        var fixture = new Fixture().SignedInAs(Ana, TenantA, "Ana", globalTenant: true);
+        if (on)
+            fixture.Reach.State(SettingDefinitions.GlobalCallerReachesSystemTenant, "true");
+        var system = fixture.Add(SystemTenant, Ben);
+
+        var result = await fixture.Service.Get(system.Id, Ct);
+
+        result.IsSuccess.ShouldBe(on, result.CurrentMessage);
+        if (!on)
+            result.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ACallerActingInTheSystemTenantListsNothingAndAsksTheStoreNothing()
+    {
+        var fixture = new Fixture().SignedInAs(Ana, SystemTenant, "Ana");
+        fixture.Add(SystemTenant, Ben);
+
+        var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value!.ShouldBeEmpty();
+        fixture.RowReads.ShouldBeEmpty();
+    }
+
+    private static IEnumerable<FilterCondition> Conditions(IFilterNode? node) => node switch
+    {
+        FilterCondition c => [c],
+        FilterGroup g => g.Nodes.SelectMany(Conditions),
+        _ => []
+    };
 
     // ── Picture ─────────────────────────────────────────────────────────────
 

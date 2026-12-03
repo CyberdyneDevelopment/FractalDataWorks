@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Flow;
@@ -152,6 +153,16 @@ internal sealed class InMemoryExecutions : IAuthenticationExecutionStore
         => Task.FromResult(_records.TryRemove(resumeToken, out var r)
             ? GenericResult<ExecutionRecord>.Success(r)
             : GenericResult<ExecutionRecord>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
+}
+
+/// <summary>
+/// The comparison with ended sign-ins, for tests that are about something else: it finds nothing ended, whatever moment it is given.
+/// The comparison itself is proved with the real store in SignInOvertaken.feature (FDW-8503).
+/// </summary>
+internal sealed class NothingEndedRecheck : IAccessRecheck
+{
+    public Task<IGenericResult> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
+        => Task.FromResult(GenericResult.Success());
 }
 
 /// <summary>Records the sign-ins the runner reports, and can be told to fail them.</summary>

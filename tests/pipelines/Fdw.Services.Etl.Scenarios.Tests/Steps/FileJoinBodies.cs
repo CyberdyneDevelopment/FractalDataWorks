@@ -52,6 +52,25 @@ internal static class FileJoinBodies
         };
     }
 
+    // A union of the orders' regions in one store with the region codes in another, so the data set is Federated; it states no strategy (FDW-8481).
+    // Every source of a union maps every stored field, so each maps "Region" from its own column.
+    internal static object UnionAcrossStores(string name, string first, string second)
+    {
+        var path = ScenarioHost.Required(ScenarioHost.FilePathVariable);
+        return new
+        {
+            name,
+            version = "1.0",
+            fields = new[] { Field("Region", false) },
+            sources = new[]
+            {
+                MappedSource("Orders", first, path, Orders, 1, ("Region", "Region")),
+                MappedSource("Regions", second, path, Regions, 2, ("Region", "Code")),
+            },
+            sourceCombination = "Union",
+        };
+    }
+
     // One source reading the data set, its output dropped: the run's tracking states how many rows the source passed on.
     internal static object Pipeline(string name, Guid organization, string component, string dataSet) => new
     {
@@ -135,7 +154,11 @@ internal static class FileJoinBodies
 
     private static object Field(string name, bool isKey) => new { name, dataType = "String", isNullable = false, isKey, isFilterable = true };
 
-    private static object Source(string sourceName, string store, string path, string container, int priority, params string[] fields) => new
+    private static object Source(string sourceName, string store, string path, string container, int priority, params string[] fields) =>
+        MappedSource(sourceName, store, path, container, priority, [.. fields.Select(field => (field, field))]);
+
+    private static object MappedSource(
+        string sourceName, string store, string path, string container, int priority, params (string DataSetField, string SourceField)[] mappings) => new
     {
         sourceName,
         dataStoreName = store,
@@ -147,6 +170,6 @@ internal static class FileJoinBodies
         sourceKind = "DataStore",
         priority,
         supportsPredicatePushdown = true,
-        fieldMappings = fields.Select((field, ordinal) => new { dataSetFieldName = field, sourceFieldName = field, ordinal }).ToArray(),
+        fieldMappings = mappings.Select((mapping, ordinal) => new { dataSetFieldName = mapping.DataSetField, sourceFieldName = mapping.SourceField, ordinal }).ToArray(),
     };
 }

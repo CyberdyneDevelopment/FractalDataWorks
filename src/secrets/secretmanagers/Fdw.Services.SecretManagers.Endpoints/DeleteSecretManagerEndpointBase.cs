@@ -62,8 +62,15 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
             SecretManagerEndpointLog.DeletingSecretManager(_logger, req.Name);
 
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
-            var existing = existingResult.IsSuccess ? existingResult.Value : null;
 
+            // A read that failed is passed up with its own failure, never answered as "not found" (FDW-7144).
+            if (existingResult.IsFailure)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            var existing = existingResult.Value;
             if (existing == null)
             {
                 SecretManagerEndpointLog.SecretManagerNotFound(_logger, req.Name);

@@ -97,49 +97,6 @@ public sealed class Manual : TriggerTypeBase
     }
 
     /// <summary>
-    /// Calculates the next execution time for manual triggers.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration (not used for manual triggers).</param>
-    /// <param name="lastExecution">The timestamp of the last execution (not used for manual triggers).</param>
-    /// <returns>
-    /// Always returns null, as manual triggers do not auto-schedule executions.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// Manual triggers never calculate automatic next execution times because they are
-    /// designed for on-demand execution only. They execute when:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item><description>A user manually triggers them through a UI or API</description></item>
-    ///   <item><description>A system component explicitly invokes them</description></item>
-    ///   <item><description>An external event handler calls them</description></item>
-    ///   <item><description>An administrative action starts them</description></item>
-    /// </list>
-    /// <para>
-    /// The scheduling system should never automatically execute manual triggers based
-    /// on time calculations - they are purely reactive to external trigger events.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // Manual triggers never auto-schedule
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, null);
-    /// // nextExecution is always null
-    /// 
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
-    /// // nextExecution is still always null
-    /// 
-    /// // Execution happens only when explicitly triggered:
-    /// // scheduler.ExecuteManualTrigger(triggerId, userId);
-    /// </code>
-    /// </example>
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        // Manual triggers never auto-schedule - they execute only when manually triggered
-        return null;
-    }
-
-    /// <summary>
     /// Validates that the trigger configuration is valid for manual triggers.
     /// </summary>
     /// <param name="trigger">The trigger configuration to validate.</param>

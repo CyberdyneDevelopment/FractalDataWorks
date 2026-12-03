@@ -19,8 +19,12 @@ public class DataStoreDetailResponse : ResourceDetail
     /// <summary>Gets or sets the data store type (e.g., MsSql).</summary>
     public string? StoreType { get; set; }
 
-    /// <summary>Gets or sets the connection identifier.</summary>
-    public Guid ConnectionId { get; set; }
+    /// <summary>Gets or sets the connection identifier; left out for an abstract data store, which has no connection yet (FDW-8723).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ConnectionId { get; set; }
+
+    /// <summary>Gets or sets whether the data store is abstract: planned with its paths, containers and fields and no connection (FDW-8723).</summary>
+    public bool IsAbstract { get; set; }
 
     /// <summary>
     /// Gets or sets the name of the backing connection. Left out (null) when the caller may not see connections

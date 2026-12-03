@@ -93,7 +93,8 @@ public sealed class DataSetRemovedMappingTests
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways, Store, "transform", "Transformation", descriptions,
-                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object));
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
     }
 
     // A unit over a store that declares the attachments or does not; every write is noted and answered as stated.

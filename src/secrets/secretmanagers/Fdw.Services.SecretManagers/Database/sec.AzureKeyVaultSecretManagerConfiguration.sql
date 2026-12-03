@@ -28,6 +28,10 @@ CREATE TABLE sec.AzureKeyVaultSecretManagerConfiguration
         ,ModifyDate                DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy                  VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf          VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- FDW-8561: the client secret is read from this secret manager, under this key. The two columns come last, so the publish adds them
+        -- in place and does not rebuild the table. ClientSecret and CertificatePassword above are kept for 1.8 only, so a stated value is refused.
+        ,ClientSecretManagerName   VARCHAR(256)      NULL
+        ,ClientSecretKeyName       VARCHAR(256)      NULL
         ,CONSTRAINT FK_AzureKeyVaultSecretManagerConfiguration_SecretManager FOREIGN KEY (SecretManagerRowId) REFERENCES sec.SecretManager(RowId)
         ,CONSTRAINT PK_AzureKeyVaultSecretManagerConfiguration PRIMARY KEY CLUSTERED (RowId)
     );

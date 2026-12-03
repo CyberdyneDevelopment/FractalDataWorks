@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -52,8 +53,17 @@ internal sealed class DescriptionSearchSteps
     public Task SampleDescribed(string alias, string description) =>
         DescriptionSearchCalls.AddSample(_state, _search.DataSet(alias).Name, _search.Expand(description), CancellationToken.None);
 
-    // The data set routes refuse a description of more than 500 characters, far below the part length, so no data set the scenario makes has two
-    // parts. Fixture/setup-list-two-parts.sql (DescriptionType=DataSet) splits the description of one the run made, and the run states its name and
+    // One unbroken run of letters fills the first part to the host's part length, so the second part begins at the first word of the rest. The route takes
+    // a description of any length unless the host states a limit (FDW-8303).
+    [Given(@"^a data set ""(.*)"" whose description fills its first part from \{head\} and then reads ""(.*)""$")]
+    public Task TwoParts(string alias, string rest)
+    {
+        var head = _search.Word("head");
+        var length = int.Parse(ScenarioHost.Required("FDW_SCENARIO_PART_LENGTH"), CultureInfo.InvariantCulture);
+        return Make(alias, head + new string('a', length - head.Length) + _search.Expand(rest), null);
+    }
+
+    // Fixture/setup-list-two-parts.sql (DescriptionType=DataSet) splits the description of a data set the run made, and the run states its name and
     // both parts. The scenario only reads it: the hook leaves it on the host.
     [Given("the data set {string} whose description the fixture stored in two parts")]
     public void FixtureTwoParts(string alias)

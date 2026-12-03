@@ -24,7 +24,14 @@ public static class CacheChangePollInterval
     /// <returns>The interval, or the failure naming the setting.</returns>
     public static IGenericResult<TimeSpan> Read(IEffectiveSettingsProvider? settings, TimeSpan declared, ILogger logger)
     {
-        if (settings is null || !settings.TryGetEffectiveValue<int>(SettingDefinitions.CacheChangePollIntervalSeconds, out var seconds))
+        if (settings is null)
+            return GenericResult<TimeSpan>.Success(declared);
+
+        var read = settings.Read<int>(SettingDefinitions.CacheChangePollIntervalSeconds);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<TimeSpan>();
+
+        if (!stated.TryGetValue(out var seconds))
             return GenericResult<TimeSpan>.Success(declared);
 
         return seconds <= 0

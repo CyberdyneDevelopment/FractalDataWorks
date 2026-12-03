@@ -17,7 +17,7 @@ namespace Fdw.Services.Data.Endpoints.Logging;
 public static partial class FieldMappingTransformationEndpointLog
 {
     /// <summary>Logs that a field mapping's transformations are being listed.</summary>
-    [MessageLogging(EventId = 11015, Level = LogLevel.Trace, Message = "Listing transformations")]
+    [MessageLogging(EventId = 11015, Level = LogLevel.Trace, Message = "Listing transformations", TypeCode = new[] { 'F', 'I', 'E', 'L', 'D', 'M', 'A', 'P', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ListingTransforms(ILogger logger);
 
     /// <summary>Logs how many transformations a field mapping has.</summary>

@@ -31,9 +31,8 @@ namespace Fdw.Services.Etl.Execution;
 /// and no number or behavior is assumed.
 /// </para>
 /// <para>
-/// A run whose writes cannot be told runs alone: a pipeline that is not a graph, one whose uses cannot be read, one that runs SQL against a
-/// data store (what a SQL step writes is not in the pipeline), and a data set that does not resolve to one container. No other assumption
-/// is made about such a run.
+/// No claim takes the whole host (FDW-8763). What a SQL step writes is not in the pipeline, so a SQL step claims no table, and a pipeline that is not a graph claims none. Uses that
+/// cannot be read for the run's values, and a table or file that does not resolve to one container, fail the claim, and the run does not start: the claim is never replaced by a lock.
 /// </para>
 /// </remarks>
 public static class PipelineRunClaims
@@ -103,22 +102,17 @@ public static class PipelineRunClaims
             return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Writing(run, [], limits, cap));
         }
 
+        // A pipeline that is not a graph has no steps to read, so it claims no table.
         if (graph is null)
         {
-            return GenericResult<PipelineRunClaim>.Success(Alone(run, limits, cap, logger, "its pipeline is not a graph pipeline that could be read"));
+            return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Writing(run, [], limits, cap));
         }
 
         // A run that was given no parameters reads its uses with none; it is not given values.
         var uses = GraphPipelineUses.Of(graph, request.Parameters is { } supplied ? supplied : NoParameters, logger);
         if (uses.IsFailure || uses.Value is null)
         {
-            return GenericResult<PipelineRunClaim>.Success(Alone(run, limits, cap, logger, "what the pipeline uses could not be read for these values"));
-        }
-
-        if (uses.Value.FirstOrDefault(use => IsSqlStep(use)) is { } sql)
-        {
-            return GenericResult<PipelineRunClaim>.Success(
-                Alone(run, limits, cap, logger, $"it runs SQL against data store '{sql.Name}', and what a SQL step writes is not in the pipeline"));
+            return uses.ToNewResult<PipelineRunClaim>();
         }
 
         var keys = new List<string>();
@@ -127,8 +121,7 @@ public static class PipelineRunClaims
             var key = await KeyOf(request, use, targets, logger, cancellationToken).ConfigureAwait(false);
             if (key is null)
             {
-                return GenericResult<PipelineRunClaim>.Success(
-                    Alone(run, limits, cap, logger, $"{use.Kind} '{use.Name}' that it writes does not resolve to one container"));
+                return GenericResult<PipelineRunClaim>.Failure(PipelineRunSchedulerLog.WriteTargetUnresolved(logger, request.PipelineName, use.Kind, use.Name));
             }
 
             keys.Add(key);
@@ -167,10 +160,6 @@ public static class PipelineRunClaims
         return GenericResult<PipelineRunCap>.Success(new PipelineRunCap(string.Concat("pipeline/", request.PipelineId), graph.MaxParallelRuns, behavior.RefusesWhenFull, delay));
     }
 
-    private static bool IsSqlStep(PipelineUse use) =>
-        string.Equals(use.Relation, PipelineUseRelations.Uses, StringComparison.Ordinal)
-        && string.Equals(use.Kind, PipelineUseKinds.DataStore, StringComparison.Ordinal);
-
     private static bool IsWrite(PipelineUse use) => string.Equals(use.Relation, PipelineUseRelations.Writes, StringComparison.Ordinal);
 
     private static async Task<string?> KeyOf(
@@ -199,10 +188,4 @@ public static class PipelineRunClaims
 
     // The same table is the same key however it was named: the connection, the path and the container, without regard to case.
     private static string Key(LoadTarget target) => string.Concat(target.ConnectionId, "/", target.Container.Parent.Name, "/", target.Container.Name);
-
-    private static PipelineRunClaim Alone(PipelineRunIdentity run, PipelineRunLimitValues limits, PipelineRunCap? cap, ILogger logger, string reason)
-    {
-        PipelineRunSchedulerLog.RunMustBeAlone(logger, run.PipelineName, reason);
-        return PipelineRunClaim.RunningAlone(run, limits, cap);
-    }
 }

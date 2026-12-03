@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
@@ -120,8 +121,14 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
             if (refused is not null)
                 return Task.FromResult(refused.ToNewResult<SqlCommand>());
 
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(NullLogger<MsSqlUpdateTranslator>.Instance, container.Name, problem)));
+
             // Build UPDATE statement with strongly-typed Filter property (no reflection!)
-            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container));
+            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields);
 
             return Task.FromResult(GenericResult<SqlCommand>.Success(sqlCommand));
         }
@@ -180,11 +187,10 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         object data,
         IFilterExpression? filter,
         MsSqlSoftDeleteFragments soft,
-        IReadOnlyList<string> returned)
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields)
     {
         var dialect = dbPath.Dialect;
-
-        var updateFields = UpdatableFields(container);
 
         if (updateFields.Count == 0)
         {

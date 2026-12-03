@@ -1,11 +1,13 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.Hosts.Configuration;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Hubs;
 using Fdw.Services.Pipelines.Logging;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,7 +113,15 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
             return;
         }
 
-        if (!_relaySwitch.IsOn())
+        var on = _relaySwitch.IsOn();
+        if (on.IsFailure)
+        {
+            // The event is dropped and says why; a setting that cannot be read is not taken as off (FDW-8119).
+            PipelineEventRelayLog.RelaySettingUnreadable(_logger, SettingDefinitions.PipelineEventRelayEnabled, on.FailureReason().Message);
+            return;
+        }
+
+        if (!on.Value)
         {
             return;
         }

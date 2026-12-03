@@ -1,6 +1,10 @@
 using System.Globalization;
 using Fdw.Messages;
 using Fdw.Results;
+using System.Linq;
+using Fdw.Services.Authentication.Abstractions.Results;
+using Fdw.Web.RestEndpoints.ErrorMapping;
+using Microsoft.AspNetCore.Http;
 using Fdw.Services.Authentication.Execution;
 using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Authentication.Logging;
@@ -46,6 +50,58 @@ public sealed class MessageCodeStatusTests
     [Trait("Priority", "P1")]
     public void AnAuthenticationEntryWithoutANameAnswersServerError()
         => StatusOf(AuthenticationValidationLog.EntryMissingName(NullLogger.Instance, "AuthenticationServices:0")).ShouldBe(500);
+
+    // FDW-8575: a sign-in that checked a credential and refused it, and one that had nothing to check, are the caller's 401 and 400, with the
+    // same text whatever the cause so the answer says nothing the caller could use.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData("CredentialRefused", 401, "The credential was not accepted")]
+    [InlineData("CredentialNotPresented", 400, "A credential is required to sign in")]
+    public void ACredentialCodeAnswersItsStatusAndOneText(string name, int status, string text)
+    {
+        var code = AuthenticationResultCodes.ByName(name);
+
+        ResultCategories.ById(code.Id / 10000).HttpStatus.ShouldBe(status);
+        code.FormatClientMessage().ShouldBe(text);
+        code.FormatClientMessage(ResultDetails.Create("username", "dana")).ShouldBe(text);
+    }
+
+    // The answer a caller reads for a refused credential is the same whatever the step knew: a wrong password and an unknown user are two
+    // messages for the operator and one problem for the caller, with the cause only in the log.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData("Refused the credential presented for 'dana'")]
+    [InlineData("Refused the credential presented for 'nobody-by-that-name'")]
+    [InlineData("A token claiming issuer 'https://idp.test' was rejected: SecurityTokenInvalidSignatureException")]
+    public void ARefusedCredentialAnswers401WithOneTextAndNoCause(string cause)
+    {
+        var refusal = CredentialRefusals.Refused(new GenericMessage(MessageSeverity.Information, cause, "AUTHENTICATION-91241"));
+
+        var (status, problem) = ResultHttpStatusMapper.Map(refusal, new DefaultHttpContext());
+
+        status.ShouldBe(401);
+        problem.Extensions["code"].ShouldBe("AUTHENTICATION-50003");
+        var detail = problem.Detail.ShouldNotBeNull();
+        detail.ShouldBe("The credential was not accepted");
+        detail.ShouldNotContain("dana");
+        detail.ShouldNotContain("idp.test");
+        refusal.InnerResult.ShouldNotBeNull().Messages.Select(message => message.Message).ShouldContain(cause);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public void ANotPresentedCredentialAnswers400()
+    {
+        var refusal = CredentialRefusals.NotPresented(new GenericMessage(MessageSeverity.Information, "A username and password are required", "AUTHENTICATION-91242"));
+
+        var (status, problem) = ResultHttpStatusMapper.Map(refusal, new DefaultHttpContext());
+
+        status.ShouldBe(400);
+        problem.Extensions["code"].ShouldBe("AUTHENTICATION-20002");
+        problem.Detail.ShouldBe("A credential is required to sign in");
+    }
 
     [Fact]
     [Trait("Priority", "P1")]

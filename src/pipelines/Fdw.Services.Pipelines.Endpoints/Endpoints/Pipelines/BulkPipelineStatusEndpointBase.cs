@@ -6,6 +6,9 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Commands.Data;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Results;
+using Fdw.Services.Pipelines.Endpoints.Logging;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -61,38 +64,68 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A pipeline is executing when it has a run stored as Running in the operational store the run history reads (FDW-8711); it was answered false for
+    /// every pipeline. A read that fails, of the pipelines or of the runs, is answered with its own code and status: an empty list would tell the caller
+    /// there are no pipelines when they could not be read.
+    /// </remarks>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        
         OnFetchingBulkStatus();
 
-        var pipelines = new List<PipelineStatusInfo>();
-
-        try
+        var pipelines = await ReadPipelines(ct).ConfigureAwait(false);
+        if (pipelines.IsFailure || pipelines.Value is not { } rows)
         {
-            var command = new QueryCommand<PipelineStatusRecord>();
-
-            var result = await DataGateway.Execute<IEnumerable<PipelineStatusRecord>>(
-                command, new DataStoreTarget(PlatformConfigurationConnection, "etl", "Pipeline"), ct).ConfigureAwait(false);
-            if (result.IsSuccess && result.Value != null)
-            {
-                pipelines = result.Value
-                    .Select(MapToStatusInfo)
-                    .ToList();
-            }
-        }
-        catch (Exception ex)
-        {
-            OnPipelineFetchFailed("database query", ex.Message);
+            OnPipelineFetchFailed("etl.Pipeline", pipelines.CurrentMessage ?? string.Empty);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(pipelines, HttpContext)).ConfigureAwait(false);
+            return;
         }
 
-        OnBulkStatusRetrieved(pipelines.Count);
+        // The run history's gateway onto the operational store, asked per request as the history route asks it.
+        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), EndpointLogger, ct).ConfigureAwait(false);
+        if (running.IsFailure || running.Value is not { } names)
+        {
+            OnPipelineFetchFailed("etl.PipelineExecution", running.CurrentMessage ?? string.Empty);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(running, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
-        await Send.OkAsync(new BulkPipelineStatusResponse { Pipelines = pipelines }, ct).ConfigureAwait(false);
+        var statuses = rows.Select(row => WithExecuting(MapToStatusInfo(row), names)).ToList();
+        PipelineEndpointLog.StatusRead(EndpointLogger, statuses.Count, statuses.Count(s => s.IsExecuting));
+        OnBulkStatusRetrieved(statuses.Count);
+
+        await Send.OkAsync(new BulkPipelineStatusResponse { Pipelines = statuses }, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<PipelineStatusRecord>>> ReadPipelines(CancellationToken ct)
+    {
+        var gateway = _configurationGateways.Get(PlatformConfigurationConnection);
+        if (gateway.IsFailure)
+            return gateway.ToNewResult<IReadOnlyList<PipelineStatusRecord>>();
+
+        if (gateway.Value is not { } platform)
+            return GenericResult<IReadOnlyList<PipelineStatusRecord>>.Failure(PipelineEndpointLog.StatusGatewayMissing(EndpointLogger, PlatformConfigurationConnection));
+
+        var read = await platform.Execute<IEnumerable<PipelineStatusRecord>>(
+            new QueryCommand<PipelineStatusRecord>(), new DataStoreTarget(PlatformConfigurationConnection, "etl", "Pipeline"), ct).ConfigureAwait(false);
+        if (read.IsFailure)
+            return read.ToNewResult<IReadOnlyList<PipelineStatusRecord>>();
+
+        return read.Value is { } found
+            ? GenericResult<IReadOnlyList<PipelineStatusRecord>>.Success(found.ToList())
+            : GenericResult<IReadOnlyList<PipelineStatusRecord>>.Failure(PipelineEndpointLog.StatusPipelinesReturnedNoResult(EndpointLogger));
+    }
+
+    // Set after the mapping, so a derived mapping keeps what it maps and the executing state is the store's.
+    private static PipelineStatusInfo WithExecuting(PipelineStatusInfo status, IReadOnlySet<string> running)
+    {
+        status.IsExecuting = running.Contains(status.Name);
+        return status;
     }
 
     /// <summary>
-    /// Maps a database record to a pipeline status info DTO.
+    /// Maps a database record to a pipeline status info DTO. Whether the pipeline is executing is not on the platform row: HandleAsync sets it from the
+    /// operational store after this mapping (FDW-8711).
     /// </summary>
     protected virtual PipelineStatusInfo MapToStatusInfo(PipelineStatusRecord record)
     {
@@ -101,7 +134,6 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
             Id = record.Id,
             Name = record.Name,
             PipelineType = record.PipelineType,
-            IsExecuting = false // Status not tracked in DB currently
         };
     }
 

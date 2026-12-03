@@ -31,6 +31,7 @@ public sealed class GraphDataSetCallerGateTests
     {
         var graph = new GraphDataSetConfiguration { Name = "GasPrices", Implementation = "Graph", FieldsOutComponent = "src", FieldsOutOutput = "output" };
         graph.Components.Add(new GraphDataSetComponentConfiguration { Name = "src", ComponentType = "DataSetSource", DataSetName = "Readings" });
+        graph.GraphFields.Add(new GraphDataSetFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", FedByComponent = "src", FedByField = "Id" });
         return graph;
     }
 

@@ -78,7 +78,11 @@ public static class TenantOrganizations
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        if (!settings.TryGetEffectiveValue<int>(readSizeSetting, out var size, tenantId) || size < 1)
+        var stated = settings.Read<int>(readSizeSetting, tenantId);
+        if (stated.IsFailure || stated.Value is not { } found)
+            return stated.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
+
+        if (!found.TryGetValue(out var size) || size < 1)
             return GenericResult<IReadOnlyList<OrganizationDomainConfiguration>>.Failure(OrganizationLookupLog.ReadSizeNotSet(logger, readSizeSetting));
 
         var page = await organizations.Get(Query(tenantId, 0, size), cancellationToken).ConfigureAwait(false);

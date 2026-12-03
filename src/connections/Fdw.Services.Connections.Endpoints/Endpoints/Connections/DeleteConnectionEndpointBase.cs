@@ -49,7 +49,7 @@ public abstract class DeleteConnectionEndpointBase : CrudDeleteEndpointBase<Conn
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(ConnectionNameRequest request, CancellationToken ct)
     {
         var existingResult = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+        return existingResult.IsFailure ? existingResult.ToNewResult<bool>() : GenericResult<bool>.Success(existingResult.Value is not null);
     }
 
     /// <summary>Soft-deletes the connection aggregate, then deletes the secrets it owned.</summary>

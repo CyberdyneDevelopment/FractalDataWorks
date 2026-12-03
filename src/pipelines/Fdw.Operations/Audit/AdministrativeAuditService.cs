@@ -30,9 +30,9 @@ namespace Fdw.Operations.Audit;
 /// unaudited. The table is append only: this service inserts and reads, and has no update and no delete.
 /// </para>
 /// <para>
-/// A read is scoped as a change to an execution is (<see cref="ExecutionTenantScope.For"/>): the platform and the system see every tenant,
-/// anyone else sees only the tenant they act in, and a filter can only narrow that. It is not the wider scope of an execution read
-/// (<see cref="ExecutionTenantScope.ForReading"/>, FDW-7989): a run acting in the global tenant reads only that tenant's changes here.
+/// A read reaches what <see cref="IExecutionTenantScopes.ToReachRows"/> says: the system sees every tenant, the platform every tenant but the
+/// system tenant unless a server setting admits it (FDW-8194), anyone else only the tenant they act in, and a filter can only narrow that. It is
+/// not the wider scope of an execution read (FDW-7989): a run acting in the global tenant reads only that tenant's changes here.
 /// </para>
 /// </remarks>
 public sealed class AdministrativeAuditService : IAdministrativeAudit
@@ -42,6 +42,7 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
 
     private readonly IDataGatewayProvider _dataGateways;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
     private readonly IUserNames _userNames;
     private readonly ILogger _logger;
     private readonly string? _dataStoreName;
@@ -51,13 +52,15 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
     /// </summary>
     /// <param name="dataGateways">Resolves the data gateway when a call is made (the gateway is scoped and this service is not).</param>
     /// <param name="loggerFactory">Creates the service's logger.</param>
-    /// <param name="authContext">Supplies the caller, whose identity and tenant every record carries and whose tenant scopes every read.</param>
+    /// <param name="authContext">Supplies the caller, whose identity and tenant every record carries and whose reach scopes every read.</param>
+    /// <param name="scopes">Says which tenants' changes the caller reads.</param>
     /// <param name="userNames">Reads the caller's user name, which every record carries as the actor (FDW-2199).</param>
     /// <param name="dataStoreName">The name of the operational data store, or null when the host has none.</param>
     public AdministrativeAuditService(
         IDataGatewayProvider dataGateways,
         ILoggerFactory loggerFactory,
         IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes,
         IUserNames userNames,
         string? dataStoreName)
     {
@@ -65,6 +68,7 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
         _logger = loggerFactory?.CreateLogger<AdministrativeAuditService>()
             ?? throw new ArgumentNullException(nameof(loggerFactory));
         _authContext = authContext;
+        _scopes = scopes;
         _userNames = userNames;
         _dataStoreName = dataStoreName;
     }
@@ -174,7 +178,11 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
         if (filter.Page < 1 || filter.PageSize < 1)
             return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.PageInvalid(_logger, filter.Page, filter.PageSize));
 
-        var scope = ExecutionTenantScope.For(_authContext.Current);
+        var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IPagedResponse<AdministrativeChangeRecord>>();
+
+        var scope = reach.Value!;
         if (scope.ReachesNothing || (filter.TenantId is { } asked && !scope.Reaches(asked)))
             return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(EmptyPage(filter));
 
@@ -229,8 +237,11 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
     private static FilterExpression? FilterFor(AdministrativeChangeFilter filter, ExecutionTenantScope scope)
     {
         var conditions = new List<FilterCondition>();
-        var tenant = scope.ReachesAll ? filter.TenantId : scope.TenantId;
-        AddEqual(conditions, "TenantId", tenant);
+        // A tenant the caller asked for was judged to be one it reaches; without one the read takes the caller's own reach as its term.
+        if (filter.TenantId is { } asked)
+            AddEqual(conditions, "TenantId", asked);
+        else if (scope.TenantTerm() is { } reached)
+            conditions.Add(reached);
         AddEqual(conditions, "ActorUserId", filter.ActorUserId);
         AddEqual(conditions, "OrganizationId", filter.OrganizationId);
         AddEqual(conditions, "ItemKind", filter.ItemKind);

@@ -251,4 +251,10 @@
   <data name="InvalidTypeCodeMessage" xml:space="preserve">
     <value>TypeCode '{0}' is invalid. TypeCode must be 2-6 uppercase alphanumeric characters (e.g., 'FDW', 'API')</value>
   </data>
+  <data name="MessagePartNotStatedTitle" xml:space="preserve">
+    <value>A log method states its TypeCode, EventId, text and level</value>
+  </data>
+  <data name="MessagePartNotStatedMessage" xml:space="preserve">
+    <value>The log method '{0}' does not state its {1}. State it on the method (or, for the prefix, once on its class); nothing is assumed in its place.</value>
+  </data>
 </root>

@@ -18,15 +18,21 @@ namespace Fdw.Services.Scheduling;
 
 /// <summary>Supplies the Schedule configuration.</summary>
 /// <remarks>
+/// One schedule of a kind nothing is attached under (a kind a host no longer runs) is left out of a list and reported in the answer, so it does not stop the other schedules
+/// being read, and with them the scheduler's reconciliation pass (<see cref="IConfigurationListLeavesOutUnattached"/>, FDW-8360). Reading, updating or deleting that schedule is
+/// still refused with its code.
+/// <para>
 /// A schedule's <c>Description</c> is not a column of <c>sched.ScheduleConfiguration</c> (FDW-6208): it is a row of the descriptions table under the description type
 /// <c>Schedule</c>, written in the unit of the schedule's save, filled once for every set of composed schedules this provider reads, and removed with the schedule.
+/// </para>
 /// </remarks>
 public sealed class ScheduleConfigurationProvider
     : DomainConfigurationProviderBase<IScheduleImplementationConfiguration>,
       IScheduleConfigurationProvider,
       IConfigurationWriteObserver<IScheduleImplementationConfiguration>,
       IConfigurationOwnText<IScheduleImplementationConfiguration>,
-      IReferencedConfigurationProvider<IScheduleImplementationConfiguration>
+      IReferencedConfigurationProvider<IScheduleImplementationConfiguration>,
+      IConfigurationListLeavesOutUnattached
 {
     private const string OwnType = ScheduleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

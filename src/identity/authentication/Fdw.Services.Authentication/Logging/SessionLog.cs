@@ -125,7 +125,7 @@ public static partial class SessionLog
     public static partial IGenericMessage SessionUserRevoked(ILogger logger, Guid sessionId, string serviceName, Guid userId);
 
     /// <summary>A cookie-authenticated write failed its CSRF protection.</summary>
-    [MessageLogging(EventId = 51504, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101504, Level = LogLevel.Warning,
         Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': {reason}")]
     public static partial IGenericMessage CsrfRefused(
         ILogger logger, string protection, string method, string path, string serviceName, string reason);

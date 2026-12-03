@@ -45,6 +45,12 @@ public class ScheduleInfoDto
     /// </summary>
     public int? IntervalSeconds { get; set; }
 
+    /// <summary>Gets or sets the event an Event schedule waits for (FDW-8584); null for the other kinds.</summary>
+    public string? EventName { get; set; }
+
+    /// <summary>Gets or sets the time a Once schedule fires at (FDW-8584); null for the other kinds.</summary>
+    public DateTimeOffset? OneTimeDateTime { get; set; }
+
     /// <summary>
     /// Gets or sets the time zone identifier the schedule is evaluated in, as it was saved.
     /// </summary>

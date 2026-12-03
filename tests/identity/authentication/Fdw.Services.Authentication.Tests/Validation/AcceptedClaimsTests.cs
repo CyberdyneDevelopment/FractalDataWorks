@@ -80,6 +80,6 @@ public sealed class AcceptedClaimsTests
     public void EverySessionBoundClaimIsOneTheDefinitionsMarkAndNoneIsMissed()
     {
         ClaimDefinitions.All().Where(definition => definition.IsSessionBound).Select(definition => definition.Name).OrderBy(name => name).ToArray()
-            .ShouldBe(new[] { "actingRole", "actor", "agent", "agentKeyId", "agentLabel", "globalTenant", "sid" });
+            .ShouldBe(new[] { "actingRole", "actor", "agent", "agentKeyId", "agentLabel", "globalTenant", "sessionStarted", "sid" });
     }
 }

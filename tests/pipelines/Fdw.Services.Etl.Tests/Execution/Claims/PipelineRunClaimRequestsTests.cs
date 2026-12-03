@@ -68,17 +68,6 @@ public sealed class PipelineRunClaimRequestsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ARunWhoseWritesCannotBeToldClaimsOneExclusiveKey()
-    {
-        var made = Of(Request(), PipelineRunClaim.RunningAlone(Run, Limits, cap: null));
-
-        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
-        made.Value.ShouldNotBeNull().Keys.ShouldHaveSingleItem().Type.Name.ShouldBe("Exclusive");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
     public void TheCapOfThePipelineIsAPipelineCapKeyNamingThePipelineWithItsLimit()
     {
         var claim = PipelineRunClaim.Writing(Run, [], Limits, new PipelineRunCap($"pipeline/{Pipeline}", Limit: 3, RefusesWhenFull: false));
@@ -107,15 +96,13 @@ public sealed class PipelineRunClaimRequestsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ARunThatStatesAKeyAndWritesTablesClaimsBothAndAnExclusiveRunClaimsItsStatedKeyToo()
+    public void ARunThatStatesAKeyAndWritesTablesClaimsBoth()
     {
         var parameters = new Dictionary<string, object?> { ["conversation"] = "c-9" };
 
         var writing = Of(Request(parameters: parameters), PipelineRunClaim.Writing(Run, ["c1/etl/Orders"], Limits, cap: null), "{{conversation}}").Value.ShouldNotBeNull();
-        var alone = Of(Request(parameters: parameters), PipelineRunClaim.RunningAlone(Run, Limits, cap: null), "{{conversation}}").Value.ShouldNotBeNull();
 
         writing.Keys.Select(key => key.Type.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["StatedKey", "WriteKey"]);
-        alone.Keys.Select(key => key.Type.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["Exclusive", "StatedKey"]);
     }
 
     [Fact]

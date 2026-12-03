@@ -70,14 +70,29 @@ public static class InstanceDefault
 
         if (provider.Value is { } read)
         {
-            if (!string.IsNullOrWhiteSpace(typeName) && read.TryGetEffectiveValue<T>(ForType(setting, typeName), out var typed, tenantId))
+            if (!string.IsNullOrWhiteSpace(typeName))
             {
-                return GenericResult<T>.Success(typed);
+                var typed = read.Read<T>(ForType(setting, typeName), tenantId);
+                if (typed.IsFailure || typed.Value is not { } ofType)
+                {
+                    return typed.ToNewResult<T>();
+                }
+
+                if (ofType.TryGetValue(out var typedValue))
+                {
+                    return GenericResult<T>.Success(typedValue);
+                }
             }
 
-            if (read.TryGetEffectiveValue<T>(setting, out var server, tenantId))
+            var ofServer = read.Read<T>(setting, tenantId);
+            if (ofServer.IsFailure || ofServer.Value is not { } server)
             {
-                return GenericResult<T>.Success(server);
+                return ofServer.ToNewResult<T>();
+            }
+
+            if (server.TryGetValue(out var serverValue))
+            {
+                return GenericResult<T>.Success(serverValue);
             }
         }
 
@@ -126,15 +141,29 @@ public static class InstanceDefault
 
         if (provider.Value is { } read)
         {
-            if (!string.IsNullOrWhiteSpace(typeName) && read.TryGetEffectiveValue<string>(ForType(setting, typeName), out var typed, tenantId)
-                && !string.IsNullOrWhiteSpace(typed))
+            if (!string.IsNullOrWhiteSpace(typeName))
             {
-                return GenericResult<string>.Success(typed);
+                var typed = read.Read<string>(ForType(setting, typeName), tenantId);
+                if (typed.IsFailure || typed.Value is not { } ofType)
+                {
+                    return typed.ToNewResult<string>();
+                }
+
+                if (ofType.TryGetValue(out var typedValue) && !string.IsNullOrWhiteSpace(typedValue))
+                {
+                    return GenericResult<string>.Success(typedValue);
+                }
             }
 
-            if (read.TryGetEffectiveValue<string>(setting, out var server, tenantId) && !string.IsNullOrWhiteSpace(server))
+            var ofServer = read.Read<string>(setting, tenantId);
+            if (ofServer.IsFailure || ofServer.Value is not { } server)
             {
-                return GenericResult<string>.Success(server);
+                return ofServer.ToNewResult<string>();
+            }
+
+            if (server.TryGetValue(out var serverValue) && !string.IsNullOrWhiteSpace(serverValue))
+            {
+                return GenericResult<string>.Success(serverValue);
             }
         }
 

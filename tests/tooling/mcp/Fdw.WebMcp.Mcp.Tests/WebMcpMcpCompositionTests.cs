@@ -118,8 +118,9 @@ public class WebMcpMcpCompositionTests
         builder.Services.AddSingleton(configurations.Object);
         builder.Services.AddSingleton(new Mock<ISecretManagerProvider>().Object);
         var depth = BridgeCatalog.MaxDepth;
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.TryGetEffectiveValue(SettingDefinitions.WebMcpToolSchemaMaxDepth, out depth, null, null)).Returns(true);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
         builder.Services.AddSingleton(settings.Object);
         WebMcpHosting.Register(builder).IsSuccess.ShouldBeTrue();
         WebMcpMcpHosting.Register(builder).IsSuccess.ShouldBeTrue();

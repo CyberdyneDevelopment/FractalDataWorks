@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
+using Fdw.Services.Authentication.Recheck;
 using Fdw.Services.Authentication.Sessions;
 using Fdw.Services.Authentication.Sessions.Csrf;
 using Fdw.Services.Data.Abstractions;
@@ -78,6 +80,8 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
             // outbound identity does) or before it; a TryAdd after this phase is silently ignored.
             builder.Services.AddHttpContextAccessor();
             builder.Services.TryAddScoped<IAccessTokenProvider, ForwardedCallerTokenProvider>();
+            // What the provider asks before it forwards a minted token (FDW-8503); the same registration AuthenticationStepTypes states.
+            builder.Services.TryAddScoped<IAccessRecheck, AccessRecheck>();
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
 

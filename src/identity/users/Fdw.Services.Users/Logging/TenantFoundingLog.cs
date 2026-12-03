@@ -7,7 +7,7 @@ namespace Fdw.Services.Users.Logging;
 
 /// <summary>
 /// MessageLogging for making a tenant with its first administrator (FDW-1578).
-/// EventId ranges: 12730 (made), 32730 (the person has no account, 404), 72730-72733 (the membership or the role could not be set, the
+/// EventId ranges: 10010 (Cancelled: the request was dropped before anything was made), 12730 (made), 32730 (the person has no account, 404), 72730-72734 (the membership or the role could not be set, the tenant left half-founded, the
 /// tenant could not be removed again, its default organization or workspace could not be made).
 /// </summary>
 [MessageLoggingTypeCode("USERS")]
@@ -44,6 +44,16 @@ public static partial class TenantFoundingLog
     /// <summary>Logs that what was made could not be removed again, so it must be removed by hand.</summary>
     [MessageLogging(EventId = 72732, Level = LogLevel.Critical, Message = "Tenant '{tenantId}' could not be removed again after its first administrator could not be set; remove the {what} by hand: {reason}")]
     public static partial IGenericMessage NotUndone(ILogger logger, Guid tenantId, string what, string? reason);
+
+    /// <summary>Logs a founding whose request was dropped before its first write, so nothing was made (FDW-5271). The catalog's Cancelled number, 10010, Warning.</summary>
+    [MessageLogging(EventId = 10010, Level = LogLevel.Warning, Message = "Tenant '{tenantSlug}' was not made: the request was cancelled before anything was written")]
+    public static partial IGenericMessage FoundingNotStarted(ILogger logger, string tenantSlug);
+
+    /// <summary>Logs a founding that failed and could not be undone whole: the tenant is left half-founded, and a repeat of the request answers 409 (FDW-5271).</summary>
+    [MessageLogging(EventId = 72734, Level = LogLevel.Critical,
+        Message = "Tenant '{tenantId}' was left half-founded: a step failed and what was made could not all be removed again: {reason}; a repeat of the request will be refused as a duplicate",
+        ClientMessage = "The tenant was made but could not be finished or removed again, so sending the request again will be refused. Remove the tenant, or give its first administrator the role, by hand")]
+    public static partial IGenericMessage LeftHalfFounded(ILogger logger, Guid tenantId, string reason);
 
     /// <summary>Error: founding a tenant needs the administrator's role name; an empty name is refused.</summary>
     [MessageLogging(EventId = 21801, Level = LogLevel.Error,

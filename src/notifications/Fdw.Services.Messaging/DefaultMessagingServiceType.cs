@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
+using Fdw.Operations.Execution;
+using Fdw.Services.Messaging.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -60,6 +62,10 @@ public sealed class DefaultMessagingServiceType : MessagingServiceTypeBase
             "Default Messaging",
             "Default messaging services with message, access request and UI comment support")
     {
+        // Which tenants' UI comments a caller reaches is said by the operations service type (FDW-8429): a host without it is refused at start
+        // with a coded message, never at the first comment.
+        Requires<IExecutionTenantScopes>(MessagingReachRegistrationLog.ExecutionTenantScopesNotRegistered);
+
         Registration((builder, loggerFactory) =>
         {
             var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultMessagingServiceType>();

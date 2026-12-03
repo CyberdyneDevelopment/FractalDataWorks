@@ -41,15 +41,23 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(ScheduleNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+
+        // A read that fails is passed up with its own code, never answered as not found (FDW-8360).
+        return existingResult.IsFailure
+            ? existingResult.ToNewResult<bool>()
+            : GenericResult<bool>.Success(existingResult.Value != null);
     }
 
     /// <summary>Performs the delete operation by marking the schedule as deleted via the DataGateway.</summary>
     protected override async Task<IGenericResult> Delete(ScheduleNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        var existing = existingResult.IsSuccess ? existingResult.Value : null;
-        if (existing is null)
+        if (existingResult.IsFailure)
+        {
+            return existingResult;
+        }
+
+        if (existingResult.Value is not { } existing)
         {
             return GenericResult.Success();
         }

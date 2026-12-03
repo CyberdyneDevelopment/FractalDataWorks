@@ -341,7 +341,7 @@ public sealed class PipelineKeyHoldServiceTests
                 TenantId = Tenant,
                 Parameters = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["conversation"] = key },
             },
-            PipelineRunClaim.RunningAlone(new PipelineRunIdentity(Run, Guid.NewGuid(), "Chat", Tenant), new PipelineRunLimitValues(4, 2), cap: null),
+            PipelineRunClaim.Writing(new PipelineRunIdentity(Run, Guid.NewGuid(), "Chat", Tenant), [], new PipelineRunLimitValues(4, 2), cap: null),
             "{{conversation}}", "Reference.Etl.Server", null, NullLogger.Instance);
         var stated = claimed.Value.ShouldNotBeNull().Keys.Single(claimKey => claimKey.Type.Name == "StatedKey").ClaimKey;
         Answers(Row(("Placed", true), ("HeldBy", Person), ("HeldAt", DateTimeOffset.UtcNow), ("Reason", "waiting")));

@@ -434,7 +434,11 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             return tenant.ToNewResult<HashSet<string>>();
 
         var resolved = await _userPermissions.Get(userId.ToString(), tenant.Value, orgId: null, cancellationToken).ConfigureAwait(false);
-        if (resolved.IsFailure || resolved.Value is not { } authorization)
+        // Why Caused: a failed permission read carries its own code and messages, which pass up under this message (FDW-8538).
+        if (resolved.IsFailure)
+            return GenericResult.Caused(resolved, FlowAdministrationLog.AdministratorPermissionsUnresolved(_logger, userId)).ToNewResult<HashSet<string>>();
+
+        if (resolved.Value is not { } authorization)
             return GenericResult<HashSet<string>>.Failure(FlowAdministrationLog.AdministratorPermissionsUnresolved(_logger, userId));
 
         return GenericResult<HashSet<string>>.Success(new HashSet<string>(authorization.Permissions, StringComparer.OrdinalIgnoreCase));

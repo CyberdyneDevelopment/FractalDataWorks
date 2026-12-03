@@ -1,7 +1,9 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
+using System.Threading;
+using Fdw.Results;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Services.Settings.Logging;
 using Microsoft.Extensions.Logging;
@@ -36,46 +38,56 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
     }
 
     /// <inheritdoc/>
-    public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+    public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
     {
-        var (settingValue, serverSetting) = ResolveSettingValue(settingName, tenantId, roleName);
-
-        if (serverSetting is null)
+        var resolved = Resolve(settingName, tenantId, roleName);
+        if (resolved.IsFailure || resolved.Value is not { } found)
         {
-            return default!;
+            return resolved.ToNewResult<StatedSetting<T>>();
         }
 
-        var clampedValue = ClampIfNumeric(settingName, settingValue, serverSetting);
-        return ConvertValue<T>(settingName, clampedValue, serverSetting.DataType);
-    }
-
-    /// <inheritdoc/>
-    public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
-    {
-        value = default!;
-        var (settingValue, serverSetting) = ResolveSettingValue(settingName, tenantId, roleName);
-        if (serverSetting is null)
+        if (found.Server is not { } server)
         {
-            return false;
+            return GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
         }
 
-        return TryConvertValue(settingName, ClampIfNumeric(settingName, settingValue, serverSetting), out value);
+        var converted = Convert<T>(settingName, ClampIfNumeric(settingName, found.Value, server));
+        return converted.IsFailure || converted.Value is not { } value
+            ? converted.ToNewResult<StatedSetting<T>>()
+            : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value.Value));
     }
+
+    // What the levels state: the server's active row and the value in force, or no row. A read that fails fails the answer; a level that holds a record with no
+    // value row is a failure too, so neither is taken for a level that states nothing (FDW-8119).
+    private sealed record Resolved(string Value, IServerSettingImplementationConfiguration? Server);
+
+    // The one answer of a conversion, boxed so a value type that is its own default is still an answer.
+    private sealed record Converted<T>(T Value);
 
 #pragma warning disable VSTHRD002 // Synchronously waiting on tasks
 #pragma warning disable FDW007 // Why: Sequential layered resolution (server -> tenant -> role) is inherently branchy but straightforward
-    private (string Value, IServerSettingImplementationConfiguration? ServerSetting) ResolveSettingValue(
-        string settingName,
-        Guid? tenantId,
-        string? roleName)
+    private IGenericResult<Resolved> Resolve(string settingName, Guid? tenantId, string? roleName)
     {
-        var serverSettingResult = _server.Get(settingName).GetAwaiter().GetResult();
-        var serverSetting = serverSettingResult.IsSuccess ? serverSettingResult.Value : null;
+        var serverRead = _server.Get(settingName).GetAwaiter().GetResult();
+        if (serverRead.IsFailure)
+        {
+            return serverRead.ToNewResult<Resolved>();
+        }
+
+        var serverSetting = serverRead.Value;
+        if (serverSetting is null)
+        {
+            var none = SettingRecords.RequireNone(_server, settingName, _logger, CancellationToken.None).GetAwaiter().GetResult();
+            if (none.IsFailure)
+            {
+                return none.ToNewResult<Resolved>();
+            }
+        }
 
         if (serverSetting is null || !serverSetting.IsActive)
         {
             SettingsLog.ServerSettingNotFound(_logger, settingName);
-            return (string.Empty, null);
+            return GenericResult<Resolved>.Success(new Resolved(string.Empty, null));
         }
 
         var effectiveValue = serverSetting.SettingValue;
@@ -84,44 +96,81 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         // Why: a lock held by a level binds every level below it (FDW-1579), so a locked server value is the value for every tenant and role.
         if (tenantId.HasValue && !serverSetting.IsLocked)
         {
-            var tenantSettingsResult = _tenant.Get().GetAwaiter().GetResult();
-            var tenantSettings = tenantSettingsResult.IsSuccess ? tenantSettingsResult.Value! : (IReadOnlyList<ITenantSettingImplementationConfiguration>)[];
-
-            var tenantLocked = false;
-            foreach (var ts in tenantSettings)
+            var tenantLevel = ReadTenant(settingName, tenantId.Value, effectiveValue);
+            if (tenantLevel.IsFailure || tenantLevel.Value is not { } tenant)
             {
-                if (ts.TenantId == tenantId.Value
-                    && string.Equals(ts.SettingName, settingName, StringComparison.OrdinalIgnoreCase)
-                    && ts.IsActive)
-                {
-                    effectiveValue = ts.SettingValue;
-                    tenantLocked = ts.IsLocked;
-                    SettingsLog.SettingOverriddenAtTenantLevel(_logger, settingName, tenantId.Value.ToString());
-                    break;
-                }
+                return tenantLevel.ToNewResult<Resolved>();
             }
 
-            if (roleName is not null && !tenantLocked)
+            effectiveValue = tenant.Value;
+            if (roleName is not null && !tenant.Locked)
             {
-                var roleSettingsResult = _role.Get().GetAwaiter().GetResult();
-                var roleSettings = roleSettingsResult.IsSuccess ? roleSettingsResult.Value! : (IReadOnlyList<IRoleSettingImplementationConfiguration>)[];
-
-                foreach (var rs in roleSettings)
+                var roleLevel = ReadRole(settingName, tenantId.Value, roleName, effectiveValue);
+                if (roleLevel.IsFailure || roleLevel.Value is not { } role)
                 {
-                    if (rs.TenantId == tenantId.Value
-                        && string.Equals(rs.RoleName, roleName, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(rs.SettingName, settingName, StringComparison.OrdinalIgnoreCase)
-                        && rs.IsActive)
-                    {
-                        effectiveValue = rs.SettingValue;
-                        SettingsLog.SettingOverriddenAtRoleLevel(_logger, settingName, roleName, tenantId.Value.ToString());
-                        break;
-                    }
+                    return roleLevel.ToNewResult<Resolved>();
                 }
+
+                effectiveValue = role.Value;
             }
         }
 
-        return (effectiveValue, serverSetting);
+        return GenericResult<Resolved>.Success(new Resolved(effectiveValue, serverSetting));
+    }
+
+    private sealed record Level(string Value, bool Locked);
+
+    private IGenericResult<Level> ReadTenant(string settingName, Guid tenantId, string inherited)
+    {
+        var read = _tenant.Get().GetAwaiter().GetResult();
+        if (read.IsFailure || read.Value is not { } rows)
+        {
+            return read.ToNewResult<Level>();
+        }
+
+        var own = rows.FirstOrDefault(row => row.TenantId == tenantId && string.Equals(row.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        if (own is null)
+        {
+            var none = SettingRecords.RequireNone(_tenant, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            return none.IsFailure ? none.ToNewResult<Level>() : GenericResult<Level>.Success(new Level(inherited, false));
+        }
+
+        if (!own.IsActive)
+        {
+            return GenericResult<Level>.Success(new Level(inherited, false));
+        }
+
+        SettingsLog.SettingOverriddenAtTenantLevel(_logger, settingName, tenantId.ToString());
+        return GenericResult<Level>.Success(new Level(own.SettingValue, own.IsLocked));
+    }
+
+    private IGenericResult<Level> ReadRole(string settingName, Guid tenantId, string roleName, string inherited)
+    {
+        var read = _role.Get().GetAwaiter().GetResult();
+        if (read.IsFailure || read.Value is not { } rows)
+        {
+            return read.ToNewResult<Level>();
+        }
+
+        var own = rows.FirstOrDefault(row =>
+            row.TenantId == tenantId
+            && string.Equals(row.RoleName, roleName, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(row.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        if (own is null)
+        {
+            var name = string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", roleName, "/", settingName);
+            var none = SettingRecords.RequireNone(_role, name, _logger, CancellationToken.None).GetAwaiter().GetResult();
+            return none.IsFailure ? none.ToNewResult<Level>() : GenericResult<Level>.Success(new Level(inherited, false));
+        }
+
+        if (!own.IsActive)
+        {
+            return GenericResult<Level>.Success(new Level(inherited, false));
+        }
+
+        SettingsLog.SettingOverriddenAtRoleLevel(_logger, settingName, roleName, tenantId.ToString());
+        return GenericResult<Level>.Success(new Level(own.SettingValue, false));
     }
 #pragma warning restore VSTHRD002
 #pragma warning restore FDW007
@@ -174,12 +223,9 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         return value;
     }
 
-    private T ConvertValue<T>(string settingName, string value, string dataType)
-        => TryConvertValue<T>(settingName, value, out var converted) ? converted : default!;
-
-    private bool TryConvertValue<T>(string settingName, string value, out T result)
+    // The value as the type, or the failure that says it cannot be: a stored value that does not convert is not "not stated" and is not the type's default.
+    private IGenericResult<Converted<T>> Convert<T>(string settingName, string value)
     {
-        result = default!;
         try
         {
             var targetType = typeof(T);
@@ -188,30 +234,20 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
 
             if (underlyingType == typeof(string))
             {
-                result = (T)(object)value;
-                return true;
+                return GenericResult<Converted<T>>.Success(new Converted<T>((T)(object)value));
             }
 
             var converter = TypeDescriptor.GetConverter(underlyingType);
-            if (converter.CanConvertFrom(typeof(string)))
+            if (converter.CanConvertFrom(typeof(string)) && converter.ConvertFromInvariantString(value) is { } converted)
             {
-                var converted = converter.ConvertFromInvariantString(value);
-                if (converted is null)
-                {
-                    return false;
-                }
-
-                result = (T)converted;
-                return true;
+                return GenericResult<Converted<T>>.Success(new Converted<T>((T)converted));
             }
 
-            SettingsLog.SettingConversionFailed(_logger, settingName, value, targetType.Name);
-            return false;
+            return GenericResult<Converted<T>>.Failure(SettingsLog.SettingConversionFailed(_logger, settingName, value, targetType.Name));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is NotSupportedException or FormatException or ArgumentException or OverflowException)
         {
-            SettingsLog.SettingConversionException(_logger, ex, settingName, value, typeof(T).Name, ex.Message);
-            return false;
+            return GenericResult<Converted<T>>.Failure(SettingsLog.SettingConversionException(_logger, ex, settingName, value, typeof(T).Name, ex.Message));
         }
     }
 

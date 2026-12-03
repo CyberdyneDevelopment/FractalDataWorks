@@ -23,6 +23,9 @@ public interface IGraphPipelineConfiguration
     /// <summary>Gets the lines from one component's output to another's input, and the completion lines that leave a component's <c>done</c> output.</summary>
     IList<PipelineLinkConfiguration> Links { get; }
 
+    /// <summary>Gets what an abstract pipeline says it will read and write (FDW-8724): empty for a graph that has components.</summary>
+    IList<PipelineIntendedFlowConfiguration> IntendedFlows { get; }
+
     /// <summary>Gets the outputs deliberately left unlinked.</summary>
     IList<PipelineDroppedOutputConfiguration> DroppedOutputs { get; }
 

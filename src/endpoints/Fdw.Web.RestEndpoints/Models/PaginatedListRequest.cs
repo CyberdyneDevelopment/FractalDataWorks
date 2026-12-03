@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Messages;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.Models;
 
@@ -53,5 +55,25 @@ public sealed class PaginatedListRequest
     {
         var page = all.Skip(Skip).Take(Take).ToList();
         return PaginatedResponse<T>.Create(page, Skip, Take, all.Count);
+    }
+
+    /// <summary>
+    /// Cuts this page from the loaded items and states the members the load answered without, which the load's messages carry (FDW-8360).
+    /// </summary>
+    /// <typeparam name="T">The item type.</typeparam>
+    /// <param name="all">The items the load composed.</param>
+    /// <param name="loaded">The messages of the load's success.</param>
+    /// <returns>The page, with every member left out of it.</returns>
+    public PaginatedResponse<T> Apply<T>(IReadOnlyList<T> all, IEnumerable<IGenericMessage> loaded)
+    {
+        var page = Apply(all);
+        return new PaginatedResponse<T>
+        {
+            Items = page.Items,
+            Skip = page.Skip,
+            Take = page.Take,
+            TotalCount = page.TotalCount,
+            LeftOut = [.. loaded.OfType<LeftOutListMemberMessage>().Select(message => message.Member)],
+        };
     }
 }

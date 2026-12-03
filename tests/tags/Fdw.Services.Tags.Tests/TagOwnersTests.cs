@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Settings;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
@@ -152,8 +153,11 @@ public sealed class TagOwnersTests
     // The one setting the tag owners read: how many organizations one list takes.
     private sealed class ReadSize(int? size) : Fdw.Services.Settings.IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : throw new InvalidOperationException(settingName);
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

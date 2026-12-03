@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
@@ -73,6 +74,10 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
             // A condition on related rows would be left out of the request, and the write would reach rows it was to leave alone (FDW-8143).
             if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name) is { } refused)
                 return Task.FromResult(refused);
+
+            // The request carries the whole resource, so an update that states only some fields is refused, never sent as if it stated none (FDW-8698).
+            if (UpdateScope.WholeRecordProblem(command) is { } wholeRecord)
+                return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(UpdateScopeLog.Refused(NullLogger<ODataUpdateTranslator>.Instance, container.Name, wholeRecord)));
 
             // Get entity data from metadata
             if (command.Metadata == null || !command.Metadata.TryGetValue("Data", out var dataObj) || dataObj == null)

@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,11 +15,11 @@ public static class PipelineDraft
     /// <param name="provider">The pipeline configuration provider.</param>
     /// <param name="name">The name the draft would take.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> when the name is taken.</returns>
-    public static async Task<bool> NameTaken(
+    /// <returns><see langword="true"/> when the name is taken; a read that failed is passed up with its own code.</returns>
+    public static async Task<IGenericResult<bool>> NameTaken(
         IPipelineConfigurationProvider provider, string name, CancellationToken cancellationToken = default)
     {
         var existing = await provider.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        return existing.IsSuccess && existing.Value != null;
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value != null);
     }
 }

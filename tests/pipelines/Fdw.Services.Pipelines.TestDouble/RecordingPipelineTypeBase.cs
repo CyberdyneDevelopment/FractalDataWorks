@@ -62,4 +62,8 @@ public abstract class RecordingPipelineTypeBase<TIn, TOut>
 
     /// <summary>Gets how many times this option's Registration body ran.</summary>
     public int RegistrationRuns => Volatile.Read(ref _registrationRuns);
+
+    /// <inheritdoc />
+    /// <remarks>A test pipeline is built, not planned, unless a double says otherwise.</remarks>
+    public override bool IsAbstract(IPipelineImplementationConfiguration pipeline) => false;
 }

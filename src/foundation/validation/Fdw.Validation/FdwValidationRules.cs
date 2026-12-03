@@ -75,6 +75,19 @@ public static class FdwValidationRules
     }
 
     /// <summary>
+    /// Validates that a string holds no control character other than a line feed, a carriage return or a tab. It limits no length.
+    /// </summary>
+    /// <typeparam name="T">The type being validated.</typeparam>
+    /// <param name="rule">The rule builder.</param>
+    /// <returns>The rule builder for further chaining.</returns>
+    public static IRuleBuilderOptions<T, string> HasNoControlCharacters<T>(this IRuleBuilder<T, string> rule)
+    {
+        return rule
+            .Must(value => string.IsNullOrEmpty(value) || !ContainsControlCharacters(value))
+            .WithMessage("Value contains invalid control characters");
+    }
+
+    /// <summary>
     /// Validates a string is safe: no control characters, reasonable length.
     /// </summary>
     /// <typeparam name="T">The type being validated.</typeparam>
@@ -86,8 +99,7 @@ public static class FdwValidationRules
     {
         return rule
             .MaximumLength(maxLength)
-            .Must(value => string.IsNullOrEmpty(value) || !ContainsControlCharacters(value))
-            .WithMessage("Value contains invalid control characters");
+            .HasNoControlCharacters();
     }
 
     /// <summary>

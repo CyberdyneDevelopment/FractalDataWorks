@@ -88,6 +88,15 @@ public partial class NotificationServiceTypes
             if (initialized.IsFailure)
                 return initialized;
 
+            // A notification type that declares a setting its configuration cannot take (an init-only property) is refused here, not at the first notification (FDW-8590).
+            var log = loggerFactory?.CreateLogger<NotificationServiceTypes>() ?? NullLogger<NotificationServiceTypes>.Instance;
+            foreach (var type in NotificationServiceTypes.All().Values)
+            {
+                var checkedSettings = NotificationSettings.Check(type, log);
+                if (checkedSettings.IsFailure)
+                    return checkedSettings.ToNewResult<IHost>();
+            }
+
             var queries = host.Services.GetRequiredService<IDescriptionQueries>();
             var declared = queries.DeclaredBeside(ConfigurationConnection, "Notification");
             if (declared.IsSuccess)

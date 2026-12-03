@@ -216,7 +216,7 @@ public static partial class ProjectConfigurationLog
     /// <param name="name">The name of the configuration whose cross-tenant reference was rejected.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(
-        EventId = 51001,
+        EventId = 101001,
         Level = LogLevel.Warning,
         Message = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false")]
     public static partial IGenericMessage CrossTenantNotAllowed(

@@ -6,6 +6,7 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
 using Fdw.Services.Workspaces.Logging;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,7 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
         ILogger logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,

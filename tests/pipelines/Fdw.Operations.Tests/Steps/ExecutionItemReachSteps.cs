@@ -26,6 +26,11 @@ internal sealed class ExecutionItemReachSteps
     private static readonly Guid System = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
     private static readonly Guid TenantB = Guid.Parse("0b000000-0000-0000-0000-00000000000b");
     private static readonly Guid Pipeline = Guid.Parse("0e000000-0000-0000-0000-00000000000e");
+    private static readonly Guid Person = Guid.Parse("0f000000-0000-0000-0000-000000000001");
+    private static readonly Guid Stranger = Guid.Parse("0f000000-0000-0000-0000-000000000003");
+
+    /// <summary>The principal the callers speak of as a member of the global tenant.</summary>
+    internal static readonly Guid Member = Guid.Parse("0f000000-0000-0000-0000-000000000002");
 
     private static readonly Dictionary<string, Guid> Tenants = new Dictionary<string, Guid>(StringComparer.Ordinal)
     {
@@ -45,10 +50,18 @@ internal sealed class ExecutionItemReachSteps
         ["a workload token stating the global tenant"] = () => new ClaimsPrincipalAuthenticationContext(new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimDefinitions.sub.Name, "ak-fdw-etl-client_credentials"), new Claim(ClaimDefinitions.tenantId.Name, Global.ToString("D"))], "Bearer"))),
         ["the system"] = () => new SystemAuthenticationContext(),
+        ["a person with the global claim"] = () => Token(Person, Global, true),
+        ["a global tenant token of a member"] = () => Token(Member, Global, false),
+        ["a global tenant token of no member"] = () => Token(Stranger, Global, false),
+        ["a token of tenant B of a global member"] = () => Token(Member, TenantB, false),
+        ["a caller acting in the system tenant"] = () => Token(Person, System, false),
+        ["the relayed view of the system tenant"] = () => new TenantRunAuthenticationContext(System, "relayed-tenant-lookup", System, [], []),
     };
 
     private readonly ExecutionItemReachScenario _scenario;
     private readonly GenericMessage _storeFailure = new("the operational store is away");
+    private readonly GenericMessage _settingFailure = new("the settings store is away");
+    private readonly GenericMessage _membershipFailure = new("the membership store is away");
     private List<string> _listed = [];
 
     public ExecutionItemReachSteps(ExecutionItemReachScenario scenario) => _scenario = scenario;
@@ -207,13 +220,100 @@ internal sealed class ExecutionItemReachSteps
         Last().Messages.Select(m => m.Message).ShouldContain(_storeFailure.Message);
     }
 
+    [Given("the server setting {string} states {string}")]
+    [When("the server setting {string} states {string}")]
+    public void GivenTheServerSettingStates(string setting, string value) => _scenario.Reach.State(setting, value);
+
+    [Given("the server setting {string} states {string} in a row that is not active")]
+    public void GivenTheServerSettingStatesInAnInactiveRow(string setting, string value) => _scenario.Reach.State(setting, value, active: false);
+
+    [Given("the host declares {string} as true")]
+    public void GivenTheHostDeclares(string setting) => _scenario.Reach.Declared[setting] = true;
+
+    [Given("every read of the server settings fails")]
+    public void GivenEveryReadOfTheServerSettingsFails() => _scenario.Reach.SettingFailure = _settingFailure;
+
+    [Given("every read of the memberships fails")]
+    public void GivenEveryReadOfTheMembershipsFails() => _scenario.Reach.MembershipFailure = _membershipFailure;
+
+    [Given("the host reads no memberships")]
+    public void GivenTheHostReadsNoMemberships() => _scenario.Reach.ReadsMemberships = false;
+
+    [When("the reach among other rows is asked")]
+    public async Task WhenTheReachAmongOtherRowsIsAsked()
+    {
+        var accessor = new ExecutionItemReachAccessor(_scenario.Caller);
+        var reach = await _scenario.Reach.Scopes(accessor).ToReachRows(_scenario.Caller, TestContext.Current.CancellationToken);
+        reach.IsSuccess.ShouldBeTrue(reach.CurrentMessage);
+        _scenario.RowsReach = reach.Value;
+    }
+
+    [When("the host reports its widened reach")]
+    public async Task WhenTheHostReportsItsWidenedReach()
+    {
+        var accessor = new ExecutionItemReachAccessor(null);
+        _scenario.Last = await _scenario.Reach.Scopes(accessor, _scenario.Log).ReportWidenedReach(TestContext.Current.CancellationToken);
+    }
+
+    [Then("the rows of the tenant {string} are reached")]
+    public void ThenTheRowsAreReached(string tenant) => _scenario.RowsReach.ShouldNotBeNull().Reaches(Tenants[tenant]).ShouldBeTrue();
+
+    [Then("the rows of the tenant {string} are not reached")]
+    public void ThenTheRowsAreNotReached(string tenant) => _scenario.RowsReach.ShouldNotBeNull().Reaches(Tenants[tenant]).ShouldBeFalse();
+
+    [Then("the cancel of the item {string} is written")]
+    public void ThenTheCancelOfTheItemIsWritten(string item)
+    {
+        Last().IsSuccess.ShouldBeTrue(Last().CurrentMessage);
+        _scenario.Store.WrittenStates[_scenario.Items[item].Id].ShouldBe(ExecutionStateTypes.Cancelled.Name);
+    }
+
+    [Then("the read is refused with the code {string}")]
+    [Then("the choice is refused with the code {string}")]
+    [Then("the report is refused with the code {string}")]
+    public void ThenItIsRefusedWithTheCode(string code) => ThenTheRecordIsRefusedWithTheCode(code);
+
+    [Then("the answer is the setting read's failure")]
+    [Then("the report answers the setting read's failure")]
+    public void ThenTheAnswerIsTheSettingReadsFailure() => ThenTheAnswerCarries(_settingFailure);
+
+    [Then("the answer is the membership read's failure")]
+    public void ThenTheAnswerIsTheMembershipReadsFailure() => ThenTheAnswerCarries(_membershipFailure);
+
+    [Then("no server setting was read")]
+    public void ThenNoServerSettingWasRead() => _scenario.Reach.SettingReads.ShouldBe(0);
+
+    [Then("the report succeeds")]
+    public void ThenTheReportSucceeds() => Last().IsSuccess.ShouldBeTrue(Last().CurrentMessage);
+
+    [Then("the log says the setting {string} is on")]
+    public void ThenTheLogSaysTheSettingIsOn(string setting)
+        => _scenario.Log.Lines.ShouldContain(line => line.Contains($"'{setting}' is on", StringComparison.Ordinal));
+
+    [Then("the log does not say the setting {string} is on")]
+    public void ThenTheLogDoesNotSayTheSettingIsOn(string setting)
+        => _scenario.Log.Lines.ShouldNotContain(line => line.Contains($"'{setting}' is on", StringComparison.Ordinal));
+
+    private void ThenTheAnswerCarries(GenericMessage cause)
+    {
+        Last().IsSuccess.ShouldBeFalse();
+        FailureCategory.IsMissing(Last()).ShouldBeFalse(Last().CurrentMessage);
+        Last().Messages.Select(m => m.Message).ShouldContain(cause.Message);
+    }
+
+    private static ClaimsPrincipalAuthenticationContext Token(Guid principal, Guid tenant, bool globalClaim)
+    {
+        List<Claim> claims = [new(ClaimDefinitions.sub.Name, principal.ToString("D")), new(ClaimDefinitions.tenantId.Name, tenant.ToString("D"))];
+        if (globalClaim)
+            claims.Add(new Claim(ClaimDefinitions.globalTenant.Name, "true"));
+        return new ClaimsPrincipalAuthenticationContext(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
+    }
+
     private IGenericResult Last() => _scenario.Last.ShouldNotBeNull();
 
     private ExecutionTrackingService Tracker()
-        => new(_scenario.Store.Gateways, NullLoggerFactory.Instance, new Accessor(_scenario.Caller), "OpsDb");
-
-    private sealed class Accessor(IAuthenticationContext? caller) : IAuthenticationContextAccessor
     {
-        public IAuthenticationContext? Current { get; set; } = caller;
+        var accessor = new ExecutionItemReachAccessor(_scenario.Caller);
+        return new(_scenario.Store.Gateways, NullLoggerFactory.Instance, accessor, _scenario.Reach.Scopes(accessor), "OpsDb");
     }
 }

@@ -8,6 +8,7 @@ using Moq;
 using Npgsql;
 using Shouldly;
 using Xunit;
+using Fdw.Schema;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -22,6 +23,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         bool isComputed = false)
     {
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(isIdentity);
         field.Setup(f => f.IsComputed).Returns(isComputed);

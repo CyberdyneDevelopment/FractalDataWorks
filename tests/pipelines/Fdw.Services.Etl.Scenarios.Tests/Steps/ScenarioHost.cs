@@ -7,6 +7,10 @@ namespace Fdw.Services.Etl.Scenarios.Tests.Steps;
 internal static class ScenarioHost
 {
     internal const string AddressVariable = "FDW_SCENARIO_HOST";
+
+    // The ETL host itself, for the intended-flow routes of an abstract pipeline: the API host forwards no such route (it has no proxy for them), FDW-8724.
+    internal const string EtlAddressVariable = "FDW_SCENARIO_ETL_HOST";
+
     internal const string TokenVariable = "FDW_SCENARIO_TOKEN";
     internal const string DataStoreVariable = "FDW_SCENARIO_DATASTORE";
     internal const string OrganizationVariable = "FDW_SCENARIO_ORGANIZATION";

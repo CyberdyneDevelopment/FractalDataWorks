@@ -12,6 +12,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -126,12 +127,12 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
     // its connection cannot tell a caller what a store it may not change is made of (FDW-5562).
     private async Task<IGenericResult<IDataStoreImplementationConfiguration>> WritableStore(string name, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(name, ct).ConfigureAwait(false);
-        if (!store.IsSuccess || store.Value is null)
-            return GenericResult<IDataStoreImplementationConfiguration>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, name));
+        var found = await PermittedDataStore.Find(_dataStoreProvider, name, ct).ConfigureAwait(false);
+        if (found.IsFailure) return found.ToNewResult<IDataStoreImplementationConfiguration>();
 
-        var permitted = await _dataStoreProvider.PermitWrite(store.Value.Id, ct).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IDataStoreImplementationConfiguration>() : store;
+        return found.Value is { } store
+            ? GenericResult<IDataStoreImplementationConfiguration>.Success(store)
+            : GenericResult<IDataStoreImplementationConfiguration>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, name));
     }
 
     // The container a request describes, before it is checked against its store: every setting the request states, and its fields.
@@ -181,9 +182,14 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         var settings = ContainerPagingBuilder.Stated(request.PagingSettings);
         if (style is not null || settings.Count > 0)
         {
-            var connection = await _connectionProvider.Get(store.ConnectionId, ct).ConfigureAwait(false);
-            if (connection.IsFailure || connection.Value is null)
-                return GenericResult.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, store.ConnectionId, store.Name));
+            // Paging is judged against the store's connection, so an abstract store, which has none, is refused by name (FDW-8723).
+            var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, Logger);
+            if (connectionId.IsFailure) return connectionId;
+
+            var connection = await _connectionProvider.Get(connectionId.Value, ct).ConfigureAwait(false);
+            if (connection.IsFailure) return connection;
+            if (connection.Value is null)
+                return GenericResult.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, connectionId.Value, store.Name));
 
             var refusal = ContainerPagingBuilder.Refusal(DataStoreTypes.ByName(store.Implementation), connection.Value, container.Name, style, settings, Logger);
             if (refusal is not null)

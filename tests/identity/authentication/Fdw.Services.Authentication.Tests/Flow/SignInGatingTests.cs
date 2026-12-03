@@ -304,7 +304,7 @@ public class SignInGatingTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object,
-            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns());
+            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck());
         return (runner, issuer);
     }
 

@@ -89,6 +89,32 @@ public sealed class DataOptionRuleRoutesAnswerTests
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARefusalOfASignedInCallerWhoMayNotIsAnsweredForbiddenNotSignInAgain()
+    {
+        // FDW-8525: these three were numbered in the sign-in range (5xxxx) and answered 401 "Sign in and try again" to a caller who is signed in.
+        var refusals = new[]
+        {
+            DataOptionRulesLog.RuleChangeForbidden(NullLogger.Instance, Custodian.ToString("D"), RuleId.ToString(), "data:admin"),
+            DataOptionRulesLog.PermissionNotHeld(NullLogger.Instance, Custodian.ToString("D"), "data:admin"),
+            DataOptionRulesLog.OwnerNotVisible(NullLogger.Instance, Custodian.ToString("D"), "Workspace", RuleId.ToString()),
+        };
+
+        foreach (var refusal in refusals)
+        {
+            _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<DataConfigurationRule>.Failure(refusal));
+
+            var (status, _) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
+
+            status.ShouldBe(403, refusal.Code);
+        }
+
+        refusals.Select(refusal => refusal.Code).ShouldBe(["DATA-101680", "DATA-101681", "DATA-101682"]);
+    }
+
+    [Fact]
     public async Task ANameThatCannotBeFoundFailsTheAnswerWithTheDirectorysCodeAndIsNeverAnEmptyName()
     {
         _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
@@ -527,10 +553,8 @@ public sealed class DataOptionRuleRoutesAnswerTests
 
     private sealed class PagingSettings : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : throw new InvalidOperationException(settingName);
 
-        public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
             object? found = settingName switch
             {
@@ -538,14 +562,9 @@ public sealed class DataOptionRuleRoutesAnswerTests
                 SettingDefinitions.DefaultPaginationSize => 50,
                 _ => null,
             };
-            if (found is T typed)
-            {
-                value = typed;
-                return true;
-            }
-
-            value = default!;
-            return false;
+            return found is T typed
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(typed))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
         }
     }
 

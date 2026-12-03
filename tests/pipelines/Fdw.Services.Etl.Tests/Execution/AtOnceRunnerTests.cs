@@ -39,7 +39,7 @@ public sealed class AtOnceRunnerTests : IDisposable
     private readonly Mock<IDataGateway> _gateway = new();
     private readonly Mock<IDataGatewayProvider> _gateways = new();
     private readonly Mock<IPipelineStatusBroadcaster> _broadcaster = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly List<IDataCommand> _written = [];
     private readonly RecordingProcessor _processor = new();
     private readonly PipelineRunControl _control = new();
@@ -75,7 +75,7 @@ public sealed class AtOnceRunnerTests : IDisposable
             .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         Ceilings(runSeconds: 600, steps: 200);
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(10);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
     }
 
     public void Dispose()
@@ -88,8 +88,8 @@ public sealed class AtOnceRunnerTests : IDisposable
 
     private void Ceilings(int runSeconds, int steps)
     {
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(runSeconds);
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxStepsCeiling, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(steps);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
     }
 
     private AtOnceRunner Sut() => new(
@@ -318,7 +318,7 @@ public sealed class AtOnceRunnerTests : IDisposable
     [InlineData(nameof(SettingDefinitions.InteractiveMaxStepsCeiling))]
     public async Task ACeilingThatIsNotSetRefusesTheRunNamingTheSettingAndNothingIsOpened(string setting)
     {
-        _settings.Setup(s => s.GetEffectiveValue<int>(setting, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(0);
+        _settings.Setup(s => s.Read<int>(setting, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(0)));
 
         var result = await Sut().Start(Start(), _pipeline, TestContext.Current.CancellationToken);
 

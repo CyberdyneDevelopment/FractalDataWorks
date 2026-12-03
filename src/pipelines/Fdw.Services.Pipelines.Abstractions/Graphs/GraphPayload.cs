@@ -106,4 +106,13 @@ public class GraphPayload
 
     /// <summary>Gets or sets the outputs that are deliberately not linked: their rows are discarded.</summary>
     public IList<GraphNodePayload> Dropped { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets what an abstract pipeline says it will read and write (FDW-8724). A graph with no components is abstract and must state at least one of these to be
+    /// saved: it cannot be started, and it becomes real, under the same Id, in the save that gives it components, which states none.
+    /// </summary>
+    public IList<GraphIntendedFlowPayload> IntendedFlows { get; set; } = [];
+
+    /// <summary>Gets or sets whether the pipeline is abstract: it has no components (FDW-8724). Answered, never read from a request.</summary>
+    public bool IsAbstract { get; set; }
 }

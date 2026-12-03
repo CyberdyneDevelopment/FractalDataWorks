@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Scheduling.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Clients.Abstractions;
@@ -32,6 +34,15 @@ public static class ScheduleEventRaise
                 && string.Equals(s.ScheduleType, nameof(TriggerKinds.Event), StringComparison.Ordinal)
                 && string.Equals(s.EventName, eventName, StringComparison.Ordinal))
             .OrderBy(s => s.Name, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The schedules a read of the list answered without, each as a schedule the raise did not fire, with the refusal that left it out (FDW-8360).
+    /// </summary>
+    /// <param name="loaded">The messages of the list read's success.</param>
+    /// <returns>One entry for each schedule left out; none when every schedule was read.</returns>
+    public static IReadOnlyList<ScheduleNotFired> Unread(IEnumerable<IGenericMessage> loaded) =>
+        [.. loaded.OfType<LeftOutListMemberMessage>()
+            .Select(message => new ScheduleNotFired { Name = message.Member.Name, Code = message.Member.Code, Message = message.Member.Message })];
 
     /// <summary>
     /// Fires each waiting schedule and says which fired and which could not, each with its reason; one that cannot fire does not stop the others.

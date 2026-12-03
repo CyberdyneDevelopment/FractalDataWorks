@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -81,10 +82,10 @@ public sealed class TenantFounding : ITenantFounding
             return GenericResult<Guid>.Failure(TenantFoundingLog.OrganizationNotStated(_logger, tenant.Slug));
         }
 
-        var person = await _users.Get(administratorId, cancellationToken).ConfigureAwait(false);
-        if (!person.IsSuccess || person.Value is null)
+        var person = await Founder(administratorId, cancellationToken).ConfigureAwait(false);
+        if (person.IsFailure)
         {
-            return GenericResult<Guid>.Failure(TenantFoundingLog.AdministratorNotFound(_logger, administratorId));
+            return person.ToNewResult<Guid>();
         }
 
         var allowed = await _grantRule.CanGiveInNewTenant([roleName], cancellationToken).ConfigureAwait(false);
@@ -100,18 +101,26 @@ public sealed class TenantFounding : ITenantFounding
             return makesWorkspace.ToNewResult<Guid>();
         }
 
-        var made = await _tenants.Create(tenant, cancellationToken).ConfigureAwait(false);
+        // The last point a dropped request stops the founding: nothing is made yet (FDW-5271).
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return GenericResult<Guid>.Failure(TenantFoundingLog.FoundingNotStarted(_logger, tenant.Slug));
+        }
+
+        // From the first write on, the founding is finished or undone whatever the caller does: the writes have no transaction across them, and a
+        // request dropped part way (a proxy or client giving up) used to cancel the next step and the undo alike, leaving a tenant whose first
+        // administrator held no role (FDW-5271). Each write keeps the gateway's own command timeout.
+        var made = await _tenants.Create(tenant, CancellationToken.None).ConfigureAwait(false);
         if (made.IsFailure)
         {
             return made;
         }
 
         var tenantId = made.Value;
-        var defaults = await FoundDefaults(tenant, tenantId, administratorId, makesWorkspace.Value, cancellationToken).ConfigureAwait(false);
+        var defaults = await FoundDefaults(tenant, tenantId, administratorId, makesWorkspace.Value, CancellationToken.None).ConfigureAwait(false);
         if (!defaults.IsSuccess)
         {
-            await Undo(tenantId, null, null, cancellationToken).ConfigureAwait(false);
-            return defaults.ToNewResult<Guid>();
+            return Unfounded(defaults, await Undo(tenantId, null, null, CancellationToken.None).ConfigureAwait(false), tenantId);
         }
 
         var workspace = defaults.Value;
@@ -119,24 +128,36 @@ public sealed class TenantFounding : ITenantFounding
         var membershipName = $"{administratorId}:{tenantId}";
         var member = await _memberships.Save(
             new UserTenantImplementationConfiguration { Name = membershipName, UserId = administratorId, TenantId = tenantId, IsDefault = false },
-            UserTenantsDomain, UserTenantsDomain, membershipName, cancellationToken).ConfigureAwait(false);
+            UserTenantsDomain, UserTenantsDomain, membershipName, CancellationToken.None).ConfigureAwait(false);
         if (member.IsFailure)
         {
             TenantFoundingLog.MembershipNotSaved(_logger, administratorId, tenantId, member.CurrentMessage);
-            await Undo(tenantId, null, workspace, cancellationToken).ConfigureAwait(false);
-            return member.ToNewResult<Guid>();
+            return Unfounded(member, await Undo(tenantId, null, workspace, CancellationToken.None).ConfigureAwait(false), tenantId);
         }
 
-        var given = await _roles.Assign(administratorId, roleName, tenantId, cancellationToken).ConfigureAwait(false);
+        var given = await _roles.Assign(administratorId, roleName, tenantId, CancellationToken.None).ConfigureAwait(false);
         if (given.IsFailure)
         {
             TenantFoundingLog.RoleNotGiven(_logger, administratorId, roleName, tenantId, given.CurrentMessage);
-            await Undo(tenantId, membershipName, workspace, cancellationToken).ConfigureAwait(false);
-            return given.ToNewResult<Guid>();
+            return Unfounded(given, await Undo(tenantId, membershipName, workspace, CancellationToken.None).ConfigureAwait(false), tenantId);
         }
 
         TenantFoundingLog.Founded(_logger, tenantId, administratorId, roleName);
         return made;
+    }
+
+    // The person who becomes the first administrator has an account. A read that failed is passed up with its own failure, never read as "no account" (FDW-5271).
+    private async Task<IGenericResult> Founder(Guid administratorId, CancellationToken cancellationToken)
+    {
+        var person = await _users.Get(administratorId, cancellationToken).ConfigureAwait(false);
+        if (person.IsFailure)
+        {
+            return person;
+        }
+
+        return person.Value is null
+            ? GenericResult.Failure(TenantFoundingLog.AdministratorNotFound(_logger, administratorId))
+            : GenericResult.Success();
     }
 
     // Makes the tenant's default organization and, with the setting on, that organization's default workspace, the workspace the organization row
@@ -171,17 +192,26 @@ public sealed class TenantFounding : ITenantFounding
         return GenericResult<NewDefaultWorkspace?>.Success(request);
     }
 
+    // Answers the step's own failure when everything made was removed again. When any removal failed, the tenant is left half-founded and a repeat of the request
+    // answers 409, so the answer says so: the step's failure stays the cause (its code and status), and the message says what was left and what to do (FDW-5271).
+    private IGenericResult<Guid> Unfounded(IGenericResult failed, IGenericResult undone, Guid tenantId) =>
+        undone.IsSuccess
+            ? failed.ToNewResult<Guid>()
+            : GenericResult.Caused(failed, TenantFoundingLog.LeftHalfFounded(_logger, tenantId, undone.FailureReason().Message)).ToNewResult<Guid>();
+
     // Removes what Found made, newest first: the membership when it was saved, the default workspace when it was made, then the tenant, whose
-    // removal takes its organization rows with it. Each failure is logged as critical and does not stop the next removal, so as little as
-    // possible is left behind.
-    private async Task Undo(Guid tenantId, string? membershipName, NewDefaultWorkspace? workspace, CancellationToken cancellationToken)
+    // removal takes its organization rows with it. Each failure is logged as critical and does not stop the next removal, so as little as possible is left behind; the
+    // answer is the first removal that failed, or success when all were removed.
+    private async Task<IGenericResult> Undo(Guid tenantId, string? membershipName, NewDefaultWorkspace? workspace, CancellationToken cancellationToken)
     {
+        List<IGenericResult> notRemoved = [];
         if (membershipName is not null)
         {
             var membership = await _memberships.Delete(membershipName, cancellationToken).ConfigureAwait(false);
             if (membership.IsFailure)
             {
                 TenantFoundingLog.NotUndone(_logger, tenantId, "membership " + membershipName, membership.CurrentMessage);
+                notRemoved.Add(membership);
             }
         }
 
@@ -191,6 +221,7 @@ public sealed class TenantFounding : ITenantFounding
             if (removed.IsFailure)
             {
                 TenantFoundingLog.NotUndone(_logger, tenantId, "default workspace " + workspace.WorkspaceId, removed.CurrentMessage);
+                notRemoved.Add(removed);
             }
         }
 
@@ -198,6 +229,9 @@ public sealed class TenantFounding : ITenantFounding
         if (tenant.IsFailure)
         {
             TenantFoundingLog.NotUndone(_logger, tenantId, "tenant", tenant.CurrentMessage);
+            notRemoved.Add(tenant);
         }
+
+        return notRemoved.Count == 0 ? GenericResult.Success() : notRemoved[0];
     }
 }

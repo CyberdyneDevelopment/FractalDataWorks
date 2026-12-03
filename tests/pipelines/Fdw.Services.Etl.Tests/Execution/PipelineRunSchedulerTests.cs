@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 
 /// <summary>
 /// Tests for the pipeline run scheduler (FDW-3085): runs that write different tables overlap, runs that write the same table take
-/// turns, the server and tenant limits cap how many are in flight, a run that must run alone does, and a run that waits for the pipeline
+/// turns, the server and tenant limits cap how many are in flight, a run that waits for the pipeline
 /// it started hands its place back (FDW-1511). A pipeline's cap (FDW-3117) caps how many of its runs are in flight, and a pipeline that refuses
 /// refuses a run past it.
 /// </summary>
@@ -24,8 +24,6 @@ public sealed class PipelineRunSchedulerTests
     private static PipelineRunClaim Writing(string[] tables, int server = 8, int tenant = 8, Guid? tenantId = null, PipelineRunCap? cap = null) =>
         PipelineRunClaim.Writing(Run(tenantId), tables, new PipelineRunLimitValues(server, tenant), cap);
 
-    private static PipelineRunClaim Alone() => PipelineRunClaim.RunningAlone(Run(), new PipelineRunLimitValues(8, 8), null);
-
     private static PipelineRunCap Cap(string pipeline, int limit, bool refuses = false) => new(string.Concat("pipeline/", pipeline), limit, refuses);
 
     private static Task<bool> Started(Task<PipelineRunPlace> entering) => Ended(entering, Guard);
@@ -38,6 +36,21 @@ public sealed class PipelineRunSchedulerTests
         var first = await Task.WhenAny(entering, Task.Delay(within, stopWaiting.Token)).ConfigureAwait(false);
         await stopWaiting.CancelAsync().ConfigureAwait(false);
         return first == entering;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task RunsThatClaimNoTableRunAtTheSameTime()
+    {
+        // FDW-8763: a run with an Execute SQL step claims no table and nothing makes it take the whole host, so two of them are in flight together.
+        var scheduler = new PipelineRunScheduler(TimeProvider.System);
+        var first = scheduler.Enter(Writing([]), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Writing([]), TestContext.Current.CancellationToken);
+
+        (await Started(first)).ShouldBeTrue();
+        (await Started(second)).ShouldBeTrue();
+        scheduler.Running.ShouldBe(2);
     }
 
     [Fact]
@@ -157,23 +170,6 @@ public sealed class PipelineRunSchedulerTests
 
         (await StillWaiting(waitsOnX)).ShouldBeTrue();
         (await StillWaiting(needsY)).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
-    public async Task ARunThatMustRunAloneWaitsForTheOthersAndHoldsOffLaterRuns()
-    {
-        var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var running = await scheduler.Enter(Writing(["a"]), TestContext.Current.CancellationToken);
-        var alone = scheduler.Enter(Alone(), TestContext.Current.CancellationToken);
-        var later = scheduler.Enter(Writing(["b"]), TestContext.Current.CancellationToken);
-
-        (await StillWaiting(alone)).ShouldBeTrue();
-        (await StillWaiting(later)).ShouldBeTrue();
-        scheduler.Release(running);
-        (await Started(alone)).ShouldBeTrue();
-        (await StillWaiting(later)).ShouldBeTrue();
     }
 
     [Fact]

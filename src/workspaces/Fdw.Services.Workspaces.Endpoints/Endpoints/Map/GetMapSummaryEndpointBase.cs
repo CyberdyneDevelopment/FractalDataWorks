@@ -3,11 +3,11 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
-using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections;
 using Fdw.Services.Data;
-using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Quality;
-using Fdw.Services.Scheduling.Abstractions.Configuration;
+using Fdw.Services.Scheduling;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,28 +24,28 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </remarks>
 public abstract class GetMapSummaryEndpointBase : Endpoint<MapRequest, MapSummaryResponse>
 {
-    private readonly MapSources _sources;
     private readonly MapKindCounts _counts;
     private readonly MapScopeSelector _scopes;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetMapSummaryEndpointBase"/> class.</summary>
+    /// <remarks>
+    /// The providers whose own interface cannot state their domain list are taken by their class, so the list each count reads is checked by
+    /// the compiler (FDW-8515).
+    /// </remarks>
     protected GetMapSummaryEndpointBase(
         ILogger<GetMapSummaryEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
-        IDataSetVariationConfigurationProvider variations,
-        ICategoryConfigurationProvider categories,
+        PipelineServiceConfigurationProvider pipelines,
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy access,
-        IConnectionConfigurationProvider connections,
-        IQualityRuleConfigurationProvider qualityRules,
-        IScheduleConfigurationProvider schedules)
+        ConnectionConfigurationProvider connections,
+        QualityRuleConfigurationProvider qualityRules,
+        ScheduleConfigurationProvider schedules)
     {
         _logger = logger ?? NullLogger<GetMapSummaryEndpointBase>.Instance;
-        _sources = new MapSources(dataSets, dataStores, pipelines, variations, categories);
-        _counts = new MapKindCounts(connections, qualityRules, schedules);
+        _counts = new MapKindCounts(new MapCountProviders(dataSets, dataStores, pipelines, connections, qualityRules, schedules));
         _scopes = new MapScopeSelector(workspaces, access, _logger);
     }
 
@@ -75,7 +75,7 @@ public abstract class GetMapSummaryEndpointBase : Endpoint<MapRequest, MapSummar
         var selection = await _scopes.Select(req.Workspace, req.Organization, ct).ConfigureAwait(false);
         var counted = selection.IsFailure
             ? selection.ToNewResult<MapSummaryResponse>()
-            : await MapSummaryReader.Count(selection.Value!, _sources, _counts, _logger, ct).ConfigureAwait(false);
+            : await MapSummaryReader.Count(selection.Value!, _counts, _logger, ct).ConfigureAwait(false);
         if (counted.IsFailure)
         {
             await Send.ResultAsync(MapProblemDetails.From(counted, HttpContext)).ConfigureAwait(false);

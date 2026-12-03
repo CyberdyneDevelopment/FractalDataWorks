@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Connections;
 using Fdw.Services.Workspaces;
@@ -99,6 +100,23 @@ internal sealed record DataStoreRecordedWrite(
             string.Concat("standing in workspace '", workspace.Name, "'"),
             null,
             DataStoreRecordedStandingValue.Of(workspace, grant));
+
+    /// <summary>A pipeline run admitted to write a path or a container, by an identity that is no member of its owner (FDW-8482).</summary>
+    /// <param name="userId">The identity the run acts as.</param>
+    /// <param name="bypass">The owner it is no member of, and what allowed it.</param>
+    /// <param name="item">The item and its owner.</param>
+    /// <param name="pipelineName">The pipeline the run is of.</param>
+    /// <param name="runRoles">The roles the run acts with.</param>
+    /// <returns>The admission to record: it states that the run may write the item, not that it wrote.</returns>
+    internal static DataStoreRecordedWrite OfRun(
+        string userId, DataStoreOwnerBypass bypass, DataStoreRunItem item, string pipelineName, IReadOnlyList<string> runRoles) =>
+        OfItem(userId,
+            bypass,
+            DataStoreRecordedActions.Run,
+            item.Target,
+            item.Address,
+            null,
+            DataStoreRecordedRunValue.Of(item, pipelineName, runRoles));
 
     private static DataStoreRecordedWrite OfItem(
         string userId, DataStoreOwnerBypass bypass, string action, DataStoreItemTarget target, DataStoreItemAddress item, string? oldValue, string? newValue) =>

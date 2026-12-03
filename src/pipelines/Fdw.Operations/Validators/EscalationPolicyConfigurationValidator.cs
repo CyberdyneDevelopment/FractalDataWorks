@@ -18,9 +18,7 @@ public sealed class EscalationPolicyConfigurationValidator : FdwConfigurationVal
             .NotEmpty()
             .WithMessage("Name is required");
 
-        RuleFor(x => x)
-            .Must(x => x.WorkflowId.HasValue || x.ScheduleId.HasValue)
-            .WithMessage("Either WorkflowId or ScheduleId must be specified")
-            .WithName("Scope");
+        // No rule asks for a scope (FDW-8222): nothing reads a policy's WorkflowId or ScheduleId to find it (an alert and a failure rule find their policy by
+        // name), and a null scope already means "applies to all" (EscalationPolicyImplementationConfiguration). A policy that states one keeps it.
     }
 }

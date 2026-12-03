@@ -115,22 +115,32 @@ public abstract class GetRoleEndpointBase : Endpoint<GetRoleRequest, RoleDetailR
     {
         var rolePermissionsResult = await _rolePermissionProvider
             .Find<IRolePermissionImplementationConfiguration>(rp => rp.RoleId == role.Id, ct).ConfigureAwait(false);
-        if (!rolePermissionsResult.IsSuccess || rolePermissionsResult.Value is null)
+        if (rolePermissionsResult.IsFailure)
+        {
+            return GenericResult.Caused(rolePermissionsResult,
+                    AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name, rolePermissionsResult.CurrentMessage))
+                .ToNewResult<RoleDetailResponse>();
+        }
+
+        if (rolePermissionsResult.Value is not { } rolePermissions)
         {
             return GenericResult<RoleDetailResponse>.Failure(
-                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name,
-                    rolePermissionsResult.CurrentMessage));
+                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name, rolePermissionsResult.CurrentMessage));
         }
-        var rolePermissions = rolePermissionsResult.Value;
 
         var allPermissionsResult = await _permissionProvider.Get(ct).ConfigureAwait(false);
-        if (!allPermissionsResult.IsSuccess || allPermissionsResult.Value is null)
+        if (allPermissionsResult.IsFailure)
+        {
+            return GenericResult.Caused(allPermissionsResult,
+                    AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name, allPermissionsResult.CurrentMessage))
+                .ToNewResult<RoleDetailResponse>();
+        }
+
+        if (allPermissionsResult.Value is not { } allPermissions)
         {
             return GenericResult<RoleDetailResponse>.Failure(
-                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name,
-                    allPermissionsResult.CurrentMessage));
+                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, role.Name, allPermissionsResult.CurrentMessage));
         }
-        var allPermissions = allPermissionsResult.Value;
 
         var permissions = allPermissions
             .Where(p => rolePermissions.Any(rp => rp.PermissionId == p.Id))

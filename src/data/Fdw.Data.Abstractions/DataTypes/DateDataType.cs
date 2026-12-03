@@ -29,4 +29,7 @@ public sealed class DateDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTime)value).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

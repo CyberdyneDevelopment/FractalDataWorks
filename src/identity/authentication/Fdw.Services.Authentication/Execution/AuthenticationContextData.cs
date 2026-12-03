@@ -45,6 +45,12 @@ public sealed class AuthenticationContextData
     /// <summary>Gets or sets when the claims gathered so far stop being true.</summary>
     public DateTimeOffset? ClaimsValidUntil { get; set; }
 
+    /// <summary>
+    /// Gets or sets the moment from which the user's access in the context was read; null when none was, or when the execution was stored
+    /// before the moment was recorded (FDW-8503).
+    /// </summary>
+    public DateTimeOffset? AccessReadAt { get; set; }
+
     /// <summary>Builds the serializable shape of <paramref name="context"/>.</summary>
     /// <param name="context">The context to translate.</param>
     public static AuthenticationContextData FromContext(AuthenticationContext context)
@@ -63,6 +69,7 @@ public sealed class AuthenticationContextData
             AchievedMethods = [.. context.AchievedMethods],
             AchievedAcr = context.AchievedAcr,
             ClaimsValidUntil = context.ClaimsValidUntil,
+            AccessReadAt = context.AccessReadAt,
         };
 
     /// <summary>Rebuilds the real <see cref="AuthenticationContext"/> this data represents.</summary>
@@ -97,6 +104,7 @@ public sealed class AuthenticationContextData
             AchievedMethods = [.. AchievedMethods],
             AchievedAcr = AchievedAcr,
             ClaimsValidUntil = ClaimsValidUntil,
+            AccessReadAt = AccessReadAt,
         });
     }
 }

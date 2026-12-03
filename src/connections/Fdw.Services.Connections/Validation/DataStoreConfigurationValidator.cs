@@ -21,13 +21,26 @@ public sealed class DataStoreConfigurationValidator : FdwConfigurationValidator<
         RuleFor(x => x.Name)
             .IsValidName(200);
 
-        RuleFor(x => x.ConnectionId)
-            .IsNotEmpty();
+        // An abstract store (FDW-8723) is planned with no connection and is given one by its connect route, which makes it real; every other store type
+        // is reached through one. The store type declares which it is, so no rule matches on a type's name.
+        When(x => DataStoreTypes.ByName(x.Implementation).IsAbstract, () =>
+        {
+            RuleFor(x => x.ConnectionId)
+                .Null()
+                .WithMessage("An abstract data store has no connection; connect it to give it one");
+        }).Otherwise(() =>
+        {
+            RuleFor(x => x.ConnectionId)
+                .NotNull()
+                .WithMessage("A data store of this type is reached through a connection; state one")
+                .NotEqual(Guid.Empty)
+                .WithMessage("A valid ID is required");
+        });
 
         When(x => x.Description is not null, () =>
         {
             RuleFor(x => x.Description!)
-                .IsSafeString(1000);
+                .HasNoControlCharacters();
         });
 
         // The store's working areas (FDW-6394): each a valid name, and no name stated twice whatever its case.

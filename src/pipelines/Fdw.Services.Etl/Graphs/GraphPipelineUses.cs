@@ -127,9 +127,9 @@ public static class GraphPipelineUses
         // the store that holds the stored options, as a SQL source selects from its store, and touches nothing on the store the options are about.
         if (string.Equals(action.ComponentType, "ReadDataOptions", StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.IsNullOrWhiteSpace(action.OptionsDataStoreName))
+            if (!string.IsNullOrWhiteSpace(action.OptionsDataStore))
             {
-                Add(uses, new PipelineUse(PipelineUseRelations.Reads, DataStore, action.OptionsDataStoreName, []));
+                Add(uses, new PipelineUse(PipelineUseRelations.Reads, DataStore, action.OptionsDataStore, []));
             }
 
             return;

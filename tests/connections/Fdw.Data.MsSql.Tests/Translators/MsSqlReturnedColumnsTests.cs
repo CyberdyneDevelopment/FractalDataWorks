@@ -8,6 +8,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Fdw.Schema;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -21,6 +22,7 @@ public sealed class MsSqlReturnedColumnsTests
     private static Mock<IField> Field(string name, bool isIdentity = false)
     {
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.FieldType).Returns(TestFieldTypes.Text);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(isIdentity);

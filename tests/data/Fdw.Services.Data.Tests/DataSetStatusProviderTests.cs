@@ -32,9 +32,9 @@ public sealed class DataSetStatusProviderTests
 
     private static Mock<IEffectiveSettingsProvider> Settings(int? hours)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        var value = hours ?? 0;
-        settings.Setup(s => s.TryGetEffectiveValue<int>(SettingDefinitions.DataSetStatusWindowHours, out value, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(hours is not null);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.DataSetStatusWindowHours, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(hours is { } stated ? StatedSetting<int>.Of(stated) : StatedSetting<int>.Nothing));
         return settings;
     }
 

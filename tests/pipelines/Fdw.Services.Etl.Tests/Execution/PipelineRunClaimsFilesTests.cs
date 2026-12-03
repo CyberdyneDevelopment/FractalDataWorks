@@ -48,8 +48,7 @@ public sealed class PipelineRunClaimsFilesTests
             request, graph, new LoadTargetResolver(null, dataStores.Object), Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.Alone.ShouldBeFalse();
-        return claim.Value.WriteKeys.ToList();
+        return claim.Value!.WriteKeys.ToList();
     }
 
     [Fact]

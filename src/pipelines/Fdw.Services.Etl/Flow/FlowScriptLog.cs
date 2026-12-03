@@ -33,7 +33,8 @@ public static partial class FlowScriptLog
 
     /// <summary>Logs a script step whose failure carried no message in a failure category, so its reason can only be the messages it did carry.</summary>
     [MessageLogging(EventId = 20936, Level = LogLevel.Error,
-        Message = "Flow step '{step}' on data store '{dataStore}' failed with no coded failure message; it carried: {carried}")]
+        Message = "Flow step '{step}' on data store '{dataStore}' failed with no coded failure message; it carried: {carried}",
+        TypeCode = new[] { 'F', 'L', 'O', 'W', 'S', 'C', 'R', 'I', 'P', 'T' })]
     public static partial IGenericMessage FailureCarriedNoCodedMessage(ILogger logger, string step, string dataStore, string carried);
 
     /// <summary>Logs an Execute SQL step whose script ran.</summary>

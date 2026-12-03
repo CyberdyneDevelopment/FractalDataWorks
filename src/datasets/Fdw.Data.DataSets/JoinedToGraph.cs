@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Results;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
@@ -55,7 +56,7 @@ public static class JoinedToGraph
         if (combined.IsFailure)
             return combined.ToNewResult<GraphDataSetConfiguration>();
 
-        var refused = Refusals(stored, batchSize);
+        var refused = Refusals(stored, batchSize, chains);
         var graph = new GraphDataSetConfiguration();
         // A Federated data set keeps the strategy it states (FDW-6970): a converted data set reads across its stores as it did; one that states none keeps the FDW-level default.
         graph.FederationStrategy = stored.FederationStrategyOrNone();
@@ -129,7 +130,10 @@ public static class JoinedToGraph
     }
 
     // What the data set carries that a Graph data set has no place for, before its joins are read.
-    private static List<string> Refusals(IJoinedDataSetConfiguration stored, int batchSize)
+    private static List<string> Refusals(
+        IJoinedDataSetConfiguration stored,
+        int batchSize,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>> chains)
     {
         var refused = new List<string>();
         // Whether a data set converts is its kind's own statement (FDW-7986), the one GET /datasets/types answers.
@@ -138,6 +142,8 @@ public static class JoinedToGraph
         if (batchSize < 1)
             refused.Add($"batch size {batchSize} (at least one)");
         refused.AddRange(stored.Sources.Where(source => source.FieldMappings.Count == 0).Select(source => $"source '{source.SourceName}' (it maps no fields, so the graph cannot name them)"));
+        // Why a chain is refused (FDW-8516): a read of a Graph data set resolves no transformation chain, so a data set converted with one could not be read at all.
+        refused.AddRange(chains.Values.SelectMany(bySource => bySource.Keys).Distinct(StringComparer.Ordinal).Select(field => $"the transformation chain of field '{field}'"));
         refused.AddRange(SimpleToGraph.FieldParts(stored.Fields));
         refused.AddRange(stored.Joins.Where(join => JoinKinds.ContainsKey(join.JoinType) && join.Columns.Count == 0).Select(join => $"join {join.Ordinal} of type '{join.JoinType}' (it states no column pair)"));
         if (!SimpleToGraph.KeysInFieldOrder(stored))
@@ -203,6 +209,8 @@ public static class JoinedToGraph
                 links.Add(Link(last!, name, "left"));
             }
 
+            RefuseSharedFields(join, sources[rightSource], stream, refused);
+
             links.Add(Link(rightSource, name, "right"));
             merge.Fields = [.. merge.Fields, .. InputMappings(sources[rightSource], "right", stored.Fields, chains)];
             foreach (var field in MappedFields(sources[rightSource]).Where(field => !stream.ContainsKey(field)))
@@ -215,6 +223,16 @@ public static class JoinedToGraph
         foreach (var unjoined in sources.Keys.Where(source => !joined.Contains(source)))
             refused.Add($"source '{unjoined}' (no join brings it in)");
         return last;
+    }
+
+    // Why refused (FDW-8516): the join keeps the stream's value of a field both sides map, and a join that keeps every right row has right rows that matched
+    // nothing, which the stored data set answers the value of from the right side and a MergeJoin leaves empty.
+    private static void RefuseSharedFields(
+        DataSetJoinConfiguration join, DataSetSourceConfiguration right, Dictionary<string, string> stream, List<string> refused)
+    {
+        var bothSides = MappedFields(right).Where(stream.ContainsKey).Select(field => $"'{field}'").ToList();
+        if (bothSides.Count > 0 && StatedJoinType.Of(join.JoinType).IncludesAllRight)
+            refused.Add($"join {join.Ordinal} of type '{join.JoinType}' (the field {string.Join(", ", bothSides)} is mapped by both sides, and a right row with no match would lose its value)");
     }
 
     // Whether a later join has one side among the sources joined so far and brings in one source not yet joined, which it names.

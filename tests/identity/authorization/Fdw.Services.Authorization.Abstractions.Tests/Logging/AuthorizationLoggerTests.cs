@@ -34,7 +34,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51000),
+                new EventId(101000),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -81,7 +81,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51001),
+                new EventId(101001),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -104,7 +104,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51002),
+                new EventId(101002),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -130,7 +130,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51003),
+                new EventId(101003),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),

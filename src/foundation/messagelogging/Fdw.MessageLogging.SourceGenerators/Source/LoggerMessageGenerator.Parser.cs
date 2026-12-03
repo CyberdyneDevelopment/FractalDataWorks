@@ -264,15 +264,11 @@ namespace Fdw.MessageLogging.Generators
                                         break;
                                     }
 
-                                    if (!suppliedEventId)
-                                    {
-                                        eventId = GetNonRandomizedHashCode(string.IsNullOrWhiteSpace(eventName) ? logMethodSymbol!.Name : eventName!);
-                                    }
-
-                                    // Resolve TypeCode: per-method override -> class-level
-                                    // [MessageLoggingTypeCode("...")] default -> "FDW".
-                                    string resolvedTypeCode = typeCode ?? ResolveClassTypeCode(logMethodSymbol!) ?? "FDW";
-                                    if (resolvedTypeCode.Length < 2 || resolvedTypeCode.Length > 16)
+                                    // FDW081: the method or its class states every part; nothing is derived, hashed or assumed.
+                                    string? statedTypeCode = typeCode ?? ResolveClassTypeCode(logMethodSymbol!);
+                                    int unstatedParts = RefuseUnstatedParts(method, logMethodSymbol!, logLevelSymbol, statedTypeCode, suppliedEventId, eventId, message, level, autoMapSeverity, severity);
+                                    string resolvedTypeCode = statedTypeCode ?? string.Empty;
+                                    if (statedTypeCode != null && (resolvedTypeCode.Length < 2 || resolvedTypeCode.Length > 16))
                                     {
                                         Diag(DiagnosticDescriptors.InvalidTypeCode, method.Identifier.GetLocation(), resolvedTypeCode);
                                     }
@@ -304,7 +300,7 @@ namespace Fdw.MessageLogging.Generators
                                         TypeCode = resolvedTypeCode
                                     };
 
-                                    bool keepMethod = true;   // whether or not we want to keep the method definition or if it's got errors making it so we should discard it instead
+                                    bool keepMethod = unstatedParts == 0;   // whether or not we want to keep the method definition or if it's got errors making it so we should discard it instead
 
                                     bool success = ExtractTemplates(message, lm.TemplateMap, lm.TemplateList);
                                     if (!success)
@@ -366,8 +362,7 @@ namespace Fdw.MessageLogging.Generators
                                     }
 
                                     // ensure there are no duplicate event ids.
-                                    // We don't check Id duplication for the auto-generated event id.
-                                    if (suppliedEventId && !eventIds.Add(lm.EventId))
+                                    if (keepMethod && !eventIds.Add(lm.EventId))
                                     {
                                         Diag(DiagnosticDescriptors.ShouldntReuseEventIds, ma.GetLocation(), lm.EventId, classDec.Identifier.Text);
                                     }
@@ -784,6 +779,58 @@ namespace Fdw.MessageLogging.Generators
                 _reportDiagnostic(Diagnostic.Create(desc, location, messageArgs));
             }
 
+            /// <summary>
+            /// Reports FDW081 for each part of the message's Code, text and level that the method leaves unstated, and returns how
+            /// many. A level chosen by a parameter at run time leaves the message's severity to be stated.
+            /// </summary>
+            private int RefuseUnstatedParts(
+                MethodDeclarationSyntax method,
+                IMethodSymbol symbol,
+                INamedTypeSymbol logLevelSymbol,
+                string? typeCode,
+                bool suppliedEventId,
+                int eventId,
+                string message,
+                int? level,
+                bool autoMapSeverity,
+                int? severity)
+            {
+                var unstated = new List<string>();
+                if (typeCode == null)
+                {
+                    unstated.Add("TypeCode");
+                }
+
+                if (!suppliedEventId || eventId <= 0)
+                {
+                    unstated.Add("EventId");
+                }
+
+                if (string.IsNullOrWhiteSpace(message))
+                {
+                    unstated.Add("Message");
+                }
+
+                if (level is < 0 or > 5)
+                {
+                    unstated.Add("Level");
+                }
+
+                // The severity is stated when the method says not to map it from the level, and when the level is a parameter.
+                if ((!autoMapSeverity || level == null && symbol.Parameters.Any(p => IsBaseOrIdentity(p.Type, logLevelSymbol)))
+                    && (autoMapSeverity || severity is not (>= 0 and <= 4)))
+                {
+                    unstated.Add("Severity");
+                }
+
+                foreach (string part in unstated)
+                {
+                    Diag(DiagnosticDescriptors.MessagePartNotStated, method.Identifier.GetLocation(), method.Identifier.Text, part);
+                }
+
+                return unstated.Count;
+            }
+
             private bool IsBaseOrIdentity(ITypeSymbol source, ITypeSymbol dest)
             {
                 Conversion conversion = _compilation.ClassifyConversion(source, dest);
@@ -1006,7 +1053,7 @@ namespace Fdw.MessageLogging.Generators
             public int? Severity;
             public bool AutoMapSeverity = true;
             public string? ClientMessage;
-            public string TypeCode = "FDW";
+            public string TypeCode = string.Empty;
         }
 
         /// <summary>
@@ -1045,22 +1092,6 @@ namespace Fdw.MessageLogging.Generators
             }
 
             return null;
-        }
-
-        /// <summary>
-        /// Returns a non-randomized hash code for the given string.
-        /// We always return a positive value.
-        /// </summary>
-        internal static int GetNonRandomizedHashCode(string s)
-        {
-            uint result = 2166136261u;
-            foreach (char c in s)
-            {
-                result = (c ^ result) * 16777619;
-            }
-
-            int ret = (int)result;
-            return ret == int.MinValue ? 0 : Math.Abs(ret); // Ensure the result is non-negative
         }
     }
 }

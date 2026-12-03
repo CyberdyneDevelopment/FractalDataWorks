@@ -22,9 +22,9 @@ public sealed class ReadDataOptionsFlowStepBuilder : FlowStepBuilderBase
     /// <inheritdoc />
     public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
-        if (component.OptionsDataStoreName is not { } optionsDataStore
-            || component.OptionsContainerName is not { } rulesContainer
-            || component.OptionValuesContainerName is not { } valuesContainer
+        if (component.OptionsDataStore is not { } optionsDataStore
+            || component.OptionsContainer is not { } rulesContainer
+            || component.OptionValuesContainer is not { } valuesContainer
             || component.DataStoreName is not { } dataStore
             || component.PathName is not { } pathName
             || component.ContainerName is not { } container

@@ -32,4 +32,12 @@ public sealed class UnavailablePlacement : IConfigurationPlacement
     {
         return Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.PlacementUnavailable(_logger, request.Kind, request.Name)));
     }
+
+    /// <inheritdoc/>
+    /// <remarks>Answers success, so the delete goes ahead as it did before FDW-8470: a host that registers no placement places nothing (<see cref="Place"/> refuses), so it keeps no workspace link of its own to take away. Logged at Trace. A link another host wrote, on a store two hosts share, stays current; the FDW-8470 operator script retires it.</remarks>
+    public Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        DefaultConfigurationProviderLog.UnplacementNotKept(_logger, request.Kind, request.Name);
+        return Task.FromResult(GenericResult.Success());
+    }
 }

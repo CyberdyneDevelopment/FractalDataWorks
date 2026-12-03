@@ -142,7 +142,11 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
                     sp.GetRequiredService<Lazy<Fdw.Services.Descriptions.IDescriptionQueries>>(),
                     // Who may write a server setting is judged from the caller (FDW-8232). A host that registers no accessor (one that writes no settings)
                     // gets a provider that refuses every server setting write with a code; it never lets one through unjudged.
-                    sp.GetService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>());
+                    sp.GetService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
+                    // Who administers the platform, for a setting only a platform administrator writes (FDW-8429); asked at the write, since the
+                    // roles are read through providers that read settings. A host that registers none refuses those writes.
+                    new Lazy<Fdw.Services.Authentication.Abstractions.Security.ISystemRoleConfiguration?>(
+                        () => sp.GetService<Fdw.Services.Authentication.Abstractions.Security.ISystemRoleConfiguration>()));
                 domain.Register("ServerSetting", sp.GetRequiredService<IServerSettingImplementationConfigurationProvider>());
                 return domain;
             });

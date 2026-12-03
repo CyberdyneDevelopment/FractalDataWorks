@@ -40,6 +40,7 @@ public sealed class ServerSettingConfigurationProvider
     private readonly Lazy<IDescriptionWriter> _writer;
     private readonly Lazy<IDescriptionQueries> _queries;
     private readonly IAuthenticationContextAccessor? _authentication;
+    private readonly Lazy<ISystemRoleConfiguration?>? _systemRoles;
     private readonly ILogger<ServerSettingConfigurationProvider> _logger;
 
     // The language each save in flight will write its text in, resolved before the save's unit opened and keyed by the record the save passes to both steps (FDW-7256).
@@ -56,6 +57,9 @@ public sealed class ServerSettingConfigurationProvider
     /// <param name="queries">Supplies the condition that searches the list of server settings by their descriptions (FDW-8147); no read of this provider reads a text. Lazy for the reason the writer is: the descriptions service reads the settings this provider supplies.</param>
     /// <param name="authentication">Says who the caller is, so a write is admitted only from the global tenant or a system context for no tenant (FDW-8232).
     /// Without it every write is refused with SETTINGS-60388.</param>
+    /// <param name="systemRoles">The host's system roles, which say who administers the platform for a setting only a platform administrator writes
+    /// (<see cref="SettingDefinition.PlatformAdministratorOnly"/>); such a write is refused where they are not given. Lazy because they are read through
+    /// providers that read settings.</param>
     public ServerSettingConfigurationProvider(
         ILogger<ServerSettingConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -64,12 +68,14 @@ public sealed class ServerSettingConfigurationProvider
         string containerName,
         Lazy<IDescriptionWriter> writer,
         Lazy<IDescriptionQueries> queries,
-        IAuthenticationContextAccessor? authentication = null)
+        IAuthenticationContextAccessor? authentication = null,
+        Lazy<ISystemRoleConfiguration?>? systemRoles = null)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _queries = queries;
         _authentication = authentication;
+        _systemRoles = systemRoles;
         _logger = logger ?? NullLogger<ServerSettingConfigurationProvider>.Instance;
     }
 
@@ -153,9 +159,17 @@ public sealed class ServerSettingConfigurationProvider
         }
 
         var caller = _authentication.Current;
-        return ServerWriters.May(caller)
-            ? GenericResult.Success()
-            : GenericResult.Failure(SettingsLog.ServerSettingWriteNotGlobal(
+        if (!ServerWriters.May(caller))
+        {
+            return GenericResult.Failure(SettingsLog.ServerSettingWriteNotGlobal(
                 _logger, setting, caller?.ActiveTenantId?.ToString() ?? LogPlaceholders.None));
+        }
+
+        if (!SettingDefinitions.TryGet(setting, out var definition) || !definition.PlatformAdministratorOnly)
+            return GenericResult.Success();
+
+        return _systemRoles?.Value is { } roles && ServerWriters.AdministersPlatform(caller, roles.AdminRoleName)
+            ? GenericResult.Success()
+            : GenericResult.Failure(SettingsLog.ServerSettingWriteNotPlatformAdministrator(_logger, setting));
     }
 }

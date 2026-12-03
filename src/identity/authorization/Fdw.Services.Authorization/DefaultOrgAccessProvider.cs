@@ -41,8 +41,8 @@ public sealed class DefaultOrgAccessProvider : IOrgAccessProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                AuthorizationLog.OrgAccessQueryFailed(_logger, userId, orgId));
+            return GenericResult.Caused(result, AuthorizationLog.OrgAccessQueryFailed(_logger, userId, orgId))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
         AuthorizationLog.OrgAccessGrantsLoaded(_logger, result.Value!.Count, userId, orgId);

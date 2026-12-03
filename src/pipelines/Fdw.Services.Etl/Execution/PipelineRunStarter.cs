@@ -41,7 +41,8 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     private readonly IPipelineConfigurationProvider _pipelines;
     private readonly IPipelineOffers? _offers;
     private readonly IPipelineRunOutputs? _outputs;
-    private readonly Func<PipelineRunStart, CancellationToken, Task<IGenericResult<Guid>>> _start;
+    private readonly IPipelineRunStartJudgment? _judgment;
+    private readonly Func<PipelineRunStart, IPipelineImplementationConfiguration, CancellationToken, Task<IGenericResult<Guid>>> _start;
     private readonly Func<Guid, CancellationToken, Task<IGenericResult<bool>>> _await;
     private readonly ILogger<PipelineRunStarter> _logger;
 
@@ -63,6 +64,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     /// <param name="logger">The logger.</param>
     /// <param name="offers">Reads the pipelines a tenant and a person are offered (FDW-6135); null when the host reads none, and a start that needs an offer is then refused.</param>
     /// <param name="outputs">Reads the outputs a run gave back (FDW-6136); null when the host records none, and a step that reads outputs is then refused.</param>
+    /// <param name="judgment">Judges what a started pipeline reaches (FDW-8530); null when the host registers none, and every start is then refused.</param>
     public PipelineRunStarter(
         IExecutionTracker tracker,
         IDataGatewayProvider dataGateways,
@@ -75,20 +77,16 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         IExecutionCompletionSignaler? signaler = null,
         ILogger<PipelineRunStarter>? logger = null,
         IPipelineOffers? offers = null,
-        IPipelineRunOutputs? outputs = null)
+        IPipelineRunOutputs? outputs = null,
+        IPipelineRunStartJudgment? judgment = null)
     {
         _pipelines = pipelines;
         _offers = offers;
         _outputs = outputs;
+        _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
         var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, signaler, (ILogger)_logger);
-        _start = async (start, ct) =>
-        {
-            var found = await Find(start, ct).ConfigureAwait(false);
-            return found.IsFailure || found.Value is not { } pipeline
-                ? found.ToNewResult<Guid>()
-                : await queued.Start(StartOf(start, null), pipeline, ct).ConfigureAwait(false);
-        };
+        _start = (start, pipeline, ct) => queued.Start(StartOf(start, null), pipeline, ct);
         _await = queued.Await;
     }
 
@@ -98,14 +96,17 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     /// <param name="logger">The logger.</param>
     /// <param name="offers">Reads the pipelines a tenant and a person are offered (FDW-6135); null when the host reads none, and a start that needs an offer is then refused.</param>
     /// <param name="outputs">Reads the outputs a run gave back (FDW-6136); null when the host records none, and a step that reads outputs is then refused.</param>
+    /// <param name="judgment">Judges what a started pipeline reaches (FDW-8530); null when the host registers none, and every start is then refused.</param>
     public PipelineRunStarter(
-        IPipelineRuns runs, IPipelineConfigurationProvider pipelines, ILogger<PipelineRunStarter>? logger = null, IPipelineOffers? offers = null, IPipelineRunOutputs? outputs = null)
+        IPipelineRuns runs, IPipelineConfigurationProvider pipelines, ILogger<PipelineRunStarter>? logger = null, IPipelineOffers? offers = null, IPipelineRunOutputs? outputs = null,
+        IPipelineRunStartJudgment? judgment = null)
     {
         _pipelines = pipelines;
         _offers = offers;
         _outputs = outputs;
+        _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
-        _start = (start, ct) => runs.Start(StartOf(start, null), ct);
+        _start = (start, _, ct) => runs.Start(StartOf(start, null), ct);
         _await = runs.Await;
     }
 
@@ -119,41 +120,48 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     /// <param name="logger">The logger.</param>
     /// <param name="offers">Reads the pipelines a tenant and a person are offered (FDW-6135); null when the host reads none, and a start that needs an offer is then refused.</param>
     /// <param name="outputs">Reads the outputs a run gave back (FDW-6136); null when the host records none, and a step that reads outputs is then refused.</param>
+    /// <param name="judgment">Judges what a started pipeline reaches (FDW-8530); null when the host registers none, and every start is then refused.</param>
     public PipelineRunStarter(
         IPipelineRuns runs, IPipelineConfigurationProvider pipelines, PipelineAtOnceRuns atOnceRuns, ILogger<PipelineRunStarter>? logger = null, IPipelineOffers? offers = null,
-        IPipelineRunOutputs? outputs = null)
+        IPipelineRunOutputs? outputs = null, IPipelineRunStartJudgment? judgment = null)
     {
         _pipelines = pipelines;
         _offers = offers;
         _outputs = outputs;
+        _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
-        _start = (start, ct) => runs.Start(StartOf(start, atOnceRuns), ct);
+        _start = (start, _, ct) => runs.Start(StartOf(start, atOnceRuns), ct);
         _await = runs.Await;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult<Guid>> Start(PipelineRunStart start, CancellationToken cancellationToken = default)
     {
+        if (_judgment is null)
+            return GenericResult<Guid>.Failure(PipelineRunStartLog.PipelineReachNotJudged(_logger, Label(start)));
+
+        // Why one read (FDW-8530): the offer, the reach and the start are all of the pipeline as it is read here, so the pipeline the start was judged for is the one started.
+        var found = await Find(start, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } pipeline)
+            return found.ToNewResult<Guid>();
+
         // Why before the run is handed on (FDW-6135): a pipeline a variable named, which a model may have filled, is started only when it is offered to the run's tenant and person.
         if (start.RequiresOffer)
         {
-            var offered = await Offered(start, cancellationToken).ConfigureAwait(false);
+            var offered = await Offered(start, pipeline, cancellationToken).ConfigureAwait(false);
             if (offered.IsFailure)
                 return offered.ToNewResult<Guid>();
         }
 
-        return await _start(start, cancellationToken).ConfigureAwait(false);
+        // Why before the run is handed on (FDW-8530): what the pipeline reaches is judged against the run's roles as any start is, and a refusal starts nothing.
+        var reached = await _judgment.Judge(start, pipeline, cancellationToken).ConfigureAwait(false);
+        return reached.IsFailure ? reached.ToNewResult<Guid>() : await _start(start, pipeline, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> Offered(PipelineRunStart start, CancellationToken ct)
+    private async Task<IGenericResult> Offered(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
     {
-        var label = start.PipelineName is { Length: > 0 } named ? named : start.PipelineId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty;
         if (_offers is null)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineOffersUnavailable(_logger, label));
-
-        var found = await Find(start, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } pipeline)
-            return found;
+            return GenericResult.Failure(PipelineRunStartLog.PipelineOffersUnavailable(_logger, Label(start)));
 
         var offered = await _offers.IsOffered(pipeline.Id, start.PersonId, [.. start.RunRoles], ct).ConfigureAwait(false);
         if (offered.IsFailure)
@@ -161,6 +169,10 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
 
         return offered.Value ? GenericResult.Success() : GenericResult.Failure(PipelineRunStartLog.PipelineNotOffered(_logger, pipeline.Name, start.TenantId));
     }
+
+    // The pipeline as the start states it, for a refusal made before it is read.
+    private static string Label(PipelineRunStart start) =>
+        start.PipelineName is { Length: > 0 } named ? named : start.PipelineId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <inheritdoc />
     public async Task<IGenericResult> Check(string pipelineName, IReadOnlyList<string> parameterNames, CancellationToken cancellationToken = default)

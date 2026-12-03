@@ -140,7 +140,11 @@ public sealed class SimpleToGraphTests
     [InlineData("String", "Contains", "north", "Total contains \"north\"")]
     [InlineData("String", "Equal", "say \"hi\"", "Total == 'say \"hi\"'")]
     [InlineData("Int32", "LessThanOrEqual", "12", "Total <= 12")]
-    [InlineData("Boolean", "Equal", "true", "Total == true")]
+    [InlineData("Float", "GreaterThan", "1.5", "Total > 1.5")]
+    [InlineData("Bool", "Equal", "true", "Total >= true and Total <= true")]
+    [InlineData("String", "NotEqual", "a", "Total != \"a\" and Total != null")]
+    [InlineData("Int32", "Equal", "2", "Total >= 2 and Total <= 2")]
+    [InlineData("Decimal", "NotEqual", "1.5", "Total != null and not (Total >= 1.5 and Total <= 1.5)")]
     [InlineData("DateTime", "GreaterThanOrEqual", "2026-01-01", "Total >= \"2026-01-01\"")]
     public void AValueIsWrittenBareWhenItIsANumberOrTrueFalseAndQuotedOtherwise(string dataType, string op, string value, string expected)
     {
@@ -212,5 +216,26 @@ public sealed class SimpleToGraphTests
 
         converted.IsFailure.ShouldBeTrue();
         converted.CurrentMessage.ShouldNotBeNull().ShouldContain("Compound");
+    }
+
+    [Theory]
+    [Trait("Category", "DataSets.FDW8657")]
+    [InlineData("Int32", "Equal", "two")]
+    [InlineData("DateTime", "NotEqual", "not a date")]
+    [InlineData("Binary", "Equal", "AQID")]
+    [InlineData("NoSuchType", "Equal", "1")]
+    [InlineData("Int32", "GreaterThan", "1)")]
+    [InlineData("Decimal", "LessThan", "lots")]
+    [InlineData("Binary", "Contains", "AQID")]
+    public void AValueTheFieldsTypeCannotReadOrStateIsRefusedForEveryOperatorAndNothingIsConverted(string dataType, string op, string value)
+    {
+        var orders = Orders();
+        orders.Filters = [new DataSetFilterConditionConfiguration { FieldName = "Total", Operator = op, Value = value, DataType = dataType }];
+
+        var converted = SimpleToGraph.Convert(orders, 100, [], NullLogger.Instance);
+
+        converted.IsFailure.ShouldBeTrue();
+        converted.Code!.Code.ShouldBe("DATASETS-20040");
+        converted.CurrentMessage.ShouldNotBeNull().ShouldContain($"filter on 'Total' ({op} {value})");
     }
 }

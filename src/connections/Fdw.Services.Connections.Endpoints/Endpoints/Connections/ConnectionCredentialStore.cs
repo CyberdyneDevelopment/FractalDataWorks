@@ -535,8 +535,11 @@ public static class ConnectionCredentialStore
         var settings = services.GetRequiredService<IEffectiveSettingsProvider>();
         var secrets = services.GetRequiredService<ISecretManagerProvider>();
 
-        var name = settings.GetEffectiveValue<string>(SettingDefinitions.ConnectionCredentialSecretManager);
-        if (string.IsNullOrWhiteSpace(name))
+        var stated = settings.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager);
+        if (stated.IsFailure || stated.Value is not { } read)
+            return stated.ToNewResult<(string, ISecretManager)>();
+
+        if (!read.TryGetValue(out var name) || string.IsNullOrWhiteSpace(name))
         {
             ConnectionEndpointLog.CredentialStoreNotConfigured(logger, SettingDefinitions.ConnectionCredentialSecretManager);
             return GenericResult<(string, ISecretManager)>.Failure(

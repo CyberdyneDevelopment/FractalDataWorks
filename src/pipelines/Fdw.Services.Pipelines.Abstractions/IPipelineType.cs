@@ -31,6 +31,14 @@ public interface IPipelineType : IServiceType
     /// Gets whether a run of this type is for a person (FDW-6137): a start of it that acts as no person (a caller that is the system, a machine client or a run that acts as none) is refused.
     /// </summary>
     bool RequiresPerson { get; }
+
+    /// <summary>
+    /// Gets whether a pipeline of this type, read whole, is abstract (FDW-8724): planned, with what it reads and writes stated and no steps built yet. A start of an
+    /// abstract pipeline is refused by name before a run is recorded.
+    /// </summary>
+    /// <param name="pipeline">The pipeline, read whole: a read of the record alone holds none of what the type judges.</param>
+    /// <returns>True when the pipeline is abstract.</returns>
+    bool IsAbstract(IPipelineImplementationConfiguration pipeline);
 }
 
 /// <summary>A pipeline type with its pipeline, configuration and factory types (FDW-6244).</summary>

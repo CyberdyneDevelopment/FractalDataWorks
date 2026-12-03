@@ -64,8 +64,8 @@ public abstract class CreateGraphEndpointBase : CrudCreateEndpointBase<GraphPayl
     protected override string GetResourceName(GraphPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(GraphPayload request, CancellationToken ct) =>
-        GenericResult<bool>.Success(await PipelineDraft.NameTaken(_provider, request.Name, ct).ConfigureAwait(false));
+    protected override Task<IGenericResult<bool>> CheckExists(GraphPayload request, CancellationToken ct) =>
+        PipelineDraft.NameTaken(_provider, request.Name, ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload>> Create(GraphPayload request, CancellationToken ct)

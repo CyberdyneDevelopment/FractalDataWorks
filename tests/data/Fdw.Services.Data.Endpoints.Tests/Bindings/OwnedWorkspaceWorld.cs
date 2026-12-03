@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -12,6 +14,7 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Connections;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Settings;
@@ -24,6 +27,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Shouldly;
 
 namespace Fdw.Services.Data.Endpoints.Tests.Bindings;
 
@@ -35,6 +39,9 @@ namespace Fdw.Services.Data.Endpoints.Tests.Bindings;
 public sealed class OwnedWorkspaceWorld
 {
     private const string WorkspaceName = "VendorTeam";
+    private const string StoreName = "SharedFeeds";
+    private const string PathName = "vendor";
+    private const string FeedName = "AcmeFeed";
     private static readonly Guid TenantId = Guid.Parse("0193f100-0000-7000-8000-0000000000aa");
     private static readonly Guid StoreId = Guid.Parse("0193f100-0000-7000-8000-000000000001");
     private static readonly Guid PathId = Guid.Parse("0193f100-0000-7000-8000-000000000010");
@@ -58,11 +65,70 @@ public sealed class OwnedWorkspaceWorld
     /// <summary>Gets or sets a value indicating whether the write that makes the change fails.</summary>
     public bool WriteFails { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the workspace owns the store's path and not the container (FDW-8482).</summary>
+    public bool OwnsThePath { get; set; }
+
+    /// <summary>Gets or sets the path a run states it writes in (FDW-8482): the stored path's name unless a scenario states it in other letters.</summary>
+    public string StatedPath { get; set; } = PathName;
+
+    /// <summary>Gets or sets a value indicating whether no workspace owns anything of the store (FDW-8482).</summary>
+    public bool OwnedByNobody { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the administrative audit cannot keep a record.</summary>
+    public bool RecordFails { get; set; }
+
+    /// <summary>Gets what the admission of the last run answered; null until a run was started.</summary>
+    public IGenericResult? RunAnswer { get; private set; }
+
     /// <summary>Gets what was changed.</summary>
     public List<string> Changes { get; } = [];
 
     /// <summary>Gets what was recorded in the administrative audit.</summary>
     public List<AdministrativeChangeEntry> Recorded { get; } = [];
+
+    /// <summary>Gets what the route a scenario asked for its answer answered; null until one was asked.</summary>
+    public OwnedWorkspaceAnswer? Answered { get; private set; }
+
+    /// <summary>Gets what the read of a caller's rights answered about the container; null until it was read.</summary>
+    public DataStoreItemStanding? Standing { get; private set; }
+
+    /// <summary>Asks a route to make one change as a caller, and keeps the status and the code it answers.</summary>
+    public async Task Answer(OwnedWorkspaceCaller caller, string change)
+    {
+        using var body = new MemoryStream();
+        DefaultHttpContext? asked = null;
+        var services = Compose(caller, http =>
+        {
+            http.Response.Body = body;
+            asked = http;
+        });
+        var ct = TestContext.Current.CancellationToken;
+        var routes = new Dictionary<string, Func<Task>>(StringComparer.Ordinal)
+        {
+            ["detaches the container"] = () => services.Detaching().HandleAsync(
+                new DetachWorkspaceResourceRequest { Name = WorkspaceName, ResourceAttachmentId = AttachmentId }, ct),
+            ["adds a member"] = () => services.Adding().HandleAsync(Member("Contributor"), ct),
+            ["approves a request to join"] = () => services.Approving().HandleAsync(
+                new ApproveWorkspaceMembershipRequestRequest { Name = WorkspaceName, RequestId = RequestId, GrantedRole = "Contributor" }, ct),
+            ["gives the path to the workspace"] = () => services.Assigning().HandleAsync(
+                new AssignDataStoreItemOwnerRequest { Name = StoreName, PathName = PathName, Workspace = WorkspaceName }, ct),
+        };
+        await routes[change]();
+
+        using var sent = JsonDocument.Parse(body.ToArray());
+        Answered = new OwnedWorkspaceAnswer(asked!.Response.StatusCode, sent.RootElement.GetProperty("code").GetString()!);
+    }
+
+    /// <summary>Reads what a caller may do with the owned container.</summary>
+    public async Task ReadRights(OwnedWorkspaceCaller caller)
+    {
+        var read = await Compose(caller).Ownership.Standings(
+            [new DataStoreItemReference(StoreId, PathId, FeedId, new DataStoreItemAddress(StoreName, PathName, FeedName))],
+            TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        Standing = read.Value!.ShouldHaveSingleItem();
+    }
 
     /// <summary>Makes one change as a caller.</summary>
     public Task Make(OwnedWorkspaceCaller caller, string change)
@@ -92,7 +158,7 @@ public sealed class OwnedWorkspaceWorld
 
     private static WorkspaceResourceConfiguration Owns() => new()
     {
-        Id = AttachmentId, Name = "AcmeFeed", ResourceType = DataContainerResourceKind.KindName, ResourceId = FeedId, Relationship = "Owns",
+        Id = AttachmentId, Name = FeedName, ResourceType = DataContainerResourceKind.KindName, ResourceId = FeedId, Relationship = "Owns",
     };
 
     private static WorkspaceMemberConfiguration Row(Guid id, Guid user, string role) => new()
@@ -121,25 +187,15 @@ public sealed class OwnedWorkspaceWorld
         };
     }
 
-    private OwnedWorkspaceRoutes Compose(OwnedWorkspaceCaller who)
+    private OwnedWorkspaceRoutes Compose(OwnedWorkspaceCaller who, Action<DefaultHttpContext>? asked = null)
     {
-        var caller = new Mock<IAuthenticationContext>();
-        caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());
-        caller.SetupGet(c => c.IsAuthenticated).Returns(true);
-        caller.SetupGet(c => c.Roles).Returns([]);
-        caller.SetupGet(c => c.Permissions).Returns(who.Permissions);
-        caller.SetupGet(c => c.Claims).Returns(who.GlobalTenant
-            ? new Dictionary<string, object>(StringComparer.Ordinal) { ["globalTenant"] = "true" }
-            : new Dictionary<string, object>(StringComparer.Ordinal));
         var accessor = new Mock<IAuthenticationContextAccessor>();
-        accessor.SetupProperty(a => a.Current, caller.Object);
+        accessor.SetupProperty(a => a.Current, Caller(who));
 
         var workspaces = Workspaces(who.IsMember);
         var stores = Stores();
-        var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
-        var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>().Object);
+        var roles = Roles();
+        var policy = new WorkspaceAccessPolicy(accessor.Object, roles, new Mock<IDataSetConfigurationProvider>().Object);
         var organizations = Organizations();
         var audit = Audit();
         var ownership = new DataStoreItemOwnership(
@@ -154,16 +210,20 @@ public sealed class OwnedWorkspaceWorld
         var permissions = new Mock<IWorkspacePermissions>();
         permissions.Setup(p => p.Remove(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
-        Action<DefaultHttpContext> context = http => http.AddTestServices(services => services
-            .AddLogging()
-            .AddSingleton<IWorkspaceOwnedItemGate>(gate)
-            .AddSingleton(Retirement())
-            .AddSingleton(Releases())
-            .AddSingleton(organizations)
-            .AddSingleton(users.Object)
-            .AddSingleton(roles.Object)
-            .AddSingleton(permissions.Object));
-        return new OwnedWorkspaceRoutes(context, workspaces.Object, policy, accessor.Object);
+        Action<DefaultHttpContext> context = http =>
+        {
+            http.AddTestServices(services => services
+                .AddLogging()
+                .AddSingleton<IWorkspaceOwnedItemGate>(gate)
+                .AddSingleton(Retirement())
+                .AddSingleton(Releases())
+                .AddSingleton(organizations)
+                .AddSingleton(users.Object)
+                .AddSingleton(roles)
+                .AddSingleton(permissions.Object));
+            asked?.Invoke(http);
+        };
+        return new OwnedWorkspaceRoutes(context, workspaces.Object, policy, accessor.Object, ownership);
     }
 
     private Mock<IWorkspaceConfigurationProvider> Workspaces(bool callerIsMember)
@@ -202,31 +262,82 @@ public sealed class OwnedWorkspaceWorld
         return GenericResult.Success();
     }
 
+    /// <summary>Admits a pipeline run, as a caller, that writes one container of the shared store (FDW-8482).</summary>
+    public async Task Run(OwnedWorkspaceCaller who, string container)
+    {
+        // No ambient caller before the admission: the run's identity has to be what the decision reads.
+        var accessor = new Mock<IAuthenticationContextAccessor>();
+        accessor.SetupProperty(a => a.Current, null);
+        var stores = Stores();
+        var audit = Audit();
+        var roles = Roles();
+        var ownership = new DataStoreItemOwnership(
+            stores, Workspaces(who.IsMember).Object, new WorkspaceAccessPolicy(accessor.Object, roles, new Mock<IDataSetConfigurationProvider>().Object),
+            Owners(), new DefaultAuthorizationService(null), accessor.Object, Organizations(), audit, Settings(), NullLogger<DataStoreItemOwnership>.Instance);
+        var writes = new DataStoreRunWrites(
+            stores, ownership, new DataStoreRecordedWriteAudit(audit, NullLogger.Instance), accessor.Object, NullLogger<DataStoreRunWrites>.Instance);
+
+        RunAnswer = await writes.Admit(
+            Caller(who), "Landing", [new DataStoreRunTarget(StoreName, StatedPath, container)], TestContext.Current.CancellationToken);
+    }
+
+    private static IAuthenticationContext Caller(OwnedWorkspaceCaller who)
+    {
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());
+        caller.SetupGet(c => c.IsAuthenticated).Returns(who.SignedIn);
+        caller.SetupGet(c => c.ActiveTenantId).Returns(TenantId);
+        caller.SetupGet(c => c.Roles).Returns([]);
+        caller.SetupGet(c => c.Permissions).Returns(who.Permissions);
+        caller.SetupGet(c => c.Claims).Returns(who.GlobalTenant
+            ? new Dictionary<string, object>(StringComparer.Ordinal) { ["globalTenant"] = "true" }
+            : new Dictionary<string, object>(StringComparer.Ordinal));
+        return caller.Object;
+    }
+
+    private static IRoleConfigurationProvider Roles()
+    {
+        var roles = new Mock<IRoleConfigurationProvider>();
+        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+        return roles.Object;
+    }
+
     private static IDataStoreConfigurationProvider Stores()
     {
         IDataStoreImplementationConfiguration store = new DataStoreImplementationConfiguration
         {
-            Id = StoreId, Name = "SharedFeeds", Domain = "DataStore", Implementation = "MsSql",
-            Paths = [new DataPathConfiguration { Id = PathId, Name = "vendor", Containers = [new DataContainerConfiguration { Id = FeedId, Name = "AcmeFeed" }] }],
+            Id = StoreId, Name = StoreName, Domain = "DataStore", Implementation = "MsSql",
+            Paths = [new DataPathConfiguration { Id = PathId, Name = PathName, Containers = [new DataContainerConfiguration { Id = FeedId, Name = FeedName }] }],
         };
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([store]));
+        stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+        stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
         stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+        stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
         stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         stores.Setup(s => s.PermitWriteOf(TenantId)).Returns(GenericResult.Success());
         return stores.Object;
     }
 
-    private static IWorkspaceResourceOwners Owners()
+    private IWorkspaceResourceOwners Owners()
     {
         var owners = new Mock<IWorkspaceResourceOwners>();
         owners.Setup(o => o.Owned(DataPathResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([]));
+            .ReturnsAsync(() => OwnedRows(OwnsThePath, PathId));
         owners.Setup(o => o.Owned(DataContainerResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([new WorkspaceResourceOwner(AttachmentId, FeedId, WorkspaceId)]));
+            .ReturnsAsync(() => OwnedRows(!OwnsThePath, FeedId));
         return owners.Object;
     }
+
+    private IGenericResult<IReadOnlyList<WorkspaceResourceOwner>> OwnedRows(bool owned, Guid item) =>
+        GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
+            owned && !OwnedByNobody ? [new WorkspaceResourceOwner(AttachmentId, item, WorkspaceId)] : []);
 
     // What a close releases with, in the unit of the workspace's write. A delete takes the rows with it, in its own write.
     private IWorkspaceResourceOwners Releases()
@@ -265,6 +376,8 @@ public sealed class OwnedWorkspaceWorld
         audit.Setup(a => a.RecordAll(It.IsAny<IReadOnlyList<AdministrativeChangeEntry>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken _) =>
             {
+                if (RecordFails) return GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "audit"));
+
                 Recorded.AddRange(entries);
                 return GenericResult.Success();
             });

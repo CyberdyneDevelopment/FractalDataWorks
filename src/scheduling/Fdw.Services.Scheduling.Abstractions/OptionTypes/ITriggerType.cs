@@ -54,47 +54,6 @@ public interface ITriggerType
     string Name { get; }
 
     /// <summary>
-    /// Calculates the next execution time for the specified trigger.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing parameters for execution calculation.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <returns>
-    /// The next execution time in UTC, or null if the trigger will never execute again.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// This method implements the core scheduling logic for each trigger type:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item><description><strong>Cron triggers</strong>: Parse cron expression and calculate next occurrence</description></item>
-    ///   <item><description><strong>Interval triggers</strong>: Add interval to last execution (or start time)</description></item>
-    ///   <item><description><strong>Once triggers</strong>: Return configured time if not yet executed, null otherwise</description></item>
-    ///   <item><description><strong>Manual triggers</strong>: Always return null (no automatic scheduling)</description></item>
-    /// </list>
-    /// <para>
-    /// The method should handle timezone conversions, daylight saving time transitions,
-    /// and edge cases like invalid dates or expired schedules.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // For a cron trigger with "0 9 * * MON-FRI" (9 AM weekdays)
-    /// var nextExecution = cronTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
-    /// // Returns next weekday at 9 AM in the trigger's configured timezone
-    /// 
-    /// // For an interval trigger with 30-minute intervals
-    /// var nextExecution = intervalTrigger.CalculateNextExecution(trigger, lastRun);
-    /// // Returns lastRun + 30 minutes
-    /// 
-    /// // For a manual trigger
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, lastRun);
-    /// // Always returns null - manual triggers don't auto-schedule
-    /// </code>
-    /// </example>
-    // Abstract method - implementation coverage tested in derived classes
-    DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution);
-
-    /// <summary>
     /// Validates that the trigger configuration is valid for this trigger type.
     /// </summary>
     /// <param name="trigger">The trigger configuration to validate.</param>
@@ -150,15 +109,4 @@ public interface ITriggerType
     /// </returns>
     IGenericResult<DateTimeOffset> GetNextRunTime(IGenericTrigger trigger, DateTime? lastExecution);
 
-    /// <summary>
-    /// Determines whether this trigger is due for execution at the specified time.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing parameters for execution calculation.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <param name="now">The current time to evaluate against.</param>
-    /// <returns>
-    /// <c>true</c> if the trigger should execute now based on its schedule and last execution;
-    /// <c>false</c> if it is not yet due or does not support automatic scheduling.
-    /// </returns>
-    bool IsDue(IGenericTrigger trigger, DateTime? lastExecution, DateTimeOffset now);
 }

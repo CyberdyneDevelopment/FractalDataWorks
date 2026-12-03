@@ -72,6 +72,20 @@ internal sealed class ChildCommandsAtStartSteps
         _attach = () => domain.Register("Unmapped", new RecursiveCascadeSaveTests.TestUnmappedRootImplementationProvider(_gateways));
     }
 
+    [Given("a domain whose record lists a field that its implementation declares init-only")]
+    public void InitOnlyListFieldDomain()
+    {
+        var domain = new InitOnlyListDomainProvider(_gateways);
+        _attach = () => domain.Register("InitOnlyList", new InitOnlyListConfigurationProvider(_gateways));
+    }
+
+    [Given("a domain whose record has an init-only property")]
+    public void InitOnlyDomainRecordDomain()
+    {
+        var domain = new InitOnlyDomainRecordProvider(_gateways);
+        _attach = () => domain.Register("InitOnlyList", new InitOnlyListConfigurationProvider(_gateways));
+    }
+
     [Given("a domain attaching a stand-in provider that states no configuration type")]
     public void StandInDomain()
     {

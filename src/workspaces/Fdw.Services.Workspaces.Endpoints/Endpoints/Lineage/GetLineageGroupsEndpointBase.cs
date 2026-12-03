@@ -11,6 +11,7 @@ using Fdw.Services.Data;
 using Fdw.Services.Tags;
 using Fdw.Services.Workspaces.Logging;
 using Fdw.Services.Workspaces.Results;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -30,7 +31,7 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
         ILogger logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -79,10 +80,16 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
     // What the grouping is made from: the category's path for a category limit, or the tag of every data set (one read) for a tag grouping.
     // The number of pipelines a line names is the LineageLinePipelines setting for the caller's tenant; none is assumed, so an absent or non-positive one is refused.
     private IGenericResult<int> LinePipelines()
-        => Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(SettingDefinitions.LineageLinePipelines, out var limit, Resolve<ITenantContext>().TenantId) && limit > 0
+    {
+        var read = Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LineageLinePipelines, Resolve<ITenantContext>().TenantId);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit > 0
             ? GenericResult<int>.Success(limit)
             : GenericResult<int>.Failure(
                 WorkspacesResultCodes.ByName("LineageSettingMissing"), LineageLogger, ResultDetails.Create("setting", SettingDefinitions.LineageLinePipelines));
+    }
 
     private async Task<IGenericResult<LineageGroupsQuery>> Query(LineageGroupsAsk ask, int maxPipelines, CancellationToken ct)
     {

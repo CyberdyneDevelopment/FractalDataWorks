@@ -25,4 +25,7 @@ public sealed class ByteDataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => DataValueReader.WholeNumber(text, byte.MinValue, byte.MaxValue) is { } held ? (byte)held : null;
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => true;
 }

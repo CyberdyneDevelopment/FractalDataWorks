@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
@@ -10,7 +11,8 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// filtered by the name it carries there.
 /// </summary>
 /// <remarks>
-/// Only what that language can state is written: Equal <c>==</c>, NotEqual <c>!=</c>, GreaterThan <c>&gt;</c>, GreaterThanOrEqual <c>&gt;=</c>,
+/// Only what that language can state is written: Equal and NotEqual by the field's data type (a text field <c>==</c> and <c>!=</c>, any other type the
+/// value at both ends of a range, so it compares as that type; a NotEqual leaves out a null, as the store does; FDW-8657), GreaterThan <c>&gt;</c>, GreaterThanOrEqual <c>&gt;=</c>,
 /// LessThan <c>&lt;</c>, LessThanOrEqual <c>&lt;=</c>, Contains, StartsWith, EndsWith, IsNull <c>== null</c> and IsNotNull <c>!= null</c>. Any
 /// other operator, a field the stream does not carry or whose name is not a plain name, and a text value holding both quote characters (the
 /// language has no escape) are refused by name, never dropped. A number or a true/false value is written bare, so the comparison stays typed;
@@ -23,8 +25,6 @@ public static class GraphFilters
 
     private static readonly Dictionary<string, string> Comparisons = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Equal"] = "==",
-        ["NotEqual"] = "!=",
         ["GreaterThan"] = ">",
         ["GreaterThanOrEqual"] = ">=",
         ["LessThan"] = "<",
@@ -34,16 +34,17 @@ public static class GraphFilters
         ["EndsWith"] = "endswith",
     };
 
+    // Equal and NotEqual, written by the field's data type (FDW-8657); the value says whether the condition is the not-equal one.
+    private static readonly Dictionary<string, bool> Equalities = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Equal"] = false,
+        ["NotEqual"] = true,
+    };
+
     private static readonly Dictionary<string, string> NullChecks = new(StringComparer.OrdinalIgnoreCase)
     {
         ["IsNull"] = "== null",
         ["IsNotNull"] = "!= null",
-    };
-
-    // The data types whose values are written bare, so the condition compares them as what they are and not as text.
-    private static readonly HashSet<string> BareTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Byte", "Int16", "Int32", "Int64", "Single", "Double", "Decimal", "Boolean",
     };
 
     /// <summary>Builds the Filter component for the stored filters, or names each condition the condition language cannot state.</summary>
@@ -103,16 +104,37 @@ public static class GraphFilters
         if (NullChecks.TryGetValue(condition.Operator, out var check))
             return $"{field} {check}";
 
-        if (!Comparisons.TryGetValue(condition.Operator, out var comparison) || condition.Value is not { } value)
+        // The type is resolved once and judges every value the condition writes (FDW-8657): an unknown type, one with no expression form, or a value
+        // the type cannot read is refused, whatever the operator.
+        var type = DataTypes.ByName(condition.DataType);
+        if (condition.Value is not { } value || Value(value, type) is not { } written)
             return null;
 
-        return Value(value, condition.DataType) is { } written ? $"{field} {comparison} {written}" : null;
+        if (Equalities.TryGetValue(condition.Operator, out var negated))
+            return Equality(field, written, type, negated);
+
+        return Comparisons.TryGetValue(condition.Operator, out var comparison) ? $"{field} {comparison} {written}" : null;
     }
 
-    // A number or a true/false value bare; any other value in the quote it does not hold; null when it holds both.
-    private static string? Value(string value, string dataType)
+    // An equality the store's way (FDW-8657). A text field compares as text; any other type compares as its own type, which the language does for a number
+    // or a date only in an ordering, so equality is the value at both ends of a range. A not-equal leaves out a null as the store's <> does. The value
+    // arrives already written and checked by Value.
+    private static string Equality(string field, string written, IDataType type, bool negated)
     {
-        if (BareTypes.Contains(dataType) && value.Length > 0 && !value.Any(char.IsWhiteSpace))
+        if (type.ClrType == typeof(string))
+            return negated ? $"{field} != {written} and {field} != null" : $"{field} == {written}";
+
+        var range = $"{field} >= {written} and {field} <= {written}";
+        return negated ? $"{field} != null and not ({range})" : range;
+    }
+
+    // The value as the language writes it: bare when its type says so (IsWrittenBare), else in the quote it does not hold. Null, refusing the
+    // condition, for an unknown type, a type with no expression form, a value the type cannot read, or a text holding both quotes.
+    private static string? Value(string value, IDataType type)
+    {
+        if (ReferenceEquals(type, DataTypes.NotFound) || !type.RendersInExpressions || type.Convert(value).IsFailure)
+            return null;
+        if (type.IsWrittenBare && value.Length > 0 && !value.Any(char.IsWhiteSpace))
             return value;
         if (!value.Contains('"', StringComparison.Ordinal))
             return $"\"{value}\"";

@@ -58,8 +58,13 @@ public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
                 return open.ToNewResult<PipelineTriggerKeyClaim>();
             }
 
-            var retention = scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().GetEffectiveValue<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds);
-            if (retention <= 0)
+            var kept = scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds);
+            if (kept.IsFailure || kept.Value is not { } keptStated)
+            {
+                return kept.ToNewResult<PipelineTriggerKeyClaim>();
+            }
+
+            if (!keptStated.TryGetValue(out var retention) || retention <= 0)
             {
                 return GenericResult<PipelineTriggerKeyClaim>.Failure(PipelineTriggerKeyLog.RetentionNotSet(_logger, SettingDefinitions.PipelineTriggerKeyRetentionSeconds));
             }

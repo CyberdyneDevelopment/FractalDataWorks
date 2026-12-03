@@ -160,8 +160,11 @@ internal static class DataSetSampleWriter
         current.IsCurrent = false;
         current.ModifyDate = now;
 
+        // Only what this retire changes: the row was read with the fields a plain read returns, so writing it back whole would set any withheld field to
+        // its default (FDW-8698).
         var updateCommand = new UpdateCommand<DataSetSampleConfiguration>(current)
         {
+            Sets = [nameof(current.IsCurrent), nameof(current.ModifyDate)],
             Filter = new FilterExpression
             {
                 Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = current.Id }
@@ -206,8 +209,10 @@ internal static class DataSetSampleWriter
             other.IsDefault = false;
             other.ModifyDate = now;
 
+            // Only what this changes, for the same reason as the retire above (FDW-8698).
             var updateCommand = new UpdateCommand<DataSetSampleConfiguration>(other)
             {
+                Sets = [nameof(other.IsDefault), nameof(other.ModifyDate)],
                 Filter = new FilterExpression
                 {
                     Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = other.Id }

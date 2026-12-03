@@ -12,12 +12,12 @@ public static partial class ScriptedCommandsLog
 {
     // Why Warning: the command reached the connection unsound; nothing ran and the caller is told what is wrong.
     /// <summary>A script is refused before it runs.</summary>
-    [MessageLogging(EventId = 20001, Level = LogLevel.Warning, Message = "The {commandType} script is refused: {problem}", ClientMessage = "The {commandType} script is refused")]
+    [MessageLogging(EventId = 20001, Level = LogLevel.Warning, Message = "The {commandType} script is refused: {problem}", ClientMessage = "The {commandType} script is refused", TypeCode = new[] { 'S', 'C', 'R', 'I', 'P', 'T', 'E', 'D', 'C', 'O', 'M', 'M', 'A', 'N', 'D', 'S' })]
     public static partial IGenericMessage Refused(ILogger logger, string commandType, string problem);
 
     // Why Error: a command added to the family without its reading in this connection.
     /// <summary>The connection has no reading for this scripted command's answer.</summary>
-    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "The connection has no reading for the answer of scripted command '{commandType}'", ClientMessage = "The connection has no reading for the answer of scripted command '{commandType}'")]
+    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "The connection has no reading for the answer of scripted command '{commandType}'", ClientMessage = "The connection has no reading for the answer of scripted command '{commandType}'", TypeCode = new[] { 'S', 'C', 'R', 'I', 'P', 'T', 'E', 'D', 'C', 'O', 'M', 'M', 'A', 'N', 'D', 'S' })]
     public static partial IGenericMessage NotRead(ILogger logger, string commandType);
 
     // Why Configuration (6xxxx) and its own message: a script source sends Stream (FDW-4903), and a script connection a consumer wrote before

@@ -156,6 +156,31 @@ public sealed class TenantEndpointTests
         entry.ItemId.ShouldBe(TenantId.ToString());
     }
 
+    // FDW-5271: a tenant that was made is recorded in the audit even when the request was dropped while it was being made.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ATenantMadeWhileItsRequestWasDroppedIsStillRecordedInTheAudit()
+    {
+        using var dropped = new CancellationTokenSource();
+        var founding = new Mock<ITenantFounding>();
+        founding.Setup(f => f.Found(It.IsAny<NewTenant>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => dropped.Cancel())
+            .ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+        var audit = Audit();
+        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, audit.Object, Roles(true).Object);
+
+        // The answer to a dropped request may not be written; the audit entry is what must be kept.
+        try
+        {
+            await endpoint.HandleAsync(Request(), dropped.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        audit.Verify(a => a.Record(It.Is<AdministrativeChangeEntry>(e => e.ChangeKind == "TenantMade"), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     public async Task AFoundingThatFailsIsAnsweredFromItsFailureAndRecordsNothing()

@@ -23,6 +23,7 @@ using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data;
 
@@ -129,13 +130,18 @@ public sealed class DataStoreConfigurationProvider
     // The connection a store names is a citation, not a foreign key (FDW-8397): conn.Connection holds its Id unique among current rows only, so the database no longer refuses a
     // store that names a connection that was never there, and this does, for every caller of the provider's save. A retired connection is let through, as the key let it through:
     // a store whose connection was retired still reads and still saves. An Id nothing holds, and the empty Id, are refused; a check that cannot be made fails the write.
+    // An abstract store (FDW-8723) cites no connection, so there is nothing to check; a store of any other type that states none is refused.
     private async Task<IGenericResult> RefuseUnknownConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
     {
-        var cited = await _cited.Value.StateOf(ConnectionCitation, record.ConnectionId, cancellationToken).ConfigureAwait(false);
+        var stated = DataStoreConnection.Stated(record.Name, record.ConnectionId, record.Implementation, _logger);
+        if (stated.IsFailure) return stated;
+        if (stated.Value is not { } connectionId) return GenericResult.Success();
+
+        var cited = await _cited.Value.StateOf(ConnectionCitation, connectionId, cancellationToken).ConfigureAwait(false);
         if (cited.IsFailure) return cited;
 
         return cited.Value == CitedStates.Absent
-            ? GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, record.ConnectionId))
+            ? GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, connectionId))
             : GenericResult.Success();
     }
 

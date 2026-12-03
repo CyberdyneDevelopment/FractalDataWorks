@@ -72,4 +72,11 @@ internal static partial class RevocationLog
     [MessageLogging(EventId = 91208, Level = LogLevel.Warning,
         Message = "Rejected token {jti}: issued before the sessions of user {userId} were ended")]
     internal static partial IGenericMessage PresentedUserRevoked(ILogger logger, Guid jti, Guid userId);
+
+    /// <summary>Asking whether a user's sessions were ended since a moment failed.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="userId">The user.</param>
+    [MessageLogging(EventId = 91210, Level = LogLevel.Error,
+        Message = "Failed to read whether the sessions of user {userId} were ended")]
+    internal static partial IGenericMessage EndedCheckFailed(ILogger logger, Guid userId);
 }

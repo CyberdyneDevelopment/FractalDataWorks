@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
@@ -47,6 +50,10 @@ public sealed class InheritedSettingsTests
         _organizationProvider.Setup(p => p.Get(It.IsAny<CancellationToken>())).Returns(() =>
             Task.FromResult<IGenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>>(
                 GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([.. _organizations])));
+        // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so a setting that has no member is looked up as a record.
+        _serverProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _tenantProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _organizationProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(_server, row))
             .ReturnsAsync(GenericResult.Success());
@@ -401,7 +408,10 @@ public sealed class InheritedSettingsTests
         var role = new Mock<IRoleSettingConfigurationProvider>();
         var provider = new DefaultEffectiveSettingsProvider(server.Object, tenant.Object, role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
 
-        provider.GetEffectiveValue<int>("MaxRows", Tenant).ShouldBe(500);
+        var read = provider.Read<int>("MaxRows", Tenant);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value!.TryGetValue(out var value).ShouldBeTrue();
+        value.ShouldBe(500);
     }
 
     [Fact]
@@ -421,5 +431,37 @@ public sealed class InheritedSettingsTests
 
         _scope.Verify(s => s.TenantOf(OrganizationRights.Read, other, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _scope.Verify(s => s.TenantOf(OrganizationRights.Write, other, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ASettingWhoseRecordHasNoValueRowFailsEveryReadAndWriteAndIsNeverReadAsNotStated()
+    {
+        _serverProvider.Setup(p => p.Get(ServerSettingStore.AskingFor("MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = "MaxRows" }));
+        var settings = Create();
+
+        var inForce = await settings.InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+        var one = await settings.Get(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
+        var set = await settings.Set(SettingScope.ForPlatform(), "MaxRows", "1", locked: false, TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
+        one.IsFailure.ShouldBeTrue();
+        set.IsFailure.ShouldBeTrue();
+        inForce.FailureReason().Code.ShouldNotBeNull().ShouldEndWith("60389");
+        _server.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ATenantsRecordWithNoValueRowFailsTheReadOfTheSettingForThatTenant()
+    {
+        Platform("MaxRows", "500");
+        _tenantProvider.Setup(p => p.Get(ServerSettingStore.AskingFor($"{Tenant}/MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{Tenant}/MaxRows" }));
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
     }
 }

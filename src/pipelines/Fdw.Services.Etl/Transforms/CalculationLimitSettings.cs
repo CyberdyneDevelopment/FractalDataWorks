@@ -22,12 +22,14 @@ public static class CalculationLimitSettings
     /// <returns>The limits, or the refusal naming the first setting that is not a positive number.</returns>
     public static IGenericResult<SetLimits> ReadSet(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var rows = settings.GetEffectiveValue<int>(SettingDefinitions.MaxSetOutputRows);
-        var lookups = settings.GetEffectiveValue<int>(SettingDefinitions.MaxSetLookupRows);
-        var missing = rows <= 0 ? SettingDefinitions.MaxSetOutputRows : lookups <= 0 ? SettingDefinitions.MaxSetLookupRows : null;
-        return missing is not null
-            ? GenericResult<SetLimits>.Failure(ComputeLog.LimitSettingMissing(logger, missing))
-            : GenericResult<SetLimits>.Success(new SetLimits(rows, lookups));
+        var rows = Positive(settings, logger, SettingDefinitions.MaxSetOutputRows);
+        if (rows.IsFailure)
+            return rows.ToNewResult<SetLimits>();
+
+        var lookups = Positive(settings, logger, SettingDefinitions.MaxSetLookupRows);
+        return lookups.IsFailure
+            ? lookups.ToNewResult<SetLimits>()
+            : GenericResult<SetLimits>.Success(new SetLimits(rows.Value, lookups.Value));
     }
 
     /// <summary>Reads the three limit settings.</summary>
@@ -36,15 +38,29 @@ public static class CalculationLimitSettings
     /// <returns>The limits, or the refusal naming the first setting that is not a positive number.</returns>
     public static IGenericResult<CalculationLimits> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var results = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults);
-        var nodes = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes);
-        var depth = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth);
-        var missing = results <= 0 ? SettingDefinitions.MaxCalculationResults
-            : nodes <= 0 ? SettingDefinitions.MaxCalculationNodes
-            : depth <= 0 ? SettingDefinitions.MaxCalculationDepth
-            : null;
-        return missing is not null
-            ? GenericResult<CalculationLimits>.Failure(ComputeLog.LimitSettingMissing(logger, missing))
-            : GenericResult<CalculationLimits>.Success(new CalculationLimits(results, nodes, depth));
+        var results = Positive(settings, logger, SettingDefinitions.MaxCalculationResults);
+        if (results.IsFailure)
+            return results.ToNewResult<CalculationLimits>();
+
+        var nodes = Positive(settings, logger, SettingDefinitions.MaxCalculationNodes);
+        if (nodes.IsFailure)
+            return nodes.ToNewResult<CalculationLimits>();
+
+        var depth = Positive(settings, logger, SettingDefinitions.MaxCalculationDepth);
+        return depth.IsFailure
+            ? depth.ToNewResult<CalculationLimits>()
+            : GenericResult<CalculationLimits>.Success(new CalculationLimits(results.Value, nodes.Value, depth.Value));
+    }
+
+    // A limit that must be a positive number: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or that is not positive the refusal that names it.
+    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName)
+    {
+        var read = settings.Read<int>(settingName);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit > 0
+            ? GenericResult<int>.Success(limit)
+            : GenericResult<int>.Failure(ComputeLog.LimitSettingMissing(logger, settingName));
     }
 }

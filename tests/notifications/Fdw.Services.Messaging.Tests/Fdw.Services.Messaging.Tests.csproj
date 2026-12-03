@@ -26,6 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Why linked: the server settings and memberships held in memory are shared with the operations and ETL tests, so each runs the real reach over the same fake (FDW-8429). -->
+    <Compile Include="..\..\Shared\ExecutionReachStore.cs" Link="TestSupport\ExecutionReachStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

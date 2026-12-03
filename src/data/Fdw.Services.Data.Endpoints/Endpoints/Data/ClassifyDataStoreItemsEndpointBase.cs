@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
-using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -61,7 +60,7 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected override async Task<IGenericResult<List<ClassifiedItemResponse>?>> FindForUpdate(
         ClassifyDataStoreItemsRequest request, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>?>();
         if (store.Value is null) return GenericResult<List<ClassifiedItemResponse>?>.Success(null);
 
@@ -85,7 +84,7 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected override async Task<IGenericResult<List<ClassifiedItemResponse>>> Update(
         ClassifyDataStoreItemsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>>();
         if (store.Value is not { } current)
             return GenericResult<List<ClassifiedItemResponse>>.Failure(

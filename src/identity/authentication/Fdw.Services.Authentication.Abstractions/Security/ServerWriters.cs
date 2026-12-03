@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using Fdw.Claims.Abstractions;
 
 namespace Fdw.Services.Authentication.Abstractions.Security;
@@ -16,6 +17,14 @@ public static class ServerWriters
     /// <returns><see langword="true"/> for a caller acting in the global tenant or a system context that works for no tenant.</returns>
     public static bool May(IAuthenticationContext? caller) =>
         caller is { IsSystemContext: true, ActiveTenantId: null } || ActsInGlobalTenant(caller);
+
+    /// <summary>Says whether <paramref name="caller"/> administers the platform, for a server row only a platform administrator writes (FDW-8429).</summary>
+    /// <param name="caller">The caller of the current flow, or <see langword="null"/> when none is established.</param>
+    /// <param name="adminRoleName">The host's administrator role (<see cref="ISystemRoleConfiguration.AdminRoleName"/>).</param>
+    /// <returns><see langword="true"/> for a system context that works for no tenant, and for a caller acting in the global tenant who holds the role.</returns>
+    public static bool AdministersPlatform(IAuthenticationContext? caller, string adminRoleName) =>
+        caller is { IsSystemContext: true, ActiveTenantId: null }
+        || (ActsInGlobalTenant(caller) && caller!.Roles.Contains(adminRoleName, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Says whether <paramref name="caller"/> acts in the global tenant.</summary>
     /// <param name="caller">The caller of the current flow, or <see langword="null"/>.</param>

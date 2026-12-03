@@ -29,6 +29,9 @@ public sealed class ProbeFilesDataStoreType : DataStoreTypeBase<IDataStoreImplem
 
     // A probe: it holds the one container type (Endpoint, Fdw.Data.Http) that the tests which use it register.
     public override IReadOnlyList<string> ContainerTypeNames => ["Endpoint"];
+
+    // A probe is a real store type the tests select, never a plan only.
+    public override bool IsAbstract => false;
 }
 
 [ExcludeFromCodeCoverage]

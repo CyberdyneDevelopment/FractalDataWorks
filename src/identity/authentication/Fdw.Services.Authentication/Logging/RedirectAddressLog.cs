@@ -106,7 +106,8 @@ internal static partial class RedirectAddressLog
     /// <param name="authority">The authority row's name.</param>
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 91290, Level = LogLevel.Error,
-        Message = "OIDC authority '{authority}' takes its callback from the request's host (RequestHost), and the sign-in ran with no HTTP request in hand, so there is no host to take")]
+        Message = "OIDC authority '{authority}' takes its callback from the request's host (RequestHost), and the sign-in ran with no HTTP request in hand, so there is no host to take",
+        TypeCode = new[] { 'R', 'E', 'D', 'I', 'R', 'E', 'C', 'T', 'A', 'D', 'D', 'R', 'E', 'S', 'S' })]
     internal static partial IGenericMessage RequestUnavailable(ILogger logger, string authority);
 
     /// <summary>The sign-in request carries no usable host.</summary>

@@ -11,6 +11,7 @@ using Fdw.Services.Messaging.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using CmdBuilders = Fdw.Commands.Data.Extensions;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Messaging;
 
@@ -409,6 +410,7 @@ public sealed class AccessRequestService : IAccessRequestService
     /// <summary>
     /// Internal record for updating access request review fields.
     /// </summary>
+    [UpdateRecord]
     private sealed class AccessRequestReviewUpdate
     {
         public string? Status { get; set; }

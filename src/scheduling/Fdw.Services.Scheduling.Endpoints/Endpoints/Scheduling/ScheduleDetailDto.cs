@@ -25,6 +25,12 @@ public class ScheduleDetailDto : ResourceDetail
     /// <summary>Gets or sets the interval in seconds for interval-based schedules.</summary>
     public int? IntervalSeconds { get; set; }
 
+    /// <summary>Gets or sets the event an Event schedule waits for (FDW-8584); null for the other kinds.</summary>
+    public string? EventName { get; set; }
+
+    /// <summary>Gets or sets the time a Once schedule fires at (FDW-8584); null for the other kinds.</summary>
+    public DateTimeOffset? OneTimeDateTime { get; set; }
+
     /// <summary>Gets or sets the time zone the schedule's times are expressed in.</summary>
     public string? TimeZoneId { get; set; }
 

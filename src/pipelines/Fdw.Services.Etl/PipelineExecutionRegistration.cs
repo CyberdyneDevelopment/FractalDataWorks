@@ -1,6 +1,10 @@
 using System;
 using System.Linq;
+using Fdw.Data.DataSets.Abstractions;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -12,6 +16,7 @@ using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Etl.Transforms;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Abstractions.Runs;
@@ -123,18 +128,7 @@ public static class PipelineExecutionRegistration
             services.AddHostedService<Fdw.Operations.Escalation.EscalationBackgroundService>();
         }
 
-        // A pipeline that starts another and an orchestration node that dispatches its members both start runs through the starter (FDW-1381).
-        // Why a factory over IPipelineRuns (FDW-6131): the starter is the run contract's IPipelineRunStarter face, so a run a run starts is handed to the
-        // runner of the started pipeline type's run mode like every other start. The starter's other constructor queues every run and is not the host's.
-        // The holder of the limits of the runs carried out at once (FDW-6701) is registered below for every host, so a run an at-once run starts is made at once under what is left of
-        // its limits.
-        services.TryAddScoped<IPipelineRunStarter>(provider => new PipelineRunStarter(
-            provider.GetRequiredService<IPipelineRuns>(),
-            provider.GetRequiredService<IPipelineConfigurationProvider>(),
-            provider.GetRequiredService<PipelineAtOnceRuns>(),
-            provider.GetService<ILogger<PipelineRunStarter>>(),
-            provider.GetService<IPipelineOffers>(),
-            provider.GetService<IPipelineRunOutputs>()));
+        RegisterRunStarter(services);
 
         RegisterRunServices(services);
 
@@ -156,6 +150,24 @@ public static class PipelineExecutionRegistration
         services.TryAddSingleton<Fdw.Services.Etl.Abstractions.Flow.IFlowExecutor, Fdw.Services.Etl.Flow.FlowExecutor>();
     }
 
+    // The starter, in a method of its own so the registration of the queue stays within the method length the build allows.
+    private static void RegisterRunStarter(IServiceCollection services)
+    {
+        // A pipeline that starts another and an orchestration node that dispatches its members both start runs through the starter (FDW-1381).
+        // Why a factory over IPipelineRuns (FDW-6131): the starter is the run contract's IPipelineRunStarter face, so a run a run starts is handed to the
+        // runner of the started pipeline type's run mode like every other start. The starter's other constructor queues every run and is not the host's.
+        // The holder of the limits of the runs carried out at once (FDW-6701) is registered below for every host, so a run an at-once run starts is made at once under what is left of
+        // its limits.
+        services.TryAddScoped<IPipelineRunStarter>(provider => new PipelineRunStarter(
+            provider.GetRequiredService<IPipelineRuns>(),
+            provider.GetRequiredService<IPipelineConfigurationProvider>(),
+            provider.GetRequiredService<PipelineAtOnceRuns>(),
+            provider.GetService<ILogger<PipelineRunStarter>>(),
+            provider.GetService<IPipelineOffers>(),
+            provider.GetService<IPipelineRunOutputs>(),
+            provider.GetService<IPipelineRunStartJudgment>()));
+    }
+
     // What a run is given by the stories of the on-request pipelines, in a method of their own so the registration of the queue stays within the method length the build allows: the offers
     // (FDW-6135), the stored grants (FDW-6144), the outputs (FDW-6136), who a schedule acts as (FDW-6144), the pieces a run gives its person (FDW-6140) and the claims of steps (FDW-6139).
     private static void RegisterRunServices(IServiceCollection services)
@@ -168,6 +180,20 @@ public static class PipelineExecutionRegistration
 
         // The stored grants of runs (FDW-6144): what runs may do as a person while they are away, and until when; a schedule and an answer request store a grant's id.
         services.TryAddScoped<IRunGrants, RunGrants>();
+        // What a started pipeline reaches (FDW-8530): the one judgment of a run's roles against the data sets, data stores and connections a pipeline uses, and against the owners of what it
+        // writes (FDW-8482), asked of every start: a person's, a schedule's, a webhook's and a run's own.
+        services.TryAddScoped(provider => new PipelineRunAuthority(
+            provider.GetRequiredService<IRoleGrants>(),
+            provider.GetRequiredService<IDataSetConfigurationProvider>(),
+            provider.GetRequiredService<IConnectionConfigurationProvider>(),
+            provider.GetRequiredService<IDataStoreProvider>(),
+            provider.GetRequiredService<IUnrecordedContainerJudgment>(),
+            provider.GetRequiredService<IDataSetNestingCheck>(),
+            provider.GetRequiredService<IDataStoreRunWrites>(),
+            provider.GetRequiredService<ITenantProvider>(),
+            provider.GetRequiredService<IAuthenticationContextAccessor>()));
+        services.TryAddScoped<IPipelineRunStartJudgment>(provider => new PipelineRunStartJudgment(
+            provider.GetRequiredService<PipelineRunAuthority>(), provider.GetService<ILogger<PipelineRunStartJudgment>>()));
         // The answer requests of runs (FDW-6142): a run keeps one for the person it acts as and ends, and the person's answer starts the continuation once. The policy that says which calls need
         // the person, which a stored grant covers and how long a request lasts is configuration, read through the platform's configuration gateway.
         services.TryAddScoped<IAnswerRequests, AnswerRequests>();

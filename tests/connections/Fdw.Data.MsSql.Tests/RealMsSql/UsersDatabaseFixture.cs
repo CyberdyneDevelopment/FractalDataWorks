@@ -73,6 +73,7 @@ public sealed class UsersDatabaseFixture : IAsyncLifetime
         var builder = new UsersTableStoreBuilder();
         var configured = builder.Configure(new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.CreateVersion7(),
             Name = StoreName,
             Paths =

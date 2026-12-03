@@ -27,7 +27,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
 
     private readonly string? _before = PipelineTypes.OperationalConnection;
     private readonly Mock<IDataGateway> _gateway = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly List<IDataCommand> _calls = [];
     private readonly PipelineTriggerKeys _keys;
 
@@ -39,7 +39,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     public PipelineTriggerKeysTests()
     {
         PipelineTypes.OperationalConnection = "Ops";
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(3600);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(3600)));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(provider => provider.ByName("Main")).Returns(_gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
@@ -130,7 +130,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task WithNoRetentionSettingNoKeyIsClaimedAndNoNumberIsAssumed()
     {
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(0);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(0)));
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 

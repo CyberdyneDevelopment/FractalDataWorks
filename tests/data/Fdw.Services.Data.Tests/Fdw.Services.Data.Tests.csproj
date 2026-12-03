@@ -11,12 +11,15 @@
 
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Why: the scenarios in this project run in this process; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Why: xunit.v3, Shouldly, Moq, coverlet.collector, and Microsoft.NET.Test.Sdk are
          inherited from tests/Directory.Build.props — not repeated here. -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +32,7 @@
     <ProjectReference Include="..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.TestDouble\Fdw.Services.SecretManagers.TestDouble.csproj" />
     <ProjectReference Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data.Etl\Fdw.Services.Data.Etl.csproj" />
   </ItemGroup>
 
   <ItemGroup>

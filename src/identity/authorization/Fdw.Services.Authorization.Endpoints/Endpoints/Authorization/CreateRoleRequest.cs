@@ -22,7 +22,6 @@ public class CreateRoleRequest
     /// <summary>
     /// Gets or sets the description.
     /// </summary>
-    [StringLength(500)]
     public string? Description { get; set; }
 
     /// <summary>

@@ -214,7 +214,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-51682");
+        Codes(added).ShouldContain("DATA-101682");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -239,7 +239,7 @@ public sealed class DataConfigurationRuleServiceTests
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
         added.IsFailure.ShouldBeTrue();
-        Codes(added).ShouldNotContain("DATA-51682");
+        Codes(added).ShouldNotContain("DATA-101682");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -266,7 +266,7 @@ public sealed class DataConfigurationRuleServiceTests
             new DataConfigurationRuleChange { Key = Key(), OwnerId = Guid.Parse("0193a3e0-1b2c-7d4e-8f50-6a7b8c9d0e1f"), Description = "East division teams" },
             TestContext.Current.CancellationToken);
 
-        Codes(toOther).ShouldContain("DATA-51682");
+        Codes(toOther).ShouldContain("DATA-101682");
         refused.Events.ShouldBeEmpty();
         sameOwner.IsSuccess.ShouldBeTrue(sameOwner.CurrentMessage);
         kept.ViewChecks.ShouldBe(0);
@@ -551,7 +551,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var switched = await fixture.Service.Switch(Key(), false, TestContext.Current.CancellationToken);
 
-        Codes(switched).ShouldContain("DATA-51680");
+        Codes(switched).ShouldContain("DATA-101680");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -584,7 +584,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(permission: "sports:custodian"), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-51681");
+        Codes(added).ShouldContain("DATA-101681");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -700,8 +700,11 @@ public sealed class DataConfigurationRuleServiceTests
 
     private sealed class Settings(IReadOnlyDictionary<string, string> values) : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : throw new InvalidOperationException(settingName);
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

@@ -31,6 +31,9 @@ CREATE TABLE sec.HashiCorpVaultSecretManagerConfiguration
         ,ModifyDate             DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy               VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf       VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- FDW-8562: how many seconds a call to Vault may take. NULL: the default the HashiCorp Vault type declares, which a host can change when
+        -- it registers its services. No DEFAULT here, so there is one place to change it. Last, so the publish adds it without a table rebuild.
+        ,RequestTimeoutSeconds  INT                NULL
         ,CONSTRAINT FK_HashiCorpVaultSecretManagerConfiguration_SecretManager FOREIGN KEY (SecretManagerRowId) REFERENCES sec.SecretManager(RowId)
         ,CONSTRAINT PK_HashiCorpVaultSecretManagerConfiguration PRIMARY KEY CLUSTERED (RowId)
     );

@@ -327,6 +327,40 @@ public sealed class OrganizationRolesTests
             Times.Once);
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AListWhoseReadFailsAnswersTheReadsOwnFailureFirst()
+    {
+        var rig = new Rig();
+        var cause = Fail("the description of role 'Clerk' is stored with a part missing");
+        rig.Roles.Setup(r => r.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Failure(cause));
+
+        var result = await rig.Service().List(Finance, null, TestContext.Current.CancellationToken);
+
+        // The first message says what failed and decides the answer's code (FDW-8484); the service's own message follows it.
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].ShouldBeSameAs(cause);
+        result.Messages.Count.ShouldBe(2);
+        result.Messages[1].Code.ShouldBe("AUTHORIZATION-72750");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ADeleteTheStoreRefusesAnswersTheStoresOwnFailureFirst()
+    {
+        var rig = new Rig();
+        rig.Has("Clerk", permissions: ["datasets:read"]);
+        var cause = Fail("the store refused the delete");
+        rig.Roles.Setup(r => r.Delete($"{Finance}:Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(cause));
+
+        var result = await rig.Service().Delete(Finance, "Clerk", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].ShouldBeSameAs(cause);
+        result.Messages[1].Code.ShouldBe("AUTHORIZATION-72751");
+    }
+
     private static async IAsyncEnumerable<IOrganizationRoleImplementationConfiguration> Stream(IReadOnlyList<IOrganizationRoleImplementationConfiguration> roles)
     {
         foreach (var role in roles)

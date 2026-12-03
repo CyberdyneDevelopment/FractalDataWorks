@@ -18,12 +18,10 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
 {
     private sealed class OneSecondSettings : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
 
-        public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
-            value = (T)(object)1;
-            return true;
+            return GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of((T)(object)1));
         }
     }
 

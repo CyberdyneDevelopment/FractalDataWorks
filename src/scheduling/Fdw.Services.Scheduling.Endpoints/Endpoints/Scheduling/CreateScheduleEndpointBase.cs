@@ -63,7 +63,11 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
     protected override async Task<IGenericResult<bool>> CheckExists(CreateScheduleRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+
+        // A read that fails is passed up with its own code, never read as the name being free (FDW-8360).
+        return existingResult.IsFailure
+            ? existingResult.ToNewResult<bool>()
+            : GenericResult<bool>.Success(existingResult.Value != null);
     }
 
     /// <summary>Creates the schedule configuration and persists it via the DataGateway.</summary>

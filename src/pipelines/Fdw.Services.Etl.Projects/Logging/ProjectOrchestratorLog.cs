@@ -54,7 +54,8 @@ public static partial class ProjectOrchestratorLog
 
     /// <summary>Logs when an unhandled exception occurs in the project orchestrator.</summary>
     [MessageLogging(EventId = 91004, Level = LogLevel.Error,
-        Message = "Unhandled exception in project orchestrator for '{projectName}' (ExecutionId: {executionId})")]
+        Message = "Unhandled exception in project orchestrator for '{projectName}' (ExecutionId: {executionId})",
+        TypeCode = new[] { 'P', 'R', 'O', 'J', 'O', 'R', 'C', 'H', 'E', 'S', 'T', 'R', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage ProjectOrchestratorException(
         ILogger logger, Exception exception, string projectName, Guid executionId);
 
@@ -75,7 +76,8 @@ public static partial class ProjectOrchestratorLog
 
     /// <summary>Logs when a stage execution fails.</summary>
     [MessageLogging(EventId = 91005, Level = LogLevel.Error,
-        Message = "Stage execution failed: '{stageName}' (Ordinal: {ordinal}, ExecutionId: {executionId})")]
+        Message = "Stage execution failed: '{stageName}' (Ordinal: {ordinal}, ExecutionId: {executionId})",
+        TypeCode = new[] { 'P', 'R', 'O', 'J', 'O', 'R', 'C', 'H', 'E', 'S', 'T', 'R', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage StageExecutionFailed(
         ILogger logger, string stageName, int ordinal, Guid executionId);
 
@@ -91,7 +93,8 @@ public static partial class ProjectOrchestratorLog
 
     /// <summary>Logs when a step execution fails.</summary>
     [MessageLogging(EventId = 91006, Level = LogLevel.Error,
-        Message = "Step execution failed: '{stepName}' (Ordinal: {ordinal}, ExecutionId: {executionId})")]
+        Message = "Step execution failed: '{stepName}' (Ordinal: {ordinal}, ExecutionId: {executionId})",
+        TypeCode = new[] { 'P', 'R', 'O', 'J', 'O', 'R', 'C', 'H', 'E', 'S', 'T', 'R', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage StepExecutionFailed(
         ILogger logger, string stepName, int ordinal, Guid executionId);
 
@@ -138,6 +141,7 @@ public static partial class ProjectOrchestratorLog
 
     /// <summary>Logs when a stage fails after all steps have been attempted.</summary>
     [MessageLogging(EventId = 91007, Level = LogLevel.Error,
-        Message = "Stage failed: stageExecutionItemId={stageExecutionItemId}")]
+        Message = "Stage failed: stageExecutionItemId={stageExecutionItemId}",
+        TypeCode = new[] { 'P', 'R', 'O', 'J', 'O', 'R', 'C', 'H', 'E', 'S', 'T', 'R', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage StageFailed(ILogger logger, Guid stageExecutionItemId);
 }

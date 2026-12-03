@@ -57,14 +57,14 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
         return inserted.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, inserted.CurrentMessage));
     }
 
-    public async Task<IGenericResult> Update(EscalationAlertRow alert, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default)
     {
         if (!StoreIsNamed)
         {
             return GenericResult.Failure(EscalationAlertLog.StoreNotNamed(_logger));
         }
 
-        var updated = await Gateway.Execute<int>(new UpdateCommand<EscalationAlertRow>(alert) { Filter = IdIs(alert.Id) }, Target, cancellationToken).ConfigureAwait(false);
+        var updated = await Gateway.Execute<int>(new UpdateCommand<EscalationAlertRow>(alert) { Filter = IdIs(alert.Id), Sets = sets }, Target, cancellationToken).ConfigureAwait(false);
         return updated.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, updated.CurrentMessage));
     }
 

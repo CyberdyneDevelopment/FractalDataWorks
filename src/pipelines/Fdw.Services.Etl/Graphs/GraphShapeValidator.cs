@@ -39,7 +39,8 @@ public static class GraphShapeValidator
     /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
     public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
     {
-        if (graph.Components.Count == 0)
+        // A graph with no components is abstract (FDW-8724) when it states what it will read and write; with neither it has nothing to run and nothing planned.
+        if (graph.Components.Count == 0 && graph.IntendedFlows.Count == 0)
         {
             return [NoComponents(graph)];
         }
@@ -56,8 +57,32 @@ public static class GraphShapeValidator
         }
 
         problems.AddRange(DelayedStartProblems(graph));
-        problems.AddRange(StructureProblems(graph, end, logger));
+        problems.AddRange(IntendedFlowProblems(graph));
+        if (graph.Components.Count > 0)
+        {
+            problems.AddRange(StructureProblems(graph, end, logger));
+        }
+
         return problems;
+    }
+
+    // What an abstract pipeline plans to read and write (FDW-8724): each flow by its own rules, and none beside components, since a built pipeline's graph is what
+    // it reads and writes. The save that gives a pipeline its components carries no flows.
+    private static IEnumerable<GraphProblem> IntendedFlowProblems(GraphPipelineConfiguration graph)
+    {
+        if (graph.IntendedFlows.Count == 0)
+        {
+            return [];
+        }
+
+        if (graph.Components.Count > 0)
+        {
+            return [new GraphProblem(["intendedFlows"], $"graph pipeline '{graph.Name}' has components, so it states no intended flows: what it reads and writes is its graph")];
+        }
+
+        var validator = new PipelineIntendedFlowConfigurationValidator();
+        return graph.IntendedFlows.SelectMany((flow, position) => validator.Validate(flow).Errors
+            .Select(error => new GraphProblem(["intendedFlows", position.ToString(System.Globalization.CultureInfo.InvariantCulture), error.PropertyName], $"graph pipeline '{graph.Name}': intended flow {position + 1}: {error.ErrorMessage}")));
     }
 
     /// <summary>Lists every rule a graph breaks as a graph (FDW-6131): its components, lines, variables, parameters and buffering, whatever kind holds it.</summary>

@@ -62,6 +62,7 @@ public class ChildrenMapStreamWorkingAreaTests
             dataSets.Object,
             stores.Object,
             new Mock<Fdw.Services.Pipelines.Abstractions.IPipelineConfigurationProvider>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Data.Abstractions.IDomainRecordProvider<Fdw.Configuration.DomainConfiguration>>(MockBehavior.Strict).Object,
             new Mock<IDataSetVariationConfigurationProvider>(MockBehavior.Strict).Object,
             CategoryProviders.Empty());
     }

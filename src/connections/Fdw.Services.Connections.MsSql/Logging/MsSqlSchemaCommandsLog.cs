@@ -37,7 +37,8 @@ public static partial class MsSqlSchemaCommandsLog
     [MessageLogging(
         EventId = 71022,
         Level = LogLevel.Error,
-        Message = "Schema discovery failed: {errorMessage}")]
+        Message = "Schema discovery failed: {errorMessage}",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'C', 'H', 'E', 'M', 'A', 'C', 'M', 'D' })]
     public static partial IGenericMessage SchemaDiscoveryFailed(ILogger logger, string errorMessage);
 
     /// <summary>

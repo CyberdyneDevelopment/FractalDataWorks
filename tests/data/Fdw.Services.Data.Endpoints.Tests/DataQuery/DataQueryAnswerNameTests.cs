@@ -26,10 +26,8 @@ public sealed class DataQueryAnswerNameTests
 
     private sealed class Paging : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : throw new InvalidOperationException(settingName);
 
-        public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
             object? found = settingName switch
             {
@@ -38,14 +36,9 @@ public sealed class DataQueryAnswerNameTests
                 SettingDefinitions.MaxCalculatedFilterRows => 1000,
                 _ => null,
             };
-            if (found is T typed)
-            {
-                value = typed;
-                return true;
-            }
-
-            value = default!;
-            return false;
+            return found is T typed
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(typed))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
         }
     }
 

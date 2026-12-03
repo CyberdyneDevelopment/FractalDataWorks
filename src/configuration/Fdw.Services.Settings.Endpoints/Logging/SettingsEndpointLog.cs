@@ -36,6 +36,12 @@ public static partial class SettingsEndpointLog
         Message = "Listing tenant settings for tenant '{tenantId}'")]
     public static partial IGenericMessage ListingTenantSettings(ILogger logger, string tenantId);
 
+    /// <summary>Logs that a value was stored on a server setting whose record is switched off, so the value is not in force (FDW-8356).</summary>
+    [MessageLogging(EventId = 11010, Level = LogLevel.Warning,
+        Message = "A value was stored on server setting '{settingName}', whose record is switched off, so the value is not in force",
+        ClientMessage = "The value was stored. The record of setting '{settingName}' is switched off, so the value is not in force; send isActive true to make it active.")]
+    public static partial IGenericMessage ValueNotInForce(ILogger logger, string settingName);
+
     /// <summary>Logs when a tenant setting is created.</summary>
     [MessageLogging(EventId = 11005, Level = LogLevel.Information,
         Message = "Created tenant setting '{settingName}' for tenant '{tenantId}'")]

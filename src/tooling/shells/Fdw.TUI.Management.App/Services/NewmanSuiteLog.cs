@@ -16,6 +16,7 @@ namespace Fdw.TUI.Management.Services;
 /// paraphrase of it.
 /// </remarks>
 [ExcludeFromCodeCoverage]
+[MessageLoggingTypeCode("FDW")]
 public static partial class NewmanSuiteLog
 {
     /// <summary>Logs the suite directory the service resolved.</summary>

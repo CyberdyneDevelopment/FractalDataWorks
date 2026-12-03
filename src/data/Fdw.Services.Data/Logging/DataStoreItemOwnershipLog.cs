@@ -8,6 +8,10 @@ namespace Fdw.Services.Data.Logging;
 /// <summary>
 /// MessageLogging for the owner of a path or a container of a shared data store (FDW-6967): one method and code per reason, the code is the number.
 /// </summary>
+/// <remarks>
+/// A code's number chooses the answer's status (<c>Category = Id / 10000</c>): a refusal of a caller who is known is in the Forbidden category
+/// (101760-101764, 403), and only <see cref="CallerUnresolved"/>, about who the caller is, is in the Auth category (51761, 401).
+/// </remarks>
 [MessageLoggingTypeCode("DATA")]
 public static partial class DataStoreItemOwnershipLog
 {
@@ -107,7 +111,7 @@ public static partial class DataStoreItemOwnershipLog
     /// <param name="item">The path or container, as store/path[/container].</param>
     /// <param name="permission">The store's permission the caller does not hold.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 51760, Level = LogLevel.Warning, Message = "'{item}' belongs to its store and the caller does not hold '{permission}'",
+    [MessageLogging(EventId = 101760, Level = LogLevel.Warning, Message = "'{item}' belongs to its store and the caller does not hold '{permission}'",
         ClientMessage = "'{item}' belongs to its data store, and changing it needs the permission '{permission}'.")]
     public static partial IGenericMessage StorePermissionMissing(ILogger logger, string item, string permission);
 
@@ -179,7 +183,7 @@ public static partial class DataStoreItemOwnershipLog
     /// <param name="settingName">The setting.</param>
     /// <param name="value">The setting's value in force.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 51764, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101764, Level = LogLevel.Warning,
         Message = "Workspace '{workspaceName}' owns data, and setting '{settingName}' is '{value}': only a member of it may give someone standing in it",
         ClientMessage = "Workspace '{workspaceName}' owns data, and the setting '{settingName}' is '{value}': only a member of it may add a member to it or change who may join.")]
     public static partial IGenericMessage StandingRefused(ILogger logger, string workspaceName, string settingName, string value);
@@ -241,7 +245,7 @@ public static partial class DataStoreItemOwnershipLog
     /// <param name="settingName">The setting.</param>
     /// <param name="value">The setting's value in force.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 51763, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101763, Level = LogLevel.Warning,
         Message = "'{item}' is owned by workspace '{workspaceName}', and setting '{settingName}' is '{value}': only a member of that workspace may change it",
         ClientMessage = "'{item}' is owned by workspace '{workspaceName}', and the setting '{settingName}' is '{value}': only a member of that workspace may change it.")]
     public static partial IGenericMessage NonMemberWriteRefused(ILogger logger, string item, string workspaceName, string settingName, string value);
@@ -303,7 +307,7 @@ public static partial class DataStoreItemOwnershipLog
     /// <param name="item">The path or container, as store/path[/container].</param>
     /// <param name="workspaceName">The owning workspace.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 51762, Level = LogLevel.Debug, Message = "The caller may not change '{item}' at the scope of its owner, workspace '{workspaceName}'")]
+    [MessageLogging(EventId = 101762, Level = LogLevel.Debug, Message = "The caller may not change '{item}' at the scope of its owner, workspace '{workspaceName}'")]
     public static partial IGenericMessage OwnerRuleRefused(ILogger logger, string item, string workspaceName);
 
     /// <summary>Fails a read whose owning workspace belongs to an organization that cannot be read (FDW-8015).</summary>

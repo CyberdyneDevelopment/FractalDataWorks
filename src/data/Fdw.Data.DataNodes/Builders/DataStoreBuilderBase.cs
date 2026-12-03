@@ -114,6 +114,12 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
                 built[containerCfg.Name] = new BuiltContainer(containerCfg, pathCfg, BuildFields(containerCfg));
         }
 
+        // An abstract store has a builder of its own that refuses (FDW-8723). A store a host declares in its schema states only its name and implementation and is linked
+        // to its connection by that implementation, so it is built with no connection id (FDW-8771); a store configured at run time of a real type that states none is a
+        // broken row and is refused. No empty id stands in for the missing one.
+        if (cfg.ConnectionId is null && !_declaredByHost)
+            return Task.FromResult(GenericResult<IDataStore>.Failure(DataStoreLoaderLog.StoreStatesNoConnection(_logger, cfg.Name, cfg.Implementation)));
+
         var store = new DataStore(cfg.Name, cfg.ConnectionId, [], _declaredByHost, cfg.Description, _logger);
 
         // Wave A: build bare container nodes (no keys, no referencing) so cross-references resolve to

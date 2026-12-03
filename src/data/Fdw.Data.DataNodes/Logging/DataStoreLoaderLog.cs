@@ -213,6 +213,18 @@ public static partial class DataStoreLoaderLog
     public static partial IGenericMessage BuilderNotConfigured(ILogger logger);
 
     /// <summary>
+    /// Logs that a data store of a real store type states no connection, so it cannot be built (FDW-8723). Only an abstract data store has none, and its
+    /// own builder refuses it by name; for any other type the row is broken.
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="dataStoreName">The data store.</param>
+    /// <param name="storeType">The store type its row states.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61047, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Data store '{dataStoreName}' is of store type '{storeType}', which needs a connection, and its row states none")]
+    public static partial IGenericMessage StoreStatesNoConnection(ILogger logger, string dataStoreName, string storeType);
+
+    /// <summary>
     /// Logs that an FK key names a referenced container that was not found in the store, so the FK reference will be null.
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>

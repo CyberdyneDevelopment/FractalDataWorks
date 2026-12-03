@@ -43,7 +43,7 @@ public sealed class AuthenticationRunnerInvariantTests
         var store = new InMemoryExecutions();
         var flows = new StaticFlowProvider(flowForResume ?? Flow());
         return (new AuthenticationRunner(
-                    new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, store, flows, steps.Lookup, new Mock<ITenantProvider>().Object, signIns ?? new RecordingSignIns()),
+                    new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, store, flows, steps.Lookup, new Mock<ITenantProvider>().Object, signIns ?? new RecordingSignIns(), new NothingEndedRecheck()),
                 issuer, store);
     }
 

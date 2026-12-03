@@ -78,6 +78,6 @@ internal sealed class LineageReader
         var selection = await _scopes.Select(workspace, null, ct).ConfigureAwait(false);
         return selection.IsFailure
             ? selection.ToNewResult<LineageSearchPage>()
-            : await LineageSearchReader.Search(selection.Value!, _sources, query, _logger, ct).ConfigureAwait(false);
+            : await LineageSearchReader.Search(selection.Value!, _sources, query, ct).ConfigureAwait(false);
     }
 }

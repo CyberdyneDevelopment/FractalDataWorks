@@ -237,7 +237,8 @@ public static partial class ServiceTypeLog
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "[{serviceTypeName}] Failed to register required services: {error}")]
+        Message = "[{serviceTypeName}] Failed to register required services: {error}",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'T', 'Y', 'P', 'E' })]
     public static partial IGenericMessage RegistrationFailed(
         ILogger logger,
         string serviceTypeName,
@@ -905,7 +906,7 @@ public static partial class ServiceTypeLog
     /// captured where the Append or Prepend was written, which is the only point that still knows.
     /// </remarks>
     [MessageLogging(
-        EventId = 11058,
+        EventId = 11070,
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} segment #{position} of {segmentCount} running — installed by {origin}")]
     public static partial IGenericMessage PhaseSegmentRunning(
@@ -936,7 +937,7 @@ public static partial class ServiceTypeLog
     /// Logs that an option phase completed.
     /// </summary>
     [MessageLogging(
-        EventId = 11059,
+        EventId = 11071,
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) completed successfully")]
     public static partial IGenericMessage OptionPhaseSucceeded(
@@ -1034,7 +1035,7 @@ public static partial class ServiceTypeLog
     /// logged, so one throwing option cannot unwind a collect that is handling failures as values.
     /// </summary>
     [MessageLogging(
-        EventId = 61012,
+        EventId = 62012,
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) FAILED while running the {implementation} implementation")]
     public static partial IGenericMessage OptionPhaseFailed(
@@ -1105,7 +1106,7 @@ public static partial class ServiceTypeLog
     /// contributed nothing, and everything already chained still runs.
     /// </remarks>
     [MessageLogging(
-        EventId = 61013,
+        EventId = 62013,
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} was handed a null body by {setter}; the existing body is unchanged")]
     public static partial IGenericMessage PhaseBodyNull(

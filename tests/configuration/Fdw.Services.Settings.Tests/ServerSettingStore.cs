@@ -78,6 +78,14 @@ internal static class ServerSettingStore
     /// <returns>The matcher.</returns>
     public static DomainQuery AskingForTheSetting() => Match.Create<DomainQuery>(query => AsksForTheSetting(query));
 
+    /// <summary>Matches the domain query that asks for the record of this name and no other (FDW-8119).</summary>
+    /// <param name="name">The record's name.</param>
+    /// <returns>The matcher.</returns>
+    public static DomainQuery AskingFor(string name) => Match.Create<DomainQuery>(query =>
+        query.Filter?.Root is FilterCondition condition
+        && string.Equals(condition.PropertyName, "Name", StringComparison.Ordinal)
+        && string.Equals(condition.Value as string, name, StringComparison.Ordinal));
+
     private static bool AsksForTheSetting(DomainQuery query) =>
         query.Filter?.Root is FilterCondition condition
         && string.Equals(condition.PropertyName, "Name", StringComparison.Ordinal)

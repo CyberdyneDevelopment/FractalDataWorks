@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Tests.Steps;
 
 /// <summary>A domain provider that declares what its list searches, as a real one does: the member's name and its own description.</summary>
-public sealed class PagedMemberConfigurationProvider
+public class PagedMemberConfigurationProvider
     : DomainConfigurationProviderBase<IPagedMemberConfiguration>,
       IConfigurationOwnText<IPagedMemberConfiguration>
 {

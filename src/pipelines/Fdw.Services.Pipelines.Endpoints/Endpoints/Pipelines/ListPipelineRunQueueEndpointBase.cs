@@ -70,7 +70,7 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
         Summary(s =>
         {
             s.Summary = "List the pipeline run queue";
-            s.Description = "Returns the pipeline runs that are in flight and the ones waiting, in the order they will start: the caller's tenant's, or every tenant's for a platform administrator. A waiting run names why it cannot start now: the server, tenant or pipeline limit, a table a run in flight writes, a run that must run alone, or a run ahead of it.";
+            s.Description = "Returns the pipeline runs that are in flight and the ones waiting, in the order they will start: the caller's tenant's, or every tenant's for a platform administrator. A waiting run names why it cannot start now: the server, tenant or pipeline limit, a table a run in flight writes, or a run ahead of it.";
         });
     }
 
@@ -88,10 +88,24 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
         // Whether run events reach the hub on this tier is always stated (FDW-5242): a page picks the hub or this list from it, so a setting that cannot be read
         // refuses the request; it is never taken as off.
-        if (!Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<bool>(SettingDefinitions.PipelineEventRelayEnabled, out var relayEnabled))
+        var relay = Resolve<IEffectiveSettingsProvider>().Read<bool>(SettingDefinitions.PipelineEventRelayEnabled);
+        if (relay.IsFailure || relay.Value is not { } relayStated)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(relay, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!relayStated.TryGetValue(out var relayEnabled))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(
                 PipelinesAnswerLog.ListPipelineRunQueueRelaySettingNotRead(EndpointLogger, SettingDefinitions.PipelineEventRelayEnabled)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var refresh = RefreshSecondsFor(caller);
+        if (refresh.IsFailure || refresh.Value is not { } refreshStated)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -110,7 +124,7 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
         {
             Running = [.. running.Select(entry => Item(entry, reachesAll, caller, owners, _running, held))],
             Waiting = [.. waiting.Select(entry => Item(entry, reachesAll, caller, owners, _running, held))],
-            RefreshSeconds = RefreshSecondsFor(caller),
+            RefreshSeconds = refreshStated.TryGetValue(out var refreshSeconds) ? refreshSeconds : null,
             RelayEnabled = relayEnabled,
         };
         OnQueueListed(caller, reachesAll, response.Running.Count, response.Waiting.Count);
@@ -127,15 +141,22 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
     protected virtual void OnQueueListed(Guid? tenantId, bool reachesAll, int running, int waiting) { }
 
     // The interval the setting gives the caller's scope; none is assumed, so a setting that is not set or not positive answers null and the page does not read again by itself.
-    private int? RefreshSecondsFor(Guid? tenantId)
+    // A setting that cannot be read answers the read's own failure (FDW-8119); it is not "no interval".
+    private IGenericResult<StatedSetting<int>> RefreshSecondsFor(Guid? tenantId)
     {
-        if (Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(SettingDefinitions.LiveViewRefreshSeconds, out var seconds, tenantId) && seconds > 0)
+        var read = Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LiveViewRefreshSeconds, tenantId);
+        if (read.IsFailure || read.Value is not { } stated)
         {
-            return seconds;
+            return read;
+        }
+
+        if (stated.TryGetValue(out var seconds) && seconds > 0)
+        {
+            return read;
         }
 
         OnRefreshNotSet(tenantId, SettingDefinitions.LiveViewRefreshSeconds);
-        return null;
+        return GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing);
     }
 
     private static bool Reaches(PipelineRunQueueEntry entry, bool reachesAll, Guid? caller) => reachesAll || entry.Run.TenantId == caller;

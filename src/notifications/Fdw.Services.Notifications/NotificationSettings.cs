@@ -85,10 +85,52 @@ public static class NotificationSettings
                 return GenericResult.Failure(read.NoValueReason());
             }
 
-            PocoMapperCollection.ByName(configuration.GetType().Name).SetValue(configuration, field.Name, value);
+            // A setting the configuration cannot take (an init-only property, or a configuration with no mapper) is refused, never answered as set (FDW-8590).
+            var mapper = MapperOf(configuration.GetType(), type.Name, logger);
+            if (mapper.IsFailure || mapper.Value is not { } found)
+            {
+                return mapper;
+            }
+
+            var set = found.SetValue(configuration, field.Name, value);
+            if (set.IsFailure)
+            {
+                return set;
+            }
         }
 
         return Required(type, configuration, values, logger, defaulted: true);
+    }
+
+    /// <summary>
+    /// Refuses a notification type that declares a setting its configuration cannot take: a property that is init-only can be set only by building the whole
+    /// configuration, so setting it answers a failure, and a type that declares one can never take it (FDW-8590).
+    /// </summary>
+    /// <param name="type">The notification type, which declares the settings.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Success, or the refusal naming the type and the settings, or the type and its configuration when the configuration has no mapper.</returns>
+    public static IGenericResult Check(INotificationType type, ILogger logger)
+    {
+        // A type that declares no setting a value is given for has nothing to set, so it needs no mapper.
+        if (!type.Settings.Any(declared => !declared.IsSecret))
+        {
+            return GenericResult.Success();
+        }
+
+        var configuration = type.NewConfiguration().GetType();
+        var mapper = MapperOf(configuration, type.Name, logger);
+        if (mapper.IsFailure || mapper.Value is not { } found)
+        {
+            return mapper;
+        }
+
+        var initOnly = type.Settings
+            .Where(declared => !declared.IsSecret && found.InitOnlyPropertyNames.Contains(declared.Name, StringComparer.Ordinal))
+            .Select(declared => declared.Name)
+            .ToList();
+        return initOnly.Count == 0
+            ? GenericResult.Success()
+            : GenericResult.Failure(NotificationSettingLog.SettingsInitOnly(logger, type.Name, string.Join(", ", initOnly), configuration.Name));
     }
 
     // The default of one declared setting, read as the setting's own data type.
@@ -130,8 +172,18 @@ public static class NotificationSettings
             return GenericResult.Failure(NotificationSettingLog.SettingNotReadable(logger, field.Name, field.DataType));
         }
 
-        PocoMapperCollection.ByName(configuration.GetType().Name).SetValue(configuration, field.Name, read);
-        return GenericResult.Success();
+        // The answer of the mapper is the answer: an init-only property is not set, so the setting is not taken (FDW-8590).
+        var mapper = MapperOf(configuration.GetType(), type.Name, logger);
+        return mapper.IsFailure || mapper.Value is not { } found ? mapper : found.SetValue(configuration, field.Name, read);
+    }
+
+    // The mapper of a configuration type. A type with none can take no setting, so it is refused; the collection's NotFound is never asked to set a value (FDW-8590).
+    private static IGenericResult<IPocoMapper> MapperOf(Type configuration, string typeName, ILogger logger)
+    {
+        var mapper = PocoMapperCollection.ByName(configuration.Name);
+        return mapper == PocoMapperCollection.NotFound
+            ? GenericResult<IPocoMapper>.Failure(NotificationSettingLog.ConfigurationNotMapped(logger, typeName, configuration.Name))
+            : GenericResult<IPocoMapper>.Success(mapper);
     }
 
     private static IGenericResult Required(

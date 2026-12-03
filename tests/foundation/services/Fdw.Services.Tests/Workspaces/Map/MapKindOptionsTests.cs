@@ -1,7 +1,9 @@
 using System;
-using Fdw.Services.Connections.Abstractions;
-using Fdw.Services.Quality;
-using Fdw.Services.Scheduling.Abstractions.Configuration;
+using System.Threading.Tasks;
+using Fdw.Configuration;
+using Fdw.Services.Connections.Configuration;
+using Fdw.Services.Data.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -43,30 +45,30 @@ public class MapKindOptionsTests
     }
 
     [Fact]
-    public void AKindNoOptionHoldsIsRefusedNotAnsweredWithAnotherKindsProvider()
+    public async Task AKindNoOptionHoldsIsRefusedNotAnsweredWithAnotherKindsCount()
     {
-        var counts = new MapKindCounts(
-            new Mock<IConnectionConfigurationProvider>().Object,
-            new Mock<IQualityRuleConfigurationProvider>().Object,
-            new Mock<IScheduleConfigurationProvider>().Object);
+        var counted = await UnreadTables().Count("Workspace", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var records = counts.Records("Workspace", NullLogger.Instance);
-
-        records.IsFailure.ShouldBeTrue();
-        records.Code!.Name.ShouldBe("MapKindUnknown");
+        counted.IsFailure.ShouldBeTrue();
+        counted.Code!.Name.ShouldBe("MapKindUnknown");
     }
 
     [Fact]
-    public void AKindThatHasNoDomainTableToListAnswersTheCodedRefusalOfAProviderThatCannotList()
+    public async Task AKindThatHasNoDomainTableAnswersTheCodedRefusal()
     {
-        var counts = new MapKindCounts(
-            new Mock<IConnectionConfigurationProvider>().Object,
-            new Mock<IQualityRuleConfigurationProvider>().Object,
-            new Mock<IScheduleConfigurationProvider>().Object);
+        var counted = await UnreadTables().Count(MapKinds.Container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var records = counts.Records(MapKinds.DataSet, NullLogger.Instance);
-
-        records.IsFailure.ShouldBeTrue();
-        records.Code!.Name.ShouldBe("MapSearchUnavailable");
+        counted.IsFailure.ShouldBeTrue();
+        counted.Code!.Name.ShouldBe("MapSearchUnavailable");
     }
+
+    // Domain lists neither test may read: a strict stand-in fails any call.
+    private static MapKindCounts UnreadTables()
+        => new(new MapCountProviders(
+            Unread<DomainConfiguration>(), Unread<DataStoreDomainConfiguration>(), Unread<DomainConfiguration>(),
+            Unread<ConnectionDomainConfiguration>(), Unread<DomainConfiguration>(), Unread<DomainConfiguration>()));
+
+    private static IDomainRecordProvider<TDomain> Unread<TDomain>()
+        where TDomain : DomainConfiguration
+        => new Mock<IDomainRecordProvider<TDomain>>(MockBehavior.Strict).Object;
 }

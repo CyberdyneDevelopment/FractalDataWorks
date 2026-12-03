@@ -4,8 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Graphs;
+using Fdw.Services.Etl.Tests.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,9 +26,74 @@ public sealed class PipelineRunStarterOverRunsTests
     private static readonly Guid Child = Guid.Parse("33333333-0000-0000-0000-000000000003");
 
     private readonly Mock<IPipelineRuns> _runs = new();
-    private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
+    private static readonly Guid PipelineId = Guid.Parse("44444444-0000-0000-0000-000000000004");
 
-    private PipelineRunStarter Sut() => new(_runs.Object, _pipelines.Object, NullLogger<PipelineRunStarter>.Instance);
+    private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
+    private readonly FakeRunStartJudgment _judgment = new();
+
+    public PipelineRunStarterOverRunsTests()
+    {
+        _pipelines
+            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(new GraphPipelineConfiguration { Id = PipelineId, Name = "Consolidate" }));
+    }
+
+    private PipelineRunStarter Sut() => new(_runs.Object, _pipelines.Object, NullLogger<PipelineRunStarter>.Instance, judgment: _judgment);
+
+    private static PipelineRunStart Start() => new()
+    {
+        ParentExecutionId = Parent,
+        PipelineName = "Consolidate",
+        TenantId = Tenant,
+        RunRoles = ["etl-runner"],
+        TriggerSource = "Pipeline:Orders",
+        Parameters = [],
+        AwaitCompletion = false
+    };
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartIsJudgedForWhatItReachesWithThePipelineReadBeforeItIsHandedOn()
+    {
+        _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Child));
+
+        var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var judged = _judgment.Judged.ShouldHaveSingleItem();
+        judged.Start.RunRoles.ShouldBe(["etl-runner"]);
+        judged.Pipeline.Id.ShouldBe(PipelineId);
+        _runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartTheJudgmentRefusesIsNotHandedOnAndTheRefusalIsPassedUp()
+    {
+        _judgment.Answer = GenericResult.Failure(new GenericMessage("the roles do not carry datasets:read"));
+
+        var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("the roles do not carry datasets:read");
+        _runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStarterWithNoJudgmentRefusesEveryStartAndHandsNothingOn()
+    {
+        var starter = new PipelineRunStarter(_runs.Object, _pipelines.Object, NullLogger<PipelineRunStarter>.Instance);
+
+        var result = await starter.Start(Start(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("registers no judgment");
+        _runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 
     [Fact]
     [Trait("Priority", "P0")]

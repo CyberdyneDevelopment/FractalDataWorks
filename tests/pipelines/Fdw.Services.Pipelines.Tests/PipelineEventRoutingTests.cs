@@ -60,10 +60,9 @@ public sealed class PipelineEventRoutingTests
 
     private static PipelineEventRelaySwitch Switch(bool? on)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        var value = on ?? false;
-        settings.Setup(x => x.TryGetEffectiveValue<bool>(SettingDefinitions.PipelineEventRelayEnabled, out value, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(on is not null);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(x => x.Read<bool>(SettingDefinitions.PipelineEventRelayEnabled, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<bool>>.Success(on is { } stated ? StatedSetting<bool>.Of(stated) : StatedSetting<bool>.Nothing));
         return new PipelineEventRelaySwitch(settings.Object);
     }
 

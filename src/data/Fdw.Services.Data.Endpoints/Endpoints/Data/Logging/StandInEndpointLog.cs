@@ -17,7 +17,7 @@ public static partial class StandInEndpointLog
     public static partial IGenericMessage StandInSet(ILogger logger, string dataSetName, string fieldName, string strategy);
 
     /// <summary>Logs that a named field was not found on a data set.</summary>
-    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Field '{fieldName}' not found in data set '{dataSetName}'")]
+    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Field '{fieldName}' not found in data set '{dataSetName}'", TypeCode = new[] { 'S', 'T', 'A', 'N', 'D', 'I', 'N', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage FieldNotFound(ILogger logger, string dataSetName, string fieldName);
 
     /// <summary>Logs the start of reading a field's active stand-in.</summary>

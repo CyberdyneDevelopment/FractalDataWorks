@@ -4,11 +4,17 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Etl.Abstractions.Execution;
+using Fdw.Services.Etl.Graphs;
+using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Pipelines.Abstractions.Runs;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
-using Fdw.Services.Pipelines.Endpoints;
+using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Etl.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -41,6 +47,12 @@ internal sealed class DataSetSourcesARunReachesScenario
 
     /// <summary>Gets the connection that serves each data store the scenario states, by the store's name.</summary>
     public Dictionary<string, Guid> StoreConnections { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the owners' judgment of the containers a run writes (FDW-8482): it admits them in these scenarios.</summary>
+    public Mock<IDataStoreRunWrites> RunWrites { get; } = RunWritesThatAdmit();
+
+    /// <summary>Gets the run contract a started child is handed to (FDW-8530): what it was handed, if the start was admitted.</summary>
+    public Mock<IPipelineRuns> Runs { get; } = new();
 
     public IGenericResult? Answer { get; set; }
 
@@ -75,9 +87,62 @@ internal sealed class DataSetSourcesARunReachesScenario
     /// <returns>A task that completes when the start has answered.</returns>
     public async Task Start(PipelineReach reach)
     {
-        var authority = new PipelineRunAuthority(
-            Grants.Object, DataSets.Object, Connections.Object, DataStores.Object, Judgment.Object, Nesting.Object);
-        Answer = await authority.Authorize(Caller(), reach, [Role], NullLogger.Instance, TestContext.Current.CancellationToken);
+        Answer = await Authority().Authorize(Caller(), reach, [Role], NullLogger.Instance, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Starts the pipeline "Landing", which reads the data set <paramref name="dataSet"/>, as a run starts it (FDW-8530): through the real starter and the real judgment over the
+    /// authority of the scenario, acting with one role, and keeps the answer.
+    /// </summary>
+    /// <param name="triggerSource">What starts it: a step's or an orchestration node's.</param>
+    /// <param name="byId">Whether the pipeline is named by its id, as an orchestration node's members are, and not by its name.</param>
+    /// <param name="dataSet">The data set the pipeline reads.</param>
+    /// <returns>A task that completes when the start has answered.</returns>
+    public async Task StartChild(string triggerSource, bool byId, string dataSet)
+    {
+        var graph = new GraphPipelineConfiguration
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Landing",
+            Components = [new PipelineComponentConfiguration { Name = "Source", ComponentType = "DataSetSource", DataSetName = dataSet }],
+        };
+        var pipelines = new Mock<IPipelineConfigurationProvider>();
+        pipelines
+            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(graph));
+        pipelines
+            .Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(graph));
+        Runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Guid.CreateVersion7()));
+        var starter = new PipelineRunStarter(
+            Runs.Object, pipelines.Object, NullLogger<PipelineRunStarter>.Instance, judgment: new PipelineRunStartJudgment(Authority()));
+
+        Answer = await starter.Start(
+            new PipelineRunStart
+            {
+                ParentExecutionId = Guid.CreateVersion7(),
+                PipelineId = byId ? graph.Id : null,
+                PipelineName = byId ? null : graph.Name,
+                TenantId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+                RunRoles = [Role],
+                TriggerSource = triggerSource,
+                Parameters = [],
+                AwaitCompletion = false
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    private PipelineRunAuthority Authority() => new(
+        Grants.Object, DataSets.Object, Connections.Object, DataStores.Object, Judgment.Object, Nesting.Object, RunWrites.Object, Mock.Of<ITenantProvider>(),
+        new AuthenticationContextAccessor());
+
+    private static Mock<IDataStoreRunWrites> RunWritesThatAdmit()
+    {
+        var writes = new Mock<IDataStoreRunWrites>();
+        writes.Setup(w => w.Admit(
+                It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        return writes;
     }
 
     private static IAuthenticationContext Caller()

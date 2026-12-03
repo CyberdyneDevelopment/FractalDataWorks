@@ -16,4 +16,7 @@ public sealed class SecretManagerDescriptionType : DescriptionTypeBase
         : base(OptionName, "system:admin", hasOwner: false)
     {
     }
+
+    /// <inheritdoc />
+    public override DescriptionOwningRow? SystemOwnedRow { get; } = new("sec", "SecretManager");
 }

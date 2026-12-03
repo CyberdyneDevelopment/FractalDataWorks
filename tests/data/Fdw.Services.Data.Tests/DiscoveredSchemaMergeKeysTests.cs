@@ -200,7 +200,7 @@ public sealed class DiscoveredSchemaMergeKeysTests
     [Trait("Category", "DataIntegrity")]
     public async Task TheKeysSurviveStoringAndBuildingTheStoreAgain()
     {
-        var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "Discovered" };
+        var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "Discovered", ConnectionId = Guid.NewGuid() };
         DiscoveredSchemaMerge.Merge(
             store,
             Discover(

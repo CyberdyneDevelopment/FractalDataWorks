@@ -79,7 +79,8 @@ public sealed class PermissionHolders : IPermissionHolders
 
         var tenants = await _tenants.GetAllTenants(cancellationToken).ConfigureAwait(false);
         if (!tenants.IsSuccess || tenants.Value is null)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the tenants", tenants.CurrentMessage));
+            return UpstreamFailure.Of(tenants, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the tenants", tenants.CurrentMessage))
+                .ToNewResult<IReadOnlyList<Guid>>();
 
         var marked = tenants.Value.Where(tenant => tenant.IsGlobal).ToList();
         return marked.Count == 1
@@ -95,14 +96,16 @@ public sealed class PermissionHolders : IPermissionHolders
 
         var permissions = await _permissions.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!permissions.IsSuccess || permissions.Value is null)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the permissions", permissions.CurrentMessage));
+            return UpstreamFailure.Of(permissions, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the permissions", permissions.CurrentMessage))
+                .ToNewResult<IReadOnlyList<Guid>>();
 
         if (!permissions.Value.Any(candidate => string.Equals(candidate.Name, permissionName, StringComparison.OrdinalIgnoreCase)))
             return GenericResult<IReadOnlyList<Guid>>.Failure(PermissionHoldersLog.PermissionNotFound(_logger, permissionName));
 
         var rows = await _organizationAccess.Members(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
         if (!rows.IsSuccess || rows.Value is null)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the organization's access rows", rows.CurrentMessage));
+            return UpstreamFailure.Of(rows, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the organization's access rows", rows.CurrentMessage))
+                .ToNewResult<IReadOnlyList<Guid>>();
 
         // Why PermissionCoverage over each person's rows: a token that names the organization carries those rows' permission names, and enforcement asks
         // PermissionCoverage.Covers over them, so a row that grants `resource:*` counts for `resource:write` here as it does at the endpoint.
@@ -131,7 +134,8 @@ public sealed class PermissionHolders : IPermissionHolders
                 && (assignment.ExpiresAt is null || assignment.ExpiresAt > now),
             cancellationToken).ConfigureAwait(false);
         if (!assignments.IsSuccess || assignments.Value is null)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the role assignments", assignments.CurrentMessage));
+            return UpstreamFailure.Of(assignments, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the role assignments", assignments.CurrentMessage))
+                .ToNewResult<IReadOnlyList<Guid>>();
 
         // Why only the subjects that parse: a person's subject is their Guid, a service identity's is the name it was declared with, and a service is not
         // someone to tell.
@@ -152,7 +156,8 @@ public sealed class PermissionHolders : IPermissionHolders
     {
         var permissions = await _permissions.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!permissions.IsSuccess || permissions.Value is null)
-            return GenericResult<HashSet<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the permissions", permissions.CurrentMessage));
+            return UpstreamFailure.Of(permissions, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the permissions", permissions.CurrentMessage))
+                .ToNewResult<HashSet<Guid>>();
 
         var permission = permissions.Value.FirstOrDefault(candidate => string.Equals(candidate.Name, permissionName, StringComparison.OrdinalIgnoreCase));
         if (permission is null)
@@ -160,11 +165,13 @@ public sealed class PermissionHolders : IPermissionHolders
 
         var roles = await _roles.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!roles.IsSuccess || roles.Value is null)
-            return GenericResult<HashSet<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "the roles", roles.CurrentMessage));
+            return UpstreamFailure.Of(roles, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the roles", roles.CurrentMessage))
+                .ToNewResult<HashSet<Guid>>();
 
         var grants = await _rolePermissions.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!grants.IsSuccess || grants.Value is null)
-            return GenericResult<HashSet<Guid>>.Failure(PermissionHoldersLog.ReadFailed(_logger, permissionName, "what the roles carry", grants.CurrentMessage));
+            return UpstreamFailure.Of(grants, PermissionHoldersLog.ReadFailed(_logger, permissionName, "what the roles carry", grants.CurrentMessage))
+                .ToNewResult<HashSet<Guid>>();
 
         // Why PermissionCoverage and not the permission's id: enforcement asks PermissionCoverage.Covers over the names a token carries, so a role
         // that carries `resource:*` passes the endpoint's check for `resource:read`. The lookup must agree with it.

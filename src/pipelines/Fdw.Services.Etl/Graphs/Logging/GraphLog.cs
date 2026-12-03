@@ -110,7 +110,8 @@ public static partial class GraphLog
 
     /// <summary>Logs an input mapping whose type, default or chain cannot be applied.</summary>
     [MessageLogging(EventId = 20001, Level = LogLevel.Error,
-        Message = "Component '{component}' maps the field '{target}', but {reason}")]
+        Message = "Component '{component}' maps the field '{target}', but {reason}",
+        TypeCode = new[] { 'F', 'L', 'O', 'W', 'G', 'R', 'A', 'P', 'H' })]
     public static partial IGenericMessage FieldConversionInvalid(ILogger logger, string component, string target, string reason);
 
     /// <summary>Logs a host that attached the graph pipeline but registered nothing that reads the pipelines that write each data set and their latest runs, which the data set status is judged by (FDW-4488, FDW-4588). The number is in the Configuration category (6).</summary>

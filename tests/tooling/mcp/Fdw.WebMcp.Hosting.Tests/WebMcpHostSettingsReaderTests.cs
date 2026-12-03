@@ -22,12 +22,12 @@ public class WebMcpHostSettingsReaderTests
 {
     private readonly Mock<IWebMcpConfigurationProvider> _configurations = new();
     private readonly Mock<ISecretManagerProvider> _secretManagers = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
 
     public WebMcpHostSettingsReaderTests()
     {
-        var depth = WebMcpCompositeCatalog.MaxDepth;
-        _settings.Setup(s => s.TryGetEffectiveValue(SettingDefinitions.WebMcpToolSchemaMaxDepth, out depth, null, null)).Returns(true);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(WebMcpCompositeCatalog.MaxDepth)));
     }
 
     [Fact]
@@ -222,8 +222,8 @@ public class WebMcpHostSettingsReaderTests
     [Trait("Category", "Api")]
     public async Task ADepthThatIsNotSetIsRefusedNamingTheSettingNotReadAsNoLimit()
     {
-        var absent = 0;
-        _settings.Setup(s => s.TryGetEffectiveValue(SettingDefinitions.WebMcpToolSchemaMaxDepth, out absent, null, null)).Returns(false);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
@@ -239,7 +239,8 @@ public class WebMcpHostSettingsReaderTests
     [InlineData(-3)]
     public async Task ADepthThatIsNotPositiveIsRefused(int stated)
     {
-        _settings.Setup(s => s.TryGetEffectiveValue(SettingDefinitions.WebMcpToolSchemaMaxDepth, out stated, null, null)).Returns(true);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(stated)));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 

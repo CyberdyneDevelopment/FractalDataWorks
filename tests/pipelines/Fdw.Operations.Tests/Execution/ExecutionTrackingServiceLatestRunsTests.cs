@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Execution;
 
@@ -67,7 +68,8 @@ public sealed class ExecutionTrackingServiceLatestRunsTests
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(caller is null ? Caller(global) : caller);
         return new ExecutionTrackingService(
-            new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, "OpsDb", latestRunsChunkSize: chunkSize);
+            new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb",
+            latestRunsChunkSize: chunkSize);
     }
 
     private static IAuthenticationContext Caller(bool global)
@@ -228,14 +230,18 @@ public sealed class ExecutionTrackingServiceLatestRunsTests
     }
 
     [Fact]
-    public async Task ACallerThatReachesEveryTenantReadsWithoutATenantTerm()
+    public async Task ACallerActingInTheGlobalTenantLeavesOutOnlyTheSystemTenant()
     {
         Seed(new Run("Nightly", Older, Guid.NewGuid(), "Completed"));
 
         await Tracker(500, global: true).GetLatestRuns(["Nightly"], TestContext.Current.CancellationToken);
 
         foreach (var command in _commands.OfType<QueryCommand<Dictionary<string, object?>>>())
-            Conditions((command.Filter as FilterExpression)?.Root).ShouldNotContain(c => c.PropertyName == "TenantId");
+        {
+            var tenant = Conditions((command.Filter as FilterExpression)?.Root).Single(c => c.PropertyName == "TenantId");
+            tenant.Operator.Name.ShouldBe("NotEqual");
+            tenant.Value.ShouldBe(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD"));
+        }
     }
 
     // A run acting in the global tenant reads the runs of every tenant but the system tenant, as the database lets such a run read rows (FDW-7989).

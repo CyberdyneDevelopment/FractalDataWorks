@@ -88,7 +88,8 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
             .Select(MapToSummary)
             .ToList();
 
-        return GenericResult<List<ScheduleSummaryDto>>.Success(items);
+        // The schedules the read answered without travel on, and the list answer states them (FDW-8360).
+        return GenericResult<List<ScheduleSummaryDto>>.Success(items, allResult.Messages);
     }
 
     /// <inheritdoc />

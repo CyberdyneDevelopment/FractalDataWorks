@@ -61,7 +61,13 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
     /// <inheritdoc/>
     public async Task<IGenericResult<IDataSetStatusView>> Read(CancellationToken cancellationToken = default)
     {
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.DataSetStatusWindowHours, out var hours, _tenant.TenantId) || hours <= 0)
+        var window = _settings.Read<int>(SettingDefinitions.DataSetStatusWindowHours, _tenant.TenantId);
+        if (window.IsFailure || window.Value is not { } windowRead)
+        {
+            return window.ToNewResult<IDataSetStatusView>();
+        }
+
+        if (!windowRead.TryGetValue(out var hours) || hours <= 0)
         {
             return GenericResult<IDataSetStatusView>.Failure(
                 DataSetsResultCodes.ByName("DataSetStatusWindowNotStated"), _logger, ResultDetails.Create("setting", SettingDefinitions.DataSetStatusWindowHours));

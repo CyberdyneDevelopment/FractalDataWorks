@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// JWT (JSON Web Token) authentication method.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "JWT", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "JWT")]
 public sealed class JwtAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

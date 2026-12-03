@@ -7,8 +7,8 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the answer requests of runs (FDW-6142): asking, answering and starting the continuation, and the Ask component's own refusals. Every refusal is logged and returned in the failure result,
-/// numbered in the category of what it says: a request that is not valid (2), one that does not exist (3), one in a state that forbids it (4), a caller who may not (5), a host that is not set up (6) and a store that
-/// failed (7); what happened is information (1). EventId range: 21402 to 21440, 21455 to 21458, 31405, 31431, 41404 to 41409, 41439, 51410 to 51412, 60413, 71414 to 71420, 10421 to 10426 and 21450.
+/// numbered in the category of what it says: a request that is not valid (2), one that does not exist (3), one in a state that forbids it (4), a caller who is not signed in or is no person (5), a caller who may not (10), a host that is not set up (6) and a store that
+/// failed (7); what happened is information (1). EventId range: 21402 to 21440, 21455 to 21458, 31405, 31431, 41404 to 41409, 41439, 51410 to 51411, 60413, 71414 to 71420, 10421 to 10426, 101412 and 21450.
 /// </summary>
 [MessageLoggingTypeCode("ANSWERREQUEST")]
 public static partial class AnswerRequestLog
@@ -74,7 +74,7 @@ public static partial class AnswerRequestLog
     public static partial IGenericMessage CallerHasNoTenant(ILogger logger, string operation);
 
     /// <summary>Logs an answer by a caller who is not the person the request was kept for.</summary>
-    [MessageLogging(EventId = 51412, Level = LogLevel.Error,
+    [MessageLogging(EventId = 101412, Level = LogLevel.Error,
         Message = "Answer request {requestId} was kept for another person than the caller, so the caller may not use it",
         ClientMessage = "That request is not yours")]
     public static partial IGenericMessage NotYours(ILogger logger, Guid requestId);

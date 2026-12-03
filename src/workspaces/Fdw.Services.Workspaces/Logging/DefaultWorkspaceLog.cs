@@ -59,6 +59,25 @@ public static partial class DefaultWorkspaceLog
         Message = "Placing {kind} '{name}' in no workspace: the setting FoundingMakesDefaultWorkspace is off")]
     public static partial IGenericMessage NotPlaced(ILogger logger, string name, string kind);
 
+    /// <summary>Logs that the workspace links of a thing that is being deleted are being retired (FDW-8470).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="name">The thing's name.</param>
+    /// <param name="kind">What it is.</param>
+    /// <param name="count">How many current links it has.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11707, Level = LogLevel.Information,
+        Message = "Unplacing {kind} '{name}': retiring {count} workspace link(s)")]
+    public static partial IGenericMessage Unplacing(ILogger logger, string name, string kind, int count);
+
+    /// <summary>Logs that a link read in the unit of a delete answers no Id, so it cannot be retired (FDW-8470).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="name">The thing's name.</param>
+    /// <param name="kind">What it is.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11708, Level = LogLevel.Error,
+        Message = "A workspace link of {kind} '{name}' answered no Id, so it cannot be retired and the delete is refused")]
+    public static partial IGenericMessage LinkIdNotAnswered(ILogger logger, string name, string kind);
+
     /// <summary>Logs that the caller's authentication context was swapped for a run in the workspace's tenant.</summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="tenantId">The tenant the run acts in.</param>

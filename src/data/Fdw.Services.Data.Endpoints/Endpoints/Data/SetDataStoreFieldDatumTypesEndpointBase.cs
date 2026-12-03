@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
-using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -59,7 +58,7 @@ public abstract class SetDataStoreFieldDatumTypesEndpointBase
     protected override async Task<IGenericResult<List<DatumTypedFieldResponse>?>> FindForUpdate(
         SetDataStoreFieldDatumTypesRequest request, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<DatumTypedFieldResponse>?>();
         if (store.Value is null) return GenericResult<List<DatumTypedFieldResponse>?>.Success(null);
 
@@ -82,7 +81,7 @@ public abstract class SetDataStoreFieldDatumTypesEndpointBase
     protected override async Task<IGenericResult<List<DatumTypedFieldResponse>>> Update(
         SetDataStoreFieldDatumTypesRequest request, List<DatumTypedFieldResponse> existing, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<DatumTypedFieldResponse>>();
         if (store.Value is not { } current)
             return GenericResult<List<DatumTypedFieldResponse>>.Failure(

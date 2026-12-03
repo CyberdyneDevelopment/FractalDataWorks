@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Results;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints;
@@ -19,10 +20,10 @@ public sealed class TransformationValueTypesTests
 {
     private static TransformationKindContext Context()
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(500);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(20000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(32);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
         return new TransformationKindContext(settings.Object, NullLogger.Instance);
     }
 

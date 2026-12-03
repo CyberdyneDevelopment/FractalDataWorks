@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Fdw.Services.Scheduling.Abstractions.Models;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes;
+using Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementations;
 using Shouldly;
 using Xunit;
 
@@ -61,47 +63,6 @@ public class TriggerTypesTests
     }
 
     [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void IntervalIsDueWithNullLastExecutionIsDueImmediately()
-    {
-        var trigger = Trigger.CreateInterval("FirstRun", intervalMinutes: 5);
-
-        TriggerTypes.Interval.IsDue(trigger, lastExecution: null, DateTimeOffset.UtcNow).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void IntervalIsDueWithRecentLastExecutionIsNotDue()
-    {
-        var trigger = Trigger.CreateInterval("Cadence", intervalMinutes: 5);
-        var now = DateTimeOffset.UtcNow;
-
-        TriggerTypes.Interval.IsDue(trigger, now.UtcDateTime.AddMinutes(-1), now).ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void IntervalIsDueWithElapsedIntervalIsDue()
-    {
-        var trigger = Trigger.CreateInterval("Cadence", intervalMinutes: 5);
-        var now = DateTimeOffset.UtcNow;
-
-        TriggerTypes.Interval.IsDue(trigger, now.UtcDateTime.AddMinutes(-6), now).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void IntervalIsDueWithNullLastExecutionAndInvalidConfigurationIsNotDue()
-    {
-        TriggerTypes.Interval.IsDue(Trigger.CreateManual("Broken"), lastExecution: null, DateTimeOffset.UtcNow)
-            .ShouldBeFalse();
-    }
-
-    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Scheduling")]
     public void EventPropertyReturnsInstance()
@@ -112,29 +73,6 @@ public class TriggerTypesTests
         result.Name.ShouldBe("Event");
         result.RequiresSchedule.ShouldBeFalse();
         result.IsImmediate.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void EventCalculateNextExecutionIsAlwaysNull()
-    {
-        var trigger = Trigger.CreateEvent("Post-extract", eventName: "ExtractCompleted");
-
-        TriggerTypes.Event.CalculateNextExecution(trigger, lastExecution: null).ShouldBeNull();
-        TriggerTypes.Event.CalculateNextExecution(trigger, DateTime.UtcNow.AddDays(-1)).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Scheduling")]
-    public void EventIsNeverDueOnTheClock()
-    {
-        var trigger = Trigger.CreateEvent("Post-extract", eventName: "ExtractCompleted");
-        var now = DateTimeOffset.UtcNow;
-
-        TriggerTypes.Event.IsDue(trigger, lastExecution: null, now).ShouldBeFalse();
-        TriggerTypes.Event.IsDue(trigger, now.UtcDateTime.AddYears(-1), now).ShouldBeFalse();
     }
 
     [Fact]
@@ -184,5 +122,87 @@ public class TriggerTypesTests
     public void CreateEventRejectsBlankEventName()
     {
         Should.Throw<ArgumentException>(() => Trigger.CreateEvent("Post-extract", eventName: "   "));
+    }
+
+    // FDW-8150: nothing assumes UTC. A trigger that is computed in a time zone states it; one that does not is refused with a coded message
+    // that says which key is missing.
+    private const string TimeZoneRequiredCode = "SCHEDULING-21036";
+    private const string CronEveryMorning = "0 9 * * *";
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void ACronTriggerThatStatesNoTimeZoneIsRefusedWhenItsNextRunIsAsked()
+    {
+        var next = TriggerTypes.Cron.GetNextRunTime(Trigger.CreateCron("Morning", CronEveryMorning), lastExecution: null);
+
+        next.IsFailure.ShouldBeTrue();
+        next.Messages[^1].Code.ShouldBe(TimeZoneRequiredCode);
+        next.CurrentMessage.ShouldNotBeNull().ShouldContain("TimeZoneId");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void ACronTriggerThatStatesNoTimeZoneIsRefusedWhenItIsValidated()
+    {
+        var validated = TriggerTypes.Cron.ValidateTrigger(Trigger.CreateCron("Morning", CronEveryMorning));
+
+        validated.IsFailure.ShouldBeTrue();
+        validated.Messages[^1].Code.ShouldBe(TimeZoneRequiredCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void ACronTriggerThatStatesAnUnknownTimeZoneIsRefusedAndNotComputedInUtc()
+    {
+        var trigger = Trigger.CreateCron("Morning", CronEveryMorning, "Not/AZone");
+
+        TriggerTypes.Cron.GetNextRunTime(trigger, lastExecution: null).IsFailure.ShouldBeTrue();
+        TriggerTypes.Cron.ValidateTrigger(trigger).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void ACronTriggerThatStatesATimeZoneHasANextRun()
+    {
+        var trigger = Trigger.CreateCron("Morning", CronEveryMorning, "UTC");
+
+        TriggerTypes.Cron.ValidateTrigger(trigger).IsSuccess.ShouldBeTrue();
+        TriggerTypes.Cron.GetNextRunTime(trigger, lastExecution: null).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void AOnceTriggerWhoseStartTimeIsNotInUtcNeedsATimeZone()
+    {
+        // Trigger.CreateOnce takes only a UTC time, so the trigger is built as a stored one reads: a start time that is not UTC, and no time zone.
+        var stored = new Mock<IGenericTrigger>();
+        stored.SetupGet(trigger => trigger.TriggerName).Returns("Later");
+        stored.SetupGet(trigger => trigger.TriggerType).Returns("Once");
+        stored.SetupGet(trigger => trigger.Configuration).Returns(new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            [Once.StartTimeKey] = DateTime.SpecifyKind(DateTime.UtcNow.AddHours(2), DateTimeKind.Unspecified),
+        });
+
+        var next = TriggerTypes.Once.GetNextRunTime(stored.Object, lastExecution: null);
+
+        next.IsFailure.ShouldBeTrue();
+        next.Messages[^1].Code.ShouldBe(TimeZoneRequiredCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void AOnceTriggerWhoseStartTimeIsInUtcNeedsNoTimeZone()
+    {
+        var utc = DateTime.SpecifyKind(DateTime.UtcNow.AddHours(2), DateTimeKind.Utc);
+
+        var next = TriggerTypes.Once.GetNextRunTime(Trigger.CreateOnce("Later", utc), lastExecution: null);
+
+        next.IsSuccess.ShouldBeTrue(next.CurrentMessage);
     }
 }

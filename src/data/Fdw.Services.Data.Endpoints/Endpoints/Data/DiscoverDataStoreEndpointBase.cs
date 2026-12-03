@@ -97,8 +97,11 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
 
     private async Task<IGenericResult<DiscoveryResultPayload>> Discover(DiscoverDataStoreRequest request, CancellationToken ct)
     {
-        var store = await _dataStores.Get(request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is not { } found)
+        // The caller's tenant is asked as the store is found: before anything is said about it and before the source is opened. The save below asks again, after the
+        // work is done (FDW-4459).
+        var store = await PermittedDataStore.Find(_dataStores, request.Name, ct).ConfigureAwait(false);
+        if (store.IsFailure) return store.ToNewResult<DiscoveryResultPayload>();
+        if (store.Value is not { } found)
         {
             return GenericResult<DiscoveryResultPayload>.Failure(DataStoreEndpointLog.DataStoreNotFound(_logger, request.Name));
         }
@@ -110,13 +113,6 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
         if (options.IsFailure)
         {
             return options.ToNewResult<DiscoveryResultPayload>();
-        }
-
-        // Refused before the source is opened: the save below asks the same question, after the work is done (FDW-4459).
-        var permitted = await _dataStores.PermitWrite(found.Id, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
-        {
-            return permitted.ToNewResult<DiscoveryResultPayload>();
         }
 
         var imported = await _schema.DiscoverInto(found, options.Value!, request.Refresh, ct).ConfigureAwait(false);

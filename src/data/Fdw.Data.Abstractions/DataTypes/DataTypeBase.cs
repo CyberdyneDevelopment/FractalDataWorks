@@ -50,6 +50,10 @@ public abstract class DataTypeBase : TypeOptionBase<DataTypeBase>, IDataType
     /// <inheritdoc />
     public virtual bool RendersInExpressions => true;
 
+    /// <inheritdoc />
+    /// <remarks>Abstract, so every option states it; no option is bare or quoted by default (FDW-8657).</remarks>
+    public abstract bool IsWrittenBare { get; }
+
     /// <summary>
     /// Reads text as this type's <see cref="ClrType"/>, with the invariant culture.
     /// </summary>

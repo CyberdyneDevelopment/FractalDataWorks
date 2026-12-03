@@ -110,7 +110,7 @@ public abstract class ListDataStoresEndpointBase
             return page.Value.Outcome.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
 
         var names = await _connectionNames.Read(
-            stores.Select(store => store.ConnectionId).ToList(), HttpContext.User, ct).ConfigureAwait(false);
+            stores.Select(store => store.ConnectionId).OfType<Guid>().ToList(), HttpContext.User, ct).ConfigureAwait(false);
         if (!names.IsSuccess)
             return names.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
 
@@ -166,6 +166,7 @@ public abstract class ListDataStoresEndpointBase
             StoreType = item.Implementation,
             ConnectionId = item.ConnectionId,
             ConnectionName = names.Of(item.ConnectionId, item.Name),
+            IsAbstract = DataStoreTypes.ByName(item.Implementation).IsAbstract,
             Description = item.Description,
             ClassificationId = item.ClassificationId,
             LastDiscoveredAt = item.LastDiscoveredAt,

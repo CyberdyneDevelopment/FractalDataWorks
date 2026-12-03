@@ -1,15 +1,28 @@
-using Fdw.Services.Connections.Abstractions;
-using Fdw.Services.Quality;
-using Fdw.Services.Scheduling.Abstractions.Configuration;
+using Fdw.Configuration;
+using Fdw.Services.Connections.Configuration;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Configuration;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
-/// <summary>The domain providers a map kind can list the rows of its domain table from.</summary>
-/// <remarks>Public only because <see cref="IMapKindOption.Records"/> takes it; nothing outside the map reads its members.</remarks>
+/// <summary>The domain lists the summary counts each kind from, one for each kind that has a domain table.</summary>
+/// <remarks>
+/// <para>
+/// Each list is stated by the record type its domain keeps, so a domain that changes its record fails the build here and not a request
+/// (FDW-8515): nothing asks a provider at run time whether it lists.
+/// </para>
+/// <para>Public only because <see cref="IMapKindOption.Count"/> takes it; nothing outside the map reads its members.</para>
+/// </remarks>
+/// <param name="DataSets">The data set domain.</param>
+/// <param name="DataStores">The data store domain.</param>
+/// <param name="Pipelines">The pipeline domain.</param>
 /// <param name="Connections">The connection domain.</param>
 /// <param name="QualityRules">The quality rule domain.</param>
 /// <param name="Schedules">The schedule domain.</param>
 public sealed record MapCountProviders(
-    IConnectionConfigurationProvider Connections,
-    IQualityRuleConfigurationProvider QualityRules,
-    IScheduleConfigurationProvider Schedules);
+    IDomainRecordProvider<DomainConfiguration> DataSets,
+    IDomainRecordProvider<DataStoreDomainConfiguration> DataStores,
+    IDomainRecordProvider<DomainConfiguration> Pipelines,
+    IDomainRecordProvider<ConnectionDomainConfiguration> Connections,
+    IDomainRecordProvider<DomainConfiguration> QualityRules,
+    IDomainRecordProvider<DomainConfiguration> Schedules);

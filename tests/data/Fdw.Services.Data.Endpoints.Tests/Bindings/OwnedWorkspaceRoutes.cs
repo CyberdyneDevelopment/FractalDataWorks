@@ -17,10 +17,16 @@ using Moq;
 
 namespace Fdw.Services.Data.Endpoints.Tests.Bindings;
 
-/// <summary>The workspace routes a scenario drives, each made over the same services (FDW-8121).</summary>
+/// <summary>The routes a scenario drives, each made over the same services (FDW-8121).</summary>
 public sealed class OwnedWorkspaceRoutes(
-    Action<DefaultHttpContext> context, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, IAuthenticationContextAccessor accessor)
+    Action<DefaultHttpContext> context, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, IAuthenticationContextAccessor accessor,
+    IDataStoreItemOwnership ownership)
 {
+    /// <summary>Gets the ownership decision the routes ask.</summary>
+    public IDataStoreItemOwnership Ownership => ownership;
+
+    public AssignRoute Assigning() => Factory.Create<AssignRoute>(context, ownership);
+
     public DetachRoute Detaching() =>
         Factory.Create<DetachRoute>(context, workspaces, access, NullLogger<DetachWorkspaceResourceEndpointBase>.Instance);
 
@@ -45,6 +51,14 @@ public sealed class OwnedWorkspaceRoutes(
 
     public ApproveRoute Approving() =>
         Factory.Create<ApproveRoute>(context, workspaces, access, accessor, NullLogger<ApproveWorkspaceMembershipRequestEndpointBase>.Instance);
+
+    public sealed class AssignRoute(IDataStoreItemOwnership ownership)
+        : AssignDataStoreItemOwnerEndpointBase<AssignDataStoreItemOwnerRequest>(ownership)
+    {
+        protected override string Route => "/datastores/{Name}/paths/{PathName}/owner";
+
+        protected override DataStoreItemAddress Address(AssignDataStoreItemOwnerRequest req) => new(req.Name, req.PathName, null);
+    }
 
     public sealed class DetachRoute(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, Microsoft.Extensions.Logging.ILogger<DetachWorkspaceResourceEndpointBase> logger)

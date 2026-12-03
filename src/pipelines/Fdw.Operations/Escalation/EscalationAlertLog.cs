@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Operations.Escalation;
 
 /// <summary>
-/// MessageLogging for the alerts escalation policies walk (FDW-3863). EventIds: 11020-11025 (alerts opened, levels sent, alerts taken or closed), 21007-21008 and 31005-31006
+/// MessageLogging for the alerts escalation policies walk (FDW-3863). EventIds: 11020-11026 (alerts opened, levels sent, alerts taken or closed, a policy looked for again after the published changes), 21007-21008 and 31005-31006
 /// (a policy or alert that cannot be used or found), 41005 (an alert whose state does not allow the action), 61001-61003 (settings and the store), 71005-71007 (a store
 /// or a send that failed).
 /// </summary>
@@ -36,6 +36,10 @@ public static partial class EscalationAlertLog
     /// <summary>Logs an alert resolved.</summary>
     [MessageLogging(EventId = 11025, Level = LogLevel.Information, Message = "Alert {alertId} was resolved by {actor}")]
     public static partial IGenericMessage AlertResolved(ILogger logger, Guid alertId, string actor);
+
+    /// <summary>Logs a policy that this host's cached list did not hold, looked for again after the published changes were looked at (FDW-8238).</summary>
+    [MessageLogging(EventId = 11026, Level = LogLevel.Information, Message = "Escalation policy '{policy}' is not in this host's list; looked at the changes other hosts published ({changed} dropped) and read the list again")]
+    public static partial IGenericMessage PolicyLookedForAgain(ILogger logger, string policy, int changed);
 
     /// <summary>Logs a policy that is not enabled, so no alert can use it (FDW-4874).</summary>
     [MessageLogging(EventId = 21007, Level = LogLevel.Warning, Message = "Escalation policy '{policy}' is not enabled, so no alert can use it",
@@ -74,6 +78,10 @@ public static partial class EscalationAlertLog
     /// <summary>Logs the advance interval setting that is not set or not positive.</summary>
     [MessageLogging(EventId = 61003, Level = LogLevel.Error, Message = "The escalation timer does not start: the setting {setting} is not set to a positive number of seconds")]
     public static partial IGenericMessage AdvanceIntervalMissing(ILogger logger, string setting);
+
+    /// <summary>Logs the advance interval setting that could not be read (FDW-8119).</summary>
+    [MessageLogging(EventId = 61004, Level = LogLevel.Error, Message = "The escalation timer does not start: the setting {setting} could not be read ({reason}), and no interval is assumed")]
+    public static partial IGenericMessage AdvanceIntervalUnreadable(ILogger logger, string setting, string reason);
 
     /// <summary>Logs an alert that could not be kept.</summary>
     [MessageLogging(EventId = 71005, Level = LogLevel.Error, Message = "Escalation alert {alertId} could not be written: {reason}")]

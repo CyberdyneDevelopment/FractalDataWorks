@@ -153,30 +153,47 @@ public static class PaginationQuery
 
     private static IGenericResult<int> ApiKeyLimit(
         IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName)
-        => settings.TryGetEffectiveValue<int>(settingName, out var limit, tenantId, roleName) && limit >= 0
+    {
+        var read = settings.Read<int>(settingName, tenantId, roleName);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit >= 0
             ? GenericResult<int>.Success(limit)
             : GenericResult<int>.Failure(EndpointLogger.ApiKeyPaginationSettingInvalid(logger, settingName));
+    }
+
+    // A setting that must be a positive number for the caller's scope: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or
+    // that is not positive answers the missing-setting refusal that names it.
+    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName)
+    {
+        var read = settings.Read<int>(settingName, tenantId, roleName);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var value) && value > 0
+            ? GenericResult<int>.Success(value)
+            : GenericResult<int>.Failure(EndpointLogger.PaginationSettingMissing(logger, settingName));
+    }
 
     private static IGenericResult<PaginatedListRequest> ResolveForUser(
         IEffectiveSettingsProvider settings, ILogger logger, int skip, int? requestedTake, Guid? tenantId, string? roleName)
     {
         // Both are resolved on every request, not only when needed, so a missing setting fails the
         // first list call rather than only the ones that happen to omit ?take=.
-        var maxTake = settings.GetEffectiveValue<int>(SettingDefinitions.MaxPaginationSize, tenantId, roleName);
-        if (maxTake <= 0)
-            return GenericResult<PaginatedListRequest>.Failure(
-                EndpointLogger.PaginationSettingMissing(logger, SettingDefinitions.MaxPaginationSize));
+        var maxTake = Positive(settings, logger, SettingDefinitions.MaxPaginationSize, tenantId, roleName);
+        if (maxTake.IsFailure)
+            return maxTake.ToNewResult<PaginatedListRequest>();
 
-        var defaultTake = settings.GetEffectiveValue<int>(SettingDefinitions.DefaultPaginationSize, tenantId, roleName);
-        if (defaultTake <= 0)
-            return GenericResult<PaginatedListRequest>.Failure(
-                EndpointLogger.PaginationSettingMissing(logger, SettingDefinitions.DefaultPaginationSize));
+        var defaultTake = Positive(settings, logger, SettingDefinitions.DefaultPaginationSize, tenantId, roleName);
+        if (defaultTake.IsFailure)
+            return defaultTake.ToNewResult<PaginatedListRequest>();
 
-        var take = requestedTake is { } asked ? asked : defaultTake;
-        if (take > maxTake)
+        var take = requestedTake is { } asked ? asked : defaultTake.Value;
+        if (take > maxTake.Value)
         {
-            EndpointLogger.PaginationTakeCapped(logger, take, maxTake);
-            take = maxTake;
+            EndpointLogger.PaginationTakeCapped(logger, take, maxTake.Value);
+            take = maxTake.Value;
         }
 
         return GenericResult<PaginatedListRequest>.Success(new PaginatedListRequest { Skip = skip, Take = take });
@@ -200,10 +217,7 @@ public static class PaginationQuery
                 EndpointLogger.PaginationSettingsUnavailable(logger, nameof(IEffectiveSettingsProvider)));
 
         var (tenantId, roleName) = Caller(context);
-        var cap = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculatedFilterRows, tenantId, roleName);
-        return cap <= 0
-            ? GenericResult<int>.Failure(EndpointLogger.PaginationSettingMissing(logger, SettingDefinitions.MaxCalculatedFilterRows))
-            : GenericResult<int>.Success(cap);
+        return Positive(settings, logger, SettingDefinitions.MaxCalculatedFilterRows, tenantId, roleName);
     }
 
     /// <summary>

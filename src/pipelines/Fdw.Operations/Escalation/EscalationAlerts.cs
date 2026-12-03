@@ -8,6 +8,7 @@ using Fdw.Operations.Data;
 using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
@@ -26,11 +27,19 @@ namespace Fdw.Operations.Escalation;
 /// </remarks>
 public sealed class EscalationAlerts : IEscalationAlerts
 {
+    // What each change of a kept alert writes, and no other field (FDW-8698): the alert was read with the fields a plain read returns.
+    private static readonly string[] LevelSets = [nameof(EscalationAlertRow.CurrentLevel), nameof(EscalationAlertRow.LevelReachedAt)];
+    private static readonly string[] AcknowledgeSets =
+        [nameof(EscalationAlertRow.State), nameof(EscalationAlertRow.AcknowledgedBy), nameof(EscalationAlertRow.AcknowledgedAt)];
+    private static readonly string[] ResolveSets = [nameof(EscalationAlertRow.State), nameof(EscalationAlertRow.ResolvedBy), nameof(EscalationAlertRow.ResolvedAt)];
+
     private readonly IEscalationAlertStore _store;
     private readonly IEscalationService _policies;
     private readonly INotificationServiceProvider _notifications;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
+    private readonly ICacheChangeObserver _changes;
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
 
@@ -40,6 +49,8 @@ public sealed class EscalationAlerts : IEscalationAlerts
         INotificationServiceProvider notifications,
         IEffectiveSettingsProvider settings,
         IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes,
+        ICacheChangeObserver changes,
         TimeProvider clock,
         ILogger? logger = null)
     {
@@ -48,6 +59,8 @@ public sealed class EscalationAlerts : IEscalationAlerts
         _notifications = notifications;
         _settings = settings;
         _authContext = authContext;
+        _scopes = scopes;
+        _changes = changes;
         _clock = clock;
         _logger = logger ?? NullLogger.Instance;
     }
@@ -127,7 +140,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
         row.State = EscalationAlertStates.Acknowledged;
         row.AcknowledgedBy = acknowledgedBy;
         row.AcknowledgedAt = _clock.GetUtcNow();
-        var saved = await Save(row, cancellationToken).ConfigureAwait(false);
+        var saved = await Save(row, AcknowledgeSets, cancellationToken).ConfigureAwait(false);
         if (saved.IsSuccess)
         {
             EscalationAlertLog.AlertAcknowledged(_logger, alertId, acknowledgedBy);
@@ -156,7 +169,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
         row.State = EscalationAlertStates.Resolved;
         row.ResolvedBy = resolvedBy;
         row.ResolvedAt = _clock.GetUtcNow();
-        var saved = await Save(row, cancellationToken).ConfigureAwait(false);
+        var saved = await Save(row, ResolveSets, cancellationToken).ConfigureAwait(false);
         if (saved.IsSuccess)
         {
             EscalationAlertLog.AlertResolved(_logger, alertId, resolvedBy);
@@ -179,7 +192,13 @@ public sealed class EscalationAlerts : IEscalationAlerts
             return listed.ToNewResult<IReadOnlyList<EscalationAlert>>();
         }
 
-        var scope = ExecutionTenantScope.For(_authContext.Current);
+        var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+        {
+            return reach.ToNewResult<IReadOnlyList<EscalationAlert>>();
+        }
+
+        var scope = reach.Value!;
         return GenericResult<IReadOnlyList<EscalationAlert>>.Success([.. listed.Value.Where(row => scope.Reaches(row.TenantId)).Select(Of)]);
     }
 
@@ -211,15 +230,39 @@ public sealed class EscalationAlerts : IEscalationAlerts
         return GenericResult<EscalationOpened>.Success(new EscalationOpened(EscalationOpenOutcomes.Opened, Of(row)));
     }
 
+    // The list is this host's cached copy, right as of its last look at what other hosts published. A policy another host wrote since is not in it, so a name
+    // not found looks at the published changes and reads once more before it is answered as not found (FDW-8238).
     private async Task<IGenericResult<IEscalationPolicy>> PolicyNamed(string name, CancellationToken cancellationToken)
     {
         var all = await _policies.GetAllPolicies(cancellationToken).ConfigureAwait(false);
-        return all.IsFailure || all.Value is null ? all.ToNewResult<IEscalationPolicy>() : Usable(all.Value, name);
+        if (all.IsFailure || all.Value is null)
+        {
+            return all.ToNewResult<IEscalationPolicy>();
+        }
+
+        if (all.Value.Any(candidate => IsNamed(candidate, name)))
+        {
+            return Usable(all.Value, name);
+        }
+
+        // A look that could not read the published changes is passed up with its own failure: re-reading the same stale list would answer "not found"
+        // where the truth is "could not tell" (FDW-8238, review).
+        var changed = await _changes.Observe(cancellationToken).ConfigureAwait(false);
+        if (changed.IsFailure)
+        {
+            return changed.ToNewResult<IEscalationPolicy>();
+        }
+
+        EscalationAlertLog.PolicyLookedForAgain(_logger, name, changed.Value!.Count);
+        var again = await _policies.GetAllPolicies(cancellationToken).ConfigureAwait(false);
+        return again.IsFailure || again.Value is null ? again.ToNewResult<IEscalationPolicy>() : Usable(again.Value, name);
     }
+
+    private static bool IsNamed(IEscalationPolicy candidate, string name) => string.Equals(candidate.Name, name, StringComparison.Ordinal);
 
     private IGenericResult<IEscalationPolicy> Usable(IReadOnlyList<IEscalationPolicy> policies, string name)
     {
-        if (policies.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal)) is not { } policy)
+        if (policies.FirstOrDefault(candidate => IsNamed(candidate, name)) is not { } policy)
         {
             return GenericResult<IEscalationPolicy>.Failure(EscalationAlertLog.PolicyNotFound(_logger, name));
         }
@@ -253,7 +296,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
 
             row.CurrentLevel = step.Level;
             row.LevelReachedAt = now;
-            if ((await _store.Update(row, cancellationToken).ConfigureAwait(false)).IsFailure)
+            if ((await _store.Update(row, LevelSets, cancellationToken).ConfigureAwait(false)).IsFailure)
             {
                 return count;
             }
@@ -267,8 +310,13 @@ public sealed class EscalationAlerts : IEscalationAlerts
     private async Task<IGenericResult> Send(EscalationAlertRow row, IEscalationPolicy policy, EscalationStep step, CancellationToken cancellationToken)
     {
         var level = step.Definition;
-        if (!_settings.TryGetEffectiveValue<string>(SettingDefinitions.EscalationNotificationPriority, out var priorityName, row.TenantId)
-            || ReferenceEquals(NotificationPriorities.ByName(priorityName), NotificationPriorities.NotFound))
+        var priority = _settings.Read<string>(SettingDefinitions.EscalationNotificationPriority, row.TenantId);
+        if (priority.IsFailure || priority.Value is not { } priorityStated)
+        {
+            return priority;
+        }
+
+        if (!priorityStated.TryGetValue(out var priorityName) || ReferenceEquals(NotificationPriorities.ByName(priorityName), NotificationPriorities.NotFound))
         {
             return GenericResult.Failure(EscalationAlertLog.PrioritySettingMissing(_logger, row.Id, step.Level, SettingDefinitions.EscalationNotificationPriority, priorityName));
         }
@@ -303,14 +351,20 @@ public sealed class EscalationAlerts : IEscalationAlerts
             return found.ToNewResult<EscalationAlertRow>();
         }
 
-        return found.Value is { } row && ExecutionTenantScope.For(_authContext.Current).Reaches(row.TenantId)
+        var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+        {
+            return reach.ToNewResult<EscalationAlertRow>();
+        }
+
+        return found.Value is { } row && reach.Value!.Reaches(row.TenantId)
             ? GenericResult<EscalationAlertRow>.Success(row)
             : GenericResult<EscalationAlertRow>.Failure(EscalationAlertLog.AlertNotFound(_logger, alertId));
     }
 
-    private async Task<IGenericResult<EscalationAlert>> Save(EscalationAlertRow row, CancellationToken cancellationToken)
+    private async Task<IGenericResult<EscalationAlert>> Save(EscalationAlertRow row, IReadOnlyList<string> sets, CancellationToken cancellationToken)
     {
-        var saved = await _store.Update(row, cancellationToken).ConfigureAwait(false);
+        var saved = await _store.Update(row, sets, cancellationToken).ConfigureAwait(false);
         return saved.IsFailure ? saved.ToNewResult<EscalationAlert>() : GenericResult<EscalationAlert>.Success(Of(row));
     }
 

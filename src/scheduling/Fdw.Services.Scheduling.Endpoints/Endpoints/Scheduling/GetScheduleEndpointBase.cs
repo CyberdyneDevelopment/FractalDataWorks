@@ -34,7 +34,13 @@ public abstract class GetScheduleEndpointBase<TConfig> : CrudGetEndpointBase<Sch
     {
         var scheduleResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        ScheduleDetailDto? detail = scheduleResult.IsSuccess && scheduleResult.Value != null
+        // A read that fails is passed up with its own code, never answered as not found (FDW-8360): a schedule nothing is attached under is refused with SERVICES-61006.
+        if (scheduleResult.IsFailure)
+        {
+            return scheduleResult.ToNewResult<ScheduleDetailDto?>();
+        }
+
+        ScheduleDetailDto? detail = scheduleResult.Value != null
             ? MapToDetail((TConfig)scheduleResult.Value) : null;
         return GenericResult<ScheduleDetailDto?>.Success(detail);
     }

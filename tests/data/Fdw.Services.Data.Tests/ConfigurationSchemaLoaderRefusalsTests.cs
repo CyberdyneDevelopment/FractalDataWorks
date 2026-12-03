@@ -66,11 +66,11 @@ public sealed class ConfigurationSchemaLoaderRefusalsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AConnectionThatNamesAKindNobodyRegisteredIsRefusedWithDATA61025NamingTheConnectionAndTheKind()
+    public void AConnectionThatNamesAKindNobodyRegisteredIsRefusedWithCONFIGGATEWAYPRO61025NamingTheConnectionAndTheKind()
     {
         var refusal = Refusal("""{"ConfigurationSchema":{"Connections":[{"Name":"Platform","Implementation":"NoSuchConnectionKind","Configuration":{}}]}}""");
 
-        refusal.Code.ShouldBe("DATA-61025");
+        refusal.Code.ShouldBe("CONFIGGATEWAYPRO-61025");
         refusal.Message.ShouldContain("Platform");
         refusal.Message.ShouldContain("NoSuchConnectionKind");
     }

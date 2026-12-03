@@ -41,6 +41,36 @@ public class SimplePoco
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "SourceGen")]
+    public void AnInitOnlyPropertyIsAnsweredAsAFailureBySetValueAndStatedAsInitOnly()
+    {
+        var source = @"
+using Fdw.Data;
+
+namespace Test;
+
+[GenerateMapper]
+public class InitOnlyPoco
+{
+    public int Id { get; set; }
+    public string Label { get; init; } = string.Empty;
+}
+";
+
+        var (compilation, diagnostics) = CompilationHelper.RunGenerator(source);
+
+        diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        var generated = CompilationHelper.GetGeneratedOutput(compilation, "InitOnlyPocoPocoMapper.g.cs");
+
+        generated.ShouldNotBeNull();
+        generated.ShouldContain("IGenericResult SetValue(object instance, string columnName, object? value)");
+        generated.ShouldContain("case \"Label\": return NotSettable(\"Label\");");
+        generated.ShouldContain("case \"Id\": typed.Id = (int)value!; break;");
+        generated.ShouldContain("_initOnlyPropertyNames = new string[] { \"Label\" }");
+    }
+
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
     public void DoesNotGenerateMapperForClassWithoutAttribute()

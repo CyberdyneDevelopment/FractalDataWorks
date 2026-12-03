@@ -1165,7 +1165,7 @@ public static partial class EtlLog
         Message = "Execution {executionId} of pipeline '{pipelineName}' was refused: its run roles could not be resolved: {reason}")]
     public static partial IGenericMessage ExecutionRefusedRunRoles(
         ILogger logger,
-        Guid executionId,
+        Guid? executionId,
         string pipelineName,
         string? reason);
 

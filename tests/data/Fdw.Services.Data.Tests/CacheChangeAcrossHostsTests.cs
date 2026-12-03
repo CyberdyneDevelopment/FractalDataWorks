@@ -44,7 +44,7 @@ public sealed class CacheChangeAcrossHostsTests
 
         // The reading host has the old value cached, and has taken its first look.
         readerCache.Set(Key, GenericResult<string>.Success("before the write"), [Tag], TimeSpan.FromMinutes(5));
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue("nothing has changed yet");
 
         // The writing host changes the configuration and publishes it.
@@ -53,8 +53,46 @@ public sealed class CacheChangeAcrossHostsTests
         table.Rows.Keys.ShouldBe([Tag]);
 
         // The reading host's next look drops it, so its next read goes to the database.
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
         readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
+    }
+
+    // FDW-8238: a caller told "not found" by a read this host cached asks for a look (ICacheChangeObserver.Observe) and reads again, instead of waiting for the next tick.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACallerWhoAsksForALookDropsWhatAnotherHostWroteAtOnce()
+    {
+        var table = new TokenTable();
+        var writer = Publisher(table);
+        var readerCache = Cache();
+        var reader = Poller(table, readerCache);
+
+        readerCache.Set(Key, GenericResult<string>.Success("before the write"), [Tag], TimeSpan.FromMinutes(5));
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        writer.Publish([Tag]);
+        await writer.FlushPending(TestContext.Current.CancellationToken);
+
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
+        readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
+    }
+
+    // Looks asked for together (the timer's and several callers') are made one at a time over the map of tokens last seen, so a change is dropped and reported once.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task LooksAskedForAtTheSameTimeReportAChangeOnce()
+    {
+        var table = new TokenTable();
+        var writer = Publisher(table);
+        var reader = Poller(table, Cache());
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        writer.Publish([Tag]);
+        await writer.FlushPending(TestContext.Current.CancellationToken);
+
+        var looks = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => reader.Observe(TestContext.Current.CancellationToken)));
+
+        looks.SelectMany(look => look.Value!).ShouldBe([Tag]);
     }
 
     [Fact]
@@ -69,13 +107,13 @@ public sealed class CacheChangeAcrossHostsTests
 
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBeEmpty("the first look only records");
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty("the first look only records");
 
         readerCache.Set(Key, GenericResult<string>.Success("after the first write"), [Tag], TimeSpan.FromMinutes(5));
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
         readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
         table.Inserts.ShouldBe(1, "the second write updates the row the first inserted");
     }
@@ -94,7 +132,7 @@ public sealed class CacheChangeAcrossHostsTests
         readerCache.Set(Key, GenericResult<string>.Success("cached"), [Tag], TimeSpan.FromMinutes(5));
         var reader = Poller(table, readerCache);
 
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue();
     }
 
@@ -212,11 +250,11 @@ public sealed class CacheChangeAcrossHostsTests
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
         table.FailReads = true;
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await reader.Observe(TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue("a read that failed is never \"nothing changed\" (FDW-8238)");
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue();
 
         table.FailReads = false;
-        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
     }
 
     [Fact]

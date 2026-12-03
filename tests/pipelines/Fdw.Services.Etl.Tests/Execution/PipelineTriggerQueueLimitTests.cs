@@ -1,4 +1,5 @@
 using System;
+using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,8 +14,8 @@ public sealed class PipelineTriggerQueueLimitTests
 {
     private static Mock<IEffectiveSettingsProvider> Settings(int capacity)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(capacity);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
         return settings;
     }
 

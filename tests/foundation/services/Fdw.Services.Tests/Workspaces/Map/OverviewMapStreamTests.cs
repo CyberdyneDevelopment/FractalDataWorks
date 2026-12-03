@@ -325,7 +325,7 @@ public class OverviewMapStreamTests
     }
 
     private static MapSources Sources(ICategoryConfigurationProvider? categories = null)
-        => new(null!, null!, null!, null!, categories ?? CategoryProviders.Empty());
+        => new(null!, null!, null!, null!, null!, categories ?? CategoryProviders.Empty());
 
     private static async Task<MapEditing> Editing(params string[] granted)
     {

@@ -147,7 +147,10 @@ public sealed class AgentActionService : IAgentActionService
         existing.ReviewedAt = DateTimeOffset.UtcNow;
         existing.ReviewedBy = reviewedBy;
 
+        // Only what the review changes: the record was read with the fields a plain read returns, so writing it back whole would set any withheld field to
+        // its default (FDW-8698).
         var updateCommand = new UpdateCommandBuilder<AgentActionRecord>("AgentAction")
+            .Sets(nameof(existing.Status), nameof(existing.ReviewedAt), nameof(existing.ReviewedBy))
             .DataStore(PlatformConfigurationConnection)
             .Path("agent")
             .Where("Id", actionId)

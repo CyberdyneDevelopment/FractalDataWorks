@@ -92,12 +92,16 @@ internal sealed class CalculationStore
         Holds();
     }
 
-    // A placement that places every new calculation without writing anything, so the calculation tests stay about calculations.
+    // A placement that places every new calculation and retires the links of a deleted one (FDW-8470) without writing anything, so the calculation
+    // tests stay about calculations.
     private static Fdw.Services.Configuration.IConfigurationPlacement Placing()
     {
         var placement = new Mock<Fdw.Services.Configuration.IConfigurationPlacement>();
         placement
             .Setup(p => p.Place(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        placement
+            .Setup(p => p.Unplace(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
         return placement.Object;
     }

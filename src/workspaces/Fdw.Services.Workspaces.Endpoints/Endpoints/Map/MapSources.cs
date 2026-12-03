@@ -12,7 +12,6 @@ using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Workspaces.Logging;
-using Fdw.Services.Workspaces.Results;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -33,18 +32,21 @@ internal sealed class MapSources
     /// <param name="dataSets">The data set domain.</param>
     /// <param name="dataStores">The data store domain.</param>
     /// <param name="pipelines">The pipeline domain.</param>
+    /// <param name="pipelineRecords">The pipeline domain's table as a list; the pipeline provider's own interface cannot state it.</param>
     /// <param name="variations">The data set variation domain.</param>
     /// <param name="categories">The category domain, whose DataSet tree names the path of the category a data set sits under.</param>
     public MapSources(
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
         IPipelineConfigurationProvider pipelines,
+        IDomainRecordProvider<DomainConfiguration> pipelineRecords,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories)
     {
         DataSets = dataSets;
         DataStores = dataStores;
         Pipelines = pipelines;
+        PipelineRecords = pipelineRecords;
         Variations = variations;
         Categories = categories;
     }
@@ -72,16 +74,10 @@ internal sealed class MapSources
         => CategoryTrees.Load(Categories, DataSetCategoryConfiguration.ImplementationName, logger, ct);
 
     /// <summary>Gets the data set domain table as a list: names and ids read from the domain row alone, no data set composed.</summary>
-    /// <param name="logger">Records the refusal when the registered provider cannot list its domain table.</param>
-    /// <returns>The domain list, or <see cref="MapSearchUnavailableCode"/> when the registered provider is not one that lists.</returns>
-    public IGenericResult<IDomainRecordProvider<DomainConfiguration>> DataSetRecords(ILogger logger)
-        => Records(DataSets as IDomainRecordProvider<DomainConfiguration>, MapKinds.DataSet, logger);
+    public IDomainRecordProvider<DomainConfiguration> DataSetRecords => DataSets;
 
     /// <summary>Gets the pipeline domain table as a list: names and ids read from the domain row alone, no pipeline composed.</summary>
-    /// <param name="logger">Records the refusal when the registered provider cannot list its domain table.</param>
-    /// <returns>The domain list, or <see cref="MapSearchUnavailableCode"/> when the registered provider is not one that lists.</returns>
-    public IGenericResult<IDomainRecordProvider<DomainConfiguration>> PipelineRecords(ILogger logger)
-        => Records(Pipelines as IDomainRecordProvider<DomainConfiguration>, MapKinds.Pipeline, logger);
+    public IDomainRecordProvider<DomainConfiguration> PipelineRecords { get; }
 
     /// <summary>Takes the member out of a read of one named or identified member.</summary>
     /// <typeparam name="T">The domain's implementation contract.</typeparam>
@@ -125,18 +121,6 @@ internal sealed class MapSources
 
         return await Pipelines.Get(pipeline.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
     }
-
-    /// <summary>Takes the domain list out of a provider, or refuses when the registered provider does not list.</summary>
-    /// <param name="records">The registered provider as a lister, or nothing when it is not one.</param>
-    /// <param name="kind">The kind of the domain.</param>
-    /// <param name="logger">Records the refusal.</param>
-    /// <returns>The domain list, or <see cref="MapSearchUnavailableCode"/>.</returns>
-    public static IGenericResult<IDomainRecordProvider<DomainConfiguration>> Records(
-        IDomainRecordProvider<DomainConfiguration>? records, string kind, ILogger logger)
-        => records is null
-            ? GenericResult<IDomainRecordProvider<DomainConfiguration>>.Failure(
-                WorkspacesResultCodes.ByName("MapSearchUnavailable"), logger, ResultDetails.Create("kind", kind))
-            : GenericResult<IDomainRecordProvider<DomainConfiguration>>.Success(records);
 
     /// <summary>Streams every member of a domain, a page at a time.</summary>
     /// <typeparam name="T">The domain's implementation contract.</typeparam>

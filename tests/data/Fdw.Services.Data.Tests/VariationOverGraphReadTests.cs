@@ -30,7 +30,7 @@ public sealed class VariationOverGraphReadTests
     private const string NotBoundCode = "DATA-21032";
 
     private static GraphDataSetFieldConfiguration Field(string name, int ordinal) =>
-        new() { Id = Guid.NewGuid(), Name = name, TypeName = "String", Ordinal = ordinal };
+        new() { Id = Guid.NewGuid(), Name = name, TypeName = "String", Ordinal = ordinal, FedByComponent = "src", FedByField = name };
 
     // Why a component when bound: a graph with none and no field fed is abstract and is answered as not bound before any run (FDW-5294).
     private static GraphDataSetConfiguration Graph(bool bound)
@@ -40,10 +40,24 @@ public sealed class VariationOverGraphReadTests
             Id = Guid.NewGuid(),
             Name = "GasPrices",
             Implementation = "Graph",
+            FieldsOutComponent = "src",
+            FieldsOutOutput = "output",
             GraphFields = [Field("Region", 0), Field("Product", 1), Field("Amount", 2)],
         };
         if (bound)
+        {
             graph.Components.Add(new GraphDataSetComponentConfiguration { Name = "src", ComponentType = "DataSetSource" });
+            return graph;
+        }
+
+        // Why nothing fed: a field a component feeds makes the graph bound (GraphDataSetBinding), and this one is abstract.
+        graph.FieldsOutComponent = null;
+        graph.FieldsOutOutput = null;
+        foreach (var field in graph.GraphFields)
+        {
+            field.FedByComponent = null;
+            field.FedByField = null;
+        }
 
         return graph;
     }

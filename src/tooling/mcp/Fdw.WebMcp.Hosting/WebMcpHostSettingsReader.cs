@@ -117,13 +117,18 @@ public sealed class WebMcpHostSettingsReader
 
     /// <summary>The depth the setting states for how many lists and objects a tool's request may nest.</summary>
     /// <remarks>
-    /// Not read through <c>GetEffectiveValue</c>: that answers 0 for a setting nobody declared, and 0 here would read as no
-    /// room at all. A setting that is absent or not positive is refused, naming it.
+    /// A setting that is absent or not positive is refused, naming it; one that cannot be read is answered with the read's own failure (FDW-8119).
     /// </remarks>
     private IGenericResult<int> SchemaMaxDepth()
-        => _settingsProvider.TryGetEffectiveValue<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, out var depth) && depth > 0
+    {
+        var read = _settingsProvider.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var depth) && depth > 0
             ? GenericResult<int>.Success(depth)
             : GenericResult<int>.Failure(WebMcpLog.SchemaMaxDepthNotSet(_logger));
+    }
 
     /// <summary>The client key the row names, or <see langword="null"/> when it names none.</summary>
     private async Task<IGenericResult<string?>> ClientKey(

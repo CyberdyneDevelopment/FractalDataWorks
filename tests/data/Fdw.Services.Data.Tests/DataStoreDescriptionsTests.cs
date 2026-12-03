@@ -96,10 +96,24 @@ public sealed class DataStoreDescriptionsTests
             .Setup(w => w.DescribeOwned(It.IsAny<string>(), "Text", It.Is<DescriptionOwner>(owner => owner.Id == OpsDb), It.Is<IReadOnlyList<OwnedDescription>>(things => things.Count == 0), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
 
-        var written = await Stores().Written(new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", Description = text }, null!, TestContext.Current.CancellationToken);
+        var written = await Stores().Written(new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", ConnectionId = Guid.NewGuid(), Description = text }, null!, TestContext.Current.CancellationToken);
 
         written.IsSuccess.ShouldBeTrue();
         _writer.VerifyAll();
+    }
+
+    // FDW-8779: a stored data store of a real type states a connection (the empty Id was refused by the provider's citation check before FDW-8723 too, so a fixture that
+    // states none was only passing because its stub answers "present" for any Id). The save is refused by name and writes nothing: the strict writer has no setup, so a
+    // call to it fails the test.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AStoredStoreThatStatesNoConnectionIsRefusedAndNothingIsWritten()
+    {
+        var written = await Stores().Written(new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", Description = "OpsDb — operational runtime data" }, null!, TestContext.Current.CancellationToken);
+
+        written.IsFailure.ShouldBeTrue();
+        written.CurrentMessage.ShouldNotBeNull().ShouldContain("has no ConnectionId");
+        _writer.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -111,7 +125,7 @@ public sealed class DataStoreDescriptionsTests
             .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Stores().Written(
-            new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", Description = "OpsDb — operational runtime data" }, null!, TestContext.Current.CancellationToken);
+            new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", ConnectionId = Guid.NewGuid(), Description = "OpsDb — operational runtime data" }, null!, TestContext.Current.CancellationToken);
 
         written.IsFailure.ShouldBeTrue();
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
@@ -185,6 +199,7 @@ public sealed class DataStoreDescriptionsTests
         {
             Id = id,
             Name = name,
+            ConnectionId = Guid.NewGuid(),
             Paths =
             [
                 new DataPathConfiguration

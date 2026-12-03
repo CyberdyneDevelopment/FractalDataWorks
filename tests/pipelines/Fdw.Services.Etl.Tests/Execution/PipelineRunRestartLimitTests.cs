@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,7 +10,11 @@ public sealed class PipelineRunRestartLimitTests
 {
     private sealed class Settings(bool isSet, int value) : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T found, Guid? tenantId = null, string? roleName = null)
         {

@@ -88,7 +88,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when a password reset is refused because the caller is not the platform administrator.
     /// </summary>
-    [MessageLogging(EventId = 50001, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109001, Level = LogLevel.Warning,
         Message = "Refused to reset the password of '{user}': only the platform administrator (an Admin acting in the global tenant) may set a user's password")]
     public static partial IGenericMessage ResetPasswordRequiresPlatformAdmin(
         ILogger logger,
@@ -98,7 +98,7 @@ public static partial class UserEndpointLog
     /// Logs when a caller asked to require a password change on an account whose home tenant is not
     /// the one they are acting in.
     /// </summary>
-    [MessageLogging(EventId = 50002, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109002, Level = LogLevel.Warning,
         Message = "Refused to require a password change for '{user}': the account's home tenant is not the tenant the caller is acting in")]
     public static partial IGenericMessage RequirePasswordChangeNotHomeTenant(
         ILogger logger,
@@ -126,7 +126,7 @@ public static partial class UserEndpointLog
     /// Logs when a first-password grant is refused because the caller administers neither the
     /// account's home tenant nor the platform.
     /// </summary>
-    [MessageLogging(EventId = 50003, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109003, Level = LogLevel.Warning,
         Message = "Refused to set a first password for '{user}': the caller administers neither the account's home tenant nor the platform")]
     public static partial IGenericMessage PasswordLoginNotPermitted(
         ILogger logger,
@@ -135,7 +135,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when a first-password grant is refused because the account already has a password.
     /// </summary>
-    [MessageLogging(EventId = 50004, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109004, Level = LogLevel.Warning,
         Message = "Refused to set a first password for '{user}': a password is already set, and replacing one is a platform-administrator reset")]
     public static partial IGenericMessage PasswordLoginAlreadySet(
         ILogger logger,
@@ -165,7 +165,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when removing a password login is refused to a caller who does not administer the account (FDW-910).
     /// </summary>
-    [MessageLogging(EventId = 50006, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109006, Level = LogLevel.Warning,
         Message = "Refused to remove the password login of '{user}': the caller administers neither the account's home tenant nor the platform")]
     public static partial IGenericMessage PasswordRemovalNotPermitted(
         ILogger logger,
@@ -221,7 +221,7 @@ public static partial class UserEndpointLog
     /// Logs when an API key operation is refused because the caller administers neither the
     /// account's home tenant nor the platform, and is not the account itself.
     /// </summary>
-    [MessageLogging(EventId = 50005, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109005, Level = LogLevel.Warning,
         Message = "Refused an API key operation on '{user}': the caller is neither the account, its home-tenant administrator, nor a platform administrator")]
     public static partial IGenericMessage ApiKeyOperationNotPermitted(
         ILogger logger,
@@ -273,7 +273,7 @@ public static partial class UserEndpointLog
     /// A link lets whoever holds it set the password, so creating one takes the same authority as
     /// setting the password directly.
     /// </remarks>
-    [MessageLogging(EventId = 50007, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109007, Level = LogLevel.Warning,
         Message = "Refused to create a password link for '{user}': only the platform administrator (an Admin acting in the global tenant) may set a user's password")]
     public static partial IGenericMessage PasswordLinkRequiresPlatformAdmin(
         ILogger logger,
@@ -306,7 +306,7 @@ public static partial class UserEndpointLog
         string reason);
 
     /// <summary>Logs that a read of an account's sign-ins is refused (FDW-2729).</summary>
-    [MessageLogging(EventId = 50008, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109008, Level = LogLevel.Warning,
         Message = "Refused a read of the sign-ins of '{user}': the caller is neither the account, its home-tenant administrator, nor a platform administrator")]
     public static partial IGenericMessage SignInsNotPermitted(
         ILogger logger,
@@ -572,14 +572,25 @@ public static partial class UserEndpointLog
     public static partial IGenericMessage UserAudienceTenantNotFound(ILogger logger, Guid tenantId);
 
     /// <summary>Logs that a user's audience was changed and the change could not be recorded (FDW-8366).</summary>
-    [MessageLogging(EventId = 91053, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the change could not be recorded: {reason}")]
+    [MessageLogging(EventId = 91053, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the change could not be recorded: {reason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the change could not be recorded. Sending the same request again records it with the new audience as both the old and the new value.")]
     public static partial IGenericMessage UserAudienceNotAudited(ILogger logger, string identifier, string? reason);
 
     /// <summary>Logs that a user's audience was changed and the sign-ins they already had could not be ended (FDW-8366).</summary>
-    [MessageLogging(EventId = 91054, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended, so those keep the audience they were given until they expire; send the same request again to end them: {reason}")]
+    [MessageLogging(EventId = 91054, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended, so those keep the audience they were given until they expire; send the same request again to end them: {reason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them.")]
     public static partial IGenericMessage UserAudienceSignInsNotEnded(ILogger logger, string identifier, string? reason);
+
+    /// <summary>Logs that a user's audience was changed, and neither were their sign-ins ended nor was the change recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91055, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended and the change could not be recorded: {reason}; {recordReason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value.")]
+    public static partial IGenericMessage UserAudienceSignInsNotEndedNorAudited(ILogger logger, string identifier, string? reason, string? recordReason);
 
     /// <summary>Logs that a user's audience was changed (FDW-8366).</summary>
     [MessageLogging(EventId = 10011, Level = LogLevel.Information, Message = "The audience of user '{identifier}' was changed")]
     public static partial IGenericMessage UserAudienceChanged(ILogger logger, string identifier);
+
+    /// <summary>Logs that a user's account is read for the tenant it serves (FDW-8531).</summary>
+    [MessageLogging(EventId = 10012, Level = LogLevel.Trace, Message = "Reading the account of user '{identifier}' for the tenant it serves")]
+    public static partial IGenericMessage ReadingUserAudience(ILogger logger, string identifier);
 }

@@ -35,7 +35,7 @@ public static partial class ServiceLogger
     /// <param name="logger">The logger instance.</param>
     /// <param name="serviceTypeName">The name of the service type being validated.</param>
     /// <returns>A generic message containing the debug information.</returns>
-    [MessageLogging(EventId = 11017, Level = LogLevel.Debug, Message = "Validating service configuration for '{serviceTypeName}'")]
+    [MessageLogging(EventId = 11017, Level = LogLevel.Debug, Message = "Validating service configuration for '{serviceTypeName}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ValidatingServiceConfiguration(ILogger logger, string serviceTypeName);
 
     /// <summary>
@@ -53,7 +53,7 @@ public static partial class ServiceLogger
     /// <param name="logger">The logger instance.</param>
     /// <param name="serviceTypeName">The name of the service type created.</param>
     /// <returns>A generic message containing the information.</returns>
-    [MessageLogging(EventId = 11018, Level = LogLevel.Information, Message = "Fast generic service created: '{serviceTypeName}'")]
+    [MessageLogging(EventId = 11018, Level = LogLevel.Information, Message = "Fast generic service created: '{serviceTypeName}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage FastGenericServiceCreated(ILogger logger, string serviceTypeName);
 
     /// <summary>
@@ -62,7 +62,7 @@ public static partial class ServiceLogger
     /// <param name="logger">The logger instance.</param>
     /// <param name="serviceTypeName">The name of the service type that started.</param>
     /// <returns>A generic message containing the information.</returns>
-    [MessageLogging(EventId = 11019, Level = LogLevel.Information, Message = "Service started: '{serviceTypeName}'")]
+    [MessageLogging(EventId = 11019, Level = LogLevel.Information, Message = "Service started: '{serviceTypeName}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ServiceStarted(ILogger logger, string serviceTypeName);
 
     /// <summary>
@@ -71,7 +71,7 @@ public static partial class ServiceLogger
     /// <param name="logger">The logger instance.</param>
     /// <param name="serviceTypeName">The name of the service type that failed to create.</param>
     /// <returns>A generic message containing the error information.</returns>
-    [MessageLogging(EventId = 91005, Level = LogLevel.Error, Message = "Fast generic service creation failed for '{serviceTypeName}'")]
+    [MessageLogging(EventId = 91005, Level = LogLevel.Error, Message = "Fast generic service creation failed for '{serviceTypeName}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage FastGenericServiceCreationFailed(ILogger logger, string serviceTypeName);
 
     /// <summary>
@@ -81,7 +81,7 @@ public static partial class ServiceLogger
     /// <param name="sourceType">The source type name.</param>
     /// <param name="targetType">The target type name.</param>
     /// <returns>A generic message containing the error information.</returns>
-    [MessageLogging(EventId = 91006, Level = LogLevel.Error, Message = "Service type cast failed: cannot cast '{sourceType}' to '{targetType}'")]
+    [MessageLogging(EventId = 91006, Level = LogLevel.Error, Message = "Service type cast failed: cannot cast '{sourceType}' to '{targetType}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ServiceTypeCastFailed(ILogger logger, string sourceType, string targetType);
 
     /// <summary>
@@ -99,7 +99,7 @@ public static partial class ServiceLogger
     /// <summary>
     /// Logs when a factory is registered with the provider.
     /// </summary>
-    [MessageLogging(EventId = 11020, Level = LogLevel.Debug, Message = "Factory registered for service type '{serviceType}'")]
+    [MessageLogging(EventId = 11020, Level = LogLevel.Debug, Message = "Factory registered for service type '{serviceType}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ProviderFactoryRegistered(ILogger logger, string serviceType);
 
     /// <summary>
@@ -123,14 +123,14 @@ public static partial class ServiceLogger
     /// <summary>
     /// Logs when configuration is not found.
     /// </summary>
-    [MessageLogging(EventId = 30000, Level = LogLevel.Warning, Message = "Configuration not found: '{identifier}'. It does not exist, or it is a Restricted or system-tenant row, which only the system tenant can read.")]
+    [MessageLogging(EventId = 30000, Level = LogLevel.Warning, Message = "Configuration not found: '{identifier}'. It does not exist, or it is a Restricted or system-tenant row, which only the system tenant can read.", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ConfigurationNotFound(ILogger logger, string identifier);
 
     /// <summary>
     /// Logs when a parent-provider lookup by Id misses; the caller will fall back to a
     /// name-based lookup. Surfaced to FDW013-style failure-path coverage.
     /// </summary>
-    [MessageLogging(EventId = 11021, Level = LogLevel.Debug, Message = "Configuration lookup by Id missed for '{identifier}' (domainConfigurationId={domainConfigurationId}); falling back to name lookup")]
+    [MessageLogging(EventId = 11021, Level = LogLevel.Debug, Message = "Configuration lookup by Id missed for '{identifier}' (domainConfigurationId={domainConfigurationId}); falling back to name lookup", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ConfigurationLookupByIdMissed(ILogger logger, string identifier, Guid domainConfigurationId);
 
     /// <summary>
@@ -154,7 +154,7 @@ public static partial class ServiceLogger
     /// <summary>
     /// Logs when a configuration provider is registered with the provider.
     /// </summary>
-    [MessageLogging(EventId = 11022, Level = LogLevel.Debug, Message = "Configuration provider registered for service type '{serviceType}'")]
+    [MessageLogging(EventId = 11022, Level = LogLevel.Debug, Message = "Configuration provider registered for service type '{serviceType}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ProviderConfigurationRegistered(ILogger logger, string serviceType);
 
     /// <summary>
@@ -168,7 +168,7 @@ public static partial class ServiceLogger
     /// <summary>
     /// Logs when Get by name starts.
     /// </summary>
-    [MessageLogging(EventId = 11023, Level = LogLevel.Debug, Message = "Getting service by name: '{name}'")]
+    [MessageLogging(EventId = 11023, Level = LogLevel.Debug, Message = "Getting service by name: '{name}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage GettingServiceByName(ILogger logger, string name);
 
     /// <summary>Logs the start of a read of every member of a domain.</summary>
@@ -202,7 +202,7 @@ public static partial class ServiceLogger
     /// <summary>
     /// Logs when Get by ID starts.
     /// </summary>
-    [MessageLogging(EventId = 11024, Level = LogLevel.Debug, Message = "Getting service by ID: '{id}'")]
+    [MessageLogging(EventId = 11024, Level = LogLevel.Debug, Message = "Getting service by ID: '{id}'", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage GettingServiceById(ILogger logger, string id);
 
     /// <summary>
@@ -347,7 +347,7 @@ public static partial class ServiceLogger
     /// Logs that a declared factory type could not be resolved from the container. Warning: the
     /// option is loaded but unusable, which is a real defect for that kind and harmless for the rest.
     /// </summary>
-    [MessageLogging(EventId = 61005, Level = LogLevel.Warning, Message = "{providerType}: factory type '{factoryType}' for service option '{implementation}' did not resolve from the container — '{implementation}' will not be creatable")]
+    [MessageLogging(EventId = 61088, Level = LogLevel.Warning, Message = "{providerType}: factory type '{factoryType}' for service option '{implementation}' did not resolve from the container — '{implementation}' will not be creatable")]
     public static partial IGenericMessage FactoryTypeUnresolvable(ILogger logger, string providerType, string factoryType, string implementation);
 
     /// <summary>
@@ -355,7 +355,7 @@ public static partial class ServiceLogger
     /// the registry contents are the single most useful fact for telling "never registered" apart
     /// from "registered under a different discriminator".
     /// </summary>
-    [MessageLogging(EventId = 61006, Level = LogLevel.Error, Message = "{providerType} has no factory for service option '{implementation}' (requested for '{name}'); registered: [{registered}]")]
+    [MessageLogging(EventId = 61006, Level = LogLevel.Error, Message = "{providerType} has no factory for service option '{implementation}' (requested for '{name}'); registered: [{registered}]", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage FactoryLookupMiss(ILogger logger, string providerType, string implementation, string name, string registered);
 
     /// <summary>
@@ -368,7 +368,7 @@ public static partial class ServiceLogger
     /// inoperable for the lifetime of the instance. It is the boot-time condition a host would want
     /// to fail fast on, and the line whose absence made this class of defect invisible.
     /// </remarks>
-    [MessageLogging(EventId = 61007, Level = LogLevel.Critical, Message = "{providerType} was constructed with an EMPTY factory registry — no service option of this domain can be created. Every option's registration either never ran or was discarded before the provider was built.")]
+    [MessageLogging(EventId = 61007, Level = LogLevel.Critical, Message = "{providerType} was constructed with an EMPTY factory registry — no service option of this domain can be created. Every option's registration either never ran or was discarded before the provider was built.", TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'S', 'E', 'R', 'V', 'I', 'C', 'E' })]
     public static partial IGenericMessage ProviderFactoryRegistryEmpty(ILogger logger, string providerType);
 
 }

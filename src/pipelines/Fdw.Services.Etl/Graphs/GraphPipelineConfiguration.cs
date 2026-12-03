@@ -145,6 +145,12 @@ public sealed partial class GraphPipelineConfiguration : IEtlPipelineImplementat
     /// <summary>Gets or sets the links between the components' nodes. Cascade children (<c>pipe.PipelineLink</c>).</summary>
     public IList<PipelineLinkConfiguration> Links { get; set; } = [];
 
+    /// <summary>
+    /// Gets or sets what an abstract pipeline says it will read and write (FDW-8724). Cascade children (<c>pipe.PipelineIntendedFlow</c>). A graph with components states
+    /// none: the save that gives a pipeline its components carries none.
+    /// </summary>
+    public IList<PipelineIntendedFlowConfiguration> IntendedFlows { get; set; } = [];
+
     /// <summary>Gets or sets the outputs that are deliberately not linked. Cascade children (<c>pipe.PipelineDroppedOutput</c>).</summary>
     public IList<PipelineDroppedOutputConfiguration> DroppedOutputs { get; set; } = [];
 

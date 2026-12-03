@@ -25,16 +25,6 @@ public abstract partial class TriggerValueShapes : TypeCollectionBase<TriggerVal
         return Of(value) is { } shape && shape.TryInt(value!, out result);
     }
 
-    /// <summary>Reads a configuration value as a whole number, as the Window trigger type reads one: as <see cref="ReadInt"/> does, except a float is not read.</summary>
-    /// <param name="value">The configuration value.</param>
-    /// <param name="result">The number.</param>
-    /// <returns><c>true</c> when the value is, or reads as, a whole number that fits an int and is not a float.</returns>
-    public static bool ReadWindowInt(object? value, out int result)
-    {
-        result = 0;
-        return Of(value) is { } shape && shape.TryWindowInt(value!, out result);
-    }
-
     /// <summary>Reads a configuration value as a whole number, as a stored trigger's own validation reads one: an int or the text of one.</summary>
     /// <param name="value">The configuration value.</param>
     /// <param name="result">The number.</param>

@@ -31,7 +31,9 @@ public interface ITokenRevocationStore
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <remarks>
     /// For a change to what the user may do that their already-issued tokens would otherwise keep
-    /// granting until they expire — revoking one of their roles.
+    /// granting until they expire — revoking one of their roles. The framework's store also records a second ending, at the moment the
+    /// first is stored, so that a credential issued while it was being written is refused too (FDW-8503): a sign-in made while a user's
+    /// sign-ins are being ended may be refused, and made again.
     /// </remarks>
     Task<IGenericResult> RevokeAll(Guid userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default);
 
@@ -50,4 +52,13 @@ public interface ITokenRevocationStore
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     Task<IGenericResult<bool>> IsRevoked(Guid jti, Guid userId, DateTimeOffset issuedAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns whether a <see cref="RevokeAll"/> cut-off for <paramref name="userId"/> is at or after <paramref name="since"/>: whether
+    /// the user's sign-ins were ended since that moment (FDW-8503).
+    /// </summary>
+    /// <param name="userId">The user, as carried in their tokens' <c>sub</c> claim.</param>
+    /// <param name="since">The moment asked about, floored to the finest precision it is held with and never rounded up.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    Task<IGenericResult<bool>> EndedSince(Guid userId, DateTimeOffset since, CancellationToken cancellationToken = default);
 }

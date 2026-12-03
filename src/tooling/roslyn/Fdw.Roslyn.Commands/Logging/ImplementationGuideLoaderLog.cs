@@ -12,12 +12,14 @@ public static partial class ImplementationGuideLoaderLog
 {
     /// <summary>Trace: the guide document is being read.</summary>
     [MessageLogging(EventId = 10001, Level = LogLevel.Trace,
-        Message = "ImplementationGuideLoader reading the guide document under '{guidesPath}'")]
+        Message = "ImplementationGuideLoader reading the guide document under '{guidesPath}'",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'L', 'O', 'A', 'D', 'E', 'R' })]
     public static partial IGenericMessage Reading(ILogger logger, string guidesPath);
 
     /// <summary>Information: the guide document was read.</summary>
     [MessageLogging(EventId = 10002, Level = LogLevel.Information,
-        Message = "ImplementationGuideLoader read {count} guide(s) verified against {repo} {commit}")]
+        Message = "ImplementationGuideLoader read {count} guide(s) verified against {repo} {commit}",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'L', 'O', 'A', 'D', 'E', 'R' })]
     public static partial IGenericMessage Read(ILogger logger, int count, string repo, string commit);
 
     /// <summary>Error: the guide document is not under the guides path.</summary>

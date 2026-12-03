@@ -29,7 +29,8 @@ public static partial class RestoreSnapshotTranslatorLog
     [MessageLogging(
         EventId = 70001,
         Level = LogLevel.Error,
-        Message = "RestoreSnapshotTranslator: restore of snapshot '{snapshotId}' failed: {reason}")]
+        Message = "RestoreSnapshotTranslator: restore of snapshot '{snapshotId}' failed: {reason}",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'O', 'R', 'E', 'S', 'N', 'A', 'P', 'S', 'H', 'O', 'T' })]
     public static partial IGenericMessage RestoreFailed(
         ILogger logger,
         string snapshotId,

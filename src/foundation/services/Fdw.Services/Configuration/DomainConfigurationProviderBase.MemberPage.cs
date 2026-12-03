@@ -37,8 +37,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         DefaultConfigurationProviderLog.DomainPageRead(
             _logger, typeof(TImplementationConfiguration).Name, query.Skip, query.Take, members.Count,
             total.Value is { } counted ? counted.ToString(CultureInfo.InvariantCulture) : "not asked");
-        return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Success(new ConfigurationPage<TImplementationConfiguration>(
-            query.Skip, query.Take, read.Rows.Count > query.Take, _ => members.ToAsyncEnumerable(), total.Value));
+        return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Success(
+            new ConfigurationPage<TImplementationConfiguration>(query.Skip, query.Take, read.Rows.Count > query.Take, _ => members.ToAsyncEnumerable(), total.Value),
+            composed.Messages);
     }
 
     // The rows a domain query selects, one past the page among them: the query is checked, its search turned into its filter, and the domain table read.
@@ -86,11 +87,12 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     private async Task<IGenericResult<List<TImplementationConfiguration>>> PageMembers(
         List<TDomain> rows, int levels, ConfigurationReadOptions options, IReadOnlyDictionary<Guid, string>? texts, CancellationToken ct)
     {
-        var sets = await ReadSets(rows, levels, ct).ConfigureAwait(false);
+        var (attached, leftOut) = LeaveOutUnattached(rows);
+        var sets = await ReadSets(attached, levels, ct).ConfigureAwait(false);
         if (sets.IsFailure || sets.Value is not { } set) return sets.ToNewResult<List<TImplementationConfiguration>>();
 
-        var members = new List<TImplementationConfiguration>(rows.Count);
-        foreach (var row in rows)
+        var members = new List<TImplementationConfiguration>(attached.Count);
+        foreach (var row in attached)
         {
             var loaded = await Compose(row, _ => FromSet(set, row), levels, null, options, ct).ConfigureAwait(false);
             if (!loaded.IsSuccess) return loaded.ToNewResult<List<TImplementationConfiguration>>();
@@ -108,7 +110,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         if (filled.IsFailure) return filled.ToNewResult<List<TImplementationConfiguration>>();
 
         DefaultConfigurationProviderLog.DomainListComposed(_logger, typeof(TImplementationConfiguration).Name, rows.Count, members.Count);
-        return GenericResult<List<TImplementationConfiguration>>.Success(members);
+        return GenericResult<List<TImplementationConfiguration>>.Success(members, leftOut);
     }
 
     // Success when the row that had no member is gone or no longer current: it was deleted between the read of the page's rows and the read of their

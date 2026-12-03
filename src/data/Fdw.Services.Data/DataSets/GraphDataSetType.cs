@@ -97,10 +97,20 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
         if (filter.IsFailure)
             return filter.ToNewResult<T>();
 
+        // Why the names are judged before the graph runs: a column that is not a field out would match no row and answer an empty page (FDW-8658).
+        var names = GraphFieldsOut.Names(graph, filter.Value, command, ctx.Logger);
+        if (names.IsFailure)
+            return names.ToNewResult<T>();
+
         var read = await runner.Read(gateway, graph, ct).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } rows)
             return read.ToNewResult<T>();
 
-        return DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, GraphReadShape.Apply(rows, filter.Value, command));
+        // Why the fields out are laid out before the shaping: the filter, the order and the page name the data set's fields, and the output names its fields as the graph made them (FDW-8516).
+        var laid = GraphFieldsOut.Apply(graph, rows, ctx.Logger);
+        if (laid.IsFailure || laid.Value is not { } fieldsOut)
+            return laid.ToNewResult<T>();
+
+        return DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, GraphReadShape.Apply(fieldsOut, filter.Value, command));
     }
 }

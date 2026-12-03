@@ -113,19 +113,20 @@ public sealed class EtlGatewayService : IEtlGateway
             return GenericResult<(Guid, IScriptedDataConnection?)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, store.NoValueReason().Message));
         }
 
-        if (store.Value.ConnectionId == Guid.Empty)
+        // An abstract data store (FDW-8723) has no connection, so a script is refused on it before any connection is looked up.
+        if (store.Value.ConnectionId is not { } connectionId || connectionId == Guid.Empty)
         {
-            return GenericResult<(Guid, IScriptedDataConnection?)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, "it names no connection"));
+            return GenericResult<(Guid, IScriptedDataConnection?)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, "it states no connection"));
         }
 
-        var connection = await _connections.Get(store.Value.ConnectionId, cancellationToken).ConfigureAwait(false);
+        var connection = await _connections.Get(connectionId, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is null)
         {
             // The connection provider refused or could not give this connection, so it raised the failure (FDW-4334).
             return ConnectionFailures.RaisedBy<(Guid, IScriptedDataConnection?)>(
                 ConnectionFailures.Caused<(Guid, IScriptedDataConnection?)>(
                     connection, EtlGatewayLog.StoreNotResolved(_logger, dataStore, connection.NoValueReason().Message)),
-                store.Value.ConnectionId);
+                connectionId);
         }
 
         var scripted = connection.Value as IScriptedDataConnection;
@@ -133,7 +134,7 @@ public sealed class EtlGatewayService : IEtlGateway
             scripted = ScriptedConnectionTypes.All().Select(type => type.Adapt(connection.Value)).FirstOrDefault(adapted => adapted is not null);
         return scripted is null
             ? GenericResult<(Guid, IScriptedDataConnection?)>.Failure(EtlGatewayLog.NotSupported(_logger, dataStore, nameof(IScriptedDataCommand)))
-            : GenericResult<(Guid, IScriptedDataConnection?)>.Success((store.Value.ConnectionId, scripted));
+            : GenericResult<(Guid, IScriptedDataConnection?)>.Success((connectionId, scripted));
     }
 
     // Whether the host declared the store. A store that does not exist is not the host's (Resolve refuses it next); a lookup that broke

@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Execution;
 
@@ -60,7 +61,7 @@ public sealed class ExecutionTrackingServiceSequenceTests
 
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(new SystemAuthenticationContext());
-        return new ExecutionTrackingService(new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, "OpsDb");
+        return new ExecutionTrackingService(new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb");
     }
 
     private void NothingWasWritten()

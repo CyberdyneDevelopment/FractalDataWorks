@@ -19,6 +19,7 @@ using Fdw.Services.Data.Transformations;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data;
 
@@ -28,6 +29,7 @@ public sealed class DataSetConfigurationProvider
       IDataSetConfigurationProvider,
       IDataSetRecordProvider,
       IPlacedConfigurationProvider<IDataSetImplementationConfiguration>,
+      IConfigurationWritePreparer<IDataSetImplementationConfiguration>,
       IConfigurationWriteObserver<IDataSetImplementationConfiguration>,
       IConfigurationReadObserver<IDataSetImplementationConfiguration>,
       IConfigurationChildReadObserver<IDataSetImplementationConfiguration>,
@@ -46,6 +48,11 @@ public sealed class DataSetConfigurationProvider
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
     private readonly ITransformationAttachmentProvider _attachments;
+    private readonly Lazy<IDataStoreConfigurationProvider> _dataStores;
+    private readonly ILogger _logger;
+
+    // The records whose columns Prepare checked, each waiting for its write; a record written without passing through Prepare is refused (FDW-8596).
+    private readonly ConditionalWeakTable<IDataSetImplementationConfiguration, object> _checked = new();
 
     /// <summary>Initializes a new instance of the <see cref="DataSetConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -58,6 +65,7 @@ public sealed class DataSetConfigurationProvider
     /// <param name="reader">Reads the descriptions of what the data sets a read has just composed contain, once for the set, to fill their <c>Description</c> (FDW-6208).</param>
     /// <param name="queries">Lets the data set list search the descriptions and read each data set's own with its row (FDW-8143).</param>
     /// <param name="attachments">The Transformation domain, asked to close the attachments of the field mappings a write removes (FDW-8006).</param>
+    /// <param name="dataStores">The data store domain, whose containers each save checks the columns its sources read against (FDW-8596). Lazy, so the two domains can be built in either order.</param>
     public DataSetConfigurationProvider(
         ILogger<DataSetConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -68,9 +76,12 @@ public sealed class DataSetConfigurationProvider
         IDescriptionWriter descriptions,
         IDescriptionReader reader,
         IDescriptionQueries queries,
-        ITransformationAttachmentProvider attachments)
+        ITransformationAttachmentProvider attachments,
+        Lazy<IDataStoreConfigurationProvider> dataStores)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
+        _logger = logger ?? NullLogger<DataSetConfigurationProvider>.Instance;
+        _dataStores = dataStores;
         Placement = placement;
         _descriptions = descriptions;
         _reader = reader;
@@ -157,6 +168,11 @@ public sealed class DataSetConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Written(IDataSetImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
+        // The columns are checked before a unit opens (FDW-8596); a record that reached the write without that check was written into a unit the caller opened.
+        if (!_checked.TryGetValue(record, out _))
+            return GenericResult.Failure(DataSetSourceColumnsLog.NotChecked(_logger, record.Name));
+        _checked.Remove(record);
+
         var language = _descriptions.Language();
         if (language.IsFailure || language.Value is not { } tag) return language;
 
@@ -183,6 +199,21 @@ public sealed class DataSetConfigurationProvider
         return await _descriptions.DescribeOwned(
             JoinType, DescriptionSubType, owner,
             [.. record.JoinsOrNone().Select(join => new OwnedDescription(join.Id, JoinName(join), join.Description))], unit, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Each source that states a data store and a container is checked against the container a read opens (FDW-8596): a column the container does not have,
+    /// and a join pair whose columns are of unlike portable types, refuse the save with their own codes before any unit opens. The containers are read
+    /// here, on the data store domain's connection, because a read inside the unit would wait on the rows the unit holds.
+    /// </remarks>
+    public async Task<IGenericResult> Prepare(IDataSetImplementationConfiguration record, CancellationToken cancellationToken = default)
+    {
+        var checkedColumns = await DataSetSourceColumns.Check(record, _dataStores.Value, _logger, cancellationToken).ConfigureAwait(false);
+        if (checkedColumns.IsFailure) return checkedColumns;
+
+        _checked.AddOrUpdate(record, record);
+        return checkedColumns;
     }
 
     // A join has no name of its own, so its description is filed under what it joins and how. Its column pairs are left out: a join states any

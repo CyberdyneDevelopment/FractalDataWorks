@@ -45,8 +45,11 @@ public sealed class GraphDataSetTypeTests
     // Why a component: a graph with none and no field fed is abstract and is answered as not bound before any run (FDW-5294).
     private static GraphDataSetConfiguration Bound(string name)
     {
-        var graph = new GraphDataSetConfiguration { Name = name, Implementation = "Graph" };
+        var graph = new GraphDataSetConfiguration { Name = name, Implementation = "Graph", FieldsOutComponent = "src", FieldsOutOutput = "output" };
         graph.Components.Add(new GraphDataSetComponentConfiguration { Name = "src", ComponentType = "DataSetSource" });
+        // Why the fields out: a read answers them (FDW-8516), and a saved graph feeds every one from the component that carries them.
+        graph.GraphFields.Add(new GraphDataSetFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", Ordinal = 0, FedByComponent = "src", FedByField = "Id" });
+        graph.GraphFields.Add(new GraphDataSetFieldConfiguration { Id = Guid.NewGuid(), Name = "Name", Ordinal = 1, FedByComponent = "src", FedByField = "Name" });
         return graph;
     }
 

@@ -84,6 +84,13 @@ public sealed class HttpProtocolTranslatorAdapter : IDataCommandTranslator<HttpR
                 DeleteScopeLog.Refused(NullLogger<HttpProtocolTranslatorAdapter>.Instance, container.Name, problem)));
         }
 
+        // A protocol sends the whole record, so an update that states only some fields is refused, never sent as if it stated none (FDW-8698).
+        if (string.Equals(command.CommandType, "Update", StringComparison.Ordinal) && UpdateScope.WholeRecordProblem(command) is { } wholeRecord)
+        {
+            return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
+                UpdateScopeLog.Refused(NullLogger<HttpProtocolTranslatorAdapter>.Instance, container.Name, wholeRecord)));
+        }
+
         return _protocol.Translate(command, container, _context, cancellationToken);
     }
 }

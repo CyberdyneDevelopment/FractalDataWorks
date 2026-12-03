@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Why: the scenarios in Features/ run in this process; reqnroll.json asks for the Cucumber Messages file, as in Fdw.Services.Scheduling.Tests (FDW-8584). -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\endpoints\Fdw.Web.Api\Fdw.Web.Api.csproj" />
@@ -21,6 +23,9 @@
     <ProjectReference Include="..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl.Projects\Fdw.Services.Etl.Projects.csproj" />
     <ProjectReference Include="..\..\pipelines\Fdw.Services.Etl.TestDouble\Fdw.Services.Etl.TestDouble.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
   <PropertyGroup>
     <!-- Only include Fdw.Web.Api in coverage -->

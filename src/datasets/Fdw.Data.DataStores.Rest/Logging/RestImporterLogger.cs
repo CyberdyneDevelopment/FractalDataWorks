@@ -15,13 +15,15 @@ public static partial class RestImporterLogger
     [MessageLogging(
         EventId = 11000,
         Level = LogLevel.Information,
-        Message = "Starting OpenAPI schema import from: {source}")]
+        Message = "Starting OpenAPI schema import from: {source}",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiImportStarted(ILogger logger, string source);
 
     [MessageLogging(
         EventId = 11001,
         Level = LogLevel.Information,
-        Message = "Completed OpenAPI schema import for API '{apiName}': {endpointCount} endpoints imported")]
+        Message = "Completed OpenAPI schema import for API '{apiName}': {endpointCount} endpoints imported",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiImportCompleted(ILogger logger, string apiName, int endpointCount);
 
     [MessageLogging(
@@ -33,7 +35,8 @@ public static partial class RestImporterLogger
     [MessageLogging(
         EventId = 11002,
         Level = LogLevel.Information,
-        Message = "Fetched OpenAPI spec from {source} ({size} bytes)")]
+        Message = "Fetched OpenAPI spec from {source} ({size} bytes)",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiFetched(ILogger logger, string source, long size);
 
     [MessageLogging(
@@ -45,38 +48,44 @@ public static partial class RestImporterLogger
     [MessageLogging(
         EventId = 91001,
         Level = LogLevel.Error,
-        Message = "Failed to parse OpenAPI spec: {errors}")]
+        Message = "Failed to parse OpenAPI spec: {errors}",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiParsingFailed(ILogger logger, string errors);
 
     [MessageLogging(
         EventId = 11003,
         Level = LogLevel.Debug,
-        Message = "Parsed endpoint {endpointId} with {fieldCount} fields")]
+        Message = "Parsed endpoint {endpointId} with {fieldCount} fields",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiEndpointParsed(ILogger logger, string endpointId, int fieldCount);
 
     [MessageLogging(
         EventId = 11004,
         Level = LogLevel.Debug,
-        Message = "Excluded endpoint {endpointId} based on filter patterns")]
+        Message = "Excluded endpoint {endpointId} based on filter patterns",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiEndpointExcluded(ILogger logger, string endpointId);
 
     [MessageLogging(
         EventId = 11005,
         Level = LogLevel.Information,
-        Message = "Reached maximum endpoint limit of {maxEndpoints}")]
+        Message = "Reached maximum endpoint limit of {maxEndpoints}",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage OpenApiMaxEndpointsReached(ILogger logger, int maxEndpoints);
 
     // OData Events: 2120-2139
     [MessageLogging(
         EventId = 11006,
         Level = LogLevel.Information,
-        Message = "Starting OData schema import from: {source}")]
+        Message = "Starting OData schema import from: {source}",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage ODataImportStarted(ILogger logger, string source);
 
     [MessageLogging(
         EventId = 11007,
         Level = LogLevel.Information,
-        Message = "Completed OData schema import for service '{serviceName}': {entitySetCount} EntitySets imported")]
+        Message = "Completed OData schema import for service '{serviceName}': {entitySetCount} EntitySets imported",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage ODataImportCompleted(ILogger logger, string serviceName, int entitySetCount);
 
     [MessageLogging(
@@ -88,7 +97,8 @@ public static partial class RestImporterLogger
     [MessageLogging(
         EventId = 11008,
         Level = LogLevel.Information,
-        Message = "Fetched OData $metadata from {metadataUrl} ({size} bytes)")]
+        Message = "Fetched OData $metadata from {metadataUrl} ({size} bytes)",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage ODataMetadataFetched(ILogger logger, string metadataUrl, long size);
 
     [MessageLogging(
@@ -100,13 +110,15 @@ public static partial class RestImporterLogger
     [MessageLogging(
         EventId = 91000,
         Level = LogLevel.Error,
-        Message = "Failed to parse OData $metadata XML")]
+        Message = "Failed to parse OData $metadata XML",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage ODataParsingFailed(ILogger logger, Exception exception);
 
     [MessageLogging(
         EventId = 11009,
         Level = LogLevel.Debug,
-        Message = "Parsed EntitySet {entitySetName} with {fieldCount} fields")]
+        Message = "Parsed EntitySet {entitySetName} with {fieldCount} fields",
+        TypeCode = new[] { 'R', 'E', 'S', 'T', 'I', 'M', 'P', 'O', 'R', 'T', 'E', 'R' })]
     public static partial IGenericMessage ODataEntitySetParsed(ILogger logger, string entitySetName, int fieldCount);
 
     [MessageLogging(

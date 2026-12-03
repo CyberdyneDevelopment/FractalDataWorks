@@ -60,7 +60,7 @@ public static partial class AuthorizationLog
     /// <summary>
     /// Logs when authorization is denied for a specific permission.
     /// </summary>
-    [MessageLogging(EventId = 51001, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101001, Level = LogLevel.Warning,
         Message = "Authorization denied for user '{userId}' on permission '{permission}'")]
     public static partial IGenericMessage AuthorizationDenied(
         ILogger logger,

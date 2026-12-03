@@ -38,6 +38,7 @@ public sealed class SqlErrorHandlerStatusTests
     [InlineData(515, 500)]
     [InlineData(8003, 500)]
     [InlineData(18456, 502)] // FDW-4843: the platform's own login failing is a downstream fault, never the caller's 401
+    [InlineData(229, 500)] // FDW-8525: the platform's own login lacking a grant is a configuration fault, never the caller's 401
     public void A_constraint_or_statement_error_answers_with_its_own_status(int sqlErrorNumber, int expectedStatus)
         => StatusOf(sqlErrorNumber).ShouldBe(expectedStatus);
 
@@ -105,7 +106,7 @@ public sealed class SqlErrorHandlerStatusTests
 
     [Theory]
     [InlineData(208, 16, 30000)]
-    [InlineData(229, 14, 50001)]
+    [InlineData(229, 14, 69001)] // FDW-8525: the platform's own login lacking a grant is a configuration fault, never the caller's 401
     [InlineData(2627, 14, 40001)]
     [InlineData(547, 16, 40000)]
     [InlineData(18456, 14, 71037)]

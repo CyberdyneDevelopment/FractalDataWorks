@@ -429,7 +429,7 @@ public sealed class DataStoreOwnerOverrideTests
         var saved = await fixture.Writes.UpdateStore(written, TestContext.Current.CancellationToken);
         var released = await fixture.Ownership.Release(Feed(), TestContext.Current.CancellationToken);
 
-        saved.Messages.Select(message => message.Code).ShouldContain(code => code!.EndsWith("51763", StringComparison.Ordinal));
+        saved.Messages.Select(message => message.Code).ShouldContain(code => code!.EndsWith("101763", StringComparison.Ordinal));
         saved.CurrentMessage!.ShouldContain("DataStoreOwnerNonMemberWrite");
         released.IsFailure.ShouldBeTrue();
         fixture.Events.ShouldBeEmpty();

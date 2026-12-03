@@ -22,13 +22,25 @@ public static class PipelineRunLimits
     /// <returns>The limits, or the refusal naming the first setting that is not a positive number.</returns>
     public static IGenericResult<PipelineRunLimitValues> Read(IEffectiveSettingsProvider settings, Guid? tenantId, ILogger logger)
     {
-        var server = settings.GetEffectiveValue<int>(SettingDefinitions.MaxConcurrentPipelineRunsPerServer);
-        var tenant = settings.GetEffectiveValue<int>(SettingDefinitions.MaxConcurrentPipelineRunsPerTenant, tenantId);
-        var missing = server <= 0 ? SettingDefinitions.MaxConcurrentPipelineRunsPerServer
-            : tenant <= 0 ? SettingDefinitions.MaxConcurrentPipelineRunsPerTenant
-            : null;
-        return missing is not null
-            ? GenericResult<PipelineRunLimitValues>.Failure(PipelineRunSchedulerLog.LimitSettingMissing(logger, missing))
-            : GenericResult<PipelineRunLimitValues>.Success(new PipelineRunLimitValues(server, tenant));
+        var server = Positive(settings, logger, SettingDefinitions.MaxConcurrentPipelineRunsPerServer, null);
+        if (server.IsFailure)
+            return server.ToNewResult<PipelineRunLimitValues>();
+
+        var tenant = Positive(settings, logger, SettingDefinitions.MaxConcurrentPipelineRunsPerTenant, tenantId);
+        return tenant.IsFailure
+            ? tenant.ToNewResult<PipelineRunLimitValues>()
+            : GenericResult<PipelineRunLimitValues>.Success(new PipelineRunLimitValues(server.Value, tenant.Value));
+    }
+
+    // A limit that must be a positive number: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or that is not positive the refusal that names it.
+    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId)
+    {
+        var read = settings.Read<int>(settingName, tenantId);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit > 0
+            ? GenericResult<int>.Success(limit)
+            : GenericResult<int>.Failure(PipelineRunSchedulerLog.LimitSettingMissing(logger, settingName));
     }
 }

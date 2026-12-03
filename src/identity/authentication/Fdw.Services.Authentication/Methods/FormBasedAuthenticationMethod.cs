@@ -10,7 +10,7 @@ namespace Fdw.Services.Authentication;
 /// ExtendedEnum that wraps Microsoft's form-based authentication with framework behaviors.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "FormBased", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "FormBased")]
 public sealed class FormBasedAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

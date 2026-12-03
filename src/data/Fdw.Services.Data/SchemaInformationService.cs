@@ -14,6 +14,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data;
 
@@ -89,7 +90,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
         if (stored.Value is { } dataStore)
         {
             SchemaInformationLog.CacheHit(_logger, connectionName, dataStore.Name);
-            return GenericResult<SchemaInformation>.Success(new SchemaInformation(dataStore));
+            return GenericResult<SchemaInformation>.Success(new SchemaInformation(dataStore, connection.Id));
         }
 
         SchemaInformationLog.CacheMiss(_logger, connectionName);
@@ -131,11 +132,16 @@ public sealed class SchemaInformationService : ISchemaInformationService
         bool refresh,
         CancellationToken cancellationToken = default)
     {
-        var config = await _configProvider.Get(store.ConnectionId, cancellationToken).ConfigureAwait(false);
+        // Discovery reads the store's connection, so an abstract store, which has none, is refused by name (FDW-8723).
+        var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<DataStoreSchemaImportResult>();
+
+        var config = await _configProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false);
         if (config.IsFailure || config.Value is not { } connection)
         {
             return GenericResult<DataStoreSchemaImportResult>.Failure(
-                SchemaInformationLog.ConnectionConfigNotFound(_logger, store.ConnectionId.ToString()));
+                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionId.Value.ToString()));
         }
 
         return await DiscoverIntoStore(store, connection, options, refresh, cancellationToken).ConfigureAwait(false);
@@ -209,7 +215,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
         }
 
         SchemaInformationLog.DiscoverySucceeded(_logger, connection.Name, reloaded.Value.Name);
-        return DiscoveryWarnings.Carry(new SchemaInformation(reloaded.Value), merged.Messages);
+        return DiscoveryWarnings.Carry(new SchemaInformation(reloaded.Value, connection.Id), merged.Messages);
     }
 
     // A store found for the connection is changed, which asks whether the caller's tenant may change it and never brings back a store deleted since it was read; a store

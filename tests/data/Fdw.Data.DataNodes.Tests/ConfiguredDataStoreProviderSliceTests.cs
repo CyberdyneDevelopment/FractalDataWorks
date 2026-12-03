@@ -44,6 +44,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         return new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "Rig",
             Paths =

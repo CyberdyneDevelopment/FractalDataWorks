@@ -43,6 +43,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
     private readonly ConnectionLimitCounterStore _counters;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
     private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy _joinPolicy;
+    private readonly FederationSettings _federation;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<DataGatewayFactory> _logger;
 
@@ -55,6 +56,8 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         ConnectionLimitCounterStore counters,
         FieldMappingTransformationResolver fieldTransformations,
         Fdw.Data.Abstractions.IInMemoryJoinPolicy joinPolicy,
+        // Required: the registered settings a Federated data set that states no strategy reads under (FDW-6806, FDW-8481).
+        FederationSettings federation,
         IFrameworkAuthorizationService? authorizationService = null,
         IDataStoreProvider? dataStoreProvider = null,
         DataGatewayResultCache? cache = null,
@@ -72,6 +75,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         _counters = counters;
         _fieldTransformations = fieldTransformations;
         _joinPolicy = joinPolicy;
+        _federation = federation;
         _authorizationService = authorizationService;
         _dataStoreProvider = dataStoreProvider;
         _cache = cache;
@@ -100,6 +104,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
             _connectionConfigProvider,
             _configurationGateways,
             _graphRunner,
+            federation: _federation,
             joinPolicy: _joinPolicy);
 
     /// <inheritdoc />

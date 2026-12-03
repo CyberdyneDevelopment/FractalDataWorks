@@ -18,6 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Audit;
 
@@ -71,7 +72,7 @@ public sealed class AdministrativeAuditServiceTests
             accountName is null
                 ? GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("the signed-in person has no account"))
                 : GenericResult<string>.Success(accountName));
-        return new AdministrativeAuditService(new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, names.Object, store);
+        return new AdministrativeAuditService(new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), names.Object, store);
     }
 
     private static IAuthenticationContext Signed(Guid? tenantId, bool global = false, string userId = "0c000000-0000-0000-0000-00000000000c", string name = "Jo", string? actingRole = null)
@@ -299,12 +300,14 @@ public sealed class AdministrativeAuditServiceTests
     }
 
     [Fact]
-    public async Task ReadByThePlatformReachesEveryTenantUnlessItNarrows()
+    public async Task ReadByThePlatformReachesEveryTenantButTheSystemTenantUnlessItNarrows()
     {
         Stores();
 
         await Audit(Signed(TenantA, global: true)).Read(Everything(), TestContext.Current.CancellationToken);
-        QueryConditions().Any(c => c.PropertyName == "TenantId").ShouldBeFalse();
+        var reached = QueryConditions().Single(c => c.PropertyName == "TenantId");
+        reached.Operator.Name.ShouldBe("NotEqual");
+        reached.Value.ShouldBe(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD"));
 
         _queries.Clear();
         await Audit(Signed(TenantA, global: true)).Read(Everything(TenantB), TestContext.Current.CancellationToken);
@@ -494,6 +497,32 @@ public sealed class AdministrativeAuditServiceTests
 
         result.IsSuccess.ShouldBeFalse();
         _queries.OfType<QueryCommand<AdministrativeChange>>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ReadByThePlatformAskingForTheSystemTenantAnswersNothingAndDoesNotQuery()
+    {
+        Stores();
+
+        var result = await Audit(Signed(TenantA, global: true)).Read(Everything(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD")), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldNotBeNull().Items.ShouldBeEmpty();
+        _queries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task ReadByACallerActingInTheSystemTenantAnswersNothingAndDoesNotQuery()
+    {
+        Stores();
+
+        var result = await Audit(Signed(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD"))).Read(Everything(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldNotBeNull().Items.ShouldBeEmpty();
+        _queries.ShouldBeEmpty();
     }
 
     // A run acting in the global tenant reads executions of every tenant (FDW-7989); the audit is not an execution read, so such a run reads only its own

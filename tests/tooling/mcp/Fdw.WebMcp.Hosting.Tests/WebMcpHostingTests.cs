@@ -158,8 +158,9 @@ public class WebMcpHostingTests
         if (withSettings)
         {
             var depth = WebMcpCompositeCatalog.MaxDepth;
-            var settings = new Mock<IEffectiveSettingsProvider>();
-            settings.Setup(s => s.TryGetEffectiveValue(SettingDefinitions.WebMcpToolSchemaMaxDepth, out depth, null, null)).Returns(true);
+            var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+            settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
             builder.Services.AddSingleton(settings.Object);
         }
 

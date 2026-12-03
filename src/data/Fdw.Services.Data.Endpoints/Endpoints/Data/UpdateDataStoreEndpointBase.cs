@@ -14,6 +14,7 @@ using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -44,15 +45,10 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
     /// <summary>Finds the existing data store configuration to update.</summary>
     protected override async Task<IGenericResult<DataStoreDetailResponse?>> FindForUpdate(UpdateDataStoreRequest request, CancellationToken ct)
     {
-        var configResult = await _dataStoreProvider.Get(request.Name, ct).ConfigureAwait(false);
+        var found = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
+        if (found.IsFailure) return found.ToNewResult<DataStoreDetailResponse?>();
 
-        if (!configResult.IsSuccess || configResult.Value == null)
-        {
-            return GenericResult<DataStoreDetailResponse?>.Success(null);
-        }
-
-        var detail = MapToDetail((TConfig)configResult.Value, request);
-        return GenericResult<DataStoreDetailResponse?>.Success(detail);
+        return GenericResult<DataStoreDetailResponse?>.Success(found.Value is { } store ? MapToDetail((TConfig)store, request) : null);
     }
 
     /// <summary>Updates the data store configuration and persists it via the DataGateway.</summary>
@@ -61,10 +57,10 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
         var classified = DataClassificationValidator.Validate(ClassificationsNamedBy(request), Logger);
         if (classified.IsFailure) return classified.ToNewResult<DataStoreDetailResponse>();
 
-        var existingResult = await _dataStoreProvider.Get(request.Name, ct).ConfigureAwait(false);
-        var existingConfig = existingResult.IsSuccess ? existingResult.Value as TConfig : null;
+        var existingResult = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
+        if (existingResult.IsFailure) return existingResult.ToNewResult<DataStoreDetailResponse>();
 
-        if (existingConfig == null)
+        if (existingResult.Value is not TConfig existingConfig)
         {
             return GenericResult<DataStoreDetailResponse>.Failure(EndpointLogger.ResourceNotFound(Logger, "DataStore", request.Name));
         }
@@ -72,12 +68,9 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
         Guid? resolvedConnectionId = null;
         if (!string.IsNullOrEmpty(request.ConnectionName))
         {
-            resolvedConnectionId = await ResolveConnectionId(request.ConnectionName, ct).ConfigureAwait(false);
-            if (resolvedConnectionId is null)
-            {
-                return GenericResult<DataStoreDetailResponse>.Failure(
-                    DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name));
-            }
+            var resolved = await ResolveConnectionId(request.ConnectionName, request.Name, ct).ConfigureAwait(false);
+            if (resolved.IsFailure) return resolved.ToNewResult<DataStoreDetailResponse>();
+            resolvedConnectionId = resolved.Value;
         }
 
         var updated = UpdateConfiguration(existingConfig, request, resolvedConnectionId);
@@ -92,7 +85,7 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
         // carries no name, so the request cannot say; the store can. Read before the save so a connection
         // that cannot be read refuses the request, rather than answering after the change is already stored.
         var connectionName = await NameConnection(updated, ct).ConfigureAwait(false);
-        if (connectionName.IsFailure || connectionName.Value is not { } name)
+        if (connectionName.IsFailure)
         {
             return connectionName.ToNewResult<DataStoreDetailResponse>();
         }
@@ -108,7 +101,7 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
 
         var detail = MapToDetail(updated, request);
         detail.WorkingPaths = DataStoreWorkingPaths.Of(updated);
-        detail.ConnectionName = name;
+        detail.ConnectionName = connectionName.Value;
         return GenericResult<DataStoreDetailResponse>.Success(detail);
     }
 
@@ -117,16 +110,22 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
     /// The store's ConnectionId is a foreign key to conn.Connection, so a connection that cannot be read is
     /// a fault to report, not an absence to describe as an empty name.
     /// </remarks>
-    private async Task<IGenericResult<string>> NameConnection(TConfig store, CancellationToken ct)
+    /// <remarks>
+    /// An abstract store has no connection to name (FDW-8723), so its answer carries none. A connection stated on an abstract store by the update is
+    /// refused by the data store validator at the save: an abstract store is given a connection by the connect route.
+    /// </remarks>
+    private async Task<IGenericResult<string?>> NameConnection(TConfig store, CancellationToken ct)
     {
-        var connection = await _connectionProvider.Get(store.ConnectionId, ct).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is null)
-        {
-            return GenericResult<string>.Failure(
-                DataStoreEndpointLog.ConnectionNameUnresolved(Logger, store.ConnectionId, store.Name));
-        }
+        var connectionId = DataStoreConnection.Stated(store.Name, store.ConnectionId, store.Implementation, Logger);
+        if (connectionId.IsFailure) return connectionId.ToNewResult<string?>();
+        if (connectionId.Value is not { } id) return GenericResult<string?>.Success(null);
 
-        return GenericResult<string>.Success(connection.Value.Name);
+        var connection = await _connectionProvider.Get(id, ct).ConfigureAwait(false);
+        if (connection.IsFailure) return connection.ToNewResult<string?>();
+
+        return connection.Value is { } found
+            ? GenericResult<string?>.Success(found.Name)
+            : GenericResult<string?>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, id, store.Name));
     }
 
     /// <summary>Applies the update request to the existing configuration. Override for type-specific fields.</summary>
@@ -178,9 +177,13 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
     /// <summary>Maps the saved configuration to a detail DTO. Override for type-specific fields.</summary>
     protected abstract DataStoreDetailResponse MapToDetail(TConfig savedConfig, UpdateDataStoreRequest request);
 
-    private async Task<Guid?> ResolveConnectionId(string connectionName, CancellationToken ct)
+    private async Task<IGenericResult<Guid>> ResolveConnectionId(string connectionName, string storeName, CancellationToken ct)
     {
-        var connectionResult = await _connectionProvider.Get(connectionName, ct).ConfigureAwait(false);
-        return connectionResult.IsSuccess ? connectionResult.Value?.Id : null;
+        var connection = await _connectionProvider.Get(connectionName, ct).ConfigureAwait(false);
+        if (connection.IsFailure) return connection.ToNewResult<Guid>();
+
+        return connection.Value is { } found
+            ? GenericResult<Guid>.Success(found.Id)
+            : GenericResult<Guid>.Failure(DataStoreEndpointLog.ConnectionNotFound(Logger, connectionName, storeName));
     }
 }

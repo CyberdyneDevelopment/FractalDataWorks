@@ -396,7 +396,8 @@ internal static class ConfigurationStore
     private static DataSetConfigurationProvider NewDataSetProvider(IConfigurationGatewayProvider gateways)
         => new(NullLogger<DataSetConfigurationProvider>.Instance, gateways, StoreName, "data", "DataSet", new Fdw.Services.Configuration.UnavailablePlacement(),
             DescriptionWriter(), DescriptionReader(), DescriptionQueries(),
-            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
 
     // A data set read of one record reads its own description through the query parts (FDW-8143); this store holds none. A list read would join them, which these tests
     // make none of, so the strict mock answers nothing else.

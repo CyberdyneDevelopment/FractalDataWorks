@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Endpoints;
@@ -22,12 +23,14 @@ namespace Fdw.Services.Authorization.Tests;
 
 /// <summary>
 /// FDW-5222: deleting a role removes its assignments with it, so the endpoint reads who held the role before the delete. The holders'
-/// sessions still carry the role's grants, and they are ended from that list after the delete, as they were before.
+/// sessions still carry the role's grants, and they are ended from that list before the delete and again after it (FDW-8504): once the role
+/// is gone the request cannot be sent again.
 /// </summary>
 public sealed class DeleteRoleEndpointTests
 {
     private static readonly Guid RoleId = Guid.Parse("bbbbbbbb-0000-0000-0000-0000000000a1");
     private static readonly Guid Holder = Guid.Parse("0a1b2c3d-0000-0000-0000-00000000000a");
+    private static readonly Guid TenantId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     private sealed class DeleteRole(IRoleConfigurationProvider roles, IUserRoleConfigurationProvider userRoles, ITokenRevocationStore revocations)
         : DeleteRoleEndpointBase(NullLogger.Instance, roles, userRoles, revocations)
@@ -45,10 +48,16 @@ public sealed class DeleteRoleEndpointTests
             guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
             var audit = new Mock<IAdministrativeAudit>();
             audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+
+            // The caller acts in the tenant that owns the role, which is what a delete of a tenant's own role needs (FDW-8504).
+            var accessor = new Mock<IAuthenticationContextAccessor>();
+            accessor.SetupProperty(a => a.Current, Mock.Of<IAuthenticationContext>(c => c.ActiveTenantId == TenantId));
             ctx.AddTestServices(s =>
             {
                 s.AddSingleton(guard.Object);
                 s.AddSingleton(audit.Object);
+                s.AddSingleton(accessor.Object);
+                s.AddSingleton(Mock.Of<ISystemRoleConfiguration>());
             });
         };
 
@@ -57,6 +66,8 @@ public sealed class DeleteRoleEndpointTests
         var role = new Mock<IRoleImplementationConfiguration>();
         role.SetupGet(r => r.Id).Returns(RoleId);
         role.SetupGet(r => r.Name).Returns("Analyst");
+        role.SetupGet(r => r.TenantId).Returns(TenantId);
+        role.SetupGet(r => r.IsTenantScoped).Returns(true);
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get("Analyst", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IRoleImplementationConfiguration>.Success(role.Object));
         roles.Setup(r => r.Delete(RoleId, It.IsAny<CancellationToken>()))
@@ -71,7 +82,7 @@ public sealed class DeleteRoleEndpointTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public async Task TheHoldersAreReadBeforeTheDeleteAndTheirSessionsEndAfterIt()
+    public async Task TheHoldersAreReadBeforeTheDeleteAndTheirSessionsEndBeforeAndAfterIt()
     {
         var steps = new List<string>();
         var held = new List<IUserRoleImplementationConfiguration>
@@ -97,8 +108,8 @@ public sealed class DeleteRoleEndpointTests
         await endpoint.HandleAsync(new GetRoleRequest { Name = "Analyst" }, CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(204);
-        steps.ToArray().ShouldBe(new[] { "holders", "delete", "sessions" });
-        revocations.Verify(r => r.RevokeAll(Holder, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+        steps.ToArray().ShouldBe(new[] { "holders", "sessions", "delete", "sessions" });
+        revocations.Verify(r => r.RevokeAll(Holder, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     /// <summary>
@@ -131,8 +142,10 @@ public sealed class DeleteRoleEndpointTests
         await endpoint.HandleAsync(new GetRoleRequest { Name = "Analyst" }, CancellationToken.None);
         var after = DateTimeOffset.UtcNow;
 
-        cutOffs.Count.ShouldBe(1);
+        // One before the delete and one after it.
+        cutOffs.Count.ShouldBe(2);
         cutOffs[0].ShouldBeInRange(before, after);
+        cutOffs[1].ShouldBeInRange(cutOffs[0], after);
     }
 
     [Fact]

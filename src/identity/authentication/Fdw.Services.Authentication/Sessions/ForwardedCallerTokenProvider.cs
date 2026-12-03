@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authentication.Validation;
 using Fdw.Services.TokenManagers.Abstractions;
@@ -30,6 +31,10 @@ namespace Fdw.Services.Authentication.Sessions;
 /// <item>Anyone else: nothing, and the downstream refuses as it would a direct call.</item>
 /// </list>
 /// <para>
+/// A minted token carries what the session carries, so it is not forwarded when the user's sign-ins were ended since the session began: a
+/// token minted after that ending would not be reached by it (FDW-8503).
+/// </para>
+/// <para>
 /// A token is minted at most once per request and kept on the request, not on this instance. An
 /// HttpClient's handler pipeline resolves its providers from a scope of its own that outlives one
 /// request and serves several, so a field here would hand one caller's token to the next.
@@ -43,19 +48,23 @@ internal sealed class ForwardedCallerTokenProvider : IAccessTokenProvider
 
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ITokenIssuer _issuer;
+    private readonly IAccessRecheck _recheck;
     private readonly ILogger<ForwardedCallerTokenProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ForwardedCallerTokenProvider"/> class.</summary>
     /// <param name="httpContextAccessor">The request whose caller is forwarded.</param>
     /// <param name="issuer">This host's issuer, which mints for a session caller.</param>
+    /// <param name="recheck">Compares a minted token with the endings of the user's sign-ins since the session began (FDW-8503).</param>
     /// <param name="logger">The logger.</param>
     public ForwardedCallerTokenProvider(
         IHttpContextAccessor httpContextAccessor,
         ITokenIssuer issuer,
+        IAccessRecheck recheck,
         ILogger<ForwardedCallerTokenProvider>? logger = null)
     {
         _httpContextAccessor = httpContextAccessor;
         _issuer = issuer;
+        _recheck = recheck;
         _logger = logger ?? NullLogger<ForwardedCallerTokenProvider>.Instance;
     }
 
@@ -115,11 +124,25 @@ internal sealed class ForwardedCallerTokenProvider : IAccessTokenProvider
             return assertion.ToNewResult<IssuedToken>();
         }
 
+        var started = SessionPrincipal.Started(session, _logger);
+        if (started.IsFailure)
+        {
+            SessionLog.DelegationTokenNotIssued(_logger, path, "the moment the session began could not be read back");
+            return started.ToNewResult<IssuedToken>();
+        }
+
         var issued = await _issuer.Issue(assertion.Value!, cancellationToken).ConfigureAwait(false);
         if (issued.IsFailure)
         {
             SessionLog.DelegationTokenNotIssued(_logger, path, "this host's issuer refused to mint it");
             return issued;
+        }
+
+        var current = await _recheck.Confirm(assertion.Value!.PrincipalId, started.Value, cancellationToken).ConfigureAwait(false);
+        if (current.IsFailure)
+        {
+            SessionLog.DelegationTokenNotIssued(_logger, path, current.FailureReason().Message);
+            return current.ToNewResult<IssuedToken>();
         }
 
         SessionLog.DelegationTokenMinted(_logger, assertion.Value!.PrincipalId, assertion.Value.TenantId,

@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -43,15 +44,6 @@ public static partial class PipelineEndpointLog
     [MessageLogging(EventId = 30000, Level = LogLevel.Warning, Message = "Pipeline '{pipelineName}' was not found")]
     public static partial IGenericMessage PipelineNotFound(ILogger logger, string pipelineName);
 
-    /// <summary>Logs a run-role expansion that failed without saying why, so no reason can be given to the caller.</summary>
-    [MessageLogging(EventId = 91000, Level = LogLevel.Error,
-        Message = "Expanding the run roles {roles} of pipeline '{pipelineName}' failed and gave no reason")]
-    public static partial IGenericMessage RunRolesExpansionUnexplained(ILogger logger, string pipelineName, string roles);
-
-    /// <summary>Logs a run-role expansion that reported success but returned no roles.</summary>
-    [MessageLogging(EventId = 91001, Level = LogLevel.Error,
-        Message = "Expanding the run roles {roles} of pipeline '{pipelineName}' succeeded but returned nothing")]
-    public static partial IGenericMessage RunRolesExpansionEmpty(ILogger logger, string pipelineName, string roles);
 
     /// <summary>Logs a load step whose stated order is not its position in the list.</summary>
     [MessageLogging(EventId = 22001, Level = LogLevel.Warning,
@@ -110,6 +102,22 @@ public static partial class PipelineEndpointLog
     /// <summary>Logs a count of runs that returned no number.</summary>
     [MessageLogging(EventId = 61071, Level = LogLevel.Error, Message = "The count over etl.PipelineExecution returned no number")]
     public static partial IGenericMessage HistoryCountReturnedNoNumber(ILogger logger);
+
+    /// <summary>Logs a read of the running pipelines that returned no result (FDW-8711).</summary>
+    [MessageLogging(EventId = 61073, Level = LogLevel.Error, Message = "The read of the pipelines with a run stored as Running in etl.PipelineExecution returned no result")]
+    public static partial IGenericMessage RunningPipelinesReturnedNoResult(ILogger logger);
+
+    /// <summary>Logs a status read whose platform store answered no gateway (FDW-8711).</summary>
+    [MessageLogging(EventId = 61074, Level = LogLevel.Error, Message = "The pipeline status is read while connection '{connection}' answers no configuration gateway; it must be declared in the host's configurationSchema.json")]
+    public static partial IGenericMessage StatusGatewayMissing(ILogger logger, string connection);
+
+    /// <summary>Logs a read of etl.Pipeline for the status that returned no result (FDW-8711).</summary>
+    [MessageLogging(EventId = 61075, Level = LogLevel.Error, Message = "The read of the pipelines in etl.Pipeline for their status returned no result")]
+    public static partial IGenericMessage StatusPipelinesReturnedNoResult(ILogger logger);
+
+    /// <summary>Logs the status of the pipelines being read, with how many run now (FDW-8711).</summary>
+    [MessageLogging(EventId = 11007, Level = LogLevel.Trace, Message = "The status of {pipelines} pipeline(s) is read; {running} of them have a run stored as Running")]
+    public static partial IGenericMessage StatusRead(ILogger logger, int pipelines, int running);
 
     /// <summary>Error: a pipeline made from a template needs a name; an empty name is refused.</summary>
     [MessageLogging(EventId = 21800, Level = LogLevel.Error,

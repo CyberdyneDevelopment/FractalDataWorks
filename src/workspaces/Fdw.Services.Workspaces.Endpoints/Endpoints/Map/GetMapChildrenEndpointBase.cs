@@ -4,6 +4,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data;
 using Fdw.Services.Workspaces.Results;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Microsoft.Extensions.Logging;
@@ -33,13 +34,13 @@ public abstract class GetMapChildrenEndpointBase : MapEndpointBase<MapChildrenRe
         ILogger<GetMapChildrenEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IFrameworkAuthorizationService authorization)
         : base(logger)
     {
-        _sources = new MapSources(dataSets, dataStores, pipelines, variations, categories);
+        _sources = new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories);
         _authorization = authorization;
     }
 

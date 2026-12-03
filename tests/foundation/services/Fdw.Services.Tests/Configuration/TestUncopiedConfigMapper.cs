@@ -49,7 +49,10 @@ public sealed class TestUncopiedConfigMapper : PocoMapperBase
         };
 
     /// <inheritdoc/>
-    public override void SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
+    public override IReadOnlyList<string> InitOnlyPropertyNames => [];
+
+    /// <inheritdoc/>
+    public override IGenericResult SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
 
     /// <inheritdoc/>
     public override IList CreateList() => new List<TestUncopiedConfig>();

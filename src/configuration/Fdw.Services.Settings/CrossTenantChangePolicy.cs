@@ -60,7 +60,13 @@ public sealed class CrossTenantChangePolicy : ICrossTenantChangePolicy
 
     private IGenericResult<bool> Resolve(string changeName)
     {
-        if (_settings.TryGetEffectiveValue<bool>(changeName, out var stated))
+        var read = _settings.Read<bool>(changeName);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<bool>();
+        }
+
+        if (found.TryGetValue(out var stated))
         {
             return GenericResult<bool>.Success(stated);
         }

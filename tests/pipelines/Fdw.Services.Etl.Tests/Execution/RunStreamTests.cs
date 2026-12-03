@@ -41,7 +41,7 @@ public sealed class RunStreamTests : IDisposable
     private readonly string? _before = PipelineTypes.OperationalConnection;
     private readonly List<IDataCommand> _commands = [];
     private readonly List<EtlPipelineRunStreamRecord> _stored = [];
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly List<IRunAudience> _audiences = [];
     private readonly Mock<IExecutionTracker> _tracker = new(MockBehavior.Strict);
     private readonly List<IDataCommand> _reads = [];
@@ -77,14 +77,14 @@ public sealed class RunStreamTests : IDisposable
 
     private void SettingIs(string name, int value)
     {
-        var read = value;
-        _settings.Setup(s => s.TryGetEffectiveValue(name, out read, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(true);
+        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
     }
 
     private void SettingMissing(string name)
     {
-        var none = 0;
-        _settings.Setup(s => s.TryGetEffectiveValue(name, out none, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(false);
+        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
     }
 
     private RunStream Sut()

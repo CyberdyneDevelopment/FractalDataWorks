@@ -47,14 +47,14 @@ public sealed class PipelineRunClaimingTests
     }
 
     private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly Mock<IHostEnvironment> _environment = new();
     private readonly Mock<ISlotRole> _slot = new();
     private readonly RecordingClaims _claims = new();
 
     public PipelineRunClaimingTests()
     {
-        _settings.Setup(s => s.GetEffectiveValue<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(4);
+        _settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(4)));
         _environment.SetupGet(e => e.ApplicationName).Returns("Reference.Etl.Server");
         _slot.SetupGet(s => s.SlotName).Returns("b");
     }
@@ -84,20 +84,17 @@ public sealed class PipelineRunClaimingTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task APipelineThatCannotBeReadClaimsTheOneExclusiveKeyAndTheClaimStatesTheHostAndSlot()
+    public async Task APipelineThatCannotBeReadClaimsNoKeyAndTakesNoLockOnTheHost()
     {
         PipelineIs(null);
 
         var acquired = await Sut().Acquire(Request(), TestContext.Current.CancellationToken);
         await acquired.Value.ShouldNotBeNull().DisposeAsync();
 
+        // Why a request with no keys and not no request: the claim is always asked for, and the real service answers a request with no keys at once without
+        // touching the operational database (PipelineRunClaimService.Claim), so what must hold is that it carries no key, and so no Exclusive key.
         acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
-        var claimed = _claims.Claimed.ShouldHaveSingleItem();
-        claimed.Keys.ShouldHaveSingleItem().Type.Name.ShouldBe("Exclusive");
-        claimed.ExecutingHost.ShouldBe("Reference.Etl.Server");
-        claimed.ExecutingSlot.ShouldBe("b");
-        claimed.TenantId.ShouldBe(Tenant);
-        claimed.ExecutionId.ShouldBe(Execution);
+        _claims.Claimed.ShouldHaveSingleItem().Keys.ShouldBeEmpty();
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
@@ -73,7 +74,13 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
                         SqliteDataResultCodes.ByName("MissingInputData"),
                         ResultDetails.Create("CommandType", "UpdateCommand")));
 
-            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container)));
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(UpdateScopeLog.Refused(NullLogger<SqliteUpdateTranslator>.Instance, container.Name, problem)));
+
+            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields));
         }
         catch (Exception ex)
         {
@@ -85,26 +92,30 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
         }
     }
 
-    [ConventionOverride(MaxCyclomaticComplexity = 15)]
-    private static IGenericResult<SqliteCommand> BuildUpdateStatement(
-        IStorageContainer container,
-        IDatabasePath dbPath,
-        object data,
-        IFilterExpression? filter,
-        IReadOnlyList<string> returned)
+    // The fields an update may set. The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the
+    // WHERE, and with one a record that carries its key would write that one key value onto every row the filter matches.
+    private static List<IField> UpdatableFields(IStorageContainer container)
     {
-        var dialect = dbPath.Dialect;
-        // The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the WHERE,
-        // and with one a record that carries its key would write that one key value onto every row the filter matches.
         var keyColumns = container.PrimaryKeyFieldNames();
-
-        var updateFields = container.Schema.Fields
+        return container.Schema.Fields
             .Where(f =>
                 !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
                 && !f.IsIdentity
                 && !f.IsComputed
                 && !f.IsSystemProvided)
             .ToList();
+    }
+
+    [ConventionOverride(MaxCyclomaticComplexity = 15)]
+    private static IGenericResult<SqliteCommand> BuildUpdateStatement(
+        IStorageContainer container,
+        IDatabasePath dbPath,
+        object data,
+        IFilterExpression? filter,
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields)
+    {
+        var dialect = dbPath.Dialect;
 
         if (updateFields.Count == 0)
             throw new InvalidOperationException($"Container {container.Name} has no updatable fields");

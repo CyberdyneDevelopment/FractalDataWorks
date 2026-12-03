@@ -28,11 +28,6 @@ public sealed class DataStoreEditModelValidator : AbstractValidator<DataStoreEdi
             .WithMessage("DisplayName must not exceed 256 characters")
             .When(x => x.DisplayName is not null);
 
-        RuleFor(x => x.Description)
-            .MaximumLength(2000)
-            .WithMessage("Description must not exceed 2000 characters")
-            .When(x => x.Description is not null);
-
         RuleFor(x => x.ConnectionName)
             .NotEmpty()
             .WithMessage("ConnectionName is required");

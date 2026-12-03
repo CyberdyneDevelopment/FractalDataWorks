@@ -18,7 +18,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11016,
         Level = LogLevel.Information,
-        Message = "Starting PostgreSQL schema discovery for database '{databaseName}'")]
+        Message = "Starting PostgreSQL schema discovery for database '{databaseName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaDiscoveryStarted(ILogger logger, string databaseName);
 
     /// <summary>
@@ -27,7 +28,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11017,
         Level = LogLevel.Information,
-        Message = "Discovered {schemaCount} PostgreSQL schemas")]
+        Message = "Discovered {schemaCount} PostgreSQL schemas",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemasDiscovered(ILogger logger, int schemaCount);
 
     /// <summary>
@@ -36,7 +38,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11018,
         Level = LogLevel.Debug,
-        Message = "Discovered PostgreSQL {containerType} '{schemaName}.{objectName}' with {fieldCount} fields")]
+        Message = "Discovered PostgreSQL {containerType} '{schemaName}.{objectName}' with {fieldCount} fields",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ContainerDiscovered(ILogger logger, string containerType, string schemaName, string objectName, int fieldCount);
 
     /// <summary>
@@ -45,7 +48,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11019,
         Level = LogLevel.Information,
-        Message = "PostgreSQL schema discovery completed: {pathCount} paths, {containerCount} containers, {fieldCount} fields")]
+        Message = "PostgreSQL schema discovery completed: {pathCount} paths, {containerCount} containers, {fieldCount} fields",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaDiscoveryCompleted(ILogger logger, int pathCount, int containerCount, int fieldCount);
 
     /// <summary>
@@ -54,7 +58,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 71004,
         Level = LogLevel.Error,
-        Message = "PostgreSQL schema discovery failed: {errorMessage}")]
+        Message = "PostgreSQL schema discovery failed: {errorMessage}",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaDiscoveryFailed(ILogger logger, string errorMessage);
 
     /// <summary>
@@ -63,7 +68,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 71005,
         Level = LogLevel.Error,
-        Message = "PostgreSQL connection failed during discovery: {errorMessage}")]
+        Message = "PostgreSQL connection failed during discovery: {errorMessage}",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ConnectionFailed(ILogger logger, string errorMessage);
 
     /// <summary>
@@ -81,7 +87,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11020,
         Level = LogLevel.Debug,
-        Message = "Starting PostgreSQL container discovery for '{schemaName}.{objectName}'")]
+        Message = "Starting PostgreSQL container discovery for '{schemaName}.{objectName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ContainerDiscoveryStarted(ILogger logger, string schemaName, string objectName);
 
     /// <summary>
@@ -90,7 +97,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 71006,
         Level = LogLevel.Error,
-        Message = "PostgreSQL container discovery failed for '{schemaName}.{objectName}': {errorMessage}")]
+        Message = "PostgreSQL container discovery failed for '{schemaName}.{objectName}': {errorMessage}",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ContainerDiscoveryFailed(ILogger logger, string schemaName, string objectName, string errorMessage);
 
     /// <summary>
@@ -99,7 +107,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11021,
         Level = LogLevel.Information,
-        Message = "Registered {containerCount} containers from PostgreSQL discovery for '{dataStoreName}'")]
+        Message = "Registered {containerCount} containers from PostgreSQL discovery for '{dataStoreName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ContainersRegisteredFromDiscovery(ILogger logger, int containerCount, string dataStoreName);
 
     /// <summary>
@@ -180,7 +189,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11022,
         Level = LogLevel.Debug,
-        Message = "Discovered {foreignKeyCount} foreign keys for PostgreSQL '{schemaName}.{objectName}'")]
+        Message = "Discovered {foreignKeyCount} foreign keys for PostgreSQL '{schemaName}.{objectName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ForeignKeysDiscovered(ILogger logger, int foreignKeyCount, string schemaName, string objectName);
 
     /// <summary>
@@ -189,7 +199,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 11023,
         Level = LogLevel.Information,
-        Message = "Starting PostgreSQL schema auto-discovery for connection '{connectionName}'")]
+        Message = "Starting PostgreSQL schema auto-discovery for connection '{connectionName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaAutoDiscoveryStarted(ILogger logger, string connectionName);
 
     /// <summary>
@@ -207,7 +218,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 71008,
         Level = LogLevel.Error,
-        Message = "PostgreSQL schema auto-discovery failed for connection '{connectionName}': {errorMessage}")]
+        Message = "PostgreSQL schema auto-discovery failed for connection '{connectionName}': {errorMessage}",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaAutoDiscoveryFailed(ILogger logger, string connectionName, string errorMessage);
 
     /// <summary>
@@ -216,7 +228,8 @@ public static partial class PostgreSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 71009,
         Level = LogLevel.Error,
-        Message = "[PostgreSql] Schema discovery exception for connection '{connectionName}'")]
+        Message = "[PostgreSql] Schema discovery exception for connection '{connectionName}'",
+        TypeCode = new[] { 'P', 'G', 'S', 'Q', 'L', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage SchemaDiscoveryException(ILogger logger, Exception exception, string connectionName);
 
     // ── Keys of a discovery (FDW-6309) ─────────────────────────────────────────

@@ -412,6 +412,9 @@ internal sealed class UiFeedbackStore
         if (filter.TenantId is { } tenantId)
             builder = builder.Where(row => row.TenantId).Equal(tenantId);
 
+        if (filter.ExcludedTenantId is { } excluded)
+            builder = builder.Where(row => row.TenantId).NotEqual(excluded);
+
         if (filter.State is not null)
             builder = builder.Where(row => row.State).Equal(filter.State);
 

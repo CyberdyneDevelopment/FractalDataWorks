@@ -3,6 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -58,6 +61,11 @@ public sealed class DefaultEffectiveSettingsProviderTests
                 GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success(
                     [.. _tenantSettings.Cast<ITenantSettingImplementationConfiguration>()])));
 
+        // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so the provider asks the records.
+        _server.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _tenant.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _role.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+
         _role
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult<IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>>(
@@ -71,14 +79,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsServerValueWhenNoTenantOrRole()
+    public void ReadReturnsServerValueWhenNoTenantOrRole()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows");
+        var result = ValueOf<int>(provider, "MaxRows");
 
         // Assert
         result.ShouldBe(500);
@@ -87,7 +95,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsTenantOverrideWhenWithinCeiling()
+    public void ReadReturnsTenantOverrideWhenWithinCeiling()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -95,7 +103,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA);
+        var result = ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(2000);
@@ -104,7 +112,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueClampsTenantOverrideToMaxValue()
+    public void ReadClampsTenantOverrideToMaxValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -112,7 +120,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA);
+        var result = ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(5000);
@@ -121,7 +129,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueClampsTenantOverrideToMinValue()
+    public void ReadClampsTenantOverrideToMinValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Timeout", SettingValue = "30", DataType = "Int32", MinValue = "10", IsActive = true });
@@ -129,7 +137,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("Timeout", TenantA);
+        var result = ValueOf<int>(provider, "Timeout", TenantA);
 
         // Assert
         result.ShouldBe(10);
@@ -138,7 +146,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsRoleOverrideWithinTenantValue()
+    public void ReadReturnsRoleOverrideWithinTenantValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -147,7 +155,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA, "Analyst");
+        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
 
         // Assert
         result.ShouldBe(2500);
@@ -156,7 +164,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueClampsRoleOverrideToMaxValue()
+    public void ReadClampsRoleOverrideToMaxValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -165,7 +173,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA, "Admin");
+        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Admin");
 
         // Assert
         result.ShouldBe(5000);
@@ -174,13 +182,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsDefaultWhenSettingNotFound()
+    public void ReadReturnsDefaultWhenSettingNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("NonExistent");
+        var result = ValueOf<int>(provider, "NonExistent");
 
         // Assert
         result.ShouldBe(default);
@@ -189,13 +197,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsDefaultForNullableWhenSettingNotFound()
+    public void ReadReturnsDefaultForNullableWhenSettingNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<string>("NonExistent");
+        var result = ValueOf<string>(provider, "NonExistent");
 
         // Assert
         result.ShouldBeNull();
@@ -204,14 +212,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueConvertsDecimalType()
+    public void ReadConvertsDecimalType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Rate", SettingValue = "99.95", DataType = "Decimal", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<decimal>("Rate");
+        var result = ValueOf<decimal>(provider, "Rate");
 
         // Assert
         result.ShouldBe(99.95m);
@@ -220,14 +228,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueConvertsBooleanType()
+    public void ReadConvertsBooleanType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "EnableFeature", SettingValue = "true", DataType = "Boolean", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<bool>("EnableFeature");
+        var result = ValueOf<bool>(provider, "EnableFeature");
 
         // Assert
         result.ShouldBeTrue();
@@ -236,14 +244,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsStringDirectly()
+    public void ReadReturnsStringDirectly()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Greeting", SettingValue = "Hello World", DataType = "String", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<string>("Greeting");
+        var result = ValueOf<string>(provider, "Greeting");
 
         // Assert
         result.ShouldBe("Hello World");
@@ -252,30 +260,31 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueReturnsDefaultForUnparseableValue()
+    public void ReadFailsForAValueThatDoesNotConvert()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "BadInt", SettingValue = "not-a-number", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("BadInt");
+        var result = provider.Read<int>("BadInt");
 
         // Assert
-        result.ShouldBe(default);
+        result.IsFailure.ShouldBeTrue();
+        result.FailureReason().Code.ShouldNotBeNull().ShouldContain("-9100");
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueSkipsInactiveServerSetting()
+    public void ReadSkipsInactiveServerSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = false });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows");
+        var result = ValueOf<int>(provider, "MaxRows");
 
         // Assert
         result.ShouldBe(default);
@@ -284,7 +293,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueSkipsInactiveTenantSetting()
+    public void ReadSkipsInactiveTenantSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
@@ -292,7 +301,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA);
+        var result = ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(500);
@@ -301,14 +310,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueIsCaseInsensitiveOnSettingName()
+    public void ReadIsCaseInsensitiveOnSettingName()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("maxrows");
+        var result = ValueOf<int>(provider, "maxrows");
 
         // Assert
         result.ShouldBe(500);
@@ -317,7 +326,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueDoesNotClampNonNumericDataType()
+    public void ReadDoesNotClampNonNumericDataType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Label", SettingValue = "Default", DataType = "String", MaxValue = "100", IsActive = true });
@@ -325,7 +334,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<string>("Label", TenantA);
+        var result = ValueOf<string>(provider, "Label", TenantA);
 
         // Assert
         result.ShouldBe("TenantLabel");
@@ -334,7 +343,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueSkipsInactiveRoleSetting()
+    public void ReadSkipsInactiveRoleSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
@@ -343,7 +352,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<int>("MaxRows", TenantA, "Analyst");
+        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
 
         // Assert
         result.ShouldBe(2000);
@@ -352,7 +361,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void GetEffectiveValueClampsDecimalType()
+    public void ReadClampsDecimalType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Rate", SettingValue = "50.0", DataType = "Decimal", MinValue = "10.0", MaxValue = "100.0", IsActive = true });
@@ -360,25 +369,25 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = provider.GetEffectiveValue<decimal>("Rate", TenantA);
+        var result = ValueOf<decimal>(provider, "Rate", TenantA);
 
         // Assert
         result.ShouldBe(100.0m);
     }
 
-    // Why a stored 0 and an absent row are told apart: GetEffectiveValue answers 0 for both, and a setting where 0 means
+    // Why a stored 0 and an absent row are told apart: a read that stated nothing could not tell a stored 0 from an absent row, and a setting where 0 means
     // "no limit" must not turn an absent row into no limit (FDW-1209).
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void TryGetEffectiveValueReadsAStoredZeroAsFound()
+    public void ReadStatedReadsAStoredZeroAsFound()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var found = provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out var value);
+        var found = Found<int>(provider, out var value, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeTrue();
@@ -388,13 +397,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void TryGetEffectiveValueReportsAnAbsentSettingAsNotFound()
+    public void ReadStatedReportsAnAbsentSettingAsNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var found = provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out var value);
+        var found = Found<int>(provider, out var value, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeFalse();
@@ -404,14 +413,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void TryGetEffectiveValueReportsAnInactiveSettingAsNotFound()
+    public void ReadStatedReportsAnInactiveSettingAsNotFound()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = false });
         var provider = CreateProvider();
 
         // Act
-        var found = provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out _);
+        var found = Found<int>(provider, out _, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeFalse();
@@ -420,23 +429,23 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void TryGetEffectiveValueReportsAValueThatIsNotANumberAsNotFound()
+    public void ReadStatedFailsForAValueThatIsNotANumber()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "lots", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var found = provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out _);
+        var read = provider.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
-        found.ShouldBeFalse();
+        read.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void TryGetEffectiveValueResolvesTheTenantAndRoleOverridesLikeGetEffectiveValue()
+    public void ReadStatedResolvesTheTenantAndRoleOverrides()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = true });
@@ -445,13 +454,147 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out var server);
-        provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out var tenant, TenantA);
-        provider.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out var role, TenantA, "Auditor");
+        Found<int>(provider, out var server, SettingDefinitions.ApiKeyMaxPaginationSize);
+        Found<int>(provider, out var tenant, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA);
+        Found<int>(provider, out var role, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA, "Auditor");
 
         // Assert
         server.ShouldBe(0);
         tenant.ShouldBe(500);
         role.ShouldBe(20);
+    }
+
+    // The value a read of a setting that succeeded states, or the type's default where nothing states one: for the tests that judge what is resolved.
+    private static T ValueOf<T>(DefaultEffectiveSettingsProvider provider, string name, Guid? tenantId = null, string? roleName = null)
+    {
+        var read = provider.Read<T>(name, tenantId, roleName);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        return read.Value!.TryGetValue(out var value) ? value : default!;
+    }
+
+    // Whether a read that succeeded states a value, and the value.
+    private static bool Found<T>(DefaultEffectiveSettingsProvider provider, out T value, string name, Guid? tenantId = null, string? roleName = null)
+    {
+        var read = provider.Read<T>(name, tenantId, roleName);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        return read.Value!.TryGetValue(out value);
+    }
+
+    private static readonly GenericMessage StoreAway = new("The store is away");
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsWhenTheServerReadFailsAndAnswersNeitherADefaultNorNothing()
+    {
+        // Arrange
+        _server.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Failure(StoreAway));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA);
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsWhenTheTenantReadFailsAndNeverAppliesThePlatformValue()
+    {
+        // Arrange
+        _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
+        _tenant.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(StoreAway));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA);
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsWhenTheRoleReadFailsAndNeverAppliesTheTenantOrPlatformValue()
+    {
+        // Arrange
+        _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
+        _role.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Failure(StoreAway));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA, "Analyst");
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsForARecordOfTheServerSettingWithNoValueRow()
+    {
+        // Arrange
+        _server.Setup(p => p.Get(ServerSettingStore.AskingFor("MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = "MaxRows" }));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows");
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+        read.FailureReason().Code.ShouldNotBeNull().ShouldEndWith("60389");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsForARecordOfTheTenantSettingWithNoValueRow()
+    {
+        // Arrange
+        _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
+        _tenant.Setup(p => p.Get(ServerSettingStore.AskingFor($"{TenantA}/MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{TenantA}/MaxRows" }));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA);
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+        read.FailureReason().Code.ShouldNotBeNull().ShouldEndWith("60389");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadFailsForARecordOfTheRoleSettingWithNoValueRow()
+    {
+        // Arrange
+        _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
+        _role.Setup(p => p.Get(ServerSettingStore.AskingFor($"{TenantA}/Analyst/MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{TenantA}/Analyst/MaxRows" }));
+
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA, "Analyst");
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+        read.FailureReason().Code.ShouldNotBeNull().ShouldEndWith("60389");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public void ReadAnswersNothingStatedWhenNoRecordOfTheSettingExists()
+    {
+        // Act
+        var read = CreateProvider().Read<int>("MaxRows", TenantA, "Analyst");
+
+        // Assert
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value!.IsStated.ShouldBeFalse();
     }
 }

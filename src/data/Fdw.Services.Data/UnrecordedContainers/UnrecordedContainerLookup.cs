@@ -11,6 +11,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data;
 
@@ -92,7 +93,11 @@ internal sealed class UnrecordedContainerLookup : IUnrecordedContainerLookup
     private async Task<IGenericResult<IStorageContainer>> Discover(
         IDataStoreImplementationConfiguration store, string pathName, string containerName, string pathValue, CancellationToken cancellationToken)
     {
-        var connection = await _connections.Get(store.ConnectionId, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<IStorageContainer>();
+
+        var connection = await _connections.Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is not { } configuration)
         {
             cancellationToken.ThrowIfCancellationRequested();

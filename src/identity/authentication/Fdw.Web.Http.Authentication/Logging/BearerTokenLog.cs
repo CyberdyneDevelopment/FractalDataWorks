@@ -72,7 +72,7 @@ public static partial class BearerTokenLog
     /// Logged at Error level when an unexpected error occurs while attaching a bearer token.
     /// </summary>
     [MessageLogging(
-        EventId = 51001,
+        EventId = 91001,
         Level = LogLevel.Error,
         Message = "Error attaching bearer token for request to {path}")]
     public static partial IGenericMessage TokenAttachmentError(
@@ -84,7 +84,7 @@ public static partial class BearerTokenLog
     /// Logged at Warning level when a session expiry notification is sent after a failed token refresh.
     /// </summary>
     [MessageLogging(
-        EventId = 51002,
+        EventId = 19001,
         Level = LogLevel.Warning,
         Message = "Session expired notification sent for request to {path}")]
     public static partial IGenericMessage SessionExpiredNotificationSent(

@@ -61,7 +61,10 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
     }
 
     /// <inheritdoc />
-    public override void SetValue(object instance, string columnName, object? value)
+    public override IReadOnlyList<string> InitOnlyPropertyNames => [];
+
+    /// <inheritdoc />
+    public override IGenericResult SetValue(object instance, string columnName, object? value)
     {
         var record = (UnregisteredCalculationConfiguration)instance;
         switch (columnName)
@@ -78,6 +81,8 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
             case "IsEnabled": record.IsEnabled = (bool)value!; break;
             default: throw new ArgumentOutOfRangeException(nameof(columnName), columnName, "The test record has no such property.");
         }
+
+        return GenericResult.Success();
     }
 
     /// <inheritdoc />

@@ -4,16 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
-using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
-using Fdw.Services.Connections.Abstractions;
-using Fdw.Services.Data;
+using Fdw.Services.Connections.Configuration;
+using Fdw.Services.Data.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
-using Fdw.Services.Pipelines.Abstractions;
-using Fdw.Services.Quality;
-using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -28,15 +24,13 @@ public class MapSummaryReaderTests
     [Fact]
     public async Task EachCountedKindIsTheTotalOfItsDomainTableOrTheSizeOfItsAttachmentList()
     {
-        var dataSets = Records<IDataSetConfigurationProvider>(total: 12);
-        var pipelines = Records<IPipelineConfigurationProvider>(total: 3);
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal)
         {
             [MapKinds.DataStore] = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()],
         };
-        var sources = new MapSources(dataSets.Object, null!, pipelines.Object, new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
 
-        var summary = await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), sources, Platform(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var summary = await MapSummaryReader.Count(
+            new DomainOnlyMapSelection(held: held), Counts(dataSets: 12, pipelines: 3), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         summary.IsSuccess.ShouldBeTrue();
         summary.Value!.Nodes[MapKinds.DataSet].ShouldBe(12);
@@ -47,12 +41,10 @@ public class MapSummaryReaderTests
     [Fact]
     public async Task AKindWithNoCountIsNullAndNamedNotZero()
     {
-        var dataSets = Records<IDataSetConfigurationProvider>(total: null);
-        var pipelines = Records<IPipelineConfigurationProvider>(total: 0);
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal) { [MapKinds.DataStore] = [] };
-        var sources = new MapSources(dataSets.Object, null!, pipelines.Object, new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
 
-        var summary = (await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), sources, Platform(), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        var summary = (await MapSummaryReader.Count(
+            new DomainOnlyMapSelection(held: held), Counts(dataSets: null, pipelines: 0), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
 
         summary.Nodes[MapKinds.DataSet].ShouldBeNull();
         summary.NotCounted.ShouldContain("nodes." + MapKinds.DataSet);
@@ -66,12 +58,8 @@ public class MapSummaryReaderTests
     [Fact]
     public async Task AnOrganizationScopeIsChosenByReadingPipelinesSoNothingInItIsCounted()
     {
-        var sources = new MapSources(
-            new Mock<IDataSetConfigurationProvider>().Object, null!, new Mock<IPipelineConfigurationProvider>().Object,
-            new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
-
         var summary = (await MapSummaryReader.Count(
-            new DomainOnlyMapSelection(MapScopeKinds.Organization), sources, Platform(), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+            new DomainOnlyMapSelection(MapScopeKinds.Organization), Counts(), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
 
         summary.Nodes.Values.ShouldAllBe(count => count == null);
     }
@@ -79,16 +67,10 @@ public class MapSummaryReaderTests
     [Fact]
     public async Task ConnectionsQualityRulesAndSchedulesAreCountedFromTheirDomainTablesInTheEverythingScope()
     {
-        var sources = new MapSources(
-            Records<IDataSetConfigurationProvider>(total: 12).Object, null!, Records<IPipelineConfigurationProvider>(total: 3).Object,
-            new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal) { [MapKinds.DataStore] = [] };
-        var counts = new MapKindCounts(
-            Records<IConnectionConfigurationProvider>(total: 7).Object,
-            Records<IQualityRuleConfigurationProvider>(total: 5).Object,
-            Records<IScheduleConfigurationProvider>(total: 2).Object);
+        var counts = Counts(dataSets: 12, pipelines: 3, connections: 7, qualityRules: 5, schedules: 2);
 
-        var summary = (await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), sources, counts, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        var summary = (await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), counts, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
 
         summary.Nodes[MapKinds.Connection].ShouldBe(7);
         summary.Nodes[MapKinds.QualityRule].ShouldBe(5);
@@ -101,22 +83,16 @@ public class MapSummaryReaderTests
     [Fact]
     public async Task AWorkspaceScopeHoldsNoConnectionsQualityRulesOrSchedulesSoNoneIsCounted()
     {
-        var sources = new MapSources(
-            Records<IDataSetConfigurationProvider>(total: 12).Object, null!, Records<IPipelineConfigurationProvider>(total: 3).Object,
-            new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal)
         {
             [MapKinds.DataSet] = [Guid.NewGuid()],
             [MapKinds.DataStore] = [],
             [MapKinds.Pipeline] = [],
         };
-        var counts = new MapKindCounts(
-            Records<IConnectionConfigurationProvider>(total: 7).Object,
-            Records<IQualityRuleConfigurationProvider>(total: 5).Object,
-            Records<IScheduleConfigurationProvider>(total: 2).Object);
+        var counts = Counts(connections: 7, qualityRules: 5, schedules: 2);
 
         var summary = (await MapSummaryReader.Count(
-            new DomainOnlyMapSelection(MapScopeKinds.Workspace, workspace: "sales", held: held), sources, counts, NullLogger.Instance,
+            new DomainOnlyMapSelection(MapScopeKinds.Workspace, workspace: "sales", held: held), counts, NullLogger.Instance,
             TestContext.Current.CancellationToken)).Value!;
 
         summary.Nodes[MapKinds.Connection].ShouldBeNull();
@@ -125,46 +101,25 @@ public class MapSummaryReaderTests
         summary.NotCounted.ShouldContain("nodes." + MapKinds.Schedule);
     }
 
-    [Fact]
-    public async Task AProviderThatCannotListItsDomainTableFailsTheSummaryWithTheCodedRefusal()
+    // The counts over domain tables with these totals; a table a test does not state lists three.
+    private static MapKindCounts Counts(int? dataSets = 3, int? pipelines = 3, int? connections = 3, int? qualityRules = 3, int? schedules = 3)
+        => new(new MapCountProviders(
+            Records<DomainConfiguration>(dataSets),
+            Records<DataStoreDomainConfiguration>(total: 3),
+            Records<DomainConfiguration>(pipelines),
+            Records<ConnectionDomainConfiguration>(connections),
+            Records<DomainConfiguration>(qualityRules),
+            Records<DomainConfiguration>(schedules)));
+
+    // A domain list, asked for a page of one row and its total.
+    private static IDomainRecordProvider<TDomain> Records<TDomain>(int? total)
+        where TDomain : DomainConfiguration
     {
-        var sources = new MapSources(
-            Records<IDataSetConfigurationProvider>(total: 12).Object, null!, Records<IPipelineConfigurationProvider>(total: 3).Object,
-            new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
-        var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal) { [MapKinds.DataStore] = [] };
-        var counts = new MapKindCounts(
-            new Mock<IConnectionConfigurationProvider>().Object,
-            Records<IQualityRuleConfigurationProvider>(total: 5).Object,
-            Records<IScheduleConfigurationProvider>(total: 2).Object);
-
-        var summary = await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), sources, counts, NullLogger.Instance, TestContext.Current.CancellationToken);
-
-        summary.IsFailure.ShouldBeTrue();
-        summary.Code!.Name.ShouldBe("MapSearchUnavailable");
-    }
-
-    // The platform providers behind the kinds no selection holds, each listing a table of three.
-    private static MapKindCounts Platform()
-        => new(
-            Records<IConnectionConfigurationProvider>(total: 3).Object,
-            Records<IQualityRuleConfigurationProvider>(total: 3).Object,
-            Records<IScheduleConfigurationProvider>(total: 3).Object);
-
-    // A provider that lists its domain table, asked for a page of one row and its total.
-    private static Mock<TProvider> Records<TProvider>(int? total)
-        where TProvider : class
-    {
-        var provider = new Mock<TProvider>();
-        provider.As<IDomainRecordProvider<DomainConfiguration>>()
-            .Setup(records => records.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => Empty(), total)));
-        return provider;
-    }
-
-    private static async IAsyncEnumerable<DomainConfiguration> Empty()
-    {
-        await Task.CompletedTask.ConfigureAwait(false);
-        yield break;
+        var records = new Mock<IDomainRecordProvider<TDomain>>();
+        records
+            .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<TDomain>>.Success(
+                new ConfigurationPage<TDomain>(0, 1, false, _ => AsyncEnumerable.Empty<TDomain>(), total)));
+        return records.Object;
     }
 }

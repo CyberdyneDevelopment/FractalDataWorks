@@ -89,120 +89,6 @@ public sealed class Once : TriggerTypeBase
     }
 
     /// <summary>
-    /// Calculates the next execution time based on the start time and execution history.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing the start time.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <returns>
-    /// The start time in UTC if never executed before, or null if already executed.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// This method calculates the next execution time using the following logic:
-    /// </para>
-    /// <list type="number">
-    ///   <item><description>If lastExecution is not null, return null (already executed)</description></item>
-    ///   <item><description>Extract start time from configuration or use current time</description></item>
-    ///   <item><description>Handle timezone conversion if specified</description></item>
-    ///   <item><description>Return start time in UTC, or null if time has already passed</description></item>
-    /// </list>
-    /// <para>
-    /// The method ensures one-time execution by returning null once the trigger
-    /// has been executed previously.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // First execution calculation (never executed before)
-    /// var trigger = CreateTrigger(startTime: futureDateTime);
-    /// var nextExecution = onceTrigger.CalculateNextExecution(trigger, null);
-    /// // Returns futureDateTime in UTC
-    /// 
-    /// // After execution (already executed)
-    /// var trigger = CreateTrigger(startTime: futureDateTime);
-    /// var nextExecution = onceTrigger.CalculateNextExecution(trigger, pastDateTime);
-    /// // Returns null - trigger only executes once
-    /// 
-    /// // No start time specified
-    /// var trigger = CreateTrigger();
-    /// var nextExecution = onceTrigger.CalculateNextExecution(trigger, null);
-    /// // Returns current time (executes immediately)
-    /// </code>
-    /// </example>
-    [ConventionOverride(MaxCyclomaticComplexity = 20)]  // One-time execution calculation with timezone conversion and multiple fallback paths
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        if (trigger?.Configuration == null)
-        {
-            return null;
-        }
-
-        // If already executed, never execute again
-        if (lastExecution.HasValue)
-        {
-            return null;
-        }
-
-        try
-        {
-            // Get timezone, default to UTC
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-
-            // Get start time or use current time
-            DateTime startTime;
-            if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
-                TryConvertToDateTime(startTimeObj, out var configuredStartTime))
-            {
-                // Convert configured time to UTC if needed
-                startTime = configuredStartTime.Kind == DateTimeKind.Utc
-                    ? configuredStartTime
-                    : TimeZoneInfo.ConvertTimeToUtc(configuredStartTime, timeZone);
-            }
-            else
-            {
-                // No start time specified - execute immediately
-                startTime = DateTime.UtcNow;
-            }
-
-            // Only return the start time if it's in the future
-            return startTime > DateTime.UtcNow ? startTime : DateTime.UtcNow;
-        }
-        catch (TimeZoneNotFoundException ex)
-        {
-            SchedulingLogger.CalculateNextRunTimeZoneError(_logger, ex);
-            try
-            {
-                if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
-                    TryConvertToDateTime(startTimeObj, out var startTime))
-                {
-                    var utcStartTime = startTime.Kind == DateTimeKind.Utc ? startTime : startTime.ToUniversalTime();
-                    return utcStartTime > DateTime.UtcNow ? utcStartTime : DateTime.UtcNow;
-                }
-                else
-                {
-                    return DateTime.UtcNow;
-                }
-            }
-            catch (Exception innerEx)
-            {
-                SchedulingLogger.CalculateNextRunFallbackFailed(_logger, innerEx);
-                return null;
-            }
-        }
-        catch (ArgumentException ex)
-        {
-            SchedulingLogger.CalculateNextRunArgumentError(_logger, ex);
-            return null;
-        }
-    }
-
-    /// <summary>
     /// Validates that the trigger configuration contains valid parameters.
     /// </summary>
     /// <param name="trigger">The trigger configuration to validate.</param>
@@ -280,53 +166,44 @@ public sealed class Once : TriggerTypeBase
         if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeCheck) &&
             TryConvertToDateTime(startTimeCheck, out var checkStartTime))
         {
-            // Get timezone for accurate comparison
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var tzObj) &&
-                tzObj is string tzId &&
-                !string.IsNullOrWhiteSpace(tzId))
+            // A start time that is not stated in UTC is read in the trigger's own time zone, which it must state (FDW-8150): nothing assumes UTC.
+            var checkedStart = StartTimeInUtc(trigger, checkStartTime);
+            if (checkedStart.IsFailure)
             {
-                timeZone = ResolveTimeZoneOrUtc(tzId);
+                return checkedStart;
             }
 
             // Check if start time is too far in the past (more than 1 day)
-            if (TryConvertToUtc(checkStartTime, timeZone, out var utcStartTime) &&
-                utcStartTime < DateTime.UtcNow.AddDays(-1))
+            if (checkedStart.Value < DateTime.UtcNow.AddDays(-1))
             {
-                return GenericResult.Failure(SchedulingLogger.StartTimeTooFarInPast(_logger, utcStartTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
+                return GenericResult.Failure(SchedulingLogger.StartTimeTooFarInPast(_logger, checkedStart.Value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
             }
         }
 
         return GenericResult.Success();
     }
 
-    private TimeZoneInfo ResolveTimeZoneOrUtc(string timeZoneId)
+    // A start time stated in UTC needs no time zone; any other is read in the trigger's own, which it must state and which must exist (FDW-8150).
+    private IGenericResult<DateTime> StartTimeInUtc(IGenericTrigger trigger, DateTime startTime)
     {
-        try
+        if (startTime.Kind == DateTimeKind.Utc)
         {
-            return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            return GenericResult<DateTime>.Success(startTime);
         }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            SchedulingLogger.TimezoneConversionSkippedInValidation(_logger, ex);
-            return TimeZoneInfo.Utc;
-        }
-    }
 
-    private bool TryConvertToUtc(DateTime startTime, TimeZoneInfo timeZone, out DateTime utcStartTime)
-    {
+        var zone = StatedTimeZone(trigger, TimeZoneIdKey, _logger);
+        if (zone.IsFailure)
+        {
+            return zone.ToNewResult<DateTime>();
+        }
+
         try
         {
-            utcStartTime = startTime.Kind == DateTimeKind.Utc
-                ? startTime
-                : TimeZoneInfo.ConvertTimeToUtc(startTime, timeZone);
-            return true;
+            return GenericResult<DateTime>.Success(TimeZoneInfo.ConvertTimeToUtc(startTime, zone.Value!));
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidTimeZoneException)
+        catch (ArgumentException ex)
         {
-            SchedulingLogger.TimezoneConversionSkippedInValidation(_logger, ex);
-            utcStartTime = default;
-            return false;
+            return GenericResult<DateTime>.Failure(SchedulingLogger.InvalidStartTime(_logger, ex.Message));
         }
     }
 
@@ -355,21 +232,17 @@ public sealed class Once : TriggerTypeBase
 
         try
         {
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-
             DateTime startTime;
             if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
                 TryConvertToDateTime(startTimeObj, out var configuredStartTime))
             {
-                startTime = configuredStartTime.Kind == DateTimeKind.Utc
-                    ? configuredStartTime
-                    : TimeZoneInfo.ConvertTimeToUtc(configuredStartTime, timeZone);
+                var configuredUtc = StartTimeInUtc(trigger, configuredStartTime);
+                if (configuredUtc.IsFailure)
+                {
+                    return configuredUtc.ToNewResult<DateTimeOffset>();
+                }
+
+                startTime = configuredUtc.Value;
             }
             else
             {

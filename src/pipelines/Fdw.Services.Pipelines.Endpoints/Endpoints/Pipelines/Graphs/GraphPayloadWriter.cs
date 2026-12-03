@@ -6,6 +6,7 @@ using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Tools;
 using Fdw.Services.Etl.Transforms;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -62,6 +63,18 @@ public static class GraphPayloadWriter
                 }),
             ],
             Dropped = [.. graph.DroppedOutputs.Select(output => new GraphNodePayload { Component = output.ComponentName, Node = output.OutputName })],
+            IntendedFlows = [.. graph.IntendedFlows.OrderBy(flow => flow.Ordinal).Select(flow => new GraphIntendedFlowPayload
+            {
+                Id = flow.Id,
+                Direction = flow.Direction,
+                TargetKind = flow.TargetKind,
+                DataSet = flow.DataSetName,
+                DataStore = flow.DataStoreName,
+                Path = flow.PathName,
+                Container = flow.ContainerName,
+                Note = flow.Note,
+            })],
+            IsAbstract = PipelineTypes.ByName(graph.Implementation).IsAbstract(graph),
         };
     }
 

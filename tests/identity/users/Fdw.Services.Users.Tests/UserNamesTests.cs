@@ -65,7 +65,7 @@ public sealed class UserNamesTests
         var result = await Names(Account(blank)).Get(Person, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.ShouldContain(m => m.Code == "USERS-51101");
+        result.Messages.ShouldContain(m => m.Code == "USERS-61101");
     }
 
     [Fact]

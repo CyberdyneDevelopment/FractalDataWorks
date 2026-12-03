@@ -6,6 +6,7 @@ using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Data;
 using Fdw.Services.Etl.Projects.Abstractions;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Microsoft.Extensions.Logging;
@@ -40,7 +41,7 @@ public abstract class GetMapEndpointBase : MapEndpointBase<MapRequest>
         ILogger<GetMapEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -52,7 +53,7 @@ public abstract class GetMapEndpointBase : MapEndpointBase<MapRequest>
     {
         _runs = runs;
         _projects = projects;
-        _sources = new MapSources(dataSets, dataStores, pipelines, variations, categories);
+        _sources = new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories);
         _scopes = new MapScopeSelector(workspaces, access, MapLogger);
         _authorization = authorization;
     }

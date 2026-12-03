@@ -28,27 +28,35 @@ internal sealed class MemberPageStore
     internal const string SchemaName = "things";
     internal const string TableName = "Thing";
     private const string ImplementationName = "Plain";
+    // An implementation name no provider is registered under, as a kind a host no longer runs would be (FDW-8360).
+    private const string UnattachedImplementationName = "Gone";
     private const string TextColumn = "Text";
     private const string BrokenColumn = "Broken";
 
     private readonly List<Held> _held = [];
 
-    internal MemberPageStore()
+    internal MemberPageStore(bool leavesOutUnattached = false)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(provider => provider.KeyChunkSize).Returns(100);
         gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(Gateway()));
-        Provider = new PagedMemberConfigurationProvider(gateways.Object, Descriptions());
+        Provider = leavesOutUnattached
+            ? new TolerantPagedMemberConfigurationProvider(gateways.Object, Descriptions())
+            : new PagedMemberConfigurationProvider(gateways.Object, Descriptions());
         Provider.Register(ImplementationName, Implementations());
     }
 
     internal PagedMemberConfigurationProvider Provider { get; }
+
+    internal List<Guid> Ids => [.. _held.Select(held => held.Id)];
 
     internal void Hold(string name, string? description) => _held.Add(new Held(Guid.NewGuid(), name, description));
 
     internal void BreakDescription(string name) => Member(name).Broken = true;
 
     internal void LoseImplementation(string name) => Member(name).WithoutImplementation = true;
+
+    internal void LeaveUnattached(string name) => Member(name).Unattached = true;
 
     internal void DeleteAfterRowsAreRead(string name) => Member(name).DeletedAfterRead = true;
 
@@ -61,7 +69,7 @@ internal sealed class MemberPageStore
         gateway
             .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
-                GenericResult<IEnumerable<DomainConfiguration>>.Success(Paged(command).Select(held => held.Row(ImplementationName)).ToList()));
+                GenericResult<IEnumerable<DomainConfiguration>>.Success(Paged(command).Select(held => held.Row(held.Unattached ? UnattachedImplementationName : ImplementationName)).ToList()));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
@@ -77,7 +85,7 @@ internal sealed class MemberPageStore
         [nameof(DomainConfiguration.Id)] = held.Id,
         [nameof(DomainConfiguration.Name)] = held.Name,
         [nameof(DomainConfiguration.Domain)] = TableName,
-        [nameof(DomainConfiguration.Implementation)] = ImplementationName,
+        [nameof(DomainConfiguration.Implementation)] = held.Unattached ? UnattachedImplementationName : ImplementationName,
         [TextColumn] = held.Description,
         [BrokenColumn] = held.Broken,
     };
@@ -100,7 +108,12 @@ internal sealed class MemberPageStore
     private static bool Matches(Held held, FilterCondition condition) => condition.PropertyName switch
     {
         nameof(DomainConfiguration.Name) => held.Name.Contains(Convert.ToString(condition.Value, CultureInfo.InvariantCulture) ?? string.Empty, StringComparison.OrdinalIgnoreCase),
-        nameof(DomainConfiguration.Id) => condition.Value is Guid id && held.Id == id,
+        nameof(DomainConfiguration.Id) => condition.Value switch
+        {
+            Guid id => held.Id == id,
+            IEnumerable<object?> wanted => wanted.Contains(held.Id),
+            _ => false,
+        },
         _ => true,
     };
 
@@ -136,6 +149,10 @@ internal sealed class MemberPageStore
         queries
             .Setup(q => q.Matching(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Success([]));
+        // A read of members by their ids joins no description to the rows, so it reads each one's own text in a query of its own (FDW-8360).
+        queries
+            .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
         queries
             .Setup(q => q.OwnText(It.IsAny<string>(), It.IsAny<string>()))
             .Returns(GenericResult<IJoinExpression>.Success(new JoinExpression
@@ -187,6 +204,8 @@ internal sealed class MemberPageStore
         internal bool Broken { get; set; }
 
         internal bool WithoutImplementation { get; set; }
+
+        internal bool Unattached { get; set; }
 
         internal bool DeletedAfterRead { get; set; }
 

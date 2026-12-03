@@ -21,7 +21,8 @@ public static partial class MsSqlDataStoreBuilderLog
     [MessageLogging(
         EventId = 11032,
         Level = LogLevel.Debug,
-        Message = "MsSql container subtype chosen for '{containerName}': {subtype}")]
+        Message = "MsSql container subtype chosen for '{containerName}': {subtype}",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
     public static partial IGenericMessage ContainerSubtypeChosen(ILogger logger, string containerName, string subtype);
 
     /// <summary>
@@ -34,7 +35,8 @@ public static partial class MsSqlDataStoreBuilderLog
     [MessageLogging(
         EventId = 11033,
         Level = LogLevel.Debug,
-        Message = "MsSql container '{containerName}': {fieldCount} fields resolved")]
+        Message = "MsSql container '{containerName}': {fieldCount} fields resolved",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
     public static partial IGenericMessage FieldsResolved(ILogger logger, string containerName, int fieldCount);
 
     /// <summary>
@@ -47,6 +49,7 @@ public static partial class MsSqlDataStoreBuilderLog
     [MessageLogging(
         EventId = 11034,
         Level = LogLevel.Debug,
-        Message = "MsSql field '{fieldName}': native type resolved to '{nativeType}'")]
+        Message = "MsSql field '{fieldName}': native type resolved to '{nativeType}'",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
     public static partial IGenericMessage FieldNativeTypeResolved(ILogger logger, string fieldName, string nativeType);
 }

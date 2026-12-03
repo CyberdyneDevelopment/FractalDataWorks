@@ -42,6 +42,12 @@ public interface IDataType : ITypeOption<int, DataTypeBase>
     bool RendersInExpressions { get; }
 
     /// <summary>
+    /// Gets whether a value of this type is written bare (unquoted) in a record condition, so the condition compares it as what it is (a number, a
+    /// true or false) and not as text (FDW-8657). Every option states it.
+    /// </summary>
+    bool IsWrittenBare { get; }
+
+    /// <summary>
     /// Converts a value to this type's CLR value: text is parsed with the invariant culture, and a value already of this type's <see cref="ClrType"/> is kept as it is.
     /// </summary>
     /// <param name="value">The value to convert.</param>

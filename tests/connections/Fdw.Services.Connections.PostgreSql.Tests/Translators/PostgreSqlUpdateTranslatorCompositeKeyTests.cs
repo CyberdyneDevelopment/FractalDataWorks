@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Schema;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -25,6 +26,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var fields = columns.Select(column =>
         {
             var field = new Mock<IField>();
+            field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
             field.Setup(f => f.Name).Returns(column);
             return field.Object;
         }).ToArray();

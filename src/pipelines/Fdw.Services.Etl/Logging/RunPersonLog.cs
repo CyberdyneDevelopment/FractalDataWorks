@@ -25,7 +25,7 @@ public static partial class RunPersonLog
     /// <summary>Logs a person's run on a host that registers no eligibility check or tenant provider: the person cannot be judged, so the run is refused.</summary>
     [MessageLogging(EventId = 60836, Level = LogLevel.Critical,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: it acts as person '{personId}', and this host registers no IIssuanceEligibility or ITenantProvider to judge them")]
-    public static partial IGenericMessage RunPersonCannotBeJudged(ILogger logger, Guid executionId, string pipeline, Guid personId);
+    public static partial IGenericMessage RunPersonCannotBeJudged(ILogger logger, Guid? executionId, string pipeline, Guid personId);
 
     /// <summary>
     /// Logs a service the judge of a person's run needs that a host which runs pipelines has not registered. Raised once, when the host initializes, so the host does not
@@ -39,7 +39,7 @@ public static partial class RunPersonLog
     /// <summary>Logs a run whose person's sign-in eligibility cannot be read: the person cannot be judged, so the run is refused.</summary>
     [MessageLogging(EventId = 70836, Level = LogLevel.Error,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: whether person '{personId}' may act in tenant '{tenantId}' could not be read: {reason}")]
-    public static partial IGenericMessage RunPersonEligibilityUnreadable(ILogger logger, Guid executionId, string pipeline, Guid personId, Guid tenantId, string? reason);
+    public static partial IGenericMessage RunPersonEligibilityUnreadable(ILogger logger, Guid? executionId, string pipeline, Guid personId, Guid tenantId, string? reason);
 
     /// <summary>Logs a person's run whose tenant cannot be read, so whether it is the global tenant is unknown and the run is refused.</summary>
     [MessageLogging(EventId = 70837, Level = LogLevel.Error,
@@ -49,15 +49,15 @@ public static partial class RunPersonLog
     /// <summary>Logs a run whose person may no longer act in the run's tenant (deleted, disabled, locked out or not a member), naming the reason.</summary>
     [MessageLogging(EventId = 100833, Level = LogLevel.Error,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: person '{personId}' may not act in tenant '{tenantId}': {reason}")]
-    public static partial IGenericMessage RunPersonIneligible(ILogger logger, Guid executionId, string pipeline, Guid personId, Guid tenantId, string reason);
+    public static partial IGenericMessage RunPersonIneligible(ILogger logger, Guid? executionId, string pipeline, Guid personId, Guid tenantId, string reason);
 
     /// <summary>Logs a run whose person's permissions in the run's tenant cannot be read: the person is refused, never run as nobody.</summary>
     [MessageLogging(EventId = 100831, Level = LogLevel.Error,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: the permissions of person '{personId}' in tenant '{tenantId}' could not be read: {reason}")]
-    public static partial IGenericMessage RunPersonNotPermitted(ILogger logger, Guid executionId, string pipeline, Guid personId, Guid tenantId, string? reason);
+    public static partial IGenericMessage RunPersonNotPermitted(ILogger logger, Guid? executionId, string pipeline, Guid personId, Guid tenantId, string? reason);
 
     /// <summary>Logs a run whose person no longer holds what the run's roles carry.</summary>
     [MessageLogging(EventId = 100832, Level = LogLevel.Error,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: person '{personId}' no longer holds what the run's roles carry: {permissions}")]
-    public static partial IGenericMessage RunPersonRolesNotHeld(ILogger logger, Guid executionId, string pipeline, Guid personId, string permissions);
+    public static partial IGenericMessage RunPersonRolesNotHeld(ILogger logger, Guid? executionId, string pipeline, Guid personId, string permissions);
 }

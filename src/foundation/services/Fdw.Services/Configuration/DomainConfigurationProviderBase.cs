@@ -160,6 +160,11 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             if (walked.IsFailure)
                 return Refuse(name, walked);
 
+            // What a read and a save set on the types (FDW-8590): a property the mapper cannot set is refused here, where it can be known, and not skipped at the first read.
+            var settable = CheckSettable(participant.ConfigurationType, name);
+            if (settable.IsFailure)
+                return Refuse(name, settable);
+
             participant.AttachDomain(_commands.TableName);
         }
 
@@ -167,6 +172,27 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         _implementations[name] = typed;
         DefaultConfigurationProviderLog.TypedProviderRegistered(_logger, typeof(TImplementationConfiguration).Name, name);
         return GenericResult.Success();
+    }
+
+    // The domain record type and the implementation type, judged by what a read and a save set on them: a page copies every property of the domain record, and the list
+    // fields travel between the domain row and the implementation record. A type with no mapper is left to the checks that find that; this finds init-only.
+    private IGenericResult CheckSettable(Type? configurationType, string implementation)
+    {
+        var domain = PocoMapperCollection.ByName(typeof(TDomain).Name);
+        if (domain != PocoMapperCollection.NotFound && domain.InitOnlyPropertyNames.Count > 0)
+            return GenericResult.Failure(DefaultConfigurationProviderLog.DomainRecordInitOnly(
+                _logger, _commands.TableName, implementation, typeof(TDomain).Name, string.Join(", ", domain.InitOnlyPropertyNames)));
+
+        var mapper = configurationType is null ? PocoMapperCollection.NotFound : PocoMapperCollection.ByName(configurationType.Name);
+        var fields = ListFields();
+        if (mapper == PocoMapperCollection.NotFound || fields.IsFailure)
+            return GenericResult.Success();
+
+        var unsettable = fields.Value!.Where(field => mapper.InitOnlyPropertyNames.Contains(field, StringComparer.Ordinal)).ToList();
+        return unsettable.Count == 0
+            ? GenericResult.Success()
+            : GenericResult.Failure(DefaultConfigurationProviderLog.ListFieldsInitOnly(
+                _logger, _commands.TableName, implementation, mapper.TargetType.Name, string.Join(", ", unsettable)));
     }
 
     /// <inheritdoc/>
@@ -332,8 +358,11 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Failure(
                 DefaultConfigurationProviderLog.DomainPageReturnedNoResult(_logger, typeof(TImplementationConfiguration).Name, skip, take));
 
-        return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Success(new ConfigurationPage<TImplementationConfiguration>(
-            skip, take, read.Count > take, fail => Members(read.Take(take).ToList(), levels, options, found.Texts, fail, ct)));
+        // Left out before the page is handed over, so the members left out are on this result and not found only while the page is read (FDW-8360).
+        var (attached, leftOut) = LeaveOutUnattached(read.Take(take));
+        return GenericResult<ConfigurationPage<TImplementationConfiguration>>.Success(
+            new ConfigurationPage<TImplementationConfiguration>(skip, take, read.Count > take, fail => Members(attached, levels, options, found.Texts, fail, ct)),
+            leftOut);
     }
 
     /// <inheritdoc/>
@@ -957,7 +986,11 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         {
             var copy = new TDomain();
             foreach (var parameter in mapper.MapToParameters(row))
-                mapper.SetValue(copy, parameter.Key, parameter.Value);
+            {
+                // A property the mapper cannot set (init-only) is a failure, never a value left off the copy (FDW-8590).
+                var set = mapper.SetValue(copy, parameter.Key, parameter.Value);
+                if (set.IsFailure) return set.ToNewResult<List<TDomain>>();
+            }
 
             copies.Add(copy);
         }
@@ -983,7 +1016,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 return GenericResult.Failure(DefaultConfigurationProviderLog.ListFieldNotOnImplementation(
                     _logger, typeof(TDomain).Name, implementation.GetType().Name, field));
 
-            mapper.SetValue(implementation, field, values[field]);
+            // An init-only list field is refused, not skipped (FDW-8590): the record would read without a value the domain row holds.
+            var set = mapper.SetValue(implementation, field, values[field]);
+            if (set.IsFailure) return set;
         }
 
         return GenericResult.Success();
@@ -1007,7 +1042,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 return GenericResult.Failure(DefaultConfigurationProviderLog.ListFieldNotOnImplementation(
                     _logger, typeof(TDomain).Name, implementation.GetType().Name, field));
 
-            PocoMapperCollection.ByName(typeof(TDomain).Name).SetValue(row, field, value);
+            // An init-only list field is refused, not skipped (FDW-8590): a save would write the domain row without the value the record holds.
+            var set = PocoMapperCollection.ByName(typeof(TDomain).Name).SetValue(row, field, value);
+            if (set.IsFailure) return set;
         }
 
         return GenericResult.Success();
@@ -1066,6 +1103,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TImplementationConfiguration).Name, nameof(levels), levels));
 
         var found = new List<TImplementationConfiguration>();
+        List<IGenericMessage> leftOut = [];
         foreach (var chunk in ids.Distinct().Chunk(_gatewayProvider.KeyChunkSize))
         {
             var rows = await Get(chunk, ct).ConfigureAwait(false);
@@ -1075,20 +1113,22 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             if (composed.IsFailure) return composed;
 
             found.AddRange(composed.Value ?? []);
+            leftOut.AddRange(composed.Messages);
         }
 
-        return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found);
+        return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found, leftOut);
     }
 
     // The members of a list of domain rows: their implementations read a set at a time, each composed with its row, then filled as the read states.
     private async Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> ComposeSet(
         IReadOnlyList<TDomain> rows, int levels, ConfigurationReadOptions options, IReadOnlyDictionary<Guid, string>? texts, CancellationToken ct)
     {
-        var sets = await ReadSets(rows, levels, ct).ConfigureAwait(false);
+        var (attached, leftOut) = LeaveOutUnattached(rows);
+        var sets = await ReadSets(attached, levels, ct).ConfigureAwait(false);
         if (sets.IsFailure) return sets.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
         var found = new List<TImplementationConfiguration>();
-        foreach (var row in rows)
+        foreach (var row in attached)
         {
             var loaded = await Compose(row, _ => FromSet(sets.Value!, row), levels, null, options, ct).ConfigureAwait(false);
             if (!loaded.IsSuccess) return loaded.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
@@ -1099,7 +1139,40 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var filled = await FillOrLeaveOut(found, null, options, texts, ct).ConfigureAwait(false);
         if (filled.IsFailure) return filled.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
 
-        return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found);
+        // The rows left out travel with the members, each with its refusal, so a caller sees them and nothing is dropped silently (FDW-8360).
+        return GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found, leftOut);
+    }
+
+    // The one rule of a member a list cannot compose (FDW-8360): the list states it, with its code, in its answer; only whether the read goes on for the rest differs.
+    // A member with no implementation row fails the page that would show it (SERVICES-91006, FDW-8294). A member whose implementation nothing is attached under fails
+    // the read (SERVICES-61006, FDW-3906) unless the domain declares IConfigurationListLeavesOutUnattached; then the read goes on with the rows returned here, and
+    // each row left out is carried on the success as a LeftOutListMemberMessage.
+    private (List<TDomain> Attached, List<IGenericMessage> LeftOut) LeaveOutUnattached(IEnumerable<TDomain> rows)
+    {
+        if (this is not IConfigurationListLeavesOutUnattached) return ([.. rows], []);
+
+        List<TDomain> attached = [];
+        List<IGenericMessage> leftOut = [];
+        foreach (var row in rows)
+        {
+            var provider = Provider(row);
+            if (provider.IsFailure)
+            {
+                var reason = provider.FailureReason();
+                leftOut.Add(new LeftOutListMemberMessage(new LeftOutListMember
+                {
+                    Name = row.Name,
+                    Implementation = row.Implementation ?? string.Empty,
+                    Code = reason.Code,
+                    Message = reason.Message,
+                }));
+                continue;
+            }
+
+            attached.Add(row);
+        }
+
+        return (attached, leftOut);
     }
 
     /// <inheritdoc/>
@@ -1115,7 +1188,8 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             if (one is T typed && predicate(typed)) matched.Add(typed);
         }
 
-        return GenericResult<IReadOnlyList<T>>.Success(matched);
+        // The members the list answered without go on with the ones found (FDW-8360).
+        return GenericResult<IReadOnlyList<T>>.Success(matched, all.Messages);
     }
 
     /// <inheritdoc/>
@@ -1355,6 +1429,19 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         if (placed.IsSuccess)
             DefaultConfigurationProviderLog.MemberPlaced(_logger, typeof(TImplementationConfiguration).Name, record.Name, placing.PlacementKind);
         return placed;
+    }
+
+    // The pair of PlaceMinted: a member that is deleted is unplaced in the unit that deletes it, whether or not it was ever placed by this host's
+    // setting, so no placement outlives the member (FDW-8470). A placement that fails fails the delete, so the unit rolls back and nothing is half deleted.
+    private async Task<IGenericResult> UnplaceDeleted(TDomain row, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (this is not IPlacedConfigurationProvider<TImplementationConfiguration> placing)
+            return GenericResult.Success();
+
+        var unplaced = await placing.Placement.Unplace(new PlacementRequest(placing.PlacementKind, row.Id, row.Name), unit, ct).ConfigureAwait(false);
+        if (unplaced.IsSuccess)
+            DefaultConfigurationProviderLog.MemberUnplaced(_logger, typeof(TImplementationConfiguration).Name, row.Name, placing.PlacementKind);
+        return unplaced;
     }
 
     // The provider that writes an implementation, which has to join the caller's unit of work.
@@ -1723,6 +1810,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         var domainRow = await ExistingDomainRow(row, unit, ct).ConfigureAwait(false);
         if (domainRow.IsFailure) return domainRow;
+
+        // A member that is placed is unplaced in this unit (FDW-8470): its placement names it, so it goes before the member does.
+        var unplaced = await UnplaceDeleted(row, unit, ct).ConfigureAwait(false);
+        if (unplaced.IsFailure) return unplaced;
 
         // What other domains hold that names this member goes first, in this unit (FDW-5222): a member removed while
         // something still names it leaves that reference pointing at nothing, and the next read that follows it fails.

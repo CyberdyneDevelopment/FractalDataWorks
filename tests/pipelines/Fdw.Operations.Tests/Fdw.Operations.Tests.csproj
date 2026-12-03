@@ -24,6 +24,7 @@
   <ItemGroup>
     <!-- Why linked: the execution item store held in memory is shared with Fdw.Services.Etl.Tests, so both run the real tracker over the same fake (FDW-7989). -->
     <Compile Include="..\..\Shared\ExecutionItemMemoryStore.cs" Link="TestSupport\ExecutionItemMemoryStore.cs" />
+    <Compile Include="..\..\Shared\ExecutionReachStore.cs" Link="TestSupport\ExecutionReachStore.cs" />
   </ItemGroup>
 
 </Project>

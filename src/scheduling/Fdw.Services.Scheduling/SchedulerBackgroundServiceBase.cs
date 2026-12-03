@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Hosting;
@@ -67,7 +69,8 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
     /// <param name="cancellationToken">The host's stopping token.</param>
     /// <returns>
     /// Success when the pass did what it set out to; a failure carrying the cause when it could not (a schedule load that failed, for one), which the loop logs with the cause's
-    /// code and never reports as a completed pass (FDW-7285). The loop tries again after <see cref="EvaluationInterval"/> either way.
+    /// code and never reports as a completed pass (FDW-7285). The loop tries again after <see cref="EvaluationInterval"/> either way. A success that read the schedules
+    /// without some of them carries a <see cref="LeftOutListMemberMessage"/> for each, and the loop warns about each on every pass (FDW-8360).
     /// </returns>
     protected abstract Task<IGenericResult> Evaluate(CancellationToken cancellationToken);
 
@@ -181,10 +184,21 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
 
         var elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SchedulerLoopLog.EvaluationCompleted(_logger, LastEvaluatedCount, elapsed);
+        WarnLeftOut(evaluated);
 
         if (elapsed > (long)EvaluationInterval.TotalMilliseconds)
         {
             SchedulerLoopLog.EvaluationOverran(_logger, elapsed, (long)EvaluationInterval.TotalMilliseconds);
+        }
+    }
+
+    // A pass that read its schedules without some of them states each one it left out, so the log shows it on every pass (FDW-8360).
+    private void WarnLeftOut(IGenericResult evaluated)
+    {
+        foreach (var message in evaluated.Messages.OfType<LeftOutListMemberMessage>())
+        {
+            var member = message.Member;
+            SchedulerLoopLog.PassLeftOutSchedule(_logger, member.Name, member.Implementation, member.Code, member.Message);
         }
     }
 

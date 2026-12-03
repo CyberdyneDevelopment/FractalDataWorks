@@ -20,8 +20,11 @@ public static class PipelineTriggerQueueLimit
     /// <returns>The number, or the failure naming the setting.</returns>
     public static IGenericResult<int> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var capacity = settings.GetEffectiveValue<int>(SettingDefinitions.MaxQueuedPipelineTriggers);
-        return capacity <= 0
+        var read = settings.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return !stated.TryGetValue(out var capacity) || capacity <= 0
             ? GenericResult<int>.Failure(PipelineRunSchedulerLog.LimitSettingMissing(logger, SettingDefinitions.MaxQueuedPipelineTriggers))
             : GenericResult<int>.Success(capacity);
     }

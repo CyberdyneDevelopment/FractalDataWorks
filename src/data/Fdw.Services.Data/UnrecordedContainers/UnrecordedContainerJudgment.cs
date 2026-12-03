@@ -11,6 +11,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data;
 
@@ -84,7 +85,11 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
         if (Holds(path, containerName))
             return Judged(containerName, pathName, dataStoreName, Hidden(dataStoreName, pathName, containerName));
 
-        var recorded = await RecordedOnConnection(store.ConnectionId, path.PathValue, containerName, cancellationToken).ConfigureAwait(false);
+        var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<UnrecordedContainerStanding>();
+
+        var recorded = await RecordedOnConnection(connectionId.Value, path.PathValue, containerName, cancellationToken).ConfigureAwait(false);
         if (recorded.IsFailure)
             return recorded.ToNewResult<UnrecordedContainerStanding>();
 

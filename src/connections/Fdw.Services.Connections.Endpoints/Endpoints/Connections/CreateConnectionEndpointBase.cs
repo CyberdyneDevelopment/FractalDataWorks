@@ -59,7 +59,7 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
     protected override async Task<IGenericResult<bool>> CheckExists(CreateConnectionRequest request, CancellationToken ct)
     {
         var existingResult = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+        return existingResult.IsFailure ? existingResult.ToNewResult<bool>() : GenericResult<bool>.Success(existingResult.Value is not null);
     }
 
     // Health checking is common to every connection type, so it is set here rather than in each type's CreateConfiguration --

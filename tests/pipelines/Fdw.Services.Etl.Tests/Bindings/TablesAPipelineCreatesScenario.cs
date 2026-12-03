@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
@@ -23,6 +25,18 @@ internal sealed class TablesAPipelineCreatesScenario
 
     /// <summary>Gets the nesting check the start asks for each data set it judges (FDW-8269); these scenarios judge no data set.</summary>
     public Mock<IDataSetNestingCheck> Nesting { get; } = new();
+
+    /// <summary>Gets the owners' judgment of the containers a run writes (FDW-8482): it admits them in these scenarios.</summary>
+    public Mock<IDataStoreRunWrites> RunWrites { get; } = RunWritesThatAdmit();
+
+    private static Mock<IDataStoreRunWrites> RunWritesThatAdmit()
+    {
+        var writes = new Mock<IDataStoreRunWrites>();
+        writes.Setup(w => w.Admit(
+                It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        return writes;
+    }
 
     /// <summary>Gets whether every read the start made of a container ran outside a running pipeline's held tables.</summary>
     public List<bool> ReadsOutsideARun { get; } = [];

@@ -17,15 +17,15 @@ public static partial class OperationsEndpointLog
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>Logs the start of listing agent actions.</summary>
-    [MessageLogging(EventId = 11016, Level = LogLevel.Trace, Message = "Listing agent actions with status filter '{status}'")]
+    [MessageLogging(EventId = 11016, Level = LogLevel.Trace, Message = "Listing agent actions with status filter '{status}'", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ListingAgentActions(ILogger logger, string status);
 
     /// <summary>Logs a successful list of agent actions.</summary>
-    [MessageLogging(EventId = 11017, Level = LogLevel.Information, Message = "Listed {count} agent actions")]
+    [MessageLogging(EventId = 11017, Level = LogLevel.Information, Message = "Listed {count} agent actions", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage AgentActionsListed(ILogger logger, int count);
 
     /// <summary>Logs a failure to list agent actions.</summary>
-    [MessageLogging(EventId = 91002, Level = LogLevel.Error, Message = "Failed to list agent actions: {message}")]
+    [MessageLogging(EventId = 91002, Level = LogLevel.Error, Message = "Failed to list agent actions: {message}", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ListAgentActionsFailed(ILogger logger, string message);
 
     /// <summary>Logs the start of fetching a single agent action.</summary>
@@ -33,11 +33,11 @@ public static partial class OperationsEndpointLog
     public static partial IGenericMessage GettingAgentAction(ILogger logger, Guid actionId);
 
     /// <summary>Logs that an agent action was not found.</summary>
-    [MessageLogging(EventId = 31003, Level = LogLevel.Warning, Message = "Agent action {actionId} not found", ClientMessage = "Agent action {actionId} not found")]
+    [MessageLogging(EventId = 31003, Level = LogLevel.Warning, Message = "Agent action {actionId} not found", ClientMessage = "Agent action {actionId} not found", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage AgentActionNotFound(ILogger logger, Guid actionId);
 
     /// <summary>Logs the start of a review operation on an agent action.</summary>
-    [MessageLogging(EventId = 11019, Level = LogLevel.Trace, Message = "Reviewing agent action {actionId} as '{decision}'")]
+    [MessageLogging(EventId = 11019, Level = LogLevel.Trace, Message = "Reviewing agent action {actionId} as '{decision}'", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ReviewingAgentAction(ILogger logger, Guid actionId, string decision);
 
     /// <summary>Logs a successful review of an agent action.</summary>

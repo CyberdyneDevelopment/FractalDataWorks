@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
@@ -14,6 +15,7 @@ using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Configuration;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -45,7 +47,7 @@ public sealed class ScheduleLoadWithoutACallerTests
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(100);
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
-        var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
+        var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, new Fdw.Services.Descriptions.DefaultDescriptionServiceType(), null, NullLogger<DescriptionService>.Instance);
         var queries = new DescriptionQueries(
             descriptions, descriptions, gateways.Object, Mock.Of<IServiceScopeFactory>(), accessor.Object, Mock.Of<ITypeOption>(), "Description",
             NullLogger<DescriptionQueries>.Instance);
@@ -54,11 +56,17 @@ public sealed class ScheduleLoadWithoutACallerTests
     }
 
     private void TheServerSettingIs(ServerSettingImplementationConfiguration? setting)
-        => _server
+    {
+        // A setting with no value row is looked up as a record (FDW-8119): there is none.
+        _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+        _server
             .Setup(s => s.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .ReturnsAsync(setting is null
-                ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("no such setting"))
+                ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
                 : GenericResult<IServerSettingImplementationConfiguration>.Success(setting));
+    }
 
     private static ServerSettingImplementationConfiguration Stated(string language)
         => new() { Name = SettingDefinitions.DescriptionLanguage, SettingValue = language, DataType = "String", IsActive = true };

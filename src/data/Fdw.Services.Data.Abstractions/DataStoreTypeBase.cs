@@ -68,4 +68,8 @@ public abstract class DataStoreTypeBase<TConfiguration> :
     /// <remarks>Abstract: every data store type states the container types its builder builds; none is assumed (FDW-6428).</remarks>
     public abstract IReadOnlyList<string> ContainerTypeNames { get; }
 
+    /// <inheritdoc />
+    /// <remarks>Abstract: every data store type states whether it is a plan only or a real store; none is assumed (FDW-8723).</remarks>
+    public abstract bool IsAbstract { get; }
+
 }

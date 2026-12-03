@@ -29,9 +29,9 @@ public static partial class PipelineRunSchedulerLog
     [MessageLogging(EventId = 20993, Level = LogLevel.Debug, Message = "A pipeline run starts: {running} running, {waiting} waiting")]
     public static partial IGenericMessage RunStarts(ILogger logger, int running, int waiting);
 
-    /// <summary>Logs a run that must run alone, and why.</summary>
-    [MessageLogging(EventId = 20989, Level = LogLevel.Information, Message = "Pipeline '{pipelineName}' runs alone because {reason}")]
-    public static partial IGenericMessage RunMustBeAlone(ILogger logger, string pipelineName, string reason);
+    /// <summary>Logs a table or file a pipeline writes that does not resolve to one container, so the run's claim cannot be worked out (FDW-8763).</summary>
+    [MessageLogging(EventId = 22108, Level = LogLevel.Error, Message = "Pipeline '{pipelineName}' writes {kind} '{name}', which does not resolve to one container, so the run's claim cannot be worked out and the run cannot start")]
+    public static partial IGenericMessage WriteTargetUnresolved(ILogger logger, string pipelineName, string kind, string name);
 
     /// <summary>Logs that a limit setting on pipeline runs is missing or not positive.</summary>
     [MessageLogging(EventId = 20988, Level = LogLevel.Error, Message = "The setting '{settingName}' that limits how many pipeline runs are in flight is missing or not positive, so the run cannot start")]

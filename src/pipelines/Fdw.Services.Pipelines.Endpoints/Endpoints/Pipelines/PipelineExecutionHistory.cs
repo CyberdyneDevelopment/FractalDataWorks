@@ -24,6 +24,8 @@ internal static class PipelineExecutionHistory
 {
     private const string CountColumn = "Total";
 
+    private const string RunningName = "PipelineName";
+
     private static DataStoreTarget Target(string connection) => new(connection, "etl", "PipelineExecution");
 
     /// <summary>Reads one page of the runs a filter selects, newest first.</summary>
@@ -60,6 +62,43 @@ internal static class PipelineExecutionHistory
         return read.Value is null
             ? GenericResult<IReadOnlyList<PipelineExecutionDbRecord>>.Failure(PipelineEndpointLog.HistoryPageReturnedNoResult(logger, skip, take))
             : GenericResult<IReadOnlyList<PipelineExecutionDbRecord>>.Success(read.Value.ToList());
+    }
+
+    /// <summary>
+    /// The names of the pipelines that have a run stored as Running (FDW-8711): one grouped read, so its size is the number of pipelines running and not
+    /// the number of runs stored.
+    /// </summary>
+    /// <param name="gateway">The gateway onto the operational store.</param>
+    /// <param name="logger">The logger the endpoint reports through.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The names, compared without case, or the failure of the read.</returns>
+    internal static async Task<IGenericResult<IReadOnlySet<string>>> RunningPipelines(
+        IDataGateway gateway, ILogger logger, CancellationToken cancellationToken = default)
+    {
+        if (PipelineServiceTypes.OperationalConnection is not { Length: > 0 } connection)
+            return GenericResult<IReadOnlySet<string>>.Failure(PipelineEndpointLog.HistoryConnectionNotConfigured(logger));
+
+        var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
+            new QueryCommand<Dictionary<string, object?>>
+            {
+                Filter = new FilterExpression
+                {
+                    Root = new FilterCondition { PropertyName = "Status", Operator = FilterOperators.ByName("Equal"), Value = "Running" },
+                },
+                Aggregation = new AggregationExpression
+                {
+                    GroupByFields = [RunningName],
+                    Aggregations = new Dictionary<string, string>(StringComparer.Ordinal) { [CountColumn] = "COUNT(*)" },
+                },
+            },
+            Target(connection), cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure) return read.ToNewResult<IReadOnlySet<string>>();
+
+        if (read.Value is not { } rows)
+            return GenericResult<IReadOnlySet<string>>.Failure(PipelineEndpointLog.RunningPipelinesReturnedNoResult(logger));
+
+        return GenericResult<IReadOnlySet<string>>.Success(
+            rows.Select(row => row.TryGetValue(RunningName, out var name) ? name as string : null).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Counts the runs a filter selects.</summary>

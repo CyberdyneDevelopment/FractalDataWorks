@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Execution.Claims;
 
 /// <summary>
-/// Makes the claim of a run in the operational database from what the scheduler works out for it (FDW-6939): the tables it writes, the Exclusive key of a run whose writes cannot be told, the cap of its
+/// Makes the claim of a run in the operational database from what the scheduler works out for it (FDW-6939): the tables it writes, the cap of its
 /// pipeline and the key its pipeline states. The same claim for a run carried out at once and for a queued run, so the two see each other.
 /// </summary>
 public static class PipelineRunClaimRequests
@@ -38,9 +38,6 @@ public static class PipelineRunClaimRequests
 
             keys.Add(write.Value);
         }
-
-        if (claim.Alone)
-            keys.Add(PipelineRunClaimKeys.Exclusive());
 
         if (claim.Cap is { } cap)
         {

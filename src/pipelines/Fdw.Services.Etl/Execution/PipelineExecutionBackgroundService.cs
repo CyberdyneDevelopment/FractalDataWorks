@@ -183,7 +183,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
                 stoppingToken).ConfigureAwait(false);
             if (claim.IsFailure || claim.Value is null)
             {
-                return new RunAdmission(null, new PipelineRunRefusal("PipelineParallelismInvalid", string.Concat(claim.CurrentMessage)), run);
+                return new RunAdmission(null, new PipelineRunRefusal("RunClaimRefused", string.Concat(claim.CurrentMessage)), run);
             }
 
             var place = _scheduler.Queue(claim.Value, request.HeldUntil);

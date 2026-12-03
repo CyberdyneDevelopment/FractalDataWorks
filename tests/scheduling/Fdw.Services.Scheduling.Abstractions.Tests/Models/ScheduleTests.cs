@@ -20,7 +20,8 @@ public class ScheduleTests
             name: "Test Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
@@ -72,7 +73,8 @@ public class ScheduleTests
             processType: "TestProcess",
             processConfiguration: config,
             trigger: trigger,
-            description: "Test description"
+            description: "Test description",
+            isActive: true
         );
 
         // Assert
@@ -99,7 +101,8 @@ public class ScheduleTests
             processType: "TestProcess",
             processConfiguration: config,
             trigger: trigger,
-            metadata: metadata
+            metadata: metadata,
+            isActive: true
         );
 
         // Assert
@@ -125,7 +128,8 @@ public class ScheduleTests
                 name: null!,
                 processType: "TestProcess",
                 processConfiguration: config,
-                trigger: trigger
+                trigger: trigger,
+                isActive: true
             ));
     }
 
@@ -144,7 +148,8 @@ public class ScheduleTests
                 name: "",
                 processType: "TestProcess",
                 processConfiguration: config,
-                trigger: trigger
+                trigger: trigger,
+                isActive: true
             ));
     }
 
@@ -163,7 +168,8 @@ public class ScheduleTests
                 name: "   ",
                 processType: "TestProcess",
                 processConfiguration: config,
-                trigger: trigger
+                trigger: trigger,
+                isActive: true
             ));
     }
 
@@ -187,7 +193,8 @@ public class ScheduleTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            isActive: true
         );
 
         // Assert
@@ -217,7 +224,8 @@ public class ScheduleTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -239,7 +247,8 @@ public class ScheduleTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -261,7 +270,8 @@ public class ScheduleTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -277,7 +287,8 @@ public class ScheduleTests
             name: "Test Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Act
@@ -327,7 +338,8 @@ public class ScheduleTests
             name: "Test Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
         var nextExecution = DateTime.UtcNow.AddHours(1);
         var originalUpdatedAt = schedule.UpdatedAt;
@@ -355,7 +367,8 @@ public class ScheduleTests
             name: "Test Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Act
@@ -384,7 +397,8 @@ public class ScheduleTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: DateTime.UtcNow,
-            updatedAt: DateTime.UtcNow
+            updatedAt: DateTime.UtcNow,
+            isActive: true
         );
 
         var schedule2 = Schedule.Create(
@@ -394,7 +408,8 @@ public class ScheduleTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: DateTime.UtcNow,
-            updatedAt: DateTime.UtcNow
+            updatedAt: DateTime.UtcNow,
+            isActive: true
         );
 
         // Act & Assert
@@ -410,8 +425,8 @@ public class ScheduleTests
         var trigger = Trigger.CreateCron("Test Trigger", "0 9 * * *");
         var config = new { Setting = "Value" };
 
-        var schedule1 = Schedule.CreateNew("Schedule 1", "Process1", config, trigger);
-        var schedule2 = Schedule.CreateNew("Schedule 2", "Process2", config, trigger);
+        var schedule1 = Schedule.CreateNew("Schedule 1", "Process1", config, trigger, isActive: true);
+        var schedule2 = Schedule.CreateNew("Schedule 2", "Process2", config, trigger, isActive: true);
 
         // Act & Assert
         schedule1.Equals(schedule2).ShouldBeFalse();
@@ -434,7 +449,8 @@ public class ScheduleTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: DateTime.UtcNow,
-            updatedAt: DateTime.UtcNow
+            updatedAt: DateTime.UtcNow,
+            isActive: true
         );
 
         var schedule2 = Schedule.Create(
@@ -444,7 +460,8 @@ public class ScheduleTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: DateTime.UtcNow,
-            updatedAt: DateTime.UtcNow
+            updatedAt: DateTime.UtcNow,
+            isActive: true
         );
 
         // Act & Assert

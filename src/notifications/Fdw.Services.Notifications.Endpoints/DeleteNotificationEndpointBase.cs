@@ -36,14 +36,19 @@ public abstract class DeleteNotificationEndpointBase : CrudDeleteEndpointBase<No
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(NotificationNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value != null);
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
     /// <inheritdoc />
     protected override async Task<IGenericResult> Delete(NotificationNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (!existing.IsSuccess || existing.Value is null)
+        if (existing.IsFailure)
+        {
+            return existing;
+        }
+
+        if (existing.Value is null)
         {
             return GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "Notification", request.Name));
         }

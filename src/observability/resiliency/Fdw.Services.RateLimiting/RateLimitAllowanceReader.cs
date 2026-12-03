@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Services.RateLimiting.Abstractions;
 using Fdw.Services.RateLimiting.Logging;
 using Fdw.Services.Settings;
@@ -103,7 +104,15 @@ internal sealed class RateLimitAllowanceReader
             return default!;
         }
 
-        if (_settings.TryGetEffectiveValue<T>(RateLimitAllowanceFields.SettingName(_policy.Name, field), out var value, _tenantId))
+        var read = _settings.Read<T>(RateLimitAllowanceFields.SettingName(_policy.Name, field), _tenantId);
+        if (read.IsFailure)
+        {
+            // The read's own failure is what refuses the allowance (FDW-8119); no value stands in for it.
+            Refusal = read.FailureReason();
+            return default!;
+        }
+
+        if (read.Value is { } stated && stated.TryGetValue(out var value))
         {
             return value;
         }

@@ -70,6 +70,19 @@ public sealed class PlacementOptInTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Workspaces")]
+    public async Task AHostWithNoPlacementHasNoLinkToTakeAwayAndLetsTheDeleteGoAhead()
+    {
+        var placement = ConfigurationPlacementSource.From(new ServiceCollection().BuildServiceProvider());
+
+        var unplaced = await placement.Unplace(new PlacementRequest("DataSet", Guid.NewGuid(), "NflTeams"), null!, TestContext.Current.CancellationToken);
+
+        // FDW-8470, DR-12806: a host that places nothing keeps no link, so its deletes go ahead as before.
+        unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
     public void AHostThatRegisteredAPlacementGetsThatPlacement()
     {
         var registered = Placing();

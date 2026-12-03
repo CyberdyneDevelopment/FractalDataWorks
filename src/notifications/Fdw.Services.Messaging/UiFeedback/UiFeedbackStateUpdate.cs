@@ -1,4 +1,5 @@
 using System;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Messaging;
 
@@ -6,6 +7,7 @@ namespace Fdw.Services.Messaging;
 /// The columns a resolve or a reopen of a UI comment writes (FDW-2143). Every property is written, so a reopen states null for who and when it was resolved
 /// and clears them.
 /// </summary>
+[UpdateRecord]
 internal sealed class UiFeedbackStateUpdate
 {
     /// <summary>Gets or sets the new state: Open or Resolved.</summary>

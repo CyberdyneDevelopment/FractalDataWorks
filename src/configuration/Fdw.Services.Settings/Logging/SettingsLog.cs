@@ -109,6 +109,15 @@ public static partial class SettingsLog
         string targetType,
         string error);
 
+    /// <summary>Logs that a setting's record is there and its value row is not, so what it states cannot be read and nothing stands in for it (FDW-8119).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="recordName">The record's name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60389, Level = LogLevel.Error,
+        Message = "The setting record '{recordName}' has no value row, so what it states cannot be read and no value is assumed; mend or remove the record",
+        ClientMessage = "A setting could not be read: its record has no value.")]
+    public static partial IGenericMessage SettingRecordWithoutValue(ILogger logger, string recordName);
+
     /// <summary>
     /// Logs that a data store declares part of what the inherited settings read (FDW-8233): they read the server, tenant and organization settings
     /// together, so a store that declares any tenant or organization settings container declares all six; the host does not start.
@@ -144,6 +153,18 @@ public static partial class SettingsLog
         Message = "The server setting '{setting}' was not written: a server setting is in force for the whole server and is written only while acting in the global tenant, and the caller acts in tenant '{tenant}'",
         ClientMessage = "A server setting is written only while acting in the global tenant; a tenant's own value is set at the tenant level instead (PATCH /tenants/<tenant>/settings/<setting>)")]
     public static partial IGenericMessage ServerSettingWriteNotGlobal(ILogger logger, string setting, string tenant);
+
+    /// <summary>
+    /// Logs that a caller who does not administer the platform wrote a server setting only a platform administrator writes (FDW-8429): the write is
+    /// refused.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 102951, Level = LogLevel.Warning,
+        Message = "The server setting '{setting}' was not written: only a platform administrator writes it (the host's administrator role while acting in the global tenant)",
+        ClientMessage = "Only a platform administrator writes this server setting")]
+    public static partial IGenericMessage ServerSettingWriteNotPlatformAdministrator(ILogger logger, string setting);
 
     /// <summary>Logs that the server setting provider was built without the authentication accessor, so it cannot tell who writes a server setting (FDW-8232).</summary>
     /// <param name="logger">The logger to write the event to.</param>

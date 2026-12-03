@@ -18,7 +18,8 @@ public static partial class RevertToBaselineTranslatorLog
     /// <summary>Error: no baseline has been set.</summary>
     /// <remarks>Mirrors <c>RoslynResultCodes.NoBaselineSet</c> (40000).</remarks>
     [MessageLogging(EventId = 40000, Level = LogLevel.Error,
-        Message = "RevertToBaselineTranslator: no baseline has been set")]
+        Message = "RevertToBaselineTranslator: no baseline has been set",
+        TypeCode = new[] { 'R', 'E', 'V', 'E', 'R', 'T', 'B', 'A', 'S', 'E', 'L', 'I', 'N', 'E' })]
     public static partial IGenericMessage NoBaselineSet(ILogger logger);
 
     /// <summary>Information: the revert completed.</summary>

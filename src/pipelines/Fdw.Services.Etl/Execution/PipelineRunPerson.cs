@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Claims.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Steps;
@@ -39,8 +37,6 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 internal static class PipelineRunPerson
 {
-    private const string AuthenticationType = "PipelineRunPerson";
-
     /// <summary>
     /// Names each service the judge needs that a host which runs pipelines has not registered, one message each (FDW-6528): the account eligibility check, the tenant
     /// provider, the person's permissions and the role grants. Asked of the registrations, not of the services, so it depends on neither what resolves first nor on the order the
@@ -87,8 +83,7 @@ internal static class PipelineRunPerson
         }
 
         RunPersonLog.RunActsAsPerson(logger, request.ExecutionId, request.PipelineName, personId, tenantId, string.Join(", ", request.RunRoles));
-        return GenericResult<IAuthenticationContext>.Success(new ClaimsPrincipalAuthenticationContext(
-            new ClaimsPrincipal(new ClaimsIdentity(Claims(personId, tenantId, read.IsGlobal, request.RunRoles, permissions), AuthenticationType))));
+        return GenericResult<IAuthenticationContext>.Success(PipelineRunContexts.OfPerson(personId, tenantId, read.IsGlobal, request.RunRoles, permissions));
     }
 
     /// <summary>
@@ -160,25 +155,5 @@ internal static class PipelineRunPerson
             ? GenericResult<IReadOnlyCollection<string>>.Success(carried)
             : GenericResult<IReadOnlyCollection<string>>.Failure(RunPersonLog.RunPersonRolesNotHeld(
                 logger, subject.ExecutionId, subject.PipelineName, personId, string.Join(", ", notHeld)));
-    }
-
-    // The claims an acting credential carries (ApiKeyAuthenticationHandler.ResolveActingAs): the person, the tenant, globalTenant for the global tenant,
-    // each permission and each role, the role under both `roles` and the standard role claim. The roles are the run's, the permissions what they carry.
-    // Why no audience (FDW-8366): it says which tenant a credential presented to a host serves, and a run presents none. A run acts in its process
-    // with its roles' permissions. Without the claim, nothing that reaches a caller through its audience reaches a run.
-    private static List<Claim> Claims(Guid personId, Guid tenantId, bool isGlobal, IReadOnlyList<string> runRoles, IReadOnlyCollection<string> permissions)
-    {
-        var claims = new List<Claim>
-        {
-            new(ClaimDefinitions.sub.Name, personId.ToString()),
-            new(ClaimDefinitions.tenantId.Name, tenantId.ToString()),
-        };
-        if (isGlobal)
-            claims.Add(new Claim(ClaimDefinitions.globalTenant.Name, "true"));
-
-        claims.AddRange(permissions.Select(permission => new Claim(ClaimDefinitions.perm.Name, permission)));
-        claims.AddRange(runRoles.Select(role => new Claim(ClaimDefinitions.roles.Name, role)));
-        claims.AddRange(runRoles.Select(role => new Claim(ClaimTypes.Role, role)));
-        return claims;
     }
 }

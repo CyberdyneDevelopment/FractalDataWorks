@@ -39,6 +39,7 @@ public sealed class ExecutionTrackingServiceUnnamedStoreTests
             new StubGatewayProvider(new Mock<IDataGateway>(MockBehavior.Strict).Object),
             NullLoggerFactory.Instance,
             new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object,
+            new Mock<IExecutionTenantScopes>(MockBehavior.Strict).Object,
             dataStoreName: null);
 
     [Fact]
@@ -98,6 +99,7 @@ public sealed class ExecutionTrackingServiceUnnamedStoreTests
             new StubGatewayProvider(new Mock<IDataGateway>(MockBehavior.Strict).Object),
             NullLoggerFactory.Instance,
             new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object,
+            new Mock<IExecutionTenantScopes>(MockBehavior.Strict).Object,
             dataStoreName: "OperationalStore");
 
         var closed = await tracker.Close(Guid.NewGuid(), ExecutionStateTypes.ByName(state), "ServerStopped", "stopped", TestContext.Current.CancellationToken);

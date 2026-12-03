@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -10,6 +11,8 @@ using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Configuration;
+using Fdw.Services.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -42,12 +45,18 @@ public sealed class ServerSettingDescriptionLanguageTests
 
     // The server has no row for the language, or states the one given.
     private void TheServerStates(string? language)
-        => _server
+    {
+        // A setting with no value row is looked up as a record (FDW-8119): there is none.
+        _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+        _server
             .Setup(p => p.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .ReturnsAsync(language is null
-                ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("no such setting"))
+                ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
                 : GenericResult<IServerSettingImplementationConfiguration>.Success(
                     new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = language, DataType = "String", IsActive = true }));
+    }
 
     // One container shaped like the registration: the provider, the effective settings over it and the description service over those, with the Lazy beside them. Nothing is read.
     private ServiceProvider Container()
@@ -64,7 +73,7 @@ public sealed class ServerSettingDescriptionLanguageTests
         services.AddSingleton<IEffectiveSettingsProvider>(sp => new DefaultEffectiveSettingsProvider(
             sp.GetRequiredService<IServerSettingConfigurationProvider>(), _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance));
         services.AddSingleton(sp => new DescriptionService(
-            _descriptions.Object, sp.GetRequiredService<IEffectiveSettingsProvider>(), _gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance));
+            _descriptions.Object, sp.GetRequiredService<IEffectiveSettingsProvider>(), _gateways.Object, accessor.Object, 4000, new DefaultDescriptionServiceType(), null, NullLogger<DescriptionService>.Instance));
         services.AddSingleton<IDescriptionWriter>(sp => sp.GetRequiredService<DescriptionService>());
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -75,7 +84,7 @@ public sealed class ServerSettingDescriptionLanguageTests
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns((IAuthenticationContext?)null);
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
-        var service = new DescriptionService(_descriptions.Object, settings, _gateways.Object, accessor.Object, 4000, NullLogger<DescriptionService>.Instance);
+        var service = new DescriptionService(_descriptions.Object, settings, _gateways.Object, accessor.Object, 4000, new DefaultDescriptionServiceType(), null, NullLogger<DescriptionService>.Instance);
         return new ServerSettingConfigurationProvider(
             NullLogger<ServerSettingConfigurationProvider>.Instance, _gateways.Object, "PlatformConfiguration", "settings", "ServerSetting", new Lazy<IDescriptionWriter>(() => service),
             new Lazy<IDescriptionQueries>(() => throw new InvalidOperationException("not used")));

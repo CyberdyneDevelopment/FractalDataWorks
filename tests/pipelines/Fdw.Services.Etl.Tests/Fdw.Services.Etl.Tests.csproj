@@ -28,6 +28,7 @@
   <ItemGroup>
     <Compile Include="..\..\Shared\SqliteStoreJoin.cs" Link="TestSupport\SqliteStoreJoin.cs" />
     <Compile Include="..\..\Shared\ExecutionItemMemoryStore.cs" Link="TestSupport\ExecutionItemMemoryStore.cs" />
+    <Compile Include="..\..\Shared\ExecutionReachStore.cs" Link="TestSupport\ExecutionReachStore.cs" />
   </ItemGroup>
   <PropertyGroup>
     <!-- Only include Fdw.Services.Etl in coverage -->

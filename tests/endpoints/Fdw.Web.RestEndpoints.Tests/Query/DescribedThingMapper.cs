@@ -27,7 +27,10 @@ internal sealed class DescribedThingMapper()
 
     public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data) => throw new NotSupportedException();
 
-    public override void SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
+    public override IReadOnlyList<string> InitOnlyPropertyNames => [];
+
+    /// <inheritdoc/>
+    public override IGenericResult SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
 
     public override IList CreateList() => throw new NotSupportedException();
 

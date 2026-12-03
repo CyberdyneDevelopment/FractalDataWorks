@@ -131,7 +131,9 @@ public sealed class PocoMapperBaseTests
             };
         }
 
-        public override void SetValue(object instance, string columnName, object? value)
+        public override IReadOnlyList<string> InitOnlyPropertyNames => [];
+
+        public override IGenericResult SetValue(object instance, string columnName, object? value)
         {
             var typed = (TestPoco)instance;
             switch (columnName)
@@ -140,6 +142,8 @@ public sealed class PocoMapperBaseTests
                 case "Name": typed.Name = (string)value!; break;
                 default: break;
             }
+
+            return GenericResult.Success();
         }
 
         public override IList CreateList() => new List<TestPoco>();

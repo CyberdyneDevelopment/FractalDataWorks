@@ -76,6 +76,13 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
             return;
         }
 
+        var refresh = RefreshSeconds();
+        if (refresh.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var matching = listed.Value.Where(alert => Matches(alert, req)).ToList();
         await Send.OkAsync(
             new EscalationAlertListResponse
@@ -84,7 +91,7 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
                 Total = matching.Count,
                 Skip = paging.Value.Skip,
                 Take = paging.Value.Take,
-                RefreshSeconds = RefreshSeconds(),
+                RefreshSeconds = refresh.Value is { } shown && shown.TryGetValue(out var refreshSeconds) ? refreshSeconds : null,
             },
             ct).ConfigureAwait(false);
     }
@@ -96,8 +103,11 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
         && (req.SubjectName is null || string.Equals(alert.SubjectName, req.SubjectName, StringComparison.Ordinal));
 
     // The interval the setting gives the caller's scope; none is assumed.
-    private int? RefreshSeconds() => Setting(SettingDefinitions.EscalationAlertsRefreshSeconds);
-
-    private int? Setting(string name) =>
-        Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(name, out var value) && value > 0 ? value : null;
+    private IGenericResult<StatedSetting<int>> RefreshSeconds()
+    {
+        var read = Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.EscalationAlertsRefreshSeconds);
+        return read.IsSuccess && read.Value is { } stated && stated.TryGetValue(out var value) && value <= 0
+            ? GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing)
+            : read;
+    }
 }

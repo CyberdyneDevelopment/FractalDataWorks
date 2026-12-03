@@ -268,6 +268,7 @@ public sealed class CacheChangePublisher : ICacheChangePublisher
         => store.Execute<int>(
             new UpdateCommand<CacheChangeToken>(row)
             {
+                Sets = [nameof(CacheChangeToken.Token), nameof(CacheChangeToken.ChangedAt)],
                 Filter = new FilterExpression
                 {
                     Root = new FilterCondition { PropertyName = nameof(CacheChangeToken.Tag), Operator = FilterOperators.ByName("Equal"), Value = row.Tag },

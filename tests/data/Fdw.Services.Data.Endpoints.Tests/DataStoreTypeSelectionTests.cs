@@ -17,8 +17,6 @@ public sealed class DataStoreTypeSelectionTests
     private const string ProbeStoreName = DataStoreTypeSelectionProbes.ProbeStoreName;
     private const string AbsentStoreName = DataStoreTypeSelectionProbes.AbsentStoreName;
 
-    private static CreateDataStoreRequest Request(string? storeType = null) => new() { Name = "Files", ConnectionName = "c", StoreType = storeType };
-
     [Fact]
     public void AKindOffersOnlyTheDataStoreTypesThisDeploymentRegistered()
     {
@@ -44,7 +42,7 @@ public sealed class DataStoreTypeSelectionTests
     [Fact]
     public void AStoreTakesTheKindsFirstOfferedTypeWhenTheRequestNamesNone()
     {
-        var chosen = DataStoreTypeSelection.Select(Request(), "ProbeTransport", NullLogger.Instance);
+        var chosen = DataStoreTypeSelection.Select("Files", null, "ProbeTransport", NullLogger.Instance);
 
         chosen.IsSuccess.ShouldBeTrue();
         chosen.Value.ShouldBe(ProbeStoreName);
@@ -53,7 +51,7 @@ public sealed class DataStoreTypeSelectionTests
     [Fact]
     public void ARequestMayNameAnOfferedTypeInAnyCase()
     {
-        var chosen = DataStoreTypeSelection.Select(Request("probefiles"), "ProbeTransport", NullLogger.Instance);
+        var chosen = DataStoreTypeSelection.Select("Files", "probefiles", "ProbeTransport", NullLogger.Instance);
 
         chosen.IsSuccess.ShouldBeTrue();
         chosen.Value.ShouldBe(ProbeStoreName);
@@ -62,25 +60,25 @@ public sealed class DataStoreTypeSelectionTests
     [Fact]
     public void ARequestForATypeTheKindDoesNotOfferIsRefused()
     {
-        DataStoreTypeSelection.Select(Request("MsSql"), "ProbeTransport", NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataStoreTypeSelection.Select("Files", "MsSql", "ProbeTransport", NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
     public void ARequestForATypeThisDeploymentDidNotRegisterIsRefusedEvenWhenTheKindDeclaresIt()
     {
-        DataStoreTypeSelection.Select(Request(AbsentStoreName), "ProbeTransport", NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataStoreTypeSelection.Select("Files", AbsentStoreName, "ProbeTransport", NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
     public void AKindThatOffersNothingRefusesAStoreWithAClearFailure()
     {
-        DataStoreTypeSelection.Select(Request(), "ProbeNoStores", NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataStoreTypeSelection.Select("Files", null, "ProbeNoStores", NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
     public void AKindThatIsNotRegisteredKeepsTheConnectionsImplementationName()
     {
-        var chosen = DataStoreTypeSelection.Select(Request(), "SomethingElse", NullLogger.Instance);
+        var chosen = DataStoreTypeSelection.Select("Files", null, "SomethingElse", NullLogger.Instance);
 
         chosen.IsSuccess.ShouldBeTrue();
         chosen.Value.ShouldBe("SomethingElse");

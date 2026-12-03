@@ -17,7 +17,7 @@ namespace Fdw.Data.Abstractions;
 /// by a service handler — never participate in the DataStore→Path→Container tree, yet must still be
 /// valid <see cref="IDataContainer"/> instances. This detached store/path pair supplies a structurally
 /// valid (but empty) tree parent so such a container satisfies the contract without a synthetic full
-/// tree. It carries <see cref="ConnectionId"/> = <see cref="Guid.Empty"/> and no child paths.
+/// tree. It carries no <see cref="ConnectionId"/> and no child paths.
 /// </remarks>
 public sealed class DetachedDataStore : IDataStore
 {
@@ -39,7 +39,7 @@ public sealed class DetachedDataStore : IDataStore
     public string? Description => null;
 
     /// <inheritdoc />
-    public Guid ConnectionId => Guid.Empty;
+    public Guid? ConnectionId => null;
 
     /// <inheritdoc />
     /// <remarks>A detached store describes a schema walked from a live connection; the host never declares one.</remarks>

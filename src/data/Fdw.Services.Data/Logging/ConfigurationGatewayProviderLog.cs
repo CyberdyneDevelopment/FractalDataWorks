@@ -16,7 +16,8 @@ public static partial class ConfigurationGatewayProviderLog
     /// <param name="connectionName">The connection the gateway operates on.</param>
     /// <param name="gatewayType">The gateway's type name.</param>
     [MessageLogging(EventId = 11014, Level = LogLevel.Debug,
-        Message = "ConfigurationGatewayProvider: registered '{gatewayType}' for connection '{connectionName}'")]
+        Message = "ConfigurationGatewayProvider: registered '{gatewayType}' for connection '{connectionName}'",
+        TypeCode = new[] { 'C', 'O', 'N', 'F', 'I', 'G', 'G', 'A', 'T', 'E', 'W', 'A', 'Y', 'P', 'R', 'O' })]
     public static partial IGenericMessage GatewayRegistered(ILogger logger, string connectionName, string gatewayType);
 
     /// <summary>A caller asked for a gateway without naming a connection.</summary>
@@ -42,7 +43,8 @@ public static partial class ConfigurationGatewayProviderLog
     /// <param name="logger">The logger.</param>
     /// <param name="connectionName">The connection as declared.</param>
     [MessageLogging(EventId = 61024, Level = LogLevel.Error,
-        Message = "configurationSchema.json declares connection '{connectionName}' with no Implementation, so no connection factory can be chosen for it")]
+        Message = "configurationSchema.json declares connection '{connectionName}' with no Implementation, so no connection factory can be chosen for it",
+        TypeCode = new[] { 'C', 'O', 'N', 'F', 'I', 'G', 'G', 'A', 'T', 'E', 'W', 'A', 'Y', 'P', 'R', 'O' })]
     public static partial IGenericMessage ConnectionDeclaresNoKind(ILogger logger, string connectionName);
 
     /// <summary>A caller asked for a connection the schema does not declare.</summary>
@@ -57,7 +59,8 @@ public static partial class ConfigurationGatewayProviderLog
     /// <param name="connectionName">The connection as declared.</param>
     /// <param name="implementation">The kind it named.</param>
     [MessageLogging(EventId = 61025, Level = LogLevel.Error,
-        Message = "configurationSchema.json declares connection '{connectionName}' as kind '{implementation}', which no connection option registered")]
+        Message = "configurationSchema.json declares connection '{connectionName}' as kind '{implementation}', which no connection option registered",
+        TypeCode = new[] { 'C', 'O', 'N', 'F', 'I', 'G', 'G', 'A', 'T', 'E', 'W', 'A', 'Y', 'P', 'R', 'O' })]
     public static partial IGenericMessage ConnectionKindNotRegistered(ILogger logger, string connectionName, string implementation);
 
     /// <summary>The factory a connection kind names is not in the container.</summary>

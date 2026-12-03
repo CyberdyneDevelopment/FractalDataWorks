@@ -64,7 +64,13 @@ Feature: A data set list finds a data set by its descriptions
     When the person searches the data sets for "{alpha} counts" matching "exact"
     Then the search finds nothing
 
-  # The data set routes refuse a description of more than 500 characters, so a description of two parts is made by Fixture/setup-list-two-parts.sql.
+  Scenario: A description of two parts saved through the route is shown whole and found in its second part
+    Given a data set "long" whose description fills its first part from {head} and then reads "{beta} {gamma}"
+    When the person searches the data sets for "{gamma}" matching "contains"
+    Then the search finds exactly "long"
+    And the found data set "long" shows its whole description
+
+  # The scenarios below read a description Fixture/setup-list-two-parts.sql split, so the run knows exactly what each part holds.
   @two-parts-fixture
   Scenario: A description of two parts is shown whole and found inside each part
     Given the data set "long" whose description the fixture stored in two parts

@@ -48,7 +48,14 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.PipelineComponentsPublishSeconds, out var seconds) || seconds <= 0)
+        var read = _settings.Read<int>(SettingDefinitions.PipelineComponentsPublishSeconds);
+        if (read.IsFailure || read.Value is not { } stated)
+        {
+            PipelineComponentsPublisherLog.IntervalUnreadable(_logger, SettingDefinitions.PipelineComponentsPublishSeconds, string.Concat(read.CurrentMessage));
+            return;
+        }
+
+        if (!stated.TryGetValue(out var seconds) || seconds <= 0)
         {
             PipelineComponentsPublisherLog.IntervalNotSet(_logger, SettingDefinitions.PipelineComponentsPublishSeconds);
             return;

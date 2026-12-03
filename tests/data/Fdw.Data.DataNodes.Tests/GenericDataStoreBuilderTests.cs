@@ -24,6 +24,7 @@ public sealed class GenericDataStoreBuilderTests
 
         return new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = storeId,
             Name = "TestStore",
             Paths =

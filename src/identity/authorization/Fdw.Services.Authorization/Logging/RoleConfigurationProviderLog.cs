@@ -19,7 +19,8 @@ public static partial class RoleConfigurationProviderLog
     /// <param name="roleId">The identifier of the role whose permissions are being loaded.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11012, Level = LogLevel.Trace,
-        Message = "Loading permissions for role '{roleName}' (id: {roleId})")]
+        Message = "Loading permissions for role '{roleName}' (id: {roleId})",
+        TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage LoadingPermissions(ILogger logger, string roleName, string roleId);
 
     /// <summary>
@@ -84,7 +85,8 @@ public static partial class RoleConfigurationProviderLog
     /// <param name="logger">The logger that records the event.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61000, Level = LogLevel.Error,
-        Message = "Authorization data unavailable: Gateway or DataStoreName not initialized")]
+        Message = "Authorization data unavailable: Gateway or DataStoreName not initialized",
+        TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage GatewayNotInitialized(ILogger logger);
 
     /// <summary>
@@ -94,7 +96,8 @@ public static partial class RoleConfigurationProviderLog
     /// <param name="error">The error describing why the permission query failed.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71005, Level = LogLevel.Error,
-        Message = "Failed to query permissions: {error}")]
+        Message = "Failed to query permissions: {error}",
+        TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage PermissionQueryFailed(ILogger logger, string error);
 
     /// <summary>
@@ -114,7 +117,8 @@ public static partial class RoleConfigurationProviderLog
     /// <param name="logger">The logger that records the event.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71007, Level = LogLevel.Error,
-        Message = "Failed to load roles from provider")]
+        Message = "Failed to load roles from provider",
+        TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage RolesQueryFailed(ILogger logger);
 
     /// <summary>

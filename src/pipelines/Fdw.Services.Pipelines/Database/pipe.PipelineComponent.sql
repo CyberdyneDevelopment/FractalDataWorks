@@ -122,6 +122,8 @@ CREATE TABLE pipe.PipelineComponent
         -- FDW-5347: a ReadDataOptions step reads the stored data options from OptionsContainer on the data store OptionsDataStore (it is declared last because the migration appends the columns, so a database that is upgraded and one that is created have the same column order; its other settings, DataStoreName, ContainerName, FieldName and ResultVariable, name the column the options are about and the variable the list is kept in); both are required for that kind and refused for the others; neither has a DEFAULT.
         ,OptionsDataStore                       VARCHAR(200)           NULL
         ,OptionsContainer                       VARCHAR(200)           NULL
+        -- FDW-6261: the container that holds the values of the rules a ReadDataOptions step reads (FDW-6344); required for that kind and refused for the others; no DEFAULT. Declared last, as OptionsDataStore and OptionsContainer were, so the migration appends it and a database that is upgraded and one that is created have the same column order.
+        ,OptionValuesContainer                  VARCHAR(200)           NULL
         ,CONSTRAINT FK_PipelineComponent_GraphPipelineConfiguration FOREIGN KEY (GraphPipelineConfigurationRowId) REFERENCES pipe.GraphPipelineConfiguration(RowId)
         ,CONSTRAINT CK_PipelineComponent_Container CHECK ((ContainerName IS NULL AND PathName IS NULL) OR DataStoreName IS NOT NULL)
         ,CONSTRAINT CK_PipelineComponent_Physical CHECK ((PhysicalPath IS NULL AND PhysicalName IS NULL) OR ContainerName IS NOT NULL OR DataSetName IS NOT NULL)

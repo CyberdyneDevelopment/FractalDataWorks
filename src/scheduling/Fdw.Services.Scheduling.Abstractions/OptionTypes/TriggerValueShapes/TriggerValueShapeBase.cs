@@ -24,9 +24,6 @@ public abstract class TriggerValueShapeBase : TypeOptionBase<TriggerValueShapeBa
     }
 
     /// <inheritdoc />
-    public virtual bool TryWindowInt(object value, out int result) => TryInt(value, out result);
-
-    /// <inheritdoc />
     public virtual bool TryNarrowInt(object value, out int result)
     {
         result = 0;

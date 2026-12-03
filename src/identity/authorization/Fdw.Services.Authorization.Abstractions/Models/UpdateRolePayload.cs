@@ -17,6 +17,5 @@ public sealed class UpdateRolePayload
     /// <summary>
     /// Gets or sets the updated description for the role.
     /// </summary>
-    [StringLength(500)]
     public string? Description { get; set; }
 }

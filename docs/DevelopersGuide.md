@@ -224,7 +224,7 @@ return GenericResult.Failure(ValidationCodes.ByName("InvalidInput"));
 
 ### MessageLogging
 
-MessageLogging generates structured logging methods that log AND return messages in one call. The source generator produces a `Code` value in the format `"{TypeCode}-{EventId}"` (e.g., `"FDW-5001"`). TypeCode defaults to `FDW` and can be customized per-method.
+MessageLogging generates structured logging methods that log AND return messages in one call. The source generator produces a `Code` value in the format `"{TypeCode}-{EventId}"` (e.g., `"FDW-5001"`). TypeCode is stated on the method or once on its class; a method with neither does not build (FDW081).
 
 ```csharp
 /// <summary>

@@ -219,7 +219,10 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
             // Drops from this host's cache the configuration other hosts changed, from the tokens they publish (FDW-4782).
             // A host with no cache looks at nothing; a host with one looks as often as the setting
             // CacheChangePollIntervalSeconds states, or CacheChangePollInterval declares when it states nothing.
-            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, CacheChangePoller>(CacheChangePoller.Create));
+            // One poller: the host starts it, and a caller that was told "not found" by a cached read asks it for a look (FDW-8238).
+            builder.Services.TryAddSingleton<CacheChangePoller>(CacheChangePoller.Create);
+            builder.Services.TryAddSingleton<ICacheChangeObserver>(sp => sp.GetRequiredService<CacheChangePoller>());
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, CacheChangePoller>(sp => sp.GetRequiredService<CacheChangePoller>()));
 
             // The declared connections themselves, for platform plumbing that needs one by name -- the credential
             // vault over AuthDb. Same source and factory resolution as the gateways above, so a connection the host

@@ -6,11 +6,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,6 +34,7 @@ public sealed class SessionActing : ISessionActing
     private readonly IRoleConfigurationProvider _roles;
     private readonly IRoleGrants _grants;
     private readonly ISystemRoleConfiguration _systemRoles;
+    private readonly IAccessRecheck _recheck;
     private readonly ILogger<SessionActing> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SessionActing"/> class.</summary>
@@ -40,6 +43,9 @@ public sealed class SessionActing : ISessionActing
     /// <param name="roles">Reads the role catalogue.</param>
     /// <param name="grants">Expands a role to the permissions it carries.</param>
     /// <param name="systemRoles">Tells whether the caller administers the platform.</param>
+    /// <param name="recheck">
+    /// Compares a started session with the endings of the user's sign-ins since the session it came from began (FDW-8503).
+    /// </param>
     /// <param name="logger">The logger.</param>
     public SessionActing(
         ISessionStore sessions,
@@ -47,6 +53,7 @@ public sealed class SessionActing : ISessionActing
         IRoleConfigurationProvider roles,
         IRoleGrants grants,
         ISystemRoleConfiguration systemRoles,
+        IAccessRecheck recheck,
         ILogger<SessionActing>? logger = null)
     {
         _sessions = sessions;
@@ -54,6 +61,7 @@ public sealed class SessionActing : ISessionActing
         _roles = roles;
         _grants = grants;
         _systemRoles = systemRoles;
+        _recheck = recheck;
         _logger = logger ?? NullLogger<SessionActing>.Instance;
     }
 
@@ -105,7 +113,7 @@ public sealed class SessionActing : ISessionActing
         };
 
         var parentId = Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value);
-        var started = await _sessions.Act(parentId, narrowed, cancellationToken).ConfigureAwait(false);
+        var started = await StartFrom(identity, parentId, narrowed, cancellationToken).ConfigureAwait(false);
         if (started.IsFailure)
             return started;
 
@@ -117,6 +125,26 @@ public sealed class SessionActing : ISessionActing
 
         SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Value.Name, parentId);
         return GenericResult.Success();
+    }
+
+    // The acting session carries what the session it comes from carries, so it is not handed to the caller when the user's sign-ins were
+    // ended since that session began: the new one would be later than the ending, which would not reach it (FDW-8503). Its id is dropped
+    // here, so nothing holds it, and the session it came from is refused by the ending itself.
+    private async Task<IGenericResult<IssuedToken>> StartFrom(
+        ClaimsIdentity parent, Guid parentId, IssuanceRequest narrowed, CancellationToken cancellationToken)
+    {
+        var began = SessionPrincipal.Started(parent, _logger);
+        if (began.IsFailure)
+            return began.ToNewResult<IssuedToken>();
+
+        var started = await _sessions.Act(parentId, narrowed, cancellationToken).ConfigureAwait(false);
+        if (started.IsFailure)
+            return started;
+
+        var current = await _recheck.Confirm(narrowed.PrincipalId, began.Value, cancellationToken).ConfigureAwait(false);
+        return current.IsFailure
+            ? current.ToNewResult<IssuedToken>()
+            : started;
     }
 
     /// <inheritdoc />

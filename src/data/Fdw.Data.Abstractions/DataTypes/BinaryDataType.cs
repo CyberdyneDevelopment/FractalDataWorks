@@ -29,4 +29,7 @@ public sealed class BinaryDataType : DataTypeBase
 
     /// <inheritdoc />
     public override bool RendersInExpressions => false;
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

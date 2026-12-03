@@ -184,7 +184,8 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
-                    sp.GetRequiredService<ITransformationAttachmentProvider>());
+                    sp.GetRequiredService<ITransformationAttachmentProvider>(),
+                    new Lazy<IDataStoreConfigurationProvider>(() => sp.GetRequiredService<IDataStoreConfigurationProvider>()));
                 return domain;
             });
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IDataSetImplementationConfiguration>>(

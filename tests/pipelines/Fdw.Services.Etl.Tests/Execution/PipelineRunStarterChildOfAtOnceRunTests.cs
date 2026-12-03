@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Graphs;
+using Fdw.Services.Etl.Tests.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +26,8 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
 
     private readonly Mock<IPipelineRuns> _runs = new();
     private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
+    private static readonly Guid PipelineId = Guid.Parse("44444444-0000-0000-0000-000000000004");
+
     private readonly PipelineAtOnceRuns _atOnce = new();
     private PipelineStart? _handed;
 
@@ -31,11 +36,14 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
         _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineStart, CancellationToken>((start, _) => _handed = start)
             .ReturnsAsync(GenericResult<Guid>.Success(Child));
+        _pipelines
+            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(new GraphPipelineConfiguration { Id = PipelineId, Name = "Report" }));
     }
 
     public void Dispose() => _atOnce.Dispose();
 
-    private PipelineRunStarter Sut() => new(_runs.Object, _pipelines.Object, _atOnce, NullLogger<PipelineRunStarter>.Instance);
+    private PipelineRunStarter Sut() => new(_runs.Object, _pipelines.Object, _atOnce, NullLogger<PipelineRunStarter>.Instance, judgment: new FakeRunStartJudgment());
 
     private static PipelineRunStart Start(Guid parent) => new()
     {

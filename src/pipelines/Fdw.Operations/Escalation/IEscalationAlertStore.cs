@@ -16,11 +16,12 @@ internal interface IEscalationAlertStore
     /// <returns>A failure naming why when the alert could not be kept.</returns>
     Task<IGenericResult> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default);
 
-    /// <summary>Writes the changed state of an alert that is kept.</summary>
+    /// <summary>Writes the changed fields of an alert that is kept, and no other (FDW-8698): the alert was read with the fields a plain read returns.</summary>
     /// <param name="alert">The alert, with its id.</param>
+    /// <param name="sets">The fields the change sets.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>A failure naming why when the alert could not be written.</returns>
-    Task<IGenericResult> Update(EscalationAlertRow alert, CancellationToken cancellationToken = default);
+    Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default);
 
     /// <summary>Finds an alert by its id.</summary>
     /// <param name="id">The alert's id.</param>

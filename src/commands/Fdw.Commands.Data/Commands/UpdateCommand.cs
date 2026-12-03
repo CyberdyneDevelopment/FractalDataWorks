@@ -39,7 +39,7 @@ namespace Fdw.Commands.Data;
 /// </remarks>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(DataCommands), "Update", RestrictToCurrentCompilation = true)]
-public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableCommand, ISoftDeletableCommand, IReturningCommand, IScopeNarrowableCommand
+public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableCommand, ISoftDeletableCommand, IReturningCommand, IScopeNarrowableCommand, IStatedFieldsCommand
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateCommand{T}"/> class.
@@ -66,6 +66,12 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
     /// <inheritdoc />
     public IReadOnlyList<string>? ReturnColumns { get; init; }
 
+    /// <summary>
+    /// Gets the fields the update sets (FDW-8698): a translator writes exactly these. A record a read returned states them, since its read may have withheld
+    /// a field that writing it back whole would set to its default. Left unstated, the update is refused when its record carries such a field (<see cref="UpdateScope"/>).
+    /// </summary>
+    public IReadOnlyList<string>? Sets { get; init; }
+
     /// <inheritdoc />
     /// <remarks>The copy updates the same data with the same soft-delete, returned columns and metadata (FDW-5069).</remarks>
     public IDataCommand NarrowedTo(IFilterExpression scope) => new UpdateCommand<T>(Data)
@@ -73,6 +79,7 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
         Filter = ScopedFilter.And(scope, Filter),
         SoftDelete = SoftDelete,
         ReturnColumns = ReturnColumns,
+        Sets = Sets,
         Metadata = Metadata,
     };
 }

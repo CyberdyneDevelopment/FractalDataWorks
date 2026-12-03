@@ -21,8 +21,8 @@ namespace Fdw.Services.Data.Configuration;
 [GenerateMapper]
 public partial class DataStoreDomainConfiguration : DomainConfiguration
 {
-    /// <summary>Gets or sets the connection this data store is reached through.</summary>
-    public Guid ConnectionId { get; set; }
+    /// <summary>Gets or sets the connection this data store is reached through; null for an abstract data store (FDW-8723).</summary>
+    public Guid? ConnectionId { get; set; }
 
     /// <summary>Gets or sets the human-readable description.</summary>
     // Why [NotStored]: the description is kept in the descriptions table in the language of the caller's tenant (FDW-6208), which the domain table

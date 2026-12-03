@@ -23,7 +23,8 @@ public class ScheduleValidationTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -44,7 +45,8 @@ public class ScheduleValidationTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -65,7 +67,8 @@ public class ScheduleValidationTests
                 processConfiguration: config,
                 trigger: trigger,
                 createdAt: DateTime.UtcNow,
-                updatedAt: DateTime.UtcNow
+                updatedAt: DateTime.UtcNow,
+                isActive: true
             ));
     }
 
@@ -83,7 +86,8 @@ public class ScheduleValidationTests
             name: "Test",
             processType: "Process",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
@@ -104,7 +108,8 @@ public class ScheduleValidationTests
             name: "Test",
             processType: "Process",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
@@ -114,7 +119,7 @@ public class ScheduleValidationTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Scheduling")]
-    public void DefaultsToManualCronExpressionForNonCronTriggers()
+    public void ANonCronTriggerGivesTheScheduleNoCronExpression()
     {
         // Arrange
         var trigger = Trigger.CreateManual("Test Trigger");
@@ -125,17 +130,18 @@ public class ScheduleValidationTests
             name: "Test",
             processType: "Process",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
-        schedule.CronExpression.ShouldBe("@manual");
+        schedule.CronExpression.ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Scheduling")]
-    public void DefaultsToUtcTimeZoneForTriggersWithoutTimeZone()
+    public void ATriggerWithoutATimeZoneGivesTheScheduleNoTimeZone()
     {
         // Arrange
         var trigger = Trigger.CreateManual("Test Trigger");
@@ -146,11 +152,12 @@ public class ScheduleValidationTests
             name: "Test",
             processType: "Process",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
-        schedule.TimeZoneId.ShouldBe("UTC");
+        schedule.TimeZoneId.ShouldBeEmpty();
     }
 
     [Fact]
@@ -161,7 +168,7 @@ public class ScheduleValidationTests
         // Arrange
         var trigger = Trigger.CreateCron("Test Trigger", "0 9 * * *");
         var config = new { Setting = "Value" };
-        var schedule = Schedule.CreateNew("Test", "Process", config, trigger);
+        var schedule = Schedule.CreateNew("Test", "Process", config, trigger, isActive: true);
 
         // Act & Assert
         schedule.Equals(null).ShouldBeFalse();
@@ -175,7 +182,7 @@ public class ScheduleValidationTests
         // Arrange
         var trigger = Trigger.CreateCron("Test Trigger", "0 9 * * *");
         var config = new { Setting = "Value" };
-        var schedule = Schedule.CreateNew("Test", "Process", config, trigger);
+        var schedule = Schedule.CreateNew("Test", "Process", config, trigger, isActive: true);
 
         // Act & Assert
         schedule.Equals("not a schedule").ShouldBeFalse();

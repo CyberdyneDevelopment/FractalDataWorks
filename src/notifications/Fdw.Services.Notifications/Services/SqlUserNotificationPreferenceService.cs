@@ -120,6 +120,12 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
                         .Where(nameof(UserNotificationPreferenceConfiguration.NotificationType), row.NotificationType)
                         .Where(nameof(UserNotificationPreferenceConfiguration.Channel), row.Channel)
                         .Where(nameof(UserNotificationPreferenceConfiguration.IsCurrent), true)
+                        // Only the fields this change sets: the record below states no others, and writing it whole set the user, type, channel and the
+                        // rest of the row to their defaults (FDW-8698).
+                        .Sets(
+                            nameof(UserNotificationPreferenceConfiguration.IsEnabled),
+                            nameof(UserNotificationPreferenceConfiguration.ModifyDate),
+                            nameof(UserNotificationPreferenceConfiguration.ModifyBy))
                         .Value(new UserNotificationPreferenceConfiguration
                         {
                             IsEnabled = preference.IsEnabled,

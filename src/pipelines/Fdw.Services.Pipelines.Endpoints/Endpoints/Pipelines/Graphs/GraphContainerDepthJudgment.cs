@@ -26,8 +26,13 @@ public static class GraphContainerDepthJudgment
             return GenericResult.Success();
         }
 
-        var maximum = settings.GetEffectiveValue<int>(SettingDefinitions.MaxContainerDepth, tenantId);
-        if (maximum <= 0)
+        var read = settings.Read<int>(SettingDefinitions.MaxContainerDepth, tenantId);
+        if (read.IsFailure || read.Value is not { } stated)
+        {
+            return read;
+        }
+
+        if (!stated.TryGetValue(out var maximum) || maximum <= 0)
         {
             return GenericResult.Failure(GraphImplementationLog.ContainerDepthNotSet(logger, graph.Name, SettingDefinitions.MaxContainerDepth));
         }

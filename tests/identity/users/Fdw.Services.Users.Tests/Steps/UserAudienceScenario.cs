@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -8,7 +10,10 @@ using Fdw.Claims.Abstractions;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authentication.Abstractions.SignIns;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users.Abstractions;
@@ -18,6 +23,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Shouldly;
 
 namespace Fdw.Services.Users.Tests.Steps;
 
@@ -86,6 +92,80 @@ internal sealed class UserAudienceScenario
     /// <summary>Gets the status of the answer.</summary>
     public int Status { get; private set; }
 
+    /// <summary>Gets the code of the last failure answered; null when the answer states none.</summary>
+    public string? AnswerCode { get; private set; }
+
+    /// <summary>Gets the detail of the last failure answered; null when the answer states none.</summary>
+    public string? AnswerDetail { get; private set; }
+
+    /// <summary>Gets or sets a value indicating whether a cache holds an older copy of the user, with no audience (FDW-8531).</summary>
+    public bool OlderCopyCached { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the caller may not read the user's account.</summary>
+    public bool AccountForbidden { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the user is removed between the read of the user and the read of the account.</summary>
+    public bool RemovedBeforeAccountRead { get; set; }
+
+    /// <summary>Gets the number of times a user's account was read from the store.</summary>
+    public int AccountReads { get; private set; }
+
+    /// <summary>Gets the body of the answer to a read, as it was sent.</summary>
+    public string AnswerBody { get; private set; } = string.Empty;
+
+    /// <summary>Gets the row the list answered; null when none was listed.</summary>
+    public UserResponse? ListedRow { get; private set; }
+
+    /// <summary>Reads one user through the endpoint.</summary>
+    /// <param name="username">The user.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that ends when the request is answered.</returns>
+    public async Task Read(string username, CancellationToken cancellationToken)
+    {
+        using var body = new System.IO.MemoryStream();
+        var context = Context();
+        var endpoint = Factory.Create<ReadUser>(
+            http =>
+            {
+                context(http);
+                http.Response.Body = body;
+            },
+            Users(),
+            SignIns());
+        await endpoint.HandleAsync(new UserScopedRequest { IdOrName = username }, cancellationToken);
+        Status = endpoint.HttpContext.Response.StatusCode;
+        AnswerBody = System.Text.Encoding.UTF8.GetString(body.ToArray());
+    }
+
+    /// <summary>Makes the list's row of the user.</summary>
+    /// <param name="username">The user.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that ends when the row is made.</returns>
+    public async Task List(string username, CancellationToken cancellationToken)
+    {
+        username.ShouldBe(Username);
+        var endpoint = new ListedUsers(Users(), SignIns());
+        var row = await endpoint.Row(DomainRow(), cancellationToken);
+        row.IsSuccess.ShouldBeTrue(row.CurrentMessage);
+        ListedRow = row.Value;
+    }
+
+    private UserDomainConfiguration DomainRow() => new() { Id = UserId, Name = Username };
+
+    private async IAsyncEnumerable<UserDomainConfiguration> DomainRows()
+    {
+        await Task.CompletedTask;
+        yield return DomainRow();
+    }
+
+    private static ISignInLog SignIns()
+    {
+        var signIns = new Mock<ISignInLog>();
+        signIns.Setup(s => s.LastSignIns(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Success(new Dictionary<Guid, DateTimeOffset>()));
+        return signIns.Object;
+    }
+
     /// <summary>Adds a tenant the platform holds.</summary>
     /// <param name="name">The tenant's name in the scenario.</param>
     public void Hold(string name) => _tenants[name] = Guid.CreateVersion7();
@@ -108,7 +188,7 @@ internal sealed class UserAudienceScenario
     {
         var endpoint = Factory.Create<SetAudience>(Context(), Users(), Tenants());
         await endpoint.HandleAsync(new SetUserAudienceRequest { IdOrName = username, TenantId = tenantId }, cancellationToken);
-        Status = endpoint.HttpContext.Response.StatusCode;
+        Answered(endpoint.HttpContext.Response);
     }
 
     /// <summary>Clears a user's audience through the endpoint.</summary>
@@ -119,7 +199,22 @@ internal sealed class UserAudienceScenario
     {
         var endpoint = Factory.Create<ClearAudience>(Context(), Users());
         await endpoint.HandleAsync(new UserScopedRequest { IdOrName = username }, cancellationToken);
-        Status = endpoint.HttpContext.Response.StatusCode;
+        Answered(endpoint.HttpContext.Response);
+    }
+
+    // The status, and for a failure the code and detail of the problem the caller is sent.
+    private void Answered(HttpResponse response)
+    {
+        Status = response.StatusCode;
+        AnswerCode = null;
+        AnswerDetail = null;
+        var body = ((MemoryStream)response.Body).ToArray();
+        if (Status < StatusCodes.Status400BadRequest || body.Length == 0)
+            return;
+
+        using var problem = JsonDocument.Parse(body);
+        AnswerCode = problem.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
+        AnswerDetail = problem.RootElement.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
     }
 
     private IUserConfigurationProvider Users()
@@ -152,6 +247,22 @@ internal sealed class UserAudienceScenario
                 Stores++;
                 return GenericResult<IUserImplementationConfiguration>.Success(user);
             });
+        users.Setup(u => u.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<ConfigurationPage<UserDomainConfiguration>>.Success(
+                new ConfigurationPage<UserDomainConfiguration>(0, 1, false, _ => DomainRows())));
+        users.Setup(u => u.Get(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<IUserImplementationConfiguration>.Success(
+                new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = OlderCopyCached ? null : Stored }));
+        users.Setup(u => u.GetUncached(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        {
+            AccountReads++;
+            if (AccountForbidden)
+                return GenericResult<IUserImplementationConfiguration>.Failure(UserEndpointLog.UserAudienceForbidden(NullLogger.Instance, Username));
+
+            return GenericResult<IUserImplementationConfiguration>.Success(RemovedBeforeAccountRead
+                ? default!
+                : new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored });
+        });
         return users.Object;
     }
 
@@ -177,6 +288,7 @@ internal sealed class UserAudienceScenario
 
             // A tenant's administrator holds the Admin role in the tenant it acts in, and is not the platform's administrator.
             context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+            context.Response.Body = new MemoryStream();
             var roles = new Mock<ISystemRoleConfiguration>();
             roles.SetupGet(r => r.AdminRoleName).Returns("Admin");
             roles.Setup(r => r.IsInRole(It.IsAny<ClaimsPrincipal>(), "Admin")).Returns(HoldsAdminRole);
@@ -186,7 +298,7 @@ internal sealed class UserAudienceScenario
                 .ReturnsAsync((AdministrativeChangeEntry entry, CancellationToken _) =>
                 {
                     if (Unrecordable)
-                        return GenericResult.Failure(new GenericMessage("the audit did not take the record"));
+                        return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the audit did not take the record", "OPERATIONS-72700"));
 
                     Recorded.Add(entry);
                     return GenericResult.Success();
@@ -196,7 +308,7 @@ internal sealed class UserAudienceScenario
                 .ReturnsAsync((Guid userId, DateTimeOffset cutOff, CancellationToken _) =>
                 {
                     if (SignInsUnendable)
-                        return GenericResult.Failure(new GenericMessage("the revocation store did not take the cut-off"));
+                        return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the revocation store did not take the cut-off", "TOKENMANAGER-91207"));
 
                     Ended.Add((userId, cutOff));
                     return GenericResult.Success();
@@ -215,4 +327,25 @@ internal sealed class UserAudienceScenario
 
     private sealed class ClearAudience(IUserConfigurationProvider users)
         : ClearUserAudienceEndpointBase(users, NullLogger.Instance);
+
+    private sealed class ReadUser(IUserConfigurationProvider users, ISignInLog signIns)
+        : GetUserEndpointBase(NullLogger.Instance, users, signIns)
+    {
+        protected override void ConfigureEndpoint()
+        {
+        }
+
+        protected override UserResponse MapToResponse(UserDomainConfiguration user)
+            => new() { Id = user.Id, Name = user.Name, Username = user.Name };
+    }
+
+    private sealed class ListedUsers(IUserConfigurationProvider users, ISignInLog signIns)
+        : ListUsersEndpointBase(NullLogger.Instance, users, signIns)
+    {
+        public Task<IGenericResult<UserResponse>> Row(UserDomainConfiguration user, CancellationToken cancellationToken)
+            => ToSummary(user, cancellationToken);
+
+        protected override UserResponse MapToResponse(UserDomainConfiguration user)
+            => new() { Id = user.Id, Name = user.Name, Username = user.Name };
+    }
 }

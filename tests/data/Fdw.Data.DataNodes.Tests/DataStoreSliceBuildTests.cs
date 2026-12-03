@@ -23,6 +23,7 @@ public sealed class DataStoreSliceBuildTests
     private static DataStoreImplementationConfiguration Store() => new()
     {
         Id = Guid.NewGuid(),
+        ConnectionId = Guid.NewGuid(),
         Name = "Rig",
         Paths =
         [

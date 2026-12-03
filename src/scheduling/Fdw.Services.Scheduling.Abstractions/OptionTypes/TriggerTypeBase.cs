@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Results;
+using Fdw.Services.Scheduling.Abstractions.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Scheduling.Abstractions.OptionTypes;
 
@@ -58,47 +60,6 @@ public abstract class TriggerTypeBase : TypeOptionBase<TriggerTypeBase>, ITypeOp
         RequiresSchedule = requiresSchedule;
         IsImmediate = isImmediate;
     }
-
-    /// <summary>
-    /// Calculates the next execution time for the specified trigger.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing parameters for execution calculation.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <returns>
-    /// The next execution time in UTC, or null if the trigger will never execute again.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// This method implements the core scheduling logic for each trigger type:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item><description><strong>Cron triggers</strong>: Parse cron expression and calculate next occurrence</description></item>
-    ///   <item><description><strong>Interval triggers</strong>: Add interval to last execution (or start time)</description></item>
-    ///   <item><description><strong>Once triggers</strong>: Return configured time if not yet executed, null otherwise</description></item>
-    ///   <item><description><strong>Manual triggers</strong>: Always return null (no automatic scheduling)</description></item>
-    /// </list>
-    /// <para>
-    /// The method should handle timezone conversions, daylight saving time transitions,
-    /// and edge cases like invalid dates or expired schedules.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // For a cron trigger with "0 9 * * MON-FRI" (9 AM weekdays)
-    /// var nextExecution = cronTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
-    /// // Returns next weekday at 9 AM in the trigger's configured timezone
-    /// 
-    /// // For an interval trigger with 30-minute intervals
-    /// var nextExecution = intervalTrigger.CalculateNextExecution(trigger, lastRun);
-    /// // Returns lastRun + 30 minutes
-    /// 
-    /// // For a manual trigger
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, lastRun);
-    /// // Always returns null - manual triggers don't auto-schedule
-    /// </code>
-    /// </example>
-    [ExcludeFromCodeCoverage] // Abstract method - implementation coverage tested in derived classes
-    public abstract DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution);
 
     /// <summary>
     /// Validates that the trigger configuration is valid for this trigger type.
@@ -171,23 +132,33 @@ public abstract class TriggerTypeBase : TypeOptionBase<TriggerTypeBase>, ITypeOp
     public abstract IGenericResult<DateTimeOffset> GetNextRunTime(IGenericTrigger trigger, DateTime? lastExecution);
 
     /// <summary>
-    /// Determines whether this trigger is due for execution at the specified time.
+    /// Reads the time zone a trigger states (FDW-8150): nothing assumes UTC, so a trigger that states none, or one that does not exist, is refused with a coded message.
     /// </summary>
-    /// <param name="trigger">The trigger configuration containing parameters for execution calculation.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <param name="now">The current time to evaluate against.</param>
-    /// <returns>
-    /// <c>true</c> if the trigger should execute now based on its schedule and last execution;
-    /// <c>false</c> if it is not yet due or does not support automatic scheduling.
-    /// </returns>
-    /// <remarks>
-    /// Default implementation delegates to <see cref="CalculateNextExecution"/> and compares
-    /// the result against <paramref name="now"/>. Override in derived classes if you need
-    /// custom due-checking logic.
-    /// </remarks>
-    public virtual bool IsDue(IGenericTrigger trigger, DateTime? lastExecution, DateTimeOffset now)
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="key">The configuration key that holds the time zone's identifier.</param>
+    /// <param name="logger">Records the refusal.</param>
+    /// <returns>The stated time zone, or the failure that says which key is missing or which identifier is unknown.</returns>
+    protected static IGenericResult<TimeZoneInfo> StatedTimeZone(IGenericTrigger trigger, string key, ILogger logger)
     {
-        var nextExecution = CalculateNextExecution(trigger, lastExecution);
-        return nextExecution.HasValue && new DateTimeOffset(nextExecution.Value, TimeSpan.Zero) <= now;
+        if (trigger.Configuration == null
+            || !trigger.Configuration.TryGetValue(key, out var stated)
+            || stated is not string identifier
+            || string.IsNullOrWhiteSpace(identifier))
+        {
+            return GenericResult<TimeZoneInfo>.Failure(SchedulingLogger.TimeZoneRequired(logger, key));
+        }
+
+        try
+        {
+            return GenericResult<TimeZoneInfo>.Success(TimeZoneInfo.FindSystemTimeZoneById(identifier));
+        }
+        catch (TimeZoneNotFoundException ex)
+        {
+            return GenericResult<TimeZoneInfo>.Failure(SchedulingLogger.InvalidTimezoneIdentifierWithException(logger, ex, identifier, ex.Message));
+        }
+        catch (InvalidTimeZoneException ex)
+        {
+            return GenericResult<TimeZoneInfo>.Failure(SchedulingLogger.InvalidTimezoneConfiguration(logger, ex.Message, identifier));
+        }
     }
 }

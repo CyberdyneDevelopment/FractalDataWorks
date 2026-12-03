@@ -34,27 +34,18 @@ public abstract class DeleteDataStoreEndpointBase<TConfig> : CrudDeleteEndpointB
     /// <summary>Checks if the data store exists.</summary>
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(DataStoreNameRequest request, CancellationToken ct)
     {
-        var configResult = await _dataStoreProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(configResult.IsSuccess && configResult.Value != null);
+        var found = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
+        return found.IsFailure ? found.ToNewResult<bool>() : GenericResult<bool>.Success(found.Value is not null);
     }
 
     /// <summary>Deletes the data store configuration via the DataGateway.</summary>
     protected override async Task<IGenericResult> Delete(DataStoreNameRequest request, CancellationToken ct)
     {
-        var configResult = await _dataStoreProvider.Get(request.Name, ct).ConfigureAwait(false);
-        var config = configResult.IsSuccess ? configResult.Value : null;
+        var found = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
+        if (found.IsFailure) return found;
 
-        if (config == null)
-        {
-            return GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "DataStore", request.Name));
-        }
-
-        var deleteResult = await Resolve<IDataStoreWrites>().DeleteStore(config.Id, ct).ConfigureAwait(false);
-        if (deleteResult.IsFailure)
-        {
-            return deleteResult;
-        }
-
-        return GenericResult.Success();
+        return found.Value is { } store
+            ? await Resolve<IDataStoreWrites>().DeleteStore(store.Id, ct).ConfigureAwait(false)
+            : GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "DataStore", request.Name));
     }
 }

@@ -33,6 +33,7 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     private readonly string _dataStoreName;
     private readonly ILogger _logger;
     private readonly List<DataStoreTarget> _written = [];
+    private readonly List<Func<CancellationToken, Task<IGenericResult>>> _afterCommit = [];
 
     private ConfigurationWriteScope(IDataGatewayTransaction transaction, IConfigurationGateway gateway, string dataStoreName, ILogger logger)
     {
@@ -228,8 +229,24 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
         for (var i = 0; i < _written.Count; i++)
             _gateway.InvalidateCachedResults(_written[i]);
 
+        foreach (var work in _afterCommit)
+        {
+            var done = await work(ct).ConfigureAwait(false);
+            if (done.IsFailure) return done;
+        }
+
         return GenericResult.Success();
     }
+
+    /// <summary>
+    /// Adds work that runs after the unit commits, in its own unit, and only if it commits (FDW-8411): a write that must not run on this unit's session.
+    /// </summary>
+    /// <remarks>
+    /// The work is not atomic with the unit. When it fails, <see cref="Commit"/> answers its failure although this unit's writes stand, so the work must answer
+    /// a failure that says so. A unit that rolls back runs none of it.
+    /// </remarks>
+    /// <param name="work">The work, given the commit's cancellation token.</param>
+    public void AfterCommit(Func<CancellationToken, Task<IGenericResult>> work) => _afterCommit.Add(work);
 
     /// <summary>Abandons every write in the unit.</summary>
     /// <remarks>

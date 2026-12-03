@@ -18,6 +18,7 @@ namespace Fdw.Services.Scheduling;
 /// more and no other message would say so.
 /// </remarks>
 [ExcludeFromCodeCoverage]
+[MessageLoggingTypeCode("FDW")]
 public static partial class SchedulerLoopLog
 {
     /// <summary>The loop began.</summary>
@@ -112,4 +113,11 @@ public static partial class SchedulerLoopLog
         Level = LogLevel.Error,
         Message = "Scheduler pass did not complete: {code}: {reason}")]
     public static partial IGenericMessage EvaluationNotCompleted(ILogger logger, string? code, string reason);
+
+    /// <summary>A completed pass answered without a schedule it could not read (FDW-8360); said on every pass while the schedule stays unread.</summary>
+    [MessageLogging(
+        EventId = 550,
+        Level = LogLevel.Warning,
+        Message = "Scheduler pass completed without schedule '{name}' ({implementation}), which does not fire: {code}: {reason}")]
+    public static partial IGenericMessage PassLeftOutSchedule(ILogger logger, string name, string implementation, string? code, string reason);
 }

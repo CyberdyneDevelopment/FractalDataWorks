@@ -51,6 +51,19 @@
     its roles in configurationSchema.json. Tests that read a holder declare the same roles through this shared file,
     compiled in only where the project can see the holders.
   -->
+  <!--
+    A mock of IEffectiveSettingsProvider answers "nothing states it" for a setting its test did not set up, as a host with no row does (FDW-8119). The default is in
+    this shared file, compiled in only where the project can see the settings service.
+  -->
+  <Target Name="IncludeUnstatedSettingsProvider" BeforeTargets="CoreCompile" DependsOnTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <_SettingsReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Fdw.Services.Settings'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_SettingsReference)' != ''">
+      <Compile Include="$(MSBuildThisFileDirectory)Shared/UnstatedSettingsProvider.cs" Link="UnstatedSettingsProvider.cs" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="IncludeTestConnectionRoles" BeforeTargets="CoreCompile" DependsOnTargets="FindReferenceAssembliesForReferences">
     <ItemGroup>
       <_ConnectionRolesReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Fdw.Services.Data.Abstractions'" />

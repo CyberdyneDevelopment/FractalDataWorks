@@ -113,6 +113,22 @@ public class AuthenticationFlowAdministrationTests
     }
 
     [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AFailedReadOfTheAdministratorsPermissionsPassesItsOwnCodeUpUnderTheFlowMessage()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { HeldFails = "PermissionHeldByNoRole" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("PermissionHeldByNoRole"));
+        result.CodeChain.ShouldNotContain(AuthenticationResultCodes.ByName("ChangeLocksOutAdministrator"));
+        result.Messages.Select(m => m.Code).ShouldContain("AUTHENTICATION-91308");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task SwitchingOffTheLastFlowTheAdministratorSignsInThroughIsRefused()
     {
         var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null)));
@@ -368,6 +384,9 @@ public class AuthenticationFlowAdministrationTests
         /// <summary>Which permissions some role carries. Both, unless a test says otherwise.</summary>
         public Guid[] CarriedByARole { get; init; } = [PasswordId, EntraId];
 
+        /// <summary>The name of the result code the read of the administrator's permissions fails with; null for a read that succeeds.</summary>
+        public string? HeldFails { get; init; }
+
         public Mock<IAuthenticationFlowProvider> Flows { get; } = new();
 
         /// <summary>The descriptions the reader holds, by the Id of the flow: the flow provider never fills a text, so the administration reads it.</summary>
@@ -430,7 +449,9 @@ public class AuthenticationFlowAdministrationTests
                 .ReturnsAsync(GenericResult<Guid>.Success(TenantId));
             var held = new Mock<IUserPermissions>();
             held.Setup(p => p.Get(AdminId.ToString(), TenantId, null, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(_held, [], validUntil: null)));
+                .ReturnsAsync(() => HeldFails is null
+                    ? GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(_held, [], validUntil: null))
+                    : GenericResult<EffectiveAuthorization>.Failure(AuthenticationResultCodes.ByName(HeldFails)));
 
             var steps = new NamedSteps()
                 .Add("password", new HostileStep

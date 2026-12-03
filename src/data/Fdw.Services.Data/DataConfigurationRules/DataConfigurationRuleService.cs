@@ -849,7 +849,11 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         var named = new List<string>();
         foreach (var name in names)
         {
-            if (!_settings.TryGetEffectiveValue<string>(name, out var value, _tenant.TenantId) || string.IsNullOrWhiteSpace(value))
+            var read = _settings.Read<string>(name, _tenant.TenantId);
+            if (read.IsFailure || read.Value is not { } found)
+                return read.ToNewResult<Tables>();
+
+            if (!found.TryGetValue(out var value) || string.IsNullOrWhiteSpace(value))
                 return GenericResult<Tables>.Failure(DataOptionRulesLog.RuleSettingNotSet(_logger, name));
 
             named.Add(value);

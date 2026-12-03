@@ -34,7 +34,7 @@ public sealed class QueuedPipelineRunnerTests : IDisposable
     private static readonly Guid PipelineIdentity = Guid.Parse("44444444-0000-0000-0000-000000000004");
 
     private readonly Mock<IExecutionTracker> _tracker = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly Mock<IDataGateway> _gateway = new();
     private readonly Mock<IDataGatewayProvider> _gateways = new();
     private readonly Mock<IPipelineExecutionQueue> _queue = new();
@@ -47,7 +47,7 @@ public sealed class QueuedPipelineRunnerTests : IDisposable
     public QueuedPipelineRunnerTests()
     {
         PipelineTypes.OperationalConnection = "OpsDb";
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(10);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
 
         var state = new Mock<IExecutionStateType>();
         state.SetupGet(s => s.Name).Returns("Created");

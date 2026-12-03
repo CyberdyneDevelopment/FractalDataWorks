@@ -115,6 +115,19 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
     }
 
     /// <inheritdoc />
+    public async Task<IGenericResult<DataStoreWritePermit>> MayWriteAsRun(
+        Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default)
+    {
+        if (_accessor.Current is not { IsAuthenticated: true } caller)
+            return GenericResult<DataStoreWritePermit>.Failure(DataStoreItemOwnershipLog.CallerUnresolved(_logger, item.ToString()));
+
+        // The one place a run differs from a change of the item (FDW-8482): the owning workspace's own rule, which asks the permission workspaces:write
+        // of a non-member, is not asked, so the setting for writes by non-members decides alone. To ask it of a run too, answer it as MayWrite does.
+        var facts = AsAsked(caller, storeId, item) with { ByOwnersRule = (_, _) => Task.FromResult(GenericResult.Success()) };
+        return await Decide(caller, item, owner, facts, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IGenericResult<DataStoreStandingPermit>> MayGiveStanding(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
@@ -496,8 +509,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
     }
 
     // A refusal is an answer of the decision; anything else is a question that could not be answered.
-    private static bool IsRefusal(IGenericResult result) =>
-        FailureCategory.IsForbidden(result) || ReferenceEquals(FailureCategory.Of(result), ResultCategories.ByName("Auth"));
+    private static bool IsRefusal(IGenericResult result) => FailureCategory.IsForbidden(result);
 
     // A read the answer needs failed: said under a code of its own, with the failure underneath, and never answered as "may not". A canceled read
     // stays canceled.
@@ -545,12 +557,15 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         return await _recorded.Settle(records, owned).ConfigureAwait(false);
     }
 
-    // The store, path and container an address names, and who owns the store's items.
+    // The store, path and container an address names, and who owns the store's items. Only Assign and Release ask, both writes, so the caller's tenant is asked as the
+    // store is found, before anything is said about its paths, containers or owners (FDW-5598).
     private async Task<IGenericResult<(IDataStoreImplementationConfiguration Store, DataPathConfiguration Path, DataContainerConfiguration? Container, DataStoreItemOwners Owners)>> Find(
         DataStoreItemAddress item, CancellationToken cancellationToken)
     {
-        var store = await _stores.Get(item.StoreName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is null)
+        var store = await PermittedDataStore.Find(
+            _stores, item.StoreName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (store.IsFailure) return store.ToNewResult<(IDataStoreImplementationConfiguration, DataPathConfiguration, DataContainerConfiguration?, DataStoreItemOwners)>();
+        if (store.Value is null)
             return GenericResult<(IDataStoreImplementationConfiguration, DataPathConfiguration, DataContainerConfiguration?, DataStoreItemOwners)>.Failure(
                 DataStoreItemOwnershipLog.StoreNotFound(_logger, item.StoreName));
 

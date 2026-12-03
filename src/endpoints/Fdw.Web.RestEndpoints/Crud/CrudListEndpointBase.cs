@@ -208,7 +208,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
                 return;
             }
 
-            var response = paging.Value.Apply(result.Value!);
+            var response = paging.Value.Apply(result.Value!, result.Messages);
 
             EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
 
@@ -473,7 +473,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
             EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
 
-            var response = paging.Value.Apply(result.Value!);
+            var response = paging.Value.Apply(result.Value!, result.Messages);
 
             EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
             await Send.ResultAsync(TypedResults.Json(response)).ConfigureAwait(false);

@@ -40,6 +40,19 @@ public interface IDataStoreItemOwnership
     /// <returns>The permit when the caller may write it; the refusal, naming the owner or the store's permission, when not.</returns>
     Task<IGenericResult<DataStoreWritePermit>> MayWrite(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
 
+    /// <summary>Decides whether the caller, a pipeline run's identity, may write rows into one path or container (FDW-8482), at its owner's scope or the store's.</summary>
+    /// <remarks>
+    /// The order of <see cref="MayWrite"/> with one difference: the owning workspace's own rule is not asked, so a non-member who is no administrator of the
+    /// workspace is decided by the setting <c>DataStoreOwnerNonMemberWrite</c> alone, which allows the write with or without a record, or refuses it. Whether
+    /// the run's roles may write the store is the start's own check, made before this is asked.
+    /// </remarks>
+    /// <param name="storeId">The data store's durable Id.</param>
+    /// <param name="item">The item, for messages.</param>
+    /// <param name="owner">The owner whose scope decides; null when the item is the store's.</param>
+    /// <param name="cancellationToken">Cancels the decision.</param>
+    /// <returns>The permit when the run may write it; the refusal, naming the owner and the setting, when not.</returns>
+    Task<IGenericResult<DataStoreWritePermit>> MayWriteAsRun(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Decides whether the caller may give someone standing in a workspace that owns paths or containers (FDW-8121): add a member, raise a member's
     /// role, approve a request to join, or open joining without an approval.

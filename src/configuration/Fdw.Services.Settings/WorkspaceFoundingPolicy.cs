@@ -32,7 +32,13 @@ public sealed class WorkspaceFoundingPolicy : IWorkspaceFoundingPolicy
     /// <inheritdoc/>
     public IGenericResult<bool> FoundingMakesDefaultWorkspace()
     {
-        if (_settings.TryGetEffectiveValue<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace, out var stated))
+        var read = _settings.Read<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<bool>();
+        }
+
+        if (found.TryGetValue(out var stated))
         {
             WorkspaceFoundingLog.Resolved(_logger, stated, SourceSetting);
             return GenericResult<bool>.Success(stated);

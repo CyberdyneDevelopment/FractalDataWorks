@@ -34,14 +34,29 @@ Feature: Setting the tenant a user serves
     And the change is recorded from "larosai" to no audience
     And the sign-ins "dana" had are ended after the change is stored
 
-  Scenario: Sign-ins that cannot be ended are answered as a failure, and the change is still recorded
+  @FDW-8504
+  Scenario: Sign-ins that cannot be ended answer that the change is stored and to send it again
     Given the caller is a platform administrator
     And the audience of "dana" is "larosai"
     And sign-ins cannot be ended
     When the caller clears the audience of "dana"
-    Then the answer is a failure
+    Then the answer is 500
+    And the answer's code is "TOKENMANAGER-91207"
+    And the answer says "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them."
     And "dana" has no stored audience
     And the change is recorded from "larosai" to no audience
+
+  @FDW-8504
+  Scenario: Sign-ins that cannot be ended and a change that cannot be recorded are answered together
+    Given the caller is a platform administrator
+    And the audience of "dana" is "larosai"
+    And sign-ins cannot be ended
+    And changes cannot be recorded
+    When the caller clears the audience of "dana"
+    Then the answer is 500
+    And the answer's code is "TOKENMANAGER-91207"
+    And the answer says "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value."
+    And "dana" has no stored audience
 
   Scenario: The same request sent again ends the sign-ins that could not be ended
     Given the caller is a platform administrator
@@ -98,10 +113,23 @@ Feature: Setting the tenant a user serves
     And nothing was recorded
     And no sign-in was ended
 
-  Scenario: A change that cannot be recorded is answered as a failure
+  @FDW-8504
+  Scenario: A change that cannot be recorded answers that it is stored and what sending it again records
     Given the caller is a platform administrator
     And changes cannot be recorded
     When the caller sets the audience of "dana" to "larosai"
-    Then the answer is a failure
+    Then the answer is 502
+    And the answer's code is "OPERATIONS-72700"
+    And the answer says "The audience of user 'dana' was changed and is stored, but the change could not be recorded. Sending the same request again records it with the new audience as both the old and the new value."
     And the stored audience of "dana" is "larosai"
     And the sign-ins "dana" had are ended after the change is stored
+
+  @FDW-8504
+  Scenario: The same request sent again records a change that could not be recorded
+    Given the caller is a platform administrator
+    And changes cannot be recorded
+    And the caller sets the audience of "dana" to "larosai"
+    And changes can be recorded again
+    When the caller sets the audience of "dana" to "larosai"
+    Then the answer is 204
+    And the change is recorded from "larosai" to "larosai"

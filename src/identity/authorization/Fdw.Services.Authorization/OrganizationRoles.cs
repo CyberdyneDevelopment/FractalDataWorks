@@ -149,7 +149,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
         var removed = await _roles.Delete(NameOf(organizationId, roleName), cancellationToken).ConfigureAwait(false);
         if (removed.IsFailure)
         {
-            return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", removed.CurrentMessage));
+            return GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", removed.CurrentMessage));
         }
 
         OrganizationAccessLog.RoleDeleted(_logger, roleName, organizationId);
@@ -190,8 +190,8 @@ public sealed class OrganizationRoles : IOrganizationRoles
         var all = await _roles.ReadEvery([], search, ConfigurationLevels.Children, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
         {
-            return GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage));
+            return UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .ToNewResult<IReadOnlyList<OrganizationRoleView>>();
         }
 
         return GenericResult<IReadOnlyList<OrganizationRoleView>>.Success(
@@ -241,8 +241,8 @@ public sealed class OrganizationRoles : IOrganizationRoles
         var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
         {
-            return GenericResult<IOrganizationRoleImplementationConfiguration?>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage));
+            return UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .ToNewResult<IOrganizationRoleImplementationConfiguration?>();
         }
 
         return GenericResult<IOrganizationRoleImplementationConfiguration?>.Success(
@@ -275,7 +275,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
             : await _roles.Update(role, RoleDomain, RoleDomain, name, cancellationToken).ConfigureAwait(false);
         return saved.IsSuccess
             ? saved
-            : GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", saved.CurrentMessage));
+            : GenericResult.Caused(saved, OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", saved.CurrentMessage));
     }
 
     // The people who hold a role: those with an access row naming it.
@@ -303,7 +303,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
             var replaced = await _access.Replace(userId, tenantId, organizationId, roleName, permissions, cancellationToken).ConfigureAwait(false);
             if (replaced.IsFailure)
             {
-                return GenericResult.Failure(OrganizationAccessLog.HolderNotRefreshed(_logger, roleName, organizationId, userId, replaced.CurrentMessage));
+                return GenericResult.Caused(replaced, OrganizationAccessLog.HolderNotRefreshed(_logger, roleName, organizationId, userId, replaced.CurrentMessage));
             }
         }
 

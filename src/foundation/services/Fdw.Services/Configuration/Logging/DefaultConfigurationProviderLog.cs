@@ -249,6 +249,25 @@ public static partial class DefaultConfigurationProviderLog
         Message = "{kind} '{name}' was not made: its members are placed in a workspace when they are made, and this host registers no placement")]
     public static partial IGenericMessage PlacementUnavailable(ILogger logger, string kind, string name);
 
+    /// <summary>A member is deleted on a host that registers no placement: the host keeps no workspace links, so it has none to take away (FDW-8470).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="kind">What the member is.</param>
+    /// <param name="name">The member's name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11712, Level = LogLevel.Trace,
+        Message = "{kind} '{name}' is deleted on a host that registers no placement: the host keeps no workspace links, so none is taken away")]
+    public static partial IGenericMessage UnplacementNotKept(ILogger logger, string kind, string name);
+
+    /// <summary>A member being deleted had its placement taken away, in the unit of work that deletes it (FDW-8470).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="typeName">The domain's implementation contract.</param>
+    /// <param name="name">The member's name.</param>
+    /// <param name="kind">What the member was placed as.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11711, Level = LogLevel.Information,
+        Message = "Unplaced {typeName} '{name}' as a {kind}")]
+    public static partial IGenericMessage MemberUnplaced(ILogger logger, string typeName, string name, string kind);
+
     /// <summary>A newly made member was placed, in the same unit of work that made it (FDW-3692).</summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="typeName">The domain's implementation contract.</param>
@@ -735,7 +754,7 @@ public static partial class DefaultConfigurationProviderLog
     /// <param name="implementation">The discriminator for which no typed provider was found.</param>
     /// <param name="name">The name of the header that could not be composed.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 61002, Level = LogLevel.Error,
+    [MessageLogging(EventId = 61087, Level = LogLevel.Error,
         Message = "No typed-body provider registered for {typeName} discriminator '{implementation}' (header '{name}')")]
     public static partial IGenericMessage NoTypedProviderForImplementation(ILogger logger, string typeName, string implementation, string name);
 
@@ -1116,6 +1135,36 @@ public static partial class DefaultConfigurationProviderLog
         ClientMessage = "A domain refused an implementation whose configuration cannot be saved or read, so the host does not start")]
     public static partial IGenericMessage ConfigurationTypeNotMapped(ILogger logger, string domain, string implementation, string types);
 
+    /// <summary>
+    /// Logs a domain refusing an implementation whose type has an init-only property that the domain's row lists (FDW-8590): a read copies the domain row's list fields
+    /// onto the record, and a property that is init-only cannot be set that way.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation was to attach to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <param name="configurationType">The implementation's configuration type.</param>
+    /// <param name="fields">The list fields that are init-only.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60011, Level = LogLevel.Critical,
+        Message = "{domain} refuses the implementation '{implementation}': its type {configurationType} declares the list fields {fields} as init-only, so a read cannot set them from the domain row. Give them setters",
+        ClientMessage = "A domain refused an implementation with init-only list fields, so the host does not start")]
+    public static partial IGenericMessage ListFieldsInitOnly(ILogger logger, string domain, string implementation, string configurationType, string fields);
+
+    /// <summary>
+    /// Logs a domain refusing an implementation because its domain record type has init-only properties (FDW-8590): a page of the domain copies every property of each
+    /// row, and a save sets the list fields on a new row, so a property that is init-only is lost or left unset.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="domain">The domain the implementation was to attach to.</param>
+    /// <param name="implementation">The implementation name.</param>
+    /// <param name="domainType">The domain record type.</param>
+    /// <param name="properties">The properties that are init-only.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60012, Level = LogLevel.Critical,
+        Message = "{domain} refuses the implementation '{implementation}': its domain record {domainType} declares the properties {properties} as init-only, so a page of the domain cannot copy them and a save cannot set them. Give them setters",
+        ClientMessage = "A domain refused an implementation whose domain record has init-only properties, so the host does not start")]
+    public static partial IGenericMessage DomainRecordInitOnly(ILogger logger, string domain, string implementation, string domainType, string properties);
+
     /// <summary>Logs the child lists a domain walked when it accepted an implementation (FDW-8314): what its save and read cascade through.</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="domain">The domain the implementation attached to.</param>
@@ -1145,7 +1194,7 @@ public static partial class DefaultConfigurationProviderLog
     /// </summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="container">The container that was counted.</param>
-    [MessageLogging(EventId = 61030, Level = LogLevel.Error,
+    [MessageLogging(EventId = 61089, Level = LogLevel.Error,
         Message = "The count over {container} returned no number")]
     public static partial IGenericMessage CountReturnedNoResult(ILogger logger, string container);
 

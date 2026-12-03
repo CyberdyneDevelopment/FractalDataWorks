@@ -24,6 +24,7 @@ public sealed class ContainerKeyFieldResolutionTests
     {
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "NflDb",
             Paths =

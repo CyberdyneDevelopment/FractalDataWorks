@@ -198,8 +198,9 @@ public sealed class DataOptionRowService : IDataOptionRows
     private async Task<IGenericResult<DataOptionRow>> Write(DataStoreTarget table, DataOptionRowChange change, DataOptionRow changed, CancellationToken cancellationToken)
     {
         var key = change.Key;
+        var stated = Stated(change, changed);
         var updated = await Gateway.Execute<int>(
-            new UpdateCommand<Dictionary<string, object?>>(Stated(change, changed)) { Filter = And([.. Owned(key.Target), Equal(DataOptionRowFields.Id, key.Id)]) },
+            new UpdateCommand<Dictionary<string, object?>>(stated) { Filter = And([.. Owned(key.Target), Equal(DataOptionRowFields.Id, key.Id)]), Sets = [.. stated.Keys] },
             table,
             cancellationToken).ConfigureAwait(false);
         if (updated.IsFailure)
@@ -222,7 +223,11 @@ public sealed class DataOptionRowService : IDataOptionRows
         var values = new List<string>();
         foreach (var name in names)
         {
-            if (!_settings.TryGetEffectiveValue<string>(name, out var value, _tenant.TenantId) || string.IsNullOrWhiteSpace(value))
+            var read = _settings.Read<string>(name, _tenant.TenantId);
+            if (read.IsFailure || read.Value is not { } found)
+                return read.ToNewResult<DataStoreTarget>();
+
+            if (!found.TryGetValue(out var value) || string.IsNullOrWhiteSpace(value))
                 return GenericResult<DataStoreTarget>.Failure(DataOptionRowsLog.OptionsTableNotNamed(_logger, name));
 
             values.Add(value);

@@ -72,18 +72,18 @@ public class TenantOrgAccessConfigurationProvider
 
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
-                    new InvalidOperationException(gateway.CurrentMessage)));
+            return UpstreamFailure.Of(gateway, TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
+                    new InvalidOperationException(gateway.CurrentMessage)))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var result = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(command, cancellationToken)
             .ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return GenericResult.Caused(result, TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
+                    new InvalidOperationException(result.CurrentMessage)))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
         var grants = result.Value?.ToList() ?? [];
@@ -117,18 +117,18 @@ public class TenantOrgAccessConfigurationProvider
 
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
-                    new InvalidOperationException(gateway.CurrentMessage)));
+            return UpstreamFailure.Of(gateway, TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
+                    new InvalidOperationException(gateway.CurrentMessage)))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var result = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(command, cancellationToken)
             .ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return GenericResult.Caused(result, TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
+                    new InvalidOperationException(result.CurrentMessage)))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
         var grants = result.Value?.ToList() ?? [];
@@ -150,8 +150,8 @@ public class TenantOrgAccessConfigurationProvider
     {
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", gateway.CurrentMessage))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var read = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
             Query.From<TenantOrgAccessConfiguration>(DataStoreName, PathName, ContainerName)
@@ -161,8 +161,8 @@ public class TenantOrgAccessConfigurationProvider
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", read.CurrentMessage));
+            : UpstreamFailure.Of(read, OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", read.CurrentMessage))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
     }
 
     /// <summary>
@@ -195,7 +195,7 @@ public class TenantOrgAccessConfigurationProvider
 
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
 
         foreach (var permission in permissions)
         {
@@ -209,7 +209,7 @@ public class TenantOrgAccessConfigurationProvider
                     }),
                 cancellationToken).ConfigureAwait(false);
             if (written.IsFailure)
-                return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"The access row '{permission}' of user '{userId}'", written.CurrentMessage));
+                return GenericResult.Caused(written, OrganizationAccessLog.WriteFailed(_logger, $"The access row '{permission}' of user '{userId}'", written.CurrentMessage));
         }
 
         return GenericResult.Success();
@@ -231,7 +231,7 @@ public class TenantOrgAccessConfigurationProvider
     {
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
 
         var removed = await resolved.Execute<int>(
             Delete.From(ContainerName)
@@ -244,6 +244,6 @@ public class TenantOrgAccessConfigurationProvider
             cancellationToken).ConfigureAwait(false);
         return removed.IsSuccess
             ? GenericResult.Success()
-            : GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", removed.CurrentMessage));
+            : GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", removed.CurrentMessage));
     }
 }

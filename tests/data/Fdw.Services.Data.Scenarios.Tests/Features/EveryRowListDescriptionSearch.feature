@@ -185,6 +185,16 @@ Feature: A list that reads every row finds a thing by its descriptions
       | schedules   |
       | annotations |
 
+  # A table that cannot be read is the store's own failure, with the store's code, and not a failure of the list's own (FDW-8484).
+  # Fixture/hold-organization-roles-lock.sql holds the table while this runs.
+  @unavailable-store
+  Scenario: The organization roles list answers the store's own failure when its table cannot be read
+    Given the organization roles table is held by the fixture
+    When the person lists the "organization roles" list
+    Then the answer status is 503
+    And the answer carries the code MSSQL-81001
+    And the answer carries no code AUTHORIZATION-72750
+
   @no-language
   Scenario Outline: With no description language, a search of descriptions fails
     Given a host that states no description language

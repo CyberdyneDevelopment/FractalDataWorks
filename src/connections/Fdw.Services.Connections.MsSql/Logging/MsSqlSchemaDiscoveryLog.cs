@@ -171,7 +171,8 @@ public static partial class MsSqlSchemaDiscoveryLog
     [MessageLogging(
         EventId = 21006,
         Level = LogLevel.Error,
-        Message = "DataStore cannot be null")]
+        Message = "DataStore cannot be null",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'C', 'H', 'E', 'M', 'A', 'D', 'I', 'S', 'C' })]
     public static partial IGenericMessage DataStoreNull(ILogger logger);
 
     /// <summary>

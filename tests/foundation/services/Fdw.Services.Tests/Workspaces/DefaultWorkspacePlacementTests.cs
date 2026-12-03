@@ -317,4 +317,104 @@ public sealed class DefaultWorkspacePlacementTests
         placed.Code.ShouldBeOfType<DefaultWorkspaceMissingCode>();
         rig.Inserts.ShouldBeEmpty();
     }
+
+    // What workspace.WorkspaceResource holds as the current links of one thing: the unplacement reads them in the unit, then retires each.
+    private static void Links(Rig rig, params object?[] ids) =>
+        rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                ids.Select(id => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id }).ToList()));
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task ADeletedThingHasEachOfItsCurrentLinksRetiredMarkedDeletedInTheDeletingUnit()
+    {
+        var rig = new Rig();
+        var owning = Guid.NewGuid();
+        var attached = Guid.NewGuid();
+        Links(rig, owning, attached);
+
+        var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
+        var retired = rig.Inserts.Select(command => command.ShouldBeAssignableTo<IConfigurationRetireCommand>()).ToList();
+        retired.Count.ShouldBe(2);
+        retired.ShouldAllBe(command => command.MarkDeleted);
+        retired.Select(command => command.KeyValues.ShouldHaveSingleItem()).ShouldBe([owning, attached], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AThingWithNoLinkIsUnplacedWithNothingWritten()
+    {
+        var rig = new Rig();
+        Links(rig);
+
+        var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
+        rig.Inserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task WithTheSettingOffTheLinksMadeWhileItWasOnAreStillRetired()
+    {
+        var rig = new Rig();
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(false));
+        rig.Authentication.Current = null;
+        Links(rig, Guid.NewGuid());
+
+        var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
+        rig.Inserts.ShouldHaveSingleItem().ShouldBeAssignableTo<IConfigurationRetireCommand>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AKindThatIsNotAWorkspaceResourceKindIsRefusedWhenUnplacedAndNothingIsWritten()
+    {
+        var rig = new Rig();
+
+        var unplaced = await rig.Placement().Unplace(Request("Sandwich"), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsFailure.ShouldBeTrue();
+        unplaced.Code.ShouldBeOfType<PlacementKindUnknownCode>();
+        rig.Inserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task ALinkThatAnswersNoIdFailsTheUnplacementAndNothingIsWritten()
+    {
+        var rig = new Rig();
+        Links(rig, Guid.NewGuid(), null);
+
+        var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsFailure.ShouldBeTrue();
+        unplaced.CurrentMessage.ShouldNotBeNull().ShouldContain("answered no Id");
+        rig.Inserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AReadOfTheLinksThatFailsFailsTheUnplacementWithThatFailure()
+    {
+        var rig = new Rig();
+        rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the links cannot be read")));
+
+        var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        unplaced.IsFailure.ShouldBeTrue();
+        unplaced.CurrentMessage.ShouldBe("the links cannot be read");
+        rig.Inserts.ShouldBeEmpty();
+    }
 }

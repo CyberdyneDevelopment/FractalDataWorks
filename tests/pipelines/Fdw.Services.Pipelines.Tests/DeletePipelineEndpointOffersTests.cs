@@ -32,6 +32,8 @@ public sealed class DeletePipelineEndpointOffersTests
         : DeletePipelineEndpointBase<IPipelineImplementationConfiguration>(NullLogger<DeletePipelineEndpointBase<IPipelineImplementationConfiguration>>.Instance, provider, gateways, offers)
     {
         public Task<IGenericResult> Run(string name, CancellationToken ct) => Delete(new PipelineNameRequest { Name = name }, ct);
+
+        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new PipelineNameRequest { Name = name }, ct);
     }
 
     private readonly Mock<IPipelineConfigurationProvider> _provider = new(MockBehavior.Strict);
@@ -84,6 +86,26 @@ public sealed class DeletePipelineEndpointOffersTests
         var deleted = await Sut().Run("Consolidate", TestContext.Current.CancellationToken);
 
         deleted.IsFailure.ShouldBeTrue();
+        _order.ShouldBeEmpty();
+    }
+
+    // FDW-7144: a read that failed is the read's own failure, passed up whole; it is not "no pipeline", so nothing is released, retired or answered 404.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFailedReadStopsTheDeleteAndIsNotAnsweredAsNoPipeline()
+    {
+        _provider.Setup(p => p.Get("Consolidate", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+        var sut = new Probe(_provider.Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, _offers.Object);
+
+        var exists = await sut.Exists("Consolidate", TestContext.Current.CancellationToken);
+        var deleted = await sut.Run("Consolidate", TestContext.Current.CancellationToken);
+
+        exists.IsFailure.ShouldBeTrue();
+        exists.CurrentMessage.ShouldBe("the store is down");
+        deleted.IsFailure.ShouldBeTrue();
+        deleted.CurrentMessage.ShouldBe("the store is down");
         _order.ShouldBeEmpty();
     }
 }

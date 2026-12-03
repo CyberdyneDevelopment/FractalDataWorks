@@ -11,6 +11,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Data.Results;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -32,7 +33,7 @@ internal static class ContainerPagingBuilder
     internal static async Task<IGenericResult<ContainerLocation?>> Locate(
         IDataStoreConfigurationProvider stores, string dataStoreName, Guid containerId, CancellationToken ct)
     {
-        var store = await stores.Get(dataStoreName, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(stores, dataStoreName, ct).ConfigureAwait(false);
         if (store.IsFailure)
             return store.ToNewResult<ContainerLocation?>();
 
@@ -110,7 +111,7 @@ internal static class ContainerPagingBuilder
     /// <returns>The refusal; null when the container states no paging, or states paging that is valid.</returns>
     internal static IGenericResult? Refusal(
         IDataStoreType storeType,
-        IConnectionImplementationConfiguration connection,
+        IConnectionImplementationConfiguration? connection,
         string containerName,
         string? style,
         IReadOnlyDictionary<string, string?> settings,
@@ -119,7 +120,8 @@ internal static class ContainerPagingBuilder
         if (style is null && settings.Count == 0)
             return null;
 
-        if (storeType.ContainerPaging is not { } rules)
+        // A store with no connection (an abstract one, FDW-8723) pages nothing: its type declares no paging, and paging is judged against a connection.
+        if (storeType.ContainerPaging is not { } rules || connection is null)
         {
             return GenericResult.Failure(
                 DataServiceResultCodes.ByName("ContainerPagingNotForStore"), logger,
@@ -189,9 +191,13 @@ internal static class ContainerPagingBuilder
         if (storeType.ContainerPaging is null)
             return GenericResult<ContainerPagingDto?>.Success(null);
 
-        var connection = await connections.Get(store.ConnectionId, ct).ConfigureAwait(false);
+        var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<ContainerPagingDto?>();
+
+        var connection = await connections.Get(connectionId.Value, ct).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is null)
-            return GenericResult<ContainerPagingDto?>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(logger, store.ConnectionId, store.Name));
+            return GenericResult<ContainerPagingDto?>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(logger, connectionId.Value, store.Name));
 
         var settings = await Read(stores, store.Name, container.Id, ct).ConfigureAwait(false);
         if (settings.IsFailure)

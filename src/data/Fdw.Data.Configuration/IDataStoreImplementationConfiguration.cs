@@ -17,7 +17,8 @@ public interface IDataStoreImplementationConfiguration : IImplementationConfigur
 {
 
     /// <summary>Gets or sets the connection this store is reached through.</summary>
-    Guid ConnectionId { get; set; }
+    /// <remarks>Null only for an abstract data store (FDW-8723), which is planned with its paths, containers and fields and has no connection yet.</remarks>
+    Guid? ConnectionId { get; set; }
 
     /// <summary>Gets or sets the human-readable description.</summary>
     string? Description { get; set; }

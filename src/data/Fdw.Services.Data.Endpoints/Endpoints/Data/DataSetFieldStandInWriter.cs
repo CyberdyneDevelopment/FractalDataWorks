@@ -119,8 +119,11 @@ internal static class DataSetFieldStandInWriter
         current.IsDeleted = markDeleted;
         current.ModifyDate = now;
 
+        // Only what this retire changes: the row was read with the fields a plain read returns, so writing it back whole would set any withheld field to
+        // its default (FDW-8698).
         var updateCommand = new UpdateCommand<DataSetFieldStandInConfiguration>(current)
         {
+            Sets = [nameof(current.IsCurrent), nameof(current.IsDeleted), nameof(current.ModifyDate)],
             Filter = new FilterExpression
             {
                 Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = current.Id }

@@ -1,4 +1,5 @@
 using System.Linq;
+using Fdw.Results;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,10 +15,10 @@ public sealed class PipelineRunClaimSettingsTests
     private static Mock<IEffectiveSettingsProvider> Settings(int lease, int renewal, int poll, int lockMilliseconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null)).Returns(lease);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null)).Returns(renewal);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null)).Returns(poll);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null)).Returns(lockMilliseconds);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lease)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(renewal)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(poll)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lockMilliseconds)));
         return settings;
     }
 

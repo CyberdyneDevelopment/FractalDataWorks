@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Data;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Scheduling.Data;
 
@@ -10,6 +11,7 @@ namespace Fdw.Services.Scheduling.Data;
 /// </summary>
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
+[UpdateRecord]
 public sealed class ScheduleUpdateRecord
 {
     /// <summary>

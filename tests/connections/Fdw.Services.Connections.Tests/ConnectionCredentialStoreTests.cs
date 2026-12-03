@@ -80,9 +80,9 @@ public class ConnectionCredentialStoreTests
 
     private static (IServiceProvider Services, Mock<ISecretManager> Manager) Services(string? credentialStore, bool setSucceeds = true)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null))
-            .Returns(credentialStore!);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null))
+            .Returns(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(credentialStore!)));
 
         var manager = new Mock<ISecretManager>();
         manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
@@ -109,8 +109,8 @@ public class ConnectionCredentialStoreTests
     private static (IServiceProvider Services, Mock<ISecretManager> Store, Mock<ISecretManager> External) ExternalServices(
         bool registered = true, bool readable = true)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null)).Returns(Store);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null)).Returns(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(Store)));
 
         var store = new Mock<ISecretManager>();
         store.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))

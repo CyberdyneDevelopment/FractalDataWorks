@@ -67,8 +67,8 @@ public abstract class CreateGraphFromTemplateEndpointBase : CrudCreateEndpointBa
     protected override string GetResourceName(GraphFromTemplatePayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(GraphFromTemplatePayload request, CancellationToken ct) =>
-        GenericResult<bool>.Success(await PipelineDraft.NameTaken(_provider, request.Name, ct).ConfigureAwait(false));
+    protected override Task<IGenericResult<bool>> CheckExists(GraphFromTemplatePayload request, CancellationToken ct) =>
+        PipelineDraft.NameTaken(_provider, request.Name, ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload>> Create(GraphFromTemplatePayload request, CancellationToken ct)

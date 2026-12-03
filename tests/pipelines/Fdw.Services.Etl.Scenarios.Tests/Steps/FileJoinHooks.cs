@@ -7,7 +7,7 @@ using Reqnroll;
 namespace Fdw.Services.Etl.Scenarios.Tests.Steps;
 
 /// <summary>
-/// Removes the data set and the data store a file join scenario made and puts the setting back. It runs after the shared hook has removed the
+/// Removes the data set and the data stores a file join scenario made and puts the setting back. It runs after the shared hook has removed the
 /// pipeline that reads the data set.
 /// </summary>
 [Binding]
@@ -25,6 +25,11 @@ internal sealed class FileJoinHooks(ScenarioState state, FileJoinState files)
         if (files.DataStore is { } store)
         {
             await Remove($"/datastores/{store}", left).ConfigureAwait(false);
+        }
+
+        if (files.SecondDataStore is { } second)
+        {
+            await Remove($"/datastores/{second}", left).ConfigureAwait(false);
         }
 
         // A server that stated nothing reads "true", the value the option declares, so that is what it is left stating.

@@ -50,9 +50,10 @@ internal sealed class ScenarioState : IDisposable
     // The token is read at each call and written nowhere: a failure shows the route, the status and the body. A call is made as the person whose
     // token the variable holds; the scenario's person unless another is stated.
     internal async Task<Answer> SendAsync(
-        HttpMethod method, string route, object? body, CancellationToken cancellationToken, string tokenVariable = ScenarioHost.TokenVariable)
+        HttpMethod method, string route, object? body, CancellationToken cancellationToken, string tokenVariable = ScenarioHost.TokenVariable,
+        string addressVariable = ScenarioHost.AddressVariable)
     {
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(ScenarioHost.Required(ScenarioHost.AddressVariable)), "/api/v1" + route));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(ScenarioHost.Required(addressVariable)), "/api/v1" + route));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ScenarioHost.Required(tokenVariable));
         if (body is not null)
         {

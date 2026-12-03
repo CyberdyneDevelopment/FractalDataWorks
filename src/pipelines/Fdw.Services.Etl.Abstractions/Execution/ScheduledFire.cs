@@ -8,6 +8,6 @@ namespace Fdw.Services.Etl.Abstractions.Execution;
 /// <param name="PipelineId">The pipeline the fire starts.</param>
 /// <param name="PipelineName">The pipeline's name, for the refusals to name.</param>
 /// <param name="TenantId">The tenant the run belongs to.</param>
-/// <param name="ExecutionId">The run's execution item.</param>
+/// <param name="ExecutionId">The run's execution item; none when who the fire acts as is asked before the run is recorded, which is when the start is judged (FDW-8673).</param>
 /// <param name="RunRoles">The roles the run acts with.</param>
-public sealed record ScheduledFire(Guid ScheduleId, Guid PipelineId, string PipelineName, Guid TenantId, Guid ExecutionId, IReadOnlyList<string> RunRoles);
+public sealed record ScheduledFire(Guid ScheduleId, Guid PipelineId, string PipelineName, Guid TenantId, Guid? ExecutionId, IReadOnlyList<string> RunRoles);

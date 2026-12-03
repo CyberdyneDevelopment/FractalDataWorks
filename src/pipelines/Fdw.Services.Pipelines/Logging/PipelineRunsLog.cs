@@ -8,7 +8,7 @@ namespace Fdw.Services.Pipelines.Logging;
 /// <summary>
 /// Messages of the pipeline layer's run contract (FDW-6131): how a start is handed to the runner of its pipeline type's run mode, and each reason a start, a wait or a
 /// follow is refused, each with its own number.
-/// EventId range: 10830-10831, 10835, 20830-20832, 30830-30831, 60830-60832, 100830.
+/// EventId range: 10830-10831, 10835, 20830-20833, 30830-30831, 60830-60832, 100830.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUNS")]
 public static partial class PipelineRunsLog
@@ -58,6 +58,11 @@ public static partial class PipelineRunsLog
     [MessageLogging(EventId = 30831, Level = LogLevel.Error,
         Message = "Run '{executionId}' cannot be followed: {reason}")]
     public static partial IGenericMessage RunNotReadable(ILogger logger, Guid executionId, string? reason);
+
+    /// <summary>Logs a start of an abstract pipeline (FDW-8724): it states what it reads and writes and has no steps, so there is nothing to run.</summary>
+    [MessageLogging(EventId = 20833, Level = LogLevel.Error,
+        Message = "Pipeline '{pipeline}' is abstract: it states what it reads and writes and has no steps yet, so it cannot be started; give it its steps to make it real")]
+    public static partial IGenericMessage PipelineIsAbstract(ILogger logger, string pipeline);
 
     /// <summary>Logs a start of a pipeline whose implementation no <see cref="PipelineTypes"/> option names (FDW-6244).</summary>
     [MessageLogging(EventId = 60830, Level = LogLevel.Error,

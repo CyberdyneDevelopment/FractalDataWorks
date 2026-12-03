@@ -123,7 +123,7 @@ public static partial class AuthenticationEndpointLog
     /// Logged at Error level when an exception occurs during authentication operations.
     /// </summary>
     [MessageLogging(
-        EventId = 51002,
+        EventId = 91002,
         Level = LogLevel.Error,
         Message = "Authentication exception during '{operation}'")]
     public static partial IGenericMessage AuthenticationException(

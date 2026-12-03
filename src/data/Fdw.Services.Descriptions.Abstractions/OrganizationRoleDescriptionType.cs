@@ -16,4 +16,7 @@ public sealed class OrganizationRoleDescriptionType : DescriptionTypeBase
         : base(OptionName, "organizations:read", hasOwner: false)
     {
     }
+
+    /// <inheritdoc />
+    public override DescriptionOwningRow? SystemOwnedRow { get; } = new("tenant", "OrganizationRole");
 }

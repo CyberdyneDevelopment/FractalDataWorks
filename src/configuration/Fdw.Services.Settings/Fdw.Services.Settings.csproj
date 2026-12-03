@@ -22,11 +22,18 @@
     <ProjectReference Include="..\..\foundation\services\Fdw.Services\Fdw.Services.csproj" />
     <ProjectReference Include="..\..\identity\authorization\Fdw.Services.Authorization.Abstractions\Fdw.Services.Authorization.Abstractions.csproj" />
     <ProjectReference Include="..\..\observability\resiliency\Fdw.Services.RateLimiting.Abstractions\Fdw.Services.RateLimiting.Abstractions.csproj" />
+    <ProjectReference Include="..\..\pipelines\Fdw.Operations.Abstractions\Fdw.Operations.Abstractions.csproj" />
   </ItemGroup>
 
   <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
   <ItemGroup>
     <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+
+  <!-- FDW-8604: the upgrade a database built from this package's SQL runs, shipped so an operator without the databases repository has it.
+       Packed under migrations\ (not database\): the props file builds every database\**\*.sql into the host's dacpac, and a migration is no object. -->
+  <ItemGroup>
+    <None Include="Migrations\*.sql" Pack="true" PackagePath="migrations\%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

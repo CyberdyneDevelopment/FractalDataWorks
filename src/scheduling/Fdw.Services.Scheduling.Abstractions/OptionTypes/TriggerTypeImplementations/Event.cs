@@ -70,13 +70,6 @@ public sealed class Event : TriggerTypeBase
     }
 
     /// <inheritdoc />
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        // Event triggers never auto-schedule - they execute only when their named event is raised
-        return null;
-    }
-
-    /// <inheritdoc />
     public override IGenericResult ValidateTrigger(IGenericTrigger trigger)
     {
         if (trigger?.Configuration == null)

@@ -135,4 +135,14 @@ public static partial class DescriptionsLog
     [MessageLogging(EventId = 60345, Level = LogLevel.Critical,
         Message = "The data store '{dataStore}' declares the container '{searched}' and declares the container '{container}' {declared} times: the list of '{searched}' reads both in one query, so declare '{container}' in that store exactly once, in its schema file")]
     public static partial IGenericMessage ContainerNotDeclared(ILogger logger, string dataStore, string searched, string container, int declared);
+
+    /// <summary>Logs that a platform administrator's write of a system-owned description runs with a system session, after the thing's own save (FDW-8411).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="caller">The platform administrator's user id.</param>
+    /// <param name="type">The description type.</param>
+    /// <param name="thingId">The thing described.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11910, Level = LogLevel.Information,
+        Message = "User '{caller}' writes the {type} description of {thingId}, which the system tenant owns, with a system session, as SystemOwnedDescriptionAdministration allows")]
+    public static partial IGenericMessage SystemOwnedWritten(ILogger logger, string caller, string type, Guid thingId);
 }

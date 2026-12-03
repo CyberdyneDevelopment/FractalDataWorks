@@ -13,6 +13,7 @@ using Fdw.Data.MsSql.Translators;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Schema;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -29,6 +30,7 @@ public sealed class MsSqlDateValueRefusalTests
         fieldType.Setup(f => f.ClrType).Returns(clrType);
         fieldType.Setup(f => f.TypeName).Returns(typeName ?? clrType.Name);
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(false);
         field.Setup(f => f.IsComputed).Returns(false);

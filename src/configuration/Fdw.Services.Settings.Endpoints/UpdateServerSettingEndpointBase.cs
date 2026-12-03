@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
@@ -145,6 +146,12 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             MaxValue = setting.MaxValue,
             IsActive = setting.IsActive
         };
+
+        // A value stored on a record that is switched off is not in force, and the answer says so; the caller states isActive to change that (FDW-8356).
+        if (request.SettingValue is not null && !setting.IsActive)
+        {
+            detail.Notice = ((IClientMessage)SettingsEndpointLog.ValueNotInForce(Logger, request.SettingName)).ClientText;
+        }
 
         return GenericResult<ServerSettingDetailDto>.Success(detail);
     }

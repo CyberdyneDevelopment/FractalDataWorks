@@ -8,7 +8,6 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
-using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
@@ -42,17 +41,16 @@ internal static class LineageSearchReader
     /// <param name="selection">The scope: everything the caller can see, or one workspace.</param>
     /// <param name="sources">The domain providers.</param>
     /// <param name="query">What to find and which page.</param>
-    /// <param name="logger">Records a provider that cannot list its domain table.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page, or the failure of the read that could not be answered.</returns>
     public static async Task<IGenericResult<LineageSearchPage>> Search(
-        MapSelection selection, MapSources sources, LineageSearchQuery query, ILogger logger, CancellationToken ct)
+        MapSelection selection, MapSources sources, LineageSearchQuery query, CancellationToken ct)
     {
         var scope = selection.Describe();
         var matches = new List<LineageNode>();
         foreach (var kind in KindsOf(query.Kinds))
         {
-            var rows = await ReadKind(kind.Name, selection, sources, query, logger, ct).ConfigureAwait(false);
+            var rows = await ReadKind(kind.Name, selection, sources, query, ct).ConfigureAwait(false);
             if (rows.IsFailure) return rows.ToNewResult<LineageSearchPage>();
 
             matches.AddRange(rows.Value!.Select(row => new LineageNode(kind.NodeId(row.Id), kind.Name, row.Name, scope.Workspace)));
@@ -76,17 +74,14 @@ internal static class LineageSearchReader
     }
 
     private static Task<IGenericResult<List<DomainConfiguration>>> ReadKind(
-        string kind, MapSelection selection, MapSources sources, LineageSearchQuery query, ILogger logger, CancellationToken ct)
+        string kind, MapSelection selection, MapSources sources, LineageSearchQuery query, CancellationToken ct)
     {
         if (string.Equals(kind, MapKinds.DataStore, StringComparison.Ordinal))
             return Read(sources.DataStores, selection.Held(kind), query, ct);
 
-        var records = string.Equals(kind, MapKinds.DataSet, StringComparison.Ordinal)
-            ? sources.DataSetRecords(logger)
-            : sources.PipelineRecords(logger);
-        return records.IsFailure
-            ? Task.FromResult(records.ToNewResult<List<DomainConfiguration>>())
-            : Read(records.Value!, selection.Held(kind), query, ct);
+        return Read(
+            string.Equals(kind, MapKinds.DataSet, StringComparison.Ordinal) ? sources.DataSetRecords : sources.PipelineRecords,
+            selection.Held(kind), query, ct);
     }
 
     private static async Task<IGenericResult<List<DomainConfiguration>>> Read<TDomain>(

@@ -19,13 +19,6 @@ public sealed class FloatTriggerValueShape : TriggerValueShapeBase
     public override bool Matches(object value) => value is float;
 
     /// <inheritdoc />
-    public override bool TryWindowInt(object value, out int result)
-    {
-        result = 0;
-        return false;
-    }
-
-    /// <inheritdoc />
     public override bool TryInt(object value, out int result)
     {
         var single = (float)value;

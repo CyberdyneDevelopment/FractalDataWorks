@@ -103,6 +103,10 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IPipelineConfigurationProvider>());
 
+            // Which tenant a pipeline belongs to, for the trigger that records a run in it (FDW-8428).
+            builder.Services.TryAddSingleton<IPipelineTenants>(sp => new PipelineTenants(
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), ConfigurationConnection, sp.GetService<ILogger<PipelineTenants>>()));
+
             // The run contract (FDW-6131): every start goes through it and is handed to the runner of its pipeline type's run mode. Scoped: it reads through
             // the scope's providers and remembers the runs it started to be awaited. The runners are registered by the packages that host each run mode.
             builder.Services.TryAddScoped<IPipelineRuns, PipelineRuns>();

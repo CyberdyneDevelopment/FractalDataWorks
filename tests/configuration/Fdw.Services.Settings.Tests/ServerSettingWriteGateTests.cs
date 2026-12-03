@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Fdw.Operations.Abstractions.Execution;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Settings.Configuration;
+using Fdw.Validation.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -78,17 +81,163 @@ public sealed class ServerSettingWriteGateTests
         admitted.Messages[^1].Code.ShouldBe("SETTINGS-60388");
     }
 
-    private static ServerSettingConfigurationProvider Provider(IAuthenticationContext caller)
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW8429")]
+    [InlineData(true, false, "Admin", true)]      // a platform administrator
+    [InlineData(true, false, "admin", true)]      // the role's name in another case
+    [InlineData(false, true, null, true)]         // a system context working for no tenant
+    [InlineData(true, false, "Operator", false)]  // another caller acting in the global tenant
+    [InlineData(true, false, null, false)]        // one that holds no role
+    public void OnlyAPlatformAdministratorWritesASettingThatWidensWhatCallersReach(bool globalTenant, bool system, string? role, bool admitted)
+    {
+        var provider = Provider(Caller(globalTenant, system, null, role), AdminIs("Admin"));
+
+        foreach (var setting in ReachSettings)
+        {
+            var judged = provider.Admits(Row(setting, "true"));
+
+            judged.IsSuccess.ShouldBe(admitted, judged.CurrentMessage);
+            if (!admitted)
+                judged.Messages[^1].Code.ShouldBe("SETTINGS-102951");
+        }
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW8429")]
+    public void AnAdministratorOfANamedTenantIsRefusedAsEveryNamedTenantCallerIs()
+    {
+        var provider = Provider(Caller(globalTenant: false, system: false, tenant: NamedTenant, role: "Admin"), AdminIs("Admin"));
+
+        var judged = provider.Admits(Row(SettingDefinitions.GlobalCallerReachesSystemTenant, "true"));
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.Messages[^1].Code.ShouldBe("SETTINGS-102950");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW8429")]
+    public void AHostWithoutSystemRolesRefusesTheWriteOfAPlatformAdministratorsSetting()
+    {
+        var provider = Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Admin"));
+
+        var judged = provider.Admits(Row(SettingDefinitions.GlobalRunReachesSystemTenant, "true"));
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.Messages[^1].Code.ShouldBe("SETTINGS-102951");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8429")]
+    public void AnotherServerSettingIsStillWrittenByAnyCallerActingInTheGlobalTenantWithoutAskingForRoles()
+    {
+        var roles = new Lazy<ISystemRoleConfiguration?>(() => throw new InvalidOperationException("not asked"));
+
+        Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Operator"), roles).Admits(Row()).IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8429")]
+    [InlineData("true", true)]
+    [InlineData("False", true)]
+    [InlineData("yes", false)]
+    [InlineData("1", false)]
+    public void ASettingThatWidensWhatCallersReachStatesTrueOrFalse(string value, bool valid)
+        => new Validation.ServerSettingConfigurationValidator().Validate(Row(SettingDefinitions.GlobalWorkloadReachesEveryTenant, value)).IsValid.ShouldBe(valid);
+
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8428")]
+    [InlineData("Caller")]
+    [InlineData("Pipeline")]
+    public void TheSettingThatChoosesTheTenantOfAManualTriggerStatesATextAndIsNotHeldToTrueOrFalse(string value)
+        => new Validation.ServerSettingConfigurationValidator().Validate(Row(SettingDefinitions.ManualTriggerRecordsTenantOf, value, "String")).IsValid.ShouldBeTrue();
+
+    // A value that is none of the run tenant choices would fail every manual trigger until it was fixed (FDW-8428): the write refuses it and lists the choices. The
+    // match is exact, so a differently cased word is refused too, as the read would refuse it.
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8428")]
+    [InlineData("Tenant")]
+    [InlineData("caller")]
+    [InlineData("PIPELINE")]
+    [InlineData("Caller ")]
+    [InlineData("true")]
+    public void TheSettingThatChoosesTheTenantOfAManualTriggerRefusesAValueThatIsNoChoiceAndListsTheChoices(string value)
+    {
+        var result = new Validation.ServerSettingConfigurationValidator().Validate(Row(SettingDefinitions.ManualTriggerRecordsTenantOf, value, "String"));
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldHaveSingleItem().ErrorMessage.ShouldBe("SettingValue of ManualTriggerRecordsTenantOf must be one of: Caller, Pipeline");
+    }
+
+    // The refusal is a result with a code, not a validator message alone (FDW-8491): the runner every configuration write goes through answers it as VALIDATION-20003,
+    // whose number says category 2, Validation, so the mapper answers HTTP 400, and the client text carries the choices.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8428")]
+    public void ARefusedValueOfTheManualTriggerSettingIsAnsweredWithTheValidationCodeAndTheChoices()
+    {
+        var result = ConfigurationValidatorRunner.Validate(Row(SettingDefinitions.ManualTriggerRecordsTenantOf, "Tenant", "String"), NullLogger.Instance);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("VALIDATION-20003");
+        result.Messages[^1].Message.ShouldContain("must be one of: Caller, Pipeline");
+    }
+
+    // The list is the collection's own, so a choice added to it is allowed without a second list to keep.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8428")]
+    public void TheChoicesTheSettingAllowsAreTheRunTenantChoicesTheCollectionHolds()
+    {
+        SettingDefinitions.TryGet(SettingDefinitions.ManualTriggerRecordsTenantOf, out var definition).ShouldBeTrue();
+
+        definition.AllowedValues.ShouldBe([.. RunTenantChoices.All().Select(choice => choice.Name).Order(StringComparer.Ordinal)]);
+    }
+
+    // A setting held to no set of choices is not touched by the rule: the Boolean switches state true or false, a limit states what its type allows.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW8428")]
+    public void ASettingHeldToNoSetOfChoicesIsNotRefusedForItsValue()
+    {
+        SettingDefinitions.TryGet(SettingDefinitions.GlobalWorkloadReachesEveryTenant, out var definition).ShouldBeTrue();
+
+        definition.AllowedValues.ShouldBeNull();
+        new Validation.ServerSettingConfigurationValidator().Validate(Row("MaxRows", "anything", "String")).IsValid.ShouldBeTrue();
+    }
+
+    private static readonly string[] ReachSettings =
+    [
+        SettingDefinitions.GlobalWorkloadReachesEveryTenant,
+        SettingDefinitions.GlobalRunReachesSystemTenant,
+        SettingDefinitions.GlobalCallerReachesSystemTenant,
+        SettingDefinitions.ManualTriggerRecordsTenantOf,
+    ];
+
+    private static Lazy<ISystemRoleConfiguration?> AdminIs(string role)
+    {
+        var roles = new Mock<ISystemRoleConfiguration>();
+        roles.SetupGet(r => r.AdminRoleName).Returns(role);
+        return new Lazy<ISystemRoleConfiguration?>(() => roles.Object);
+    }
+
+    private static ServerSettingConfigurationProvider Provider(IAuthenticationContext caller, Lazy<ISystemRoleConfiguration?>? systemRoles = null)
     {
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(caller);
         return new ServerSettingConfigurationProvider(
             NullLogger<ServerSettingConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object,
             "PlatformConfiguration", "settings", "ServerSetting", new Lazy<IDescriptionWriter>(() => throw new InvalidOperationException("not used")),
-            new Lazy<IDescriptionQueries>(() => throw new InvalidOperationException("not used")), accessor.Object);
+            new Lazy<IDescriptionQueries>(() => throw new InvalidOperationException("not used")), accessor.Object, systemRoles);
     }
 
-    private static IAuthenticationContext Caller(bool globalTenant, bool system, Guid? tenant)
+    private static IAuthenticationContext Caller(bool globalTenant, bool system, Guid? tenant, string? role = null)
     {
         var claims = new Dictionary<string, object>(StringComparer.Ordinal);
         if (globalTenant)
@@ -98,14 +247,17 @@ public sealed class ServerSettingWriteGateTests
         caller.SetupGet(c => c.Claims).Returns(claims);
         caller.SetupGet(c => c.IsSystemContext).Returns(system);
         caller.SetupGet(c => c.ActiveTenantId).Returns(tenant);
+        caller.SetupGet(c => c.Roles).Returns(role is null ? [] : [role]);
         return caller.Object;
     }
 
-    private static ServerSettingImplementationConfiguration Row() => new()
+    private static ServerSettingImplementationConfiguration Row() => Row("MaxRows", "10", "Integer");
+
+    private static ServerSettingImplementationConfiguration Row(string name, string value, string dataType = "Boolean") => new()
     {
-        Name = "MaxRows",
-        DataType = "Integer",
-        SettingValue = "10",
+        Name = name,
+        DataType = dataType,
+        SettingValue = value,
         IsActive = true,
     };
 }

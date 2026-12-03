@@ -174,6 +174,24 @@ Each is asked after the route's own rule, and only for a workspace that owns a p
 
 Every path and container answer states the `owner` and what the caller may do about it (`maySetOwner`, `mayReleaseOwner`, `ownerChangeByOverride`, `ownerChangeRecorded`), asked of the same decision: under `Record` and `Allow` a non-member the workspace rule admits is answered `true`, under `Refuse` `false`. `ownerChangeRecorded` says before the person acts that the change will be in the audit: for the override, and for a non-member under `Record`. When the caller's rights cannot be decided, the read fails with `DATA-71763`.
 
+### A pipeline run that writes an owned item
+
+A run that writes into a path or a container a workspace owns is judged at the owner's scope when it is started (FDW-8482). After the run's roles are found to reach every data set, data store and connection of the pipeline, the decision above is asked, in the same order, once for each owner among what the run writes, as the identity the run will act with. A refusal refuses the start, so no row is written, and it is the decision's own: `DATA-101763` under `Refuse`, naming the setting.
+
+| A run started | Acts, and is judged, as |
+|---------------|-------------------------|
+| By a person | That person, with the run roles and their permissions |
+| By a schedule with a run-as grant | The grant's person, with the run roles and their permissions |
+| By a schedule without one, by a webhook trigger, or by a service | The pipeline's tenant run, with the run roles and their permissions. It is a member only where one of those roles is a member of the workspace |
+
+A run is asked the decision as a run: the owner's workspace rule, which asks a non-member for `workspaces:write`, is not asked, because whether the run's roles may write the store (`datastores:write` and `connections:write`) was judged before. So a run that is no member and holds no override is answered by `DataStoreOwnerNonMemberWrite` alone: `Record` starts it and records it, `Allow` starts it, `Refuse` refuses the start.
+
+A run writes the containers its components write, the source container of each data set it writes, and the stage containers of its loads. A table that an owned path does not record yet, and the run creates, is the path owner's. A container nobody owns is judged by the run's roles at the store's scope, as before.
+
+**A pipeline another run starts** (an Execute pipeline step, or a member of an orchestration node) is judged the same way, by the same judgment, when it is started (FDW-8530). The pipeline is read whole, its run values are read as the run reads them, and what it reaches is judged against the roles of the run that starts it, as that run acts: its tenant, its run roles and the person it acts as. A pipeline that reaches a data set, data store or connection the roles do not carry, or a container whose owner's decision refuses the run, is not started, and the step or node that started it fails with the refusal. The roles of a started pipeline are those of its starter: the judgment neither widens nor narrows them. A host that runs pipelines registers the judgment with its run services (`PipelineRunAuthority`, `IPipelineRunStartJudgment`); a starter built without it refuses every start.
+
+Ownership is judged once, when the run is started: a change of an owner, a member or the setting takes effect for the next run, and a run held for approval was judged when it was asked for. **Not judged:** what the statement of an Execute SQL step writes, because the step states no container.
+
 **What this does not cover:** giving a user a role that is already a member of the workspace, or a per-workspace permission, is done in role management under its own permissions. That is a limit and not a gap in the setting, because whoever manages roles can also give themselves the override permission.
 
 **Nor does it cover a request to join a workspace that approves by itself.** A request to join a workspace whose join policy is `AutoApprove` is approved without this decision, whoever set the policy: it may have been set before the workspace was given a path or a container, or by someone who was no member while the setting was `Record` or `Allow`. Setting that policy, or changing the role it gives, on a workspace that already owns one is asked (the table above). So look at a workspace's join policy before giving it ownership, and under `Refuse` review the join policy of the workspaces that already own data.
@@ -203,11 +221,11 @@ The first of these that states a value applies, for the tenant of the workspace 
 | Level | How | Who |
 |-------|-----|-----|
 | Tenant | `PATCH /tenants/{TenantId}/settings/DataStoreOwnerNonMemberWrite` with `{"value": "Refuse", "locked": false}` | `tenants:write` in that tenant, or a platform administrator. Needs a platform value to exist, and is ignored while the platform's is locked. |
-| Platform | Acting in the global tenant. Create the record first, since none is seeded and `PATCH /platform/settings` answers 404 `SETTINGS-32900` until one exists: `POST /settings/server` with `{"settingName": "DataStoreOwnerNonMemberWrite", "settingValue": "Record", "dataType": "String"}` (`settings/server:write`). Then `PATCH /platform/settings/DataStoreOwnerNonMemberWrite` with `{"value": "Record", "locked": false}` changes it; `"locked": true` stops every tenant from changing it | Platform administrators (a named tenant's administrator is refused, `SETTINGS-102950`) |
+| Platform | Acting in the global tenant. `PATCH /platform/settings/DataStoreOwnerNonMemberWrite` with `{"value": "Record", "locked": false}` states it, and creates the platform's record where there is none (none is seeded); `"locked": true` stops every tenant from changing it. While the record is switched off the route answers 409 `SETTINGS-42902`: `PATCH /settings/server/DataStoreOwnerNonMemberWrite` with `{"isActive": true}` (`settings/server:write`) makes it active | Platform administrators (anyone else is refused with 403) |
 | Host | `ServiceTypeDefaults.Override(DataStoreOwnerWriteOption.Instance, SettingDefinitions.DataStoreOwnerNonMemberWrite, "Refuse")` while the host registers its services; applies where no platform value is set | Whoever builds the host |
 | Default | `Record`, declared by `DataStoreOwnerWriteOption` | Applies where none of the above states a value |
 
-No seed row is needed. The settings lists show a setting only once the platform has a value for it, so this one appears there after its record is created (`POST /settings/server`, above), and without a description unless one is added.
+No seed row is needed. The settings lists show a setting only once the platform has a value for it, so this one appears there after its record is created (the platform route, above), and without a description unless one is added.
 
 An organization's value of this setting is not read. A change takes effect on the next write; no restart is needed. A setting that cannot be read fails the write: the default is never used in place of a value that could not be read.
 
@@ -215,7 +233,7 @@ An organization's value of this setting is not read. A change takes effect on th
 
 Recorded writes appear at `GET /audit/changes`, one entry for each path or container, written before the change: the actor, the time, the store, path, container, owning workspace, and the definition before and after.
 
-| Write | Change kinds (`Add`, `Change`, `Delete`, `Assign`, `Release`) | Level |
+| Write | Change kinds (`Add`, `Change`, `Delete`, `Assign`, `Release`, `Run`) | Level |
 |-------|--------------------------------------------------------------|-------|
 | Platform override | `DataStoreOwnerOverride…` | Platform |
 | Non-member under `Record` | `DataStoreNonMemberWrite…` | Tenant |
@@ -223,6 +241,8 @@ Recorded writes appear at `GET /audit/changes`, one entry for each path or conta
 | Standing given by a non-member under `Record` | `WorkspaceNonMemberGrant…` | Tenant |
 
 A release by a detach, a close or a delete is recorded as `Release`, one entry for each path or container. An entry for standing states the workspace, who was given it and the role.
+
+A run to be recorded has one entry of kind `…Run` for each owned item it writes, written before the start is accepted and stating the pipeline, the run roles, the item and its owner. It states that the run was admitted to write the item, not that it wrote rows: a start refused afterwards, or a run that fails, leaves the entry as it is. A start whose record cannot be kept is refused.
 
 An entry whose change then answered a failure is followed by a second entry with `Failed` on the end of the kind. Where that second entry cannot itself be written, this is logged, the change still answers its own failure, and the first entry stands alone. A change that ends by throwing instead of answering gets no second entry, and a write whose answer was lost on the way back gets one although the database may have applied it: an entry with no `Failed` one after it is not proof that the change was made, nor is a `Failed` one proof that it was not.
 

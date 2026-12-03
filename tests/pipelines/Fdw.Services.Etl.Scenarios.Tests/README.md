@@ -23,6 +23,12 @@ With `FDW_SCENARIO_HOST` unset every scenario is skipped.
 | FDW_SCENARIO_POLL_SECONDS | How long a scenario waits between two looks. |
 | FDW_SCENARIO_SETTLE_SECONDS | How long a scenario waits for the hosts to catch up: the scenarios of points 2 and 3 wait it between making their escalation policy and starting their run, and the scenario with no evaluation waits it after its run before it looks for alerts (a run's history is judged after the run is recorded as ended). It must be longer than the ETL host's cache-change poll interval: the setting `CacheChangePollIntervalSeconds` that host reads from its effective settings, or, when none is stated, the 10 seconds `ConfigurationGatewayTypes.CacheChangePollInterval` declares (FDW-8238). |
 
+## Abstract pipelines (FDW-8724: `Features/AbstractPipelines.feature`)
+
+The intended-flow steps (add and remove a flow) call the **ETL host** itself, at `FDW_SCENARIO_ETL_HOST`: the API host has no proxy for those two routes. Every other step calls `FDW_SCENARIO_HOST`. The graph is replaced with `PATCH /pipelines/{name}/graph`.
+
+Each scenario makes its own pipeline (`scn-abstract-<id>`) as the person above and removes it afterwards, abstract or real. They need `FDW_SCENARIO_HOST`, `FDW_SCENARIO_TOKEN`, `FDW_SCENARIO_ORGANIZATION` and `FDW_SCENARIO_DATASTORE` (the one component a real pipeline holds is a SQL source reading it); nothing is run, and the data store and data set the flows name need not exist. The start scenario calls `POST /etl/trigger/pipeline` and expects 400 with `PIPELINERUNS-20833`. **Their author has not run them.**
+
 ## What the person may do
 
 `pipelines:write`, `pipelines:read`, `pipelines:execute`, `pipelines:delete`, `scripts:write` (a SQL source holds a script), `evaluations:write`,
@@ -284,3 +290,34 @@ dotnet test public/tests/pipelines/Fdw.Services.Etl.Scenarios.Tests --filter "Fu
 
 It changes no setting, so it may run beside the other scenarios. Afterwards FileJoinHooks deletes the data set and the store; the shared hook deletes the
 pipelines.
+
+## A Federated data set that states no strategy (FDW-8481: `Features/FederatedDataSetRead.feature`)
+
+The host proof that a pipeline reads a Federated data set which states no federation strategy: neither gateway factory passed the registered settings, so
+every such read was refused. **Its author has not run it: the first run is its test.**
+
+Over the file join's fixture, variables and set-up: two file data stores over the same file connection, and a data set that unions `JoinOrders.Region` of the
+first with `JoinRegions.Code` of the second. It must see: the run `Completed`; the data set's kind `Federated`; no `federationStrategy` on it; and `read`
+passing on 5 rows (three orders, two regions). The strategy the read ran under is not shown by any route; the in-process scenarios of
+`Fdw.Services.Data.Tests` (`Federation/FederatedReadThroughAGateway.feature`) prove which setting applies.
+
+| Request | Route's own checks the body meets | Permission |
+|---|---|---|
+| `POST /datastores`, twice | as the file join's store, each with its own name | `datastores:write` |
+| `POST /datasets` | two sources in two stores, `sourceCombination` `Union`, no `joins`, every source mapping the one field (SourceCombinationRules) | `datasets:write` |
+| `GET /datasets/{name}` | the kind (`implementation`) and `federationStrategy` | `datasets:read` |
+| `POST /pipelines/graph`, `POST /etl/trigger/pipeline`, `GET /etl/executions/{id}` and `/tracking` | as the file join's table above | as above |
+| `DELETE /datasets/{name}`, `DELETE /datastores/{name}` | FileJoinHooks: the data set first, then both stores | `datasets:delete`, `datastores:delete` |
+
+```
+dotnet test public/tests/pipelines/Fdw.Services.Etl.Scenarios.Tests --filter "FullyQualifiedName~APipelineReadsAFederatedDataSet"
+```
+
+
+## A Graph data set answers a field under its own name (FDW-8516: `Features/GraphDataSetRenamedField.feature`)
+
+The pipeline half of FDW-8516's proof; its API half (a converted Simple, Compound and Federated data set reads the same rows before and after) is `Fdw.Services.Data.Scenarios.Tests`, `Features/ConvertedDataSetRows.feature`. **Its author has not run it: the first run is its test.**
+
+Over the file join's data store (the same fixture, variables and set-up as above), the Background saves a Graph data set with one ContainerSource component `orders` over `JoinOrders`, and the fields out `OrderId` (fed by the output field `Id`) and `Region`. The one scenario runs a graph pipeline whose `DataSetSource` component `read` reads it and whose `Filter` component `keep` keeps the rows whose `OrderId` is `"2"`.
+
+It must see: the run `Completed`, `read` passing on 3 rows and `keep` passing on 1. Before the fix `OrderId` was null in every row, so `keep` passed on 0. Requests as the Graph data set scenarios above send them, plus the Filter tool's `filterExpression` (a tool's settings are the members of its stage, GraphPayloadReader.ReadToolStage).

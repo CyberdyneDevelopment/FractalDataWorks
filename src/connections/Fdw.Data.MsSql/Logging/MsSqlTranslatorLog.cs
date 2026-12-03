@@ -42,7 +42,8 @@ public static partial class MsSqlTranslatorLog
     [MessageLogging(
         EventId = 21001,
         Level = LogLevel.Error,
-        Message = "MsSql translator cannot operate on container '{containerName}': container does not implement IDataContainer. Only structured data containers (MsSqlDataContainer) are valid for MsSql translators.")]
+        Message = "MsSql translator cannot operate on container '{containerName}': container does not implement IDataContainer. Only structured data containers (MsSqlDataContainer) are valid for MsSql translators.",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'T', 'R', 'A', 'N', 'S', 'L', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage ContainerNotDataContainer(
         ILogger logger,
         string containerName);

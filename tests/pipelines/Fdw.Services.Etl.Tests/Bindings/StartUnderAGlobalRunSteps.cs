@@ -12,6 +12,7 @@ using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Tests.Execution;
+using Fdw.Services.Etl.Tests.Pipelines;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Notifications;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Reqnroll;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Services.Etl.Tests.Bindings;
 
@@ -135,8 +137,8 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
         pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration));
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(10);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
         var queue = new Mock<IPipelineExecutionQueue>();
         queue
             .Setup(q => q.Enqueue(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()))
@@ -144,10 +146,10 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(new TenantRunAuthenticationContext(EventPipeline, "OnArrival", Global, ["etl-runner"], []));
-        var tracker = new ExecutionTrackingService(scenario.Store.Gateways, NullLoggerFactory.Instance, accessor.Object, "OpsDb");
+        var tracker = new ExecutionTrackingService(scenario.Store.Gateways, NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb");
 
         return new PipelineRunStarter(
             tracker, scenario.Store.Gateways, pipelines.Object, queue.Object, new PipelineRunScheduler(TimeProvider.System), broadcaster.Object,
-            TestRunOrigins.Create(), settings.Object, null, NullLogger<PipelineRunStarter>.Instance);
+            TestRunOrigins.Create(), settings.Object, null, NullLogger<PipelineRunStarter>.Instance, judgment: new FakeRunStartJudgment());
     }
 }

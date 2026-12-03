@@ -26,4 +26,7 @@ public sealed class DecimalDataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => DataValueReader.Decimal(text);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => true;
 }

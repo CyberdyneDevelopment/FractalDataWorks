@@ -59,10 +59,29 @@ public sealed class SessionPrincipalTests
         var request = SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger.Instance).Value!;
 
         request.Claims.Keys.ShouldNotContain(ClaimDefinitions.sid.Name);
+        request.Claims.Keys.ShouldNotContain(ClaimDefinitions.sessionStarted.Name);
         request.Claims.Keys.ShouldNotContain(ClaimDefinitions.sub.Name);
         request.Claims.Keys.ShouldNotContain(ClaimTypes.NameIdentifier);
         request.Claims.Keys.ShouldNotContain("aud");
         request.Claims.Keys.ShouldNotContain("exp");
+    }
+
+    // FDW-8503: the moment is compared with the endings of the user's sign-ins, so it comes back to the last tick it was stored with.
+    [Fact]
+    public void The_moment_the_session_began_comes_back_to_the_tick()
+    {
+        var session = Session() with { CreatedAt = new DateTimeOffset(2026, 12, 1, 7, 8, 9, 123, TimeSpan.Zero).AddTicks(4567) };
+
+        SessionPrincipal.Started(Identity(session), NullLogger.Instance).Value.ShouldBe(session.CreatedAt);
+    }
+
+    [Fact]
+    public void An_identity_without_the_moment_the_session_began_is_not_re_asserted()
+    {
+        var identity = Identity(Session());
+        identity.RemoveClaim(identity.FindFirst(ClaimDefinitions.sessionStarted.Name)!);
+
+        SessionPrincipal.Started(identity, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Authentication.Sessions;
 
@@ -10,6 +11,7 @@ namespace Fdw.Services.Authentication.Sessions;
 /// and the CSRF token of the old id is dropped; the caller issues a new one.
 /// </remarks>
 [ExcludeFromCodeCoverage]
+[UpdateRecord]
 public sealed class SessionWakeUpdate
 {
     /// <summary>Gets or sets the hash of the new session id.</summary>

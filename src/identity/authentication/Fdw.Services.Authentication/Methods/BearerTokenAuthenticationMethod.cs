@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// Bearer token authentication method.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "BearerToken", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "BearerToken")]
 public sealed class BearerTokenAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

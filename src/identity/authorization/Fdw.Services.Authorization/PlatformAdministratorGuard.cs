@@ -106,7 +106,7 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     {
         var all = await _tenants.GetAllTenants(cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
-            return GenericResult<Guid>.Failure(PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage));
+            return UpstreamFailure.Of(all, PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage)).ToNewResult<Guid>();
 
         var marked = all.Value.Where(tenant => tenant.IsGlobal).ToList();
         return marked.Count == 1
@@ -119,8 +119,8 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     {
         var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
         if (!role.IsSuccess)
-            return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
-                PlatformAdministratorGuardLog.ReadFailed(_logger, "the role", role.CurrentMessage));
+            return GenericResult.Caused(role, PlatformAdministratorGuardLog.ReadFailed(_logger, "the role", role.CurrentMessage))
+                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
         if (role.Value is null)
             return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
                 PlatformAdministratorGuardLog.RoleNotFound(_logger, roleName));
@@ -133,8 +133,8 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
                 && (assignment.ExpiresAt is null || assignment.ExpiresAt > now),
             cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess || found.Value is null)
-            return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
-                PlatformAdministratorGuardLog.ReadFailed(_logger, "the administrators", found.CurrentMessage));
+            return UpstreamFailure.Of(found, PlatformAdministratorGuardLog.ReadFailed(_logger, "the administrators", found.CurrentMessage))
+                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
 
         return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success(found.Value.ToList());
     }

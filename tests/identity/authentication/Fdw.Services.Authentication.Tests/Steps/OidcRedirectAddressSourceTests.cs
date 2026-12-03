@@ -258,7 +258,7 @@ public sealed class OidcRedirectAddressSourceTests
     [Fact]
     [Trait("Priority", "P1")]
     public void ARequestHostSignInWithNoRequestInHandIsRefused()
-        => ShouldFailWith(Resolve(RequestHostAuthority(), null), "AUTHENTICATION-91290");
+        => ShouldFailWith(Resolve(RequestHostAuthority(), null), "REDIRECTADDRESS-91290");
 
     [Fact]
     [Trait("Priority", "P1")]

@@ -79,6 +79,10 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// </summary>
     public const string CommittedReportSeconds = "CommittedReportSeconds";
 
+    /// <inheritdoc />
+    /// <remarks>A graph pipeline with no components is abstract (FDW-8724): it states what it reads and writes and has no steps to run.</remarks>
+    public override bool IsAbstract(IPipelineImplementationConfiguration pipeline) => pipeline is IGraphPipelineConfiguration { Components.Count: 0 };
+
     /// <summary>
     /// The key of how many unmatched keys an update or delete destination's report carries (FDW-4988); 0 carries none, only the count, because keys are values
     /// and may be private. Declared below; a host changes it with <c>ServiceTypeDefaults.Override(new GraphPipelineType(), UnmatchedKeySample, n)</c> before

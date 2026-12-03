@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Execution;
 
@@ -48,7 +49,7 @@ public sealed class ExecutionTrackingServiceClosedItemTests
         var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
         gateway.Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<ExecutionItem>>.Success(new[] { item }));
-        var sut = new ExecutionTrackingService(new StubGatewayProvider(gateway.Object), NullLoggerFactory.Instance, SystemContext(), "OpsDb", null, null);
+        var sut = new ExecutionTrackingService(new StubGatewayProvider(gateway.Object), NullLoggerFactory.Instance, SystemContext(), new ExecutionReachStore().Scopes(SystemContext()), "OpsDb", null, null);
 
         var second = await sut.Complete(id, success: false, resultCode: "Failed", resultMessage: "the claim lapsed", cancellationToken: TestContext.Current.CancellationToken);
 

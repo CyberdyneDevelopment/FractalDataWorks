@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Services.Configuration;
+using Fdw.Services.Connections.Configuration;
 using Fdw.Services.Tests.Configuration;
 using Fdw.Services.Tests.Steps;
 using Fdw.Validation.Configuration;
@@ -37,6 +38,9 @@ internal static class TestTypeOptionRegistration
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerCommand());
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerFieldCommand());
 
+        // The connection domain's record, which the map summary scenarios page through the connection provider (FDW-8515).
+        PocoMapperCollection.RegisterMember(new ConnectionDomainConfigurationPocoMapper());
+
         PocoMapperCollection.RegisterMember(new TestDualConfigPocoMapper());
         PocoMapperCollection.RegisterMember(new TestUncopiedConfigMapper());
         PocoMapperCollection.RegisterMember(new TestRootConfigurationPocoMapper());
@@ -53,5 +57,11 @@ internal static class TestTypeOptionRegistration
         // save command (SERVICES-60005). Unregistered, the check would refuse the type for having no mapper instead (FDW-8314).
         PocoMapperCollection.RegisterMember(new OrphanListConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new OrphanChildConfigurationPocoMapper());
+
+        // InitOnlyAtStart.feature (FDW-8590): the types with an init-only property are mapped, so the mapper answers for them and the domain's check reaches the
+        // init-only refusals (SERVICES-60011, SERVICES-60012). Unregistered, the check refuses them for having no mapper (SERVICES-60007) instead.
+        PocoMapperCollection.RegisterMember(new InitOnlyDomainRecordPocoMapper());
+        PocoMapperCollection.RegisterMember(new InitOnlyListDomainRecordPocoMapper());
+        PocoMapperCollection.RegisterMember(new InitOnlyListConfigurationPocoMapper());
     }
 }

@@ -35,6 +35,10 @@ public static partial class PipelineEventRelayLog
     [MessageLogging(EventId = 60312, Level = LogLevel.Error, Message = "Pipeline event relay setting '{setting}' has no value: this host publishes no pipeline events to the hub host until it is set")]
     public static partial IGenericMessage RelaySettingMissing(ILogger logger, string setting);
 
+    /// <summary>Logs that the relay setting could not be read, so the event is dropped and whether this host relays is not assumed (FDW-8119).</summary>
+    [MessageLogging(EventId = 60317, Level = LogLevel.Error, Message = "Pipeline event dropped: relay setting '{setting}' could not be read ({reason}), so whether this host relays pipeline events is not known")]
+    public static partial IGenericMessage RelaySettingUnreadable(ILogger logger, string setting, string reason);
+
     /// <summary>Logs a components update dropped because the relay buffer reached its capacity.</summary>
     [MessageLogging(EventId = 60314, Level = LogLevel.Warning, Message = "Pipeline event relay buffer is at its capacity of {capacity} events: the oldest components update, of execution {executionId}, was dropped")]
     public static partial IGenericMessage RelayBufferFull(ILogger logger, int capacity, System.Guid executionId);

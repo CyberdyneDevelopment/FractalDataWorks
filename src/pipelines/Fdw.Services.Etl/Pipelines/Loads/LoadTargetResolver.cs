@@ -173,7 +173,7 @@ public sealed class LoadTargetResolver
         if (container.IsFailure)
             return container.ToNewResult<LoadTarget>();
 
-        return container.Value!.Parent is { Store.ConnectionId: var connectionId } && connectionId != Guid.Empty
+        return container.Value!.Parent is { Store.ConnectionId: { } connectionId } && connectionId != Guid.Empty
             ? GenericResult<LoadTarget>.Success(new LoadTarget(description, container.Value, connectionId))
             : GenericResult<LoadTarget>.Failure(PipelineRunLog.LoadTargetUnusable(_logger, owner, description, "its data store names no connection"));
     }

@@ -206,23 +206,7 @@ public static partial class SchedulingLogger
     [MessageLogging(EventId = 21024, Level = LogLevel.Warning, Message = "Unknown trigger type: {triggerType}")]
     public static partial IGenericMessage UnknownTriggerType(ILogger logger, string triggerType);
 
-    /// <summary>
-    /// Logs when a window cron expression is required.
-    /// </summary>
-    [MessageLogging(EventId = 21025, Level = LogLevel.Error, Message = "Window cron expression is required and must be provided in the '{key}' configuration key")]
-    public static partial IGenericMessage WindowCronExpressionRequired(ILogger logger, string key);
-
-    /// <summary>
-    /// Logs when a window duration is required.
-    /// </summary>
-    [MessageLogging(EventId = 21026, Level = LogLevel.Error, Message = "Window duration in minutes is required and must be provided in the '{key}' configuration key as a positive integer")]
-    public static partial IGenericMessage WindowDurationRequired(ILogger logger, string key);
-
-    /// <summary>
-    /// Logs when a window duration must be positive.
-    /// </summary>
-    [MessageLogging(EventId = 21027, Level = LogLevel.Warning, Message = "Window duration must be greater than 0 minutes. Provided value: {value}")]
-    public static partial IGenericMessage WindowDurationMustBePositive(ILogger logger, int value);
+    // 21025-21027 were the Window trigger type's messages; Window was removed (FDW-8360) and the numbers are retired, never reused.
 
     /// <summary>
     /// Logs when a retry interval is required.
@@ -304,6 +288,12 @@ public static partial class SchedulingLogger
     /// </summary>
     [MessageLogging(EventId = 21034, Level = LogLevel.Error, Message = "Invalid timezone identifier '{timezoneId}': {exMessage}")]
     public static partial IGenericMessage InvalidTimezoneIdentifierWithException(ILogger logger, Exception ex, string timezoneId, string exMessage);
+
+    /// <summary>
+    /// Logs when a trigger that is computed in a time zone states none (FDW-8150): nothing assumes UTC.
+    /// </summary>
+    [MessageLogging(EventId = 21036, Level = LogLevel.Warning, Message = "A time zone is required and must be provided in the '{key}' configuration key")]
+    public static partial IGenericMessage TimeZoneRequired(ILogger logger, string key);
 
     /// <summary>
     /// Logs when a timezone or datetime conversion fails during validation and the check is skipped

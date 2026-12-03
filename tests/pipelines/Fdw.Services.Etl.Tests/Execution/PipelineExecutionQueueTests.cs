@@ -48,8 +48,8 @@ public sealed class PipelineExecutionQueueTests
 
     private static ServiceProvider Host(int capacity, Mock<IAuthenticationContextAccessor>? accessor = null)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(capacity);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
         var context = accessor ?? new Mock<IAuthenticationContextAccessor>();
         context.SetupProperty(a => a.Current);
         return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).AddSingleton(Store().Object).AddSingleton(Stops()).BuildServiceProvider();

@@ -14,6 +14,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Tests.Pipelines;
 using Fdw.Services.Etl.Pipelines;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Etl.Projects.Abstractions;
@@ -40,7 +41,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     private static readonly Guid Organization = Guid.Parse("55555555-0000-0000-0000-000000000005");
 
     private readonly Mock<IExecutionTracker> _tracker = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly Mock<IDataGateway> _gateway = new();
     private readonly Mock<IDataGatewayProvider> _gateways = new();
     private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
@@ -55,7 +56,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     public PipelineRunStarterTests()
     {
         PipelineTypes.OperationalConnection = "OpsDb";
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(10);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
 
         var itemType = new Mock<IExecutionItemType>();
         itemType.SetupGet(t => t.Name).Returns("Job");
@@ -116,7 +117,7 @@ public sealed class PipelineRunStarterTests : IDisposable
 
     private PipelineRunStarter Sut(bool withSignaler = true) => new(
         _tracker.Object, _gateways.Object, _pipelines.Object, _queue.Object, _scheduler, _broadcaster.Object, TestRunOrigins.Create(), _settings.Object,
-        withSignaler ? _signaler.Object : null, NullLogger<PipelineRunStarter>.Instance);
+        withSignaler ? _signaler.Object : null, NullLogger<PipelineRunStarter>.Instance, judgment: new FakeRunStartJudgment());
 
     private void Pipeline(params PipelineParameterConfiguration[] declared) => OwnedPipeline(null, declared);
 
@@ -624,7 +625,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     }
 
     private void ChainLimit(int maximum) =>
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(maximum);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
 
     private void Above(Guid id, Guid? parent, string pipeline) =>
         _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(ItemOf(id, parent, pipeline)));
@@ -699,7 +700,7 @@ public sealed class PipelineRunStarterTests : IDisposable
 
     private PipelineRunStarter SutWithOffers(IPipelineOffers? offers) => new(
         _tracker.Object, _gateways.Object, _pipelines.Object, _queue.Object, _scheduler, _broadcaster.Object, TestRunOrigins.Create(), _settings.Object,
-        _signaler.Object, NullLogger<PipelineRunStarter>.Instance, offers);
+        _signaler.Object, NullLogger<PipelineRunStarter>.Instance, offers, judgment: new FakeRunStartJudgment());
 
     private static PipelineRunStart NamedByAVariable() => new()
     {

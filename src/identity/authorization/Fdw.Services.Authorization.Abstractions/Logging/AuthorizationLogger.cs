@@ -14,7 +14,7 @@ public static partial class AuthorizationLogger
     /// <summary>
     /// Logs when authorization is denied.
     /// </summary>
-    [MessageLogging(EventId = 51000, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101000, Level = LogLevel.Warning,
         Message = "Authorization denied: user {userId} on {resource}:{action}")]
     public static partial IGenericMessage AuthorizationDenied(
         ILogger logger, string userId, string resource, string action);
@@ -30,7 +30,7 @@ public static partial class AuthorizationLogger
     /// <summary>
     /// Logs when a user lacks required permissions.
     /// </summary>
-    [MessageLogging(EventId = 51001, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101001, Level = LogLevel.Warning,
         Message = "Insufficient permissions: user {userId} lacks {permission}")]
     public static partial IGenericMessage InsufficientPermissions(
         ILogger logger, string userId, string permission);
@@ -38,7 +38,7 @@ public static partial class AuthorizationLogger
     /// <summary>
     /// Logs when a required role is missing.
     /// </summary>
-    [MessageLogging(EventId = 51002, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101002, Level = LogLevel.Warning,
         Message = "Role required: user {userId} requires role {role}")]
     public static partial IGenericMessage RoleRequired(
         ILogger logger, string userId, string role);
@@ -46,7 +46,7 @@ public static partial class AuthorizationLogger
     /// <summary>
     /// Logs when tenant access is denied.
     /// </summary>
-    [MessageLogging(EventId = 51003, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101003, Level = LogLevel.Warning,
         Message = "Tenant access denied: user {userId} for tenant {tenantId}")]
     public static partial IGenericMessage TenantAccessDenied(
         ILogger logger, string userId, Guid tenantId);

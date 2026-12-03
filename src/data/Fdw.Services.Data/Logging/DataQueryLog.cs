@@ -15,6 +15,6 @@ public static partial class DataQueryLog
     /// <param name="logger">The logger.</param>
     /// <param name="viewName">The view asked for.</param>
     /// <param name="reason">Why the stored filter cannot be read.</param>
-    [MessageLogging(EventId = 21001, Level = LogLevel.Warning, Message = "The view '{viewName}' cannot be read: {reason}")]
+    [MessageLogging(EventId = 21001, Level = LogLevel.Warning, Message = "The view '{viewName}' cannot be read: {reason}", TypeCode = new[] { 'D', 'A', 'T', 'A', 'V', 'I', 'E', 'W', 'Q', 'U', 'E', 'R', 'Y' })]
     public static partial IGenericMessage ViewFilterInvalid(ILogger logger, string viewName, string reason);
 }

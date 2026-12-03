@@ -422,7 +422,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
     private static string GenerateSetValue(TypeInfo typeInfo)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("            public override void SetValue(object instance, string columnName, object? value)");
+        sb.AppendLine("            public override global::Fdw.Results.IGenericResult SetValue(object instance, string columnName, object? value)");
         sb.AppendLine("            {");
         sb.AppendLine($"                var typed = ({typeInfo.FullyQualifiedName})instance;");
         sb.AppendLine("                switch (columnName)");
@@ -430,8 +430,13 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
 
         foreach (var prop in typeInfo.Properties)
         {
+            // An init-only property can be set only in an object initializer, so it is answered as a failure and never skipped (FDW-8590).
             if (prop.IsInitOnly)
+            {
+                sb.AppendLine($"                    case \"{prop.ColumnName}\": return NotSettable(\"{prop.ColumnName}\");");
                 continue;
+            }
+
             var baseType = prop.TypeName;
             sb.AppendLine($"                    case \"{prop.ColumnName}\": typed.{prop.Name} = ({baseType})value!; break;");
         }
@@ -439,7 +444,15 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         // Unknown column is a no-op (mirrors the old GetProperty(name)?.SetValue null-conditional).
         sb.AppendLine("                    default: break;");
         sb.AppendLine("                }");
+        sb.AppendLine();
+        sb.AppendLine("                return global::Fdw.Results.GenericResult.Success();");
         sb.AppendLine("            }");
+        sb.AppendLine();
+
+        var initOnly = string.Join(", ", typeInfo.Properties.Where(p => p.IsInitOnly).Select(p => $"\"{p.ColumnName}\""));
+        sb.AppendLine($"            private static readonly string[] _initOnlyPropertyNames = new string[] {{ {initOnly} }};");
+        sb.AppendLine();
+        sb.AppendLine("            public override global::System.Collections.Generic.IReadOnlyList<string> InitOnlyPropertyNames => _initOnlyPropertyNames;");
 
         return sb.ToString();
     }

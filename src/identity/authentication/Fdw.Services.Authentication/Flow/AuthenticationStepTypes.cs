@@ -12,7 +12,9 @@ using Fdw.ServiceTypes;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Execution;
+using Fdw.Services.Authentication.Recheck;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Sessions;
@@ -172,6 +174,9 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddScoped<ISessionAuthenticator, SessionAuthenticator>();
             builder.Services.TryAddSingleton<ISessionCookieDelivery, SessionCookieDelivery>();
             builder.Services.TryAddScoped<ISessionActing, SessionActing>();
+            // Compares what a flow, a session or a delegation issued with the user's ended sign-ins (FDW-8503). Scoped like the revocation
+            // store it asks; the Session authentication type states the same registration.
+            builder.Services.TryAddScoped<IAccessRecheck, AccessRecheck>();
 
             builder.Services.TryAddSingleton<IAuthorizationRequestStore>(sp =>
                 new InMemoryAuthorizationRequestStore(
@@ -261,6 +266,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 name => RequestBoundSteps.ForRequest(AuthenticationStepTypes.ByName(name) as IAuthenticationStep, type => sp.GetRequiredService(type)),
                 sp.GetRequiredService<ITenantProvider>(),
                 sp.GetRequiredService<ISignInLog>(),
+                sp.GetRequiredService<IAccessRecheck>(),
                 sp.GetService<ILogger<AuthenticationRunner>>()));
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);

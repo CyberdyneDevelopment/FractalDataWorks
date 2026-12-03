@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -10,6 +11,8 @@ using Fdw.Services.Descriptions.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Configuration;
+using Fdw.Services.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -48,13 +51,19 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     // The server states the setting as given (a blank value is a server row that states no language), or has no row for it at all when none is given.
     private void TheServerStates(string? value)
-        => _server
+    {
+        // A setting with no value row is looked up as a record (FDW-8119): there is none.
+        _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+        _server
             .Setup(p => p.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
                 value is null
-                    ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("no such setting"))
+                    ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
                     : GenericResult<IServerSettingImplementationConfiguration>.Success(
                         new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = value, DataType = "String", IsActive = true })));
+    }
 
     private DescriptionService Service(Guid? signedInTenant)
     {
@@ -64,7 +73,7 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
         return new DescriptionService(
             new Mock<IDescriptionConfigurationProvider>(MockBehavior.Strict).Object, settings, new Mock<IConfigurationGatewayProvider>().Object, accessor.Object, 4000,
-            NullLogger<DescriptionService>.Instance);
+            new DefaultDescriptionServiceType(), null, NullLogger<DescriptionService>.Instance);
     }
 
     [Fact]

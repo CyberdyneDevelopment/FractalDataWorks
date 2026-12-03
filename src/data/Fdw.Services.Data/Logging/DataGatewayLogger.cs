@@ -209,7 +209,8 @@ public static partial class DataGatewayLogger
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Warning,
-        Message = "Failed to calculate field {fieldName} in dataset {dataSetName}: {errorMessage}")]
+        Message = "Failed to calculate field {fieldName} in dataset {dataSetName}: {errorMessage}",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage CalculatedFieldFailed(
         ILogger logger,
         string fieldName,
@@ -574,7 +575,7 @@ public static partial class DataGatewayLogger
     /// Logs when access is denied to a container that requires a specific permission.
     /// </summary>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 101000,
         Level = LogLevel.Warning,
         Message = "Access denied to container '{containerName}' — requires permission '{requiredPermission}'")]
     public static partial IGenericMessage ContainerAccessDenied(
@@ -910,7 +911,8 @@ public static partial class DataGatewayLogger
         EventId = 61014,
         Level = LogLevel.Error,
         Message = "Federated DataSet '{dataSetName}' has no resolvable federation strategy: {reason}",
-        ClientMessage = "Federated DataSet '{dataSetName}' has no resolvable federation strategy")]
+        ClientMessage = "Federated DataSet '{dataSetName}' has no resolvable federation strategy",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage FederationStrategyMissing(
         ILogger logger,
         string dataSetName,
@@ -957,4 +959,10 @@ public static partial class DataGatewayLogger
         Message = "The data gateway domain is registered but nothing registered IInMemoryJoinPolicy, which says whether a join run in memory ignores case; register the Settings service type (Fdw.Services.Settings, SettingsServiceTypes), which registers it; the host does not start",
         ClientMessage = "The data gateway domain needs the Settings service type to be registered, and it is not")]
     public static partial IGenericMessage JoinPolicyNotRegistered(ILogger logger);
+
+    /// <summary>Logs that the host registered the data gateway domain but nothing registered the federation settings a gateway is built with.</summary>
+    [MessageLogging(EventId = 91992, Level = LogLevel.Critical,
+        Message = "The data gateway domain is registered but nothing registered FederationSettings, the strategy a Federated data set that states none reads under; register the data store domain (Fdw.Services.Data, DataStoreServiceTypes), which registers them; the host does not start",
+        ClientMessage = "The data gateway domain needs the data store domain to be registered, and it is not")]
+    public static partial IGenericMessage FederationSettingsNotRegistered(ILogger logger);
 }

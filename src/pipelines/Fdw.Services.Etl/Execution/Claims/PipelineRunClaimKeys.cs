@@ -47,11 +47,6 @@ public static class PipelineRunClaimKeys
             ? GenericResult<PipelineRunClaimKey>.Failure(PipelineRunClaimLog.WriteKeyPartMissing(logger, "key"))
             : GenericResult<PipelineRunClaimKey>.Success(new PipelineRunClaimKey(ClaimKeyTypes.ByName("WriteKey"), key, null));
 
-    /// <summary>Builds the one key of a run whose writes cannot be told (FDW-6939); it conflicts with every other claim in the operational database.</summary>
-    /// <returns>The key.</returns>
-    public static PipelineRunClaimKey Exclusive()
-        => new(ClaimKeyTypes.ByName("Exclusive"), "*", null);
-
     /// <summary>Builds a key the pipeline states, always beginning with the tenant's id.</summary>
     /// <param name="tenantId">The tenant the run acts for.</param>
     /// <param name="expandedKey">The pipeline's key template, expanded for this run.</param>

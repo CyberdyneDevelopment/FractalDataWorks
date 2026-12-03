@@ -41,15 +41,19 @@ public abstract class DeletePipelineEndpointBase<TConfig> : CrudDeleteEndpointBa
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(PipelineNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+        return existingResult.IsFailure ? existingResult.ToNewResult<bool>() : GenericResult<bool>.Success(existingResult.Value is not null);
     }
 
     /// <summary>Deletes the pipeline configuration via the DataGateway.</summary>
     protected override async Task<IGenericResult> Delete(PipelineNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        var existing = existingResult.IsSuccess ? existingResult.Value : null;
+        if (existingResult.IsFailure)
+        {
+            return existingResult;
+        }
 
+        var existing = existingResult.Value;
         if (existing == null)
         {
             return GenericResult.Success();

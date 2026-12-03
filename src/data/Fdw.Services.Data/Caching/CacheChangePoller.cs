@@ -36,7 +36,7 @@ namespace Fdw.Services.Data.Caching;
 /// next look.
 /// </para>
 /// </remarks>
-public sealed class CacheChangePoller : BackgroundService
+public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
 {
     private readonly Func<IGenericResult<IConfigurationGateway>> _gateway;
     private readonly IAuthenticationContextAccessor _authenticationContextAccessor;
@@ -44,6 +44,9 @@ public sealed class CacheChangePoller : BackgroundService
     private readonly DataStoreTarget _target;
     private readonly TimeSpan? _interval;
     private readonly ILogger<CacheChangePoller> _logger;
+
+    // One look at a time: the timer's and a caller's look share the map of the tokens last seen.
+    private readonly SemaphoreSlim _looking = new(1, 1);
 
     private Dictionary<string, Guid>? _seen;
 
@@ -119,23 +122,44 @@ public sealed class CacheChangePoller : BackgroundService
     /// <summary>
     /// Looks once at the published changes and drops from the cache every tag whose token changed since the last look.
     /// </summary>
+    /// <remarks>Looks are made one at a time; a look asked for while another runs waits for it and then makes its own.</remarks>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The tags dropped by this look; none on the first look, or when the tokens could not be read.</returns>
-    public async Task<IReadOnlyList<string>> Observe(CancellationToken cancellationToken = default)
+    /// <returns>The tags dropped by this look, none on the first look; the read's own failure when the tokens could not be read (logged).</returns>
+    public async Task<IGenericResult<IReadOnlyList<string>>> Observe(CancellationToken cancellationToken = default)
+    {
+        await _looking.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Look(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = _looking.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Dispose()
+    {
+        _looking.Dispose();
+        base.Dispose();
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<string>>> Look(CancellationToken cancellationToken)
     {
         var tokens = await Read(cancellationToken).ConfigureAwait(false);
-        if (tokens is null)
-            return [];
+        if (tokens.IsFailure)
+            return tokens.ToNewResult<IReadOnlyList<string>>();
 
         var now = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        foreach (var token in tokens)
+        foreach (var token in tokens.Value!)
             now[token.Tag] = token.Token;
 
         if (_seen is null)
         {
             _seen = now;
             CacheChangeLog.FirstLook(_logger, now.Count);
-            return [];
+            return GenericResult<IReadOnlyList<string>>.Success([]);
         }
 
         var changed = now
@@ -145,11 +169,11 @@ public sealed class CacheChangePoller : BackgroundService
 
         _seen = now;
         if (changed.Count == 0 || _invalidator is null)
-            return changed;
+            return GenericResult<IReadOnlyList<string>>.Success(changed);
 
         _invalidator.InvalidateByTags(changed);
         CacheChangeLog.ChangesApplied(_logger, changed.Count, string.Join(", ", changed));
-        return changed;
+        return GenericResult<IReadOnlyList<string>>.Success(changed);
     }
 
     /// <inheritdoc/>
@@ -176,33 +200,35 @@ public sealed class CacheChangePoller : BackgroundService
         }
     }
 
-    // The tokens, or null when they could not be read (logged).
-    private async Task<IReadOnlyList<CacheChangeToken>?> Read(CancellationToken cancellationToken)
+    // The tokens, or the failure of their read (logged; the timer's look goes on at the next tick, a caller's look passes it up, FDW-8238).
+    private async Task<IGenericResult<IReadOnlyList<CacheChangeToken>>> Read(CancellationToken cancellationToken)
     {
         try
         {
             var gateway = _gateway();
-            if (!gateway.IsSuccess || gateway.Value is not { } store)
+            if (gateway.IsFailure)
             {
-                CacheChangeLog.ReadFailed(_logger, gateway.NoValueReason().Message);
-                return null;
+                CacheChangeLog.ReadFailed(_logger, gateway.FailureReason().Message);
+                return gateway.ToNewResult<IReadOnlyList<CacheChangeToken>>();
             }
+
+            if (gateway.Value is not { } store)
+                return GenericResult<IReadOnlyList<CacheChangeToken>>.Failure(CacheChangeLog.ReadFailed(_logger, gateway.NoValueReason().Message));
 
             using var system = new SystemAuthenticationContextScope(_authenticationContextAccessor);
             var read = await store.Execute<IEnumerable<CacheChangeToken>>(
                 new QueryCommand<CacheChangeToken>(), _target, useCache: false, cancellationToken).ConfigureAwait(false);
-            if (!read.IsSuccess)
+            if (read.IsFailure)
             {
                 CacheChangeLog.ReadFailed(_logger, read.FailureReason().Message);
-                return null;
+                return read.ToNewResult<IReadOnlyList<CacheChangeToken>>();
             }
 
-            return [.. read.Value ?? []];
+            return GenericResult<IReadOnlyList<CacheChangeToken>>.Success([.. read.Value ?? []]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            CacheChangeLog.ReadThrew(_logger, ex);
-            return null;
+            return GenericResult<IReadOnlyList<CacheChangeToken>>.Failure(CacheChangeLog.ReadThrew(_logger, ex));
         }
     }
 }

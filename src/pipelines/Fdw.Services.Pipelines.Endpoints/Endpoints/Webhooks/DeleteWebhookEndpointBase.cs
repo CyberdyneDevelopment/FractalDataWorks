@@ -30,14 +30,17 @@ public abstract class DeleteWebhookEndpointBase : CrudDeleteEndpointBase<Webhook
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(WebhookNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value != null);
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
     /// <inheritdoc />
     protected override async Task<IGenericResult> Delete(WebhookNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsSuccess && existing.Value is { } found
+        if (existing.IsFailure)
+            return existing;
+
+        return existing.Value is { } found
             ? await _provider.Delete(found.Id, ct).ConfigureAwait(false)
             : GenericResult.Success();
     }

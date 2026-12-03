@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
@@ -100,7 +101,13 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
                         ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
-            var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container));
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(UpdateScopeLog.Refused(NullLogger<PostgreSqlUpdateTranslator>.Instance, container.Name, problem)));
+
+            var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields);
 
             return Task.FromResult(GenericResult<NpgsqlCommand>.Success(npgsqlCommand));
         }
@@ -127,6 +134,17 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
         }
     }
 
+    // The fields an update may set. The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the
+    // WHERE, and with one a record that carries its key would write that one key value onto every row the filter matches. Identity and computed columns
+    // are never written.
+    private static List<IField> UpdatableFields(IStorageContainer container)
+    {
+        var keyColumns = container.PrimaryKeyFieldNames();
+        return container.Schema.Fields
+            .Where(f => !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase) && !f.IsIdentity && !f.IsComputed)
+            .ToList();
+    }
+
     /// <summary>
     /// Builds a complete PostgreSQL UPDATE statement.
     /// </summary>
@@ -136,17 +154,10 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
         IDatabasePath dbPath,
         object data,
         IFilterExpression? filter,
-        IReadOnlyList<string> returned)
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields)
     {
         var dialect = dbPath.Dialect;
-
-        // The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the WHERE,
-        // and with one a record that carries its key would write that one key value onto every row the filter matches.
-        var keyColumns = container.PrimaryKeyFieldNames();
-        // Get columns from schema (exclude the key, identity, and computed columns)
-        var updateFields = container.Schema.Fields
-            .Where(f => !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase) && !f.IsIdentity && !f.IsComputed)
-            .ToList();
 
         if (updateFields.Count == 0)
         {

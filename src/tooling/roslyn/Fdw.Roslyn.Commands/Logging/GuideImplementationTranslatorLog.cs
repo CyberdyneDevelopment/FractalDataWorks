@@ -12,12 +12,14 @@ public static partial class GuideImplementationTranslatorLog
 {
     /// <summary>Trace: guide resolution starting.</summary>
     [MessageLogging(EventId = 10001, Level = LogLevel.Trace,
-        Message = "GuideImplementationTranslator resolving guides from '{guidesPath}'")]
+        Message = "GuideImplementationTranslator resolving guides from '{guidesPath}'",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'I', 'M', 'P', 'L', 'T', 'R', 'A', 'N', 'S' })]
     public static partial IGenericMessage Resolving(ILogger logger, string guidesPath);
 
     /// <summary>Information: guide resolution completed.</summary>
     [MessageLogging(EventId = 10002, Level = LogLevel.Information,
-        Message = "GuideImplementationTranslator found {count} guide(s) for {target}")]
+        Message = "GuideImplementationTranslator found {count} guide(s) for {target}",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'I', 'M', 'P', 'L', 'T', 'R', 'A', 'N', 'S' })]
     public static partial IGenericMessage Resolved(ILogger logger, int count, string target);
 
     /// <summary>Error: GuidesPath was not supplied.</summary>

@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Logging;
 /// <summary>
 /// MessageLogging for starting a pipeline run under another execution (FDW-1381): the refusals of the run starter and the
 /// StartPipeline stage. Every refusal is logged and returned in the failure result.
-/// EventId range: 20801-20818, 20822-20824, 60826, 70827, 10832-10834, 150830-150831, 90830, 70831 and the numbers on each method.
+/// EventId range: 20801-20818, 20822-20825, 60826, 70827, 90825, 10832-10834, 150830-150831, 90830, 70831 and the numbers on each method.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUN")]
 public static partial class PipelineRunStartLog
@@ -181,4 +181,14 @@ public static partial class PipelineRunStartLog
     [MessageLogging(EventId = 70827, Level = LogLevel.Error,
         Message = "The offers of pipeline '{pipeline}' could not be read: {reason}, so the start is refused")]
     public static partial IGenericMessage PipelineOffersNotRead(ILogger logger, string pipeline, string? reason);
+
+    /// <summary>Logs a start of a pipeline that has no reading of what it reaches (FDW-8530): only a graph pipeline has, so the start is refused and nothing is assumed reachable.</summary>
+    [MessageLogging(EventId = 20825, Level = LogLevel.Error,
+        Message = "Pipeline '{pipeline}' is not a graph pipeline, so what it reaches cannot be read, and the start is refused")]
+    public static partial IGenericMessage PipelineReachNotReadable(ILogger logger, string pipeline);
+
+    /// <summary>Logs a start on a host that registers no judgment of what a started pipeline reaches (FDW-8530): the start is refused, and nothing is assumed reachable.</summary>
+    [MessageLogging(EventId = 90825, Level = LogLevel.Error,
+        Message = "Pipeline '{pipeline}' cannot be started: this host registers no judgment of what a started pipeline reaches, so the start is refused")]
+    public static partial IGenericMessage PipelineReachNotJudged(ILogger logger, string pipeline);
 }

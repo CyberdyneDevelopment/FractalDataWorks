@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Collections;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
@@ -37,7 +38,8 @@ public sealed partial class DescriptionServiceTests
     private readonly List<Guid> _deleted = [];
     private List<DescriptionDomainConfiguration> _held = [];
 
-    private DescriptionService Service(string? language = "en-US", int partLength = PartLength)
+    private DescriptionService Service(
+        string? language = "en-US", int partLength = PartLength, IEffectiveSettingsProvider? settings = null, ITypeOption? declaring = null)
     {
         // A save with no unit of its own runs in one the provider opens; the unit is not needed to prove what is written in it.
         _descriptions
@@ -53,7 +55,10 @@ public sealed partial class DescriptionServiceTests
             .Setup(d => d.Delete(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, ConfigurationWriteScope, CancellationToken>((id, _, _) => _deleted.Add(id))
             .ReturnsAsync(GenericResult.Success());
-        return new DescriptionService(_descriptions.Object, new StatedLanguage(language), Gateways(), Anonymous(), partLength, NullLogger<DescriptionService>.Instance);
+        return new DescriptionService(
+            _descriptions.Object, settings is null ? new StatedLanguage(language) : settings, Gateways(), Anonymous(), partLength,
+            declaring is null ? new DefaultDescriptionServiceType() : declaring,
+            null, NullLogger<DescriptionService>.Instance);
     }
 
     // What the filter selects of a row, as the table would: the Equal and GreaterThan conditions of the group on the row's own members. The version flags are not members of a row
@@ -476,7 +481,11 @@ public sealed partial class DescriptionServiceTests
 
         public StatedLanguage(string? language) => _language = language;
 
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

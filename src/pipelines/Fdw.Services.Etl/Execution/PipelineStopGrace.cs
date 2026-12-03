@@ -45,8 +45,11 @@ public sealed class PipelineStopGrace
     /// <returns>The time, or a failure naming the setting when it is not set to a positive number of seconds.</returns>
     public static IGenericResult<PipelineStopGrace> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var seconds = settings.GetEffectiveValue<int>(SettingDefinitions.PipelineStopGraceSeconds);
-        return seconds <= 0
+        var read = settings.Read<int>(SettingDefinitions.PipelineStopGraceSeconds);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<PipelineStopGrace>();
+
+        return !stated.TryGetValue(out var seconds) || seconds <= 0
             ? GenericResult<PipelineStopGrace>.Failure(PipelineRunRecoveryLog.StopGraceSettingMissing(logger, SettingDefinitions.PipelineStopGraceSeconds))
             : GenericResult<PipelineStopGrace>.Success(Of(TimeSpan.FromSeconds(seconds)));
     }

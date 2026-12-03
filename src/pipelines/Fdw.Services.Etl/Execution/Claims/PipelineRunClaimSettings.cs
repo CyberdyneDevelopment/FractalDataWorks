@@ -26,21 +26,44 @@ public sealed record PipelineRunClaimSettings(int LeaseSeconds, int RenewalSecon
     /// <returns>The settings, or a failure naming the first that is not set or not usable.</returns>
     public static IGenericResult<PipelineRunClaimSettings> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var lease = settings.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds);
-        var renewal = settings.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds);
-        var poll = settings.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds);
-        var lockTimeout = settings.GetEffectiveValue<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds);
-
-        if (lease < 1)
+        var lease = Number(settings, logger, SettingDefinitions.PipelineRunClaimLeaseSeconds, "it is not set to a positive number of seconds");
+        if (lease.IsFailure)
+            return lease.ToNewResult<PipelineRunClaimSettings>();
+        if (lease.Value < 1)
             return Refused(logger, SettingDefinitions.PipelineRunClaimLeaseSeconds, "it is not set to a positive number of seconds");
-        if (renewal < 1 || renewal >= lease)
+
+        var renewal = Number(settings, logger, SettingDefinitions.PipelineRunClaimRenewalSeconds, "it is not set to a positive number of seconds less than the lease");
+        if (renewal.IsFailure)
+            return renewal.ToNewResult<PipelineRunClaimSettings>();
+        if (renewal.Value < 1 || renewal.Value >= lease.Value)
             return Refused(logger, SettingDefinitions.PipelineRunClaimRenewalSeconds, "it is not set to a positive number of seconds less than the lease");
-        if (poll < 1)
+
+        var poll = Number(settings, logger, SettingDefinitions.PipelineRunClaimWaitingPollSeconds, "it is not set to a positive number of seconds");
+        if (poll.IsFailure)
+            return poll.ToNewResult<PipelineRunClaimSettings>();
+        if (poll.Value < 1)
             return Refused(logger, SettingDefinitions.PipelineRunClaimWaitingPollSeconds, "it is not set to a positive number of seconds");
-        if (lockTimeout < 0)
+
+        var lockTimeout = Number(settings, logger, SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, "it is not set to a number of milliseconds of 0 or more");
+        if (lockTimeout.IsFailure)
+            return lockTimeout.ToNewResult<PipelineRunClaimSettings>();
+        if (lockTimeout.Value < 0)
             return Refused(logger, SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, "it is not set to a number of milliseconds of 0 or more");
 
-        return GenericResult<PipelineRunClaimSettings>.Success(new PipelineRunClaimSettings(lease, renewal, poll, lockTimeout));
+        return GenericResult<PipelineRunClaimSettings>.Success(new PipelineRunClaimSettings(lease.Value, renewal.Value, poll.Value, lockTimeout.Value));
+    }
+
+    // The number a setting states: the read's own failure when it cannot be read (FDW-8119), and the refusal that says why when nobody states one. No number stands in for a
+    // setting nobody states, a lock timeout of 0 included.
+    private static IGenericResult<int> Number(IEffectiveSettingsProvider settings, ILogger logger, string settingName, string reason)
+    {
+        var read = settings.Read<int>(settingName);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var number)
+            ? GenericResult<int>.Success(number)
+            : GenericResult<int>.Failure(PipelineRunClaimLog.SettingNotUsable(logger, settingName, reason));
     }
 
     /// <summary>

@@ -127,26 +127,6 @@ public sealed class PipelineRunQueueSnapshotTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ARunThatMustRunAloneBlocksTheOthersAndWaitsForTheHost()
-    {
-        var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var alone = Run("Rebuild");
-        await scheduler.Enter(PipelineRunClaim.RunningAlone(alone, new PipelineRunLimitValues(8, 8), null), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(Run("Orders"), ["t"]));
-        var needsHost = Run("Reindex");
-        scheduler.Queue(PipelineRunClaim.RunningAlone(needsHost, new PipelineRunLimitValues(8, 8), null));
-
-        var waiting = scheduler.Snapshot().Waiting;
-
-        waiting[0].Waiting.ShouldNotBeNull().Reason.Name.ShouldBe("RunningAlone");
-        waiting[0].Waiting.ShouldNotBeNull().BlockedByExecutionId.ShouldBe(alone.ExecutionId);
-        waiting[1].Run.ShouldBe(needsHost);
-        waiting[1].Waiting.ShouldNotBeNull().Reason.Name.ShouldBe("NeedsHostAlone");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
     public async Task ARunThatOnlyWaitsForAnEarlierWaitingRunIsBehindIt()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);

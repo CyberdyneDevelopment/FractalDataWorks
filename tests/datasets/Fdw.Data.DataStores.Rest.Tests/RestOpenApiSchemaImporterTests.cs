@@ -182,7 +182,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
-        result.Messages[0].Code.ShouldBe("REST-91001");
+        result.Messages[0].Code.ShouldBe("RESTIMPORTER-91001");
     }
 
     [Fact]

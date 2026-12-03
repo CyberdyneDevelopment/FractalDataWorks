@@ -6,6 +6,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Schema;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -19,6 +20,7 @@ public sealed class PostgreSqlReturnedColumnsTests
     private static Mock<IField> Field(string name, bool isIdentity = false)
     {
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(isIdentity);
         return field;

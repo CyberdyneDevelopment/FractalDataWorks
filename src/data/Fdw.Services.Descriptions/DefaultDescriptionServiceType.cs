@@ -27,10 +27,13 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
     private const string CatalogPath = "catalog";
     private const string DomainName = "Description";
 
-    // The reach a server that states no DescriptionSearchReach has: a search looks in everything a domain declares. A host changes it at registration.
+    // What a server that states neither setting has, and a host changes at registration: a search looks in everything a domain declares, and a description may be
+    // of any length (a DescriptionMaximumLength of 0 is no limit).
     private static readonly IReadOnlyDictionary<string, object> Declared = new Dictionary<string, object>(StringComparer.Ordinal)
     {
         [SettingDefinitions.DescriptionSearchReach] = "Everything",
+        [SettingDefinitions.DescriptionMaximumLength] = 0,
+        [SettingDefinitions.SystemOwnedDescriptionAdministration] = false,
     };
 
     /// <inheritdoc />
@@ -83,6 +86,8 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
                 sp.GetRequiredService<IConfigurationGatewayProvider>(),
                 sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 DescriptionServiceTypes.PartLength,
+                this,
+                sp.GetService<ISystemRoleConfiguration>(),
                 sp.GetRequiredService<ILogger<DescriptionService>>()));
             builder.Services.TryAddSingleton<IDescriptionService>(sp => sp.GetRequiredService<DescriptionService>());
             builder.Services.TryAddSingleton<IDescriptionWriter>(sp => sp.GetRequiredService<DescriptionService>());

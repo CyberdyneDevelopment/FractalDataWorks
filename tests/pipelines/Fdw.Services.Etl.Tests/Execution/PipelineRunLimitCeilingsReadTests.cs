@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,8 +18,8 @@ public sealed class PipelineRunLimitCeilingsReadTests
     private static Mock<IEffectiveSettingsProvider> Settings(int runSeconds, int steps)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, Tenant, null)).Returns(runSeconds);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxStepsCeiling, Tenant, null)).Returns(steps);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, Tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, Tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
         return settings;
     }
 

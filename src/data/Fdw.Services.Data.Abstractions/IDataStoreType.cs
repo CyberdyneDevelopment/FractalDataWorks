@@ -66,6 +66,13 @@ public interface IDataStoreType : ITypeOption<Guid, IDataStoreType>
     /// </remarks>
     IReadOnlyList<string> ContainerTypeNames { get; }
 
+    /// <summary>Gets whether a store of this type is abstract: planned with its paths, containers and fields and no connection (FDW-8723).</summary>
+    /// <remarks>
+    /// Declared on the option, so no caller matches on a store type's name. A store of an abstract type has no connection: the validator refuses one, and
+    /// every read or write of it is refused by name (<c>DataStoreNotConnected</c>). Every other type requires one.
+    /// </remarks>
+    bool IsAbstract { get; }
+
 }
 
 /// <summary>

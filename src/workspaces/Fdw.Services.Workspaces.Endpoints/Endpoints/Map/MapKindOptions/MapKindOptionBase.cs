@@ -1,9 +1,10 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections;
-using Fdw.Configuration;
 using Fdw.Results;
-using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Workspaces.Results;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
@@ -23,7 +24,8 @@ public abstract class MapKindOptionBase : TypeOptionBase<MapKindOptionBase>, IMa
     public string NodeId(Guid id) => MapNodeIds.Other(Name, id);
 
     /// <inheritdoc />
-    /// <remarks>A kind with no domain table of its own to list answers <c>MapSearchUnavailable</c>; the kinds the summary counts override this.</remarks>
-    public virtual IGenericResult<IDomainRecordProvider<DomainConfiguration>> Records(MapCountProviders providers, ILogger logger)
-        => MapSources.Records(null, Name, logger);
+    /// <remarks>A kind with no domain table of its own answers <c>MapSearchUnavailable</c>; the kinds the summary counts override this.</remarks>
+    public virtual Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult<int?>>(GenericResult<int?>.Failure(
+            WorkspacesResultCodes.ByName("MapSearchUnavailable"), logger, ResultDetails.Create("kind", Name)));
 }

@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +22,7 @@ internal static class PlatformHostServices
     {
         services.AddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null)).Returns(StopGraceSeconds);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(StopGraceSeconds)));
         services.AddSingleton(settings.Object);
     }
 }

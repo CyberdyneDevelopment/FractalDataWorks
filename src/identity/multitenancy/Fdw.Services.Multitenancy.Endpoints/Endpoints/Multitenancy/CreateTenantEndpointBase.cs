@@ -109,8 +109,9 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
     // Records the change, then answers with the tenant as the rest of the system reads it.
     private async Task Answer(Guid tenantId, CreateTenantRequest req, Guid administratorId, CancellationToken ct)
     {
+        // A tenant that was made is recorded whatever the caller does; a dropped request must not leave a made tenant unaudited (FDW-5271).
         var audited = await TenantChangeAudit.Record(_audit, "TenantMade", tenantId, null,
-            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'", ct).ConfigureAwait(false);
+            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'", CancellationToken.None).ConfigureAwait(false);
         if (audited.IsFailure)
         {
             TenantEndpointLog.ChangeNotAudited(EndpointLogger, tenantId, audited.CurrentMessage);

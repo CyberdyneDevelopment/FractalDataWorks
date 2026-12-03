@@ -1,12 +1,15 @@
 using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Operations.Data;
+using Fdw.Messages;
 using Fdw.Operations.Escalation;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Escalation;
 
@@ -37,7 +40,7 @@ public sealed class EscalationAlertsTests
             return Task.FromResult<IGenericResult>(GenericResult.Success());
         }
 
-        public Task<IGenericResult> Update(EscalationAlertRow alert, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult>(GenericResult.Success());
 
         public Task<IGenericResult<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<EscalationAlertRow?>>(GenericResult<EscalationAlertRow?>.Success(Rows.FirstOrDefault(row => row.Id == id)));
@@ -100,7 +103,11 @@ public sealed class EscalationAlertsTests
 
     private sealed class Settings(string? priority) : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
+
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -119,6 +126,7 @@ public sealed class EscalationAlertsTests
     private readonly Clock _clock = new(Start);
     private readonly Mock<IEscalationService> _policies = new();
     private readonly Mock<IAuthenticationContextAccessor> _auth = new();
+    private readonly Mock<ICacheChangeObserver> _changes = new();
 
     private EscalationAlerts Sut(string? priority = null, params IEscalationPolicy[] policies)
     {
@@ -128,13 +136,14 @@ public sealed class EscalationAlertsTests
         _policies
             .Setup(p => p.GetEnabledPolicies(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IEscalationPolicy>>.Success(policies.Where(p => p.IsEnabled).ToList()));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([]));
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsSystemContext).Returns(false);
         context.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
         context.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>());
         _auth.SetupGet(a => a.Current).Returns(context.Object);
         return new EscalationAlerts(
-            _store, _policies.Object, new Mock<INotificationServiceProvider>().Object, new Settings(priority), _auth.Object, _clock, NullLogger.Instance);
+            _store, _policies.Object, new Mock<INotificationServiceProvider>().Object, new Settings(priority), _auth.Object, new ExecutionReachStore().Scopes(_auth.Object), _changes.Object, _clock, NullLogger.Instance);
     }
 
     private static TestPolicy Ops(bool enabled = true, int cooldown = 30) => new("Ops", enabled, 2, cooldown, new TestLevel(1, 5), new TestLevel(2, 15));
@@ -299,6 +308,103 @@ public sealed class EscalationAlertsTests
         _store.Rows.ShouldBeEmpty();
     }
 
+    private static IGenericResult<IReadOnlyList<IEscalationPolicy>> Listed(params IEscalationPolicy[] policies) =>
+        GenericResult<IReadOnlyList<IEscalationPolicy>>.Success(policies);
+
+    private void ListsInOrder(params IGenericResult<IReadOnlyList<IEscalationPolicy>>[] reads)
+    {
+        var sequence = _policies.SetupSequence(p => p.GetAllPolicies(It.IsAny<CancellationToken>()));
+        foreach (var read in reads)
+            sequence = sequence.ReturnsAsync(read);
+    }
+
+    // FDW-8238. Given this host's cached list lacks the policy and another host has written it; when an evaluation fires; then the alert looks at the published changes,
+    // reads the list again, finds the policy and opens on it, where it used to answer "not found" and lose the alert.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task APolicyAnotherHostJustWroteIsFoundAfterOneLookAtThePublishedChanges()
+    {
+        var sut = Sut(null);
+        ListsInOrder(Listed(), Listed(Ops()));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success(["workflow.EscalationPolicy"]));
+
+        var opened = await sut.Open(Fired(), TestContext.Current.CancellationToken);
+
+        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
+        opened.Value!.Outcome.ShouldBe(EscalationOpenOutcomes.Opened);
+        _changes.Verify(c => c.Observe(It.IsAny<CancellationToken>()), Times.Once);
+        _policies.Verify(p => p.GetAllPolicies(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    // Given no host wrote the policy; then it is answered as not found after one look and one more read, never more.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task APolicyNoHostWroteIsNotFoundAfterOneLookAndOneMoreRead()
+    {
+        var sut = Sut(null);
+        ListsInOrder(Listed(), Listed());
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([]));
+
+        var opened = await sut.Open(Fired(), TestContext.Current.CancellationToken);
+
+        opened.IsFailure.ShouldBeTrue();
+        opened.Messages[^1].Code.ShouldBe("ESCALATIONALERT-31005");
+        _changes.Verify(c => c.Observe(It.IsAny<CancellationToken>()), Times.Once);
+        _policies.Verify(p => p.GetAllPolicies(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _store.Rows.ShouldBeEmpty();
+    }
+
+    // Given the list holds the policy; then nothing is looked at: the common path costs no read of the published changes.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task APolicyTheListHoldsIsFoundWithoutALook()
+    {
+        var opened = await Sut(null, Ops()).Open(Fired(), TestContext.Current.CancellationToken);
+
+        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
+        _changes.Verify(c => c.Observe(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-8238 review: a look that could not read the published changes is passed up with its own failure; the stale list is not read again and
+    // nothing answers "not found".
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ALookThatCannotReadThePublishedChangesIsPassedUpAndNotAnsweredAsNotFound()
+    {
+        var sut = Sut(null);
+        ListsInOrder(Listed(), Listed(Ops()));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("the change tokens could not be read")));
+
+        var opened = await sut.Open(Fired(), TestContext.Current.CancellationToken);
+
+        opened.IsFailure.ShouldBeTrue();
+        opened.CurrentMessage.ShouldBe("the change tokens could not be read");
+        _policies.Verify(p => p.GetAllPolicies(It.IsAny<CancellationToken>()), Times.Once);
+        _store.Rows.ShouldBeEmpty();
+    }
+
+    // Given the second read fails; then its own failure is passed up, not "not found".
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AFailedReadAfterTheLookIsPassedUpWithItsOwnFailure()
+    {
+        var sut = Sut(null);
+        ListsInOrder(Listed(), GenericResult<IReadOnlyList<IEscalationPolicy>>.Failure(new GenericMessage("the store is down")));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([]));
+
+        var opened = await sut.Open(Fired(), TestContext.Current.CancellationToken);
+
+        opened.IsFailure.ShouldBeTrue();
+        opened.CurrentMessage.ShouldBe("the store is down");
+        _store.Rows.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
@@ -312,5 +418,24 @@ public sealed class EscalationAlertsTests
         advanced.Value.ShouldBe(0);
         _store.Rows.Single(row => row.Id == alert.Id).CurrentLevel.ShouldBe(0);
         _policies.Verify(p => p.GetEnabledPolicies(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ThePlatformReachesNoSystemTenantAlert()
+    {
+        var system = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
+        var sut = Sut(null, Ops());
+        var platform = new Mock<IAuthenticationContext>();
+        platform.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
+        platform.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>(StringComparer.Ordinal) { ["globalTenant"] = "true" });
+        _auth.SetupGet(a => a.Current).Returns(platform.Object);
+        _store.Rows.Add(new EscalationAlertRow { TenantId = system, State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "x", EvaluationName = "t" });
+        _store.Rows.Add(new EscalationAlertRow { TenantId = Guid.NewGuid(), State = EscalationAlertStates.Firing, PolicyName = "Ops", SubjectKind = "Pipeline", SubjectName = "y", EvaluationName = "t" });
+
+        (await sut.List(null, TestContext.Current.CancellationToken)).Value!.ShouldHaveSingleItem().TenantId.ShouldNotBe(system);
+        (await sut.Acknowledge(_store.Rows[0].Id, "platform", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _store.Rows[0].State.ShouldBe(EscalationAlertStates.Firing);
     }
 }

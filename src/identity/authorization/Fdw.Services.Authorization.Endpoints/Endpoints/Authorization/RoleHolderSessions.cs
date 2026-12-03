@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
-using Fdw.Messages;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -52,7 +51,9 @@ internal static class RoleHolderSessions
         var holders = await userRoles
             .Find<IUserRoleImplementationConfiguration>(ur => ur.RoleId == roleId && ur.IsCurrent && !ur.IsDeleted, ct)
             .ConfigureAwait(false);
-        if (holders.IsFailure || holders.Value is null)
+        if (holders.IsFailure)
+            return GenericResult.Caused(holders, AuthorizationEndpointLog.RoleHoldersUnreadable(logger, roleName)).ToNewResult<IReadOnlyList<string>>();
+        if (holders.Value is null)
             return GenericResult<IReadOnlyList<string>>.Failure(AuthorizationEndpointLog.RoleHoldersUnreadable(logger, roleName));
 
         return GenericResult<IReadOnlyList<string>>.Success(
@@ -60,6 +61,7 @@ internal static class RoleHolderSessions
     }
 
     /// <summary>Ends the sessions of the holders already read.</summary>
+    /// <remarks>A failure is the revocation store's own, for the first holder it failed for, with a message naming that holder.</remarks>
     public static async Task<IGenericResult> End(
         ITokenRevocationStore revocations,
         IReadOnlyList<string> holderIds,
@@ -71,7 +73,7 @@ internal static class RoleHolderSessions
 
         // Every holder is attempted, whatever happened to the one before: stopping at the first that cannot be
         // ended would leave every later holder carrying the old grants, after the change itself has committed.
-        IGenericMessage? firstFailure = null;
+        IGenericResult? firstFailure = null;
         var endedCount = 0;
         foreach (var holderId in holderIds)
         {
@@ -86,7 +88,8 @@ internal static class RoleHolderSessions
             var ended = await revocations.RevokeAll(userId, revokedAt, ct).ConfigureAwait(false);
             if (ended.IsFailure)
             {
-                firstFailure ??= AuthorizationEndpointLog.RoleHolderSessionsNotEnded(logger, roleName, holderId);
+                var failed = GenericResult.Caused(ended, AuthorizationEndpointLog.RoleHolderSessionsNotEnded(logger, roleName, holderId));
+                firstFailure ??= failed;
                 continue;
             }
 
@@ -94,7 +97,7 @@ internal static class RoleHolderSessions
         }
 
         if (firstFailure is not null)
-            return GenericResult.Failure(firstFailure);
+            return firstFailure;
 
         AuthorizationEndpointLog.RoleHolderSessionsEnded(logger, roleName, endedCount);
         return GenericResult.Success();

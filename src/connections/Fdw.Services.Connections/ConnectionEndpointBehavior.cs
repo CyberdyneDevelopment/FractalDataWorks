@@ -50,7 +50,9 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
     private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Func<IConnectionImplementationConfiguration, IReadOnlyDictionary<string, string?>, IDictionary<string, string?>>> _entryMasks =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<Func<IConnectionImplementationConfiguration, ILogger, IGenericResult>> _rules = [];
+    // Each rule reads the configuration being saved and, for a rule that refuses by who stated a value, whether the request states
+    // a key of a dictionary property (property, key).
+    private readonly List<Func<IConnectionImplementationConfiguration, Func<string, string, bool>, ILogger, IGenericResult>> _rules = [];
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionEndpointBehavior"/> class.</summary>
     /// <param name="configurationType">The connection type's configuration class.</param>
@@ -83,7 +85,8 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
 
     /// <summary>Adds a rule a bound or merged configuration must pass before it is saved.</summary>
     /// <param name="rule">Returns a failure, with its own logged message, to refuse the configuration.</param>
-    public void Validate(Func<IConnectionImplementationConfiguration, ILogger, IGenericResult> rule) => _rules.Add(rule);
+    public void Validate(Func<IConnectionImplementationConfiguration, ILogger, IGenericResult> rule)
+        => _rules.Add((configuration, _, logger) => rule(configuration, logger));
 
     /// <summary>
     /// Adds a configuration validator as a rule a bound or merged configuration must pass before it is saved: every rule it fails is named
@@ -92,7 +95,7 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
     /// <param name="validator">The validator of the connection type's configuration class.</param>
     /// <param name="connectionTypeName">The connection type's name, for the refusal.</param>
     public void ValidateWith(IValidator validator, string connectionTypeName)
-        => _rules.Add((configuration, logger) =>
+        => Validate((configuration, logger) =>
         {
             var validated = validator.Validate(new ValidationContext<object>(configuration));
             return validated.IsValid
@@ -104,8 +107,10 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
     /// <summary>
     /// Declares which authentication method a connection's authentication dictionary belongs to, once, for both uses
     /// (FDW-4607): the method masks the dictionary's secret entries and every entry it does not expect when it is shown, and a
-    /// configuration holding a key the method does not expect is refused before it is saved, with its own message that names the
-    /// keys and never their values. A method no option answers to is left to the kind's own rule to refuse.
+    /// configuration holding a key the method does not expect is refused before it is saved, with a message that names the
+    /// keys and never their values. The refusal says whose keys they are: those the request states, or, when it states none of
+    /// them, those the stored connection holds, which sending each blank clears (FDW-8468). A method no option answers to is
+    /// left to the kind's own rule to refuse.
     /// </summary>
     /// <param name="dictionaryProperty">The configuration property holding the authentication dictionary.</param>
     /// <param name="connectionTypeName">The connection type's name, for the refusal.</param>
@@ -144,7 +149,7 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
 
             return masked;
         });
-        Validate((configuration, logger) =>
+        _rules.Add((configuration, requestStates, logger) =>
         {
             if (ConfigurationType.GetProperty(dictionaryProperty)?.GetValue(configuration) is not IEnumerable<KeyValuePair<string, string?>> entries)
                 return GenericResult.Failure(ConnectionEndpointBehaviorLog.ConfigurationInvalid(
@@ -160,9 +165,15 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
             var unexpected = method.UnexpectedProperties(entries.Where(entry => !string.IsNullOrEmpty(entry.Value)).Select(entry => entry.Key))
                 .Where(key => !shared.Contains(key, StringComparer.OrdinalIgnoreCase))
                 .ToList();
-            return unexpected.Count == 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(ConnectionEndpointBehaviorLog.AuthenticationPropertyNotExpected(
+            if (unexpected.Count == 0)
+                return GenericResult.Success();
+
+            // The request's own keys are refused first: a key the caller only inherited from the stored row is not theirs to withdraw.
+            var requested = unexpected.Where(key => requestStates(dictionaryProperty, key)).ToList();
+            return requested.Count > 0
+                ? GenericResult.Failure(ConnectionEndpointBehaviorLog.AuthenticationPropertyNotExpected(
+                    logger, connectionTypeName, method.Name, string.Join(", ", requested)))
+                : GenericResult.Failure(ConnectionEndpointBehaviorLog.AuthenticationPropertyStored(
                     logger, connectionTypeName, method.Name, string.Join(", ", unexpected)));
         });
 
@@ -183,7 +194,8 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         foreach (var key in members.Where(member => member.Value is null).Select(member => member.Key).ToList())
             members.Remove(key);
 
-        return Read(members, logger);
+        // A create stores nothing yet, so every key it holds is one the request states.
+        return Read(members, static (_, _) => true, logger);
     }
 
     /// <inheritdoc />
@@ -198,8 +210,10 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         if (stored.IsFailure)
             return stored.ToNewResult<IConnectionImplementationConfiguration>();
 
+        // Read before the merge, which moves the request's values into the stored object.
+        var request = changes.Value!.DeepClone().AsObject();
         MergeInto(stored.Value!, changes.Value!);
-        return Read(stored.Value!, logger);
+        return Read(stored.Value!, (property, key) => States(request, property, key), logger);
     }
 
     /// <inheritdoc />
@@ -256,7 +270,8 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         }
     }
 
-    private IGenericResult<IConnectionImplementationConfiguration> Read(JsonObject body, ILogger logger)
+    private IGenericResult<IConnectionImplementationConfiguration> Read(
+        JsonObject body, Func<string, string, bool> requestStates, ILogger logger)
     {
         IConnectionImplementationConfiguration? read;
         try
@@ -275,7 +290,7 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
 
         foreach (var rule in _rules)
         {
-            var checkedRule = rule(read, logger);
+            var checkedRule = rule(read, requestStates, logger);
             if (checkedRule.IsFailure)
                 return checkedRule.ToNewResult<IConnectionImplementationConfiguration>();
         }
@@ -358,6 +373,14 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         if (shown[key] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text))
             shown[key] = ConnectionSecretMask.Value;
     }
+
+    // Whether an update's body states a key of a dictionary property. A masked value is the stored one sent back as it was shown,
+    // so the request states nothing by it.
+    private static bool States(JsonObject request, string property, string key)
+        => MatchingKey(request, property) is { } member
+           && request[member] is JsonObject entries
+           && MatchingKey(entries, key) is { } entry
+           && !IsMask(entries[entry]);
 
     private static bool IsMask(JsonNode? value) =>
         value is JsonValue text

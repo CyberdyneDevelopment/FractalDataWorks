@@ -18,6 +18,10 @@ namespace Fdw.Services.Scheduling.Endpoints;
 /// </summary>
 /// <remarks>
 /// <para>
+/// A schedule the host cannot read (an implementation nothing is attached under) is answered in <c>NotFired</c> with its code on every raise, since whether it
+/// waits for the event cannot be known (FDW-8360).
+/// </para>
+/// <para>
 /// Why 202 with what was fired: each fire is queued and its run's outcome is the schedule's history; the answer says which schedules the event fired and
 /// which it could not, each with its reason, so one schedule that cannot fire does not hide the others.
 /// </para>
@@ -93,10 +97,13 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
         }
 
         var waiting = ScheduleEventRaise.Waiting(schedules, req.EventName);
+        // A schedule the read answered without may or may not wait for this event; it is stated as not fired, with why (FDW-8360).
+        var unread = ScheduleEventRaise.Unread(rows.Messages);
         SchedulingAnswerLog.ScheduleEventRaised(Logger, req.EventName, waiting.Count);
         if (waiting.Count == 0)
         {
-            await Send.ResultAsync(TypedResults.Accepted((string?)null, new ScheduleEventAnswer { EventName = req.EventName })).ConfigureAwait(false);
+            await Send.ResultAsync(TypedResults.Accepted((string?)null, new ScheduleEventAnswer { EventName = req.EventName, NotFired = [.. unread] }))
+                .ConfigureAwait(false);
             return;
         }
 
@@ -112,6 +119,11 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(raised, HttpContext)).ConfigureAwait(false);
             return;
+        }
+
+        foreach (var schedule in unread)
+        {
+            answer.NotFired.Add(schedule);
         }
 
         await Send.ResultAsync(TypedResults.Accepted((string?)null, answer)).ConfigureAwait(false);

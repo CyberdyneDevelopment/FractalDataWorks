@@ -145,13 +145,13 @@ public sealed partial class PipelineComponentConfiguration : IGenericConfigurati
     public string? ResultVariable { get; set; }
 
     /// <summary>Gets or sets the data store that holds the rule tables a Read data options component reads (FDW-5347, FDW-6344).</summary>
-    public string? OptionsDataStoreName { get; set; }
+    public string? OptionsDataStore { get; set; }
 
     /// <summary>Gets or sets the container that holds the data configuration rules a Read data options component reads (FDW-5347, FDW-6344).</summary>
-    public string? OptionsContainerName { get; set; }
+    public string? OptionsContainer { get; set; }
 
     /// <summary>Gets or sets the container that holds the values of the rules a Read data options component reads (FDW-6344).</summary>
-    public string? OptionValuesContainerName { get; set; }
+    public string? OptionValuesContainer { get; set; }
 
     /// <summary>Gets or sets whether an Execute pipeline component fails when the started pipeline does not succeed.</summary>
     public bool? FailOnChildFailure { get; set; }

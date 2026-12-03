@@ -38,6 +38,10 @@ public abstract class PipelineTypeBase<TService, TFactory, TConfiguration> :
     /// <remarks>A run of a type is for no person in particular unless the type says so (FDW-6137).</remarks>
     public virtual bool RequiresPerson => false;
 
+    /// <inheritdoc />
+    /// <remarks>Abstract: every pipeline type states whether a pipeline of it is planned or built; none is assumed (FDW-8724).</remarks>
+    public abstract bool IsAbstract(IPipelineImplementationConfiguration pipeline);
+
     /// <summary>Gets the facts a pipeline of this type must state, by name: what the type-collection route reports to a client that lets a person choose the type (FDW-6738).</summary>
     /// <remarks>
     /// Why this name and not a second list: <c>RequiredProperties</c> is the one answer to "what must I state when I choose this option" the type-collection summary already

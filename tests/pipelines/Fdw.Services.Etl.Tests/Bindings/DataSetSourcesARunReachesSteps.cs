@@ -10,7 +10,8 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Results;
-using Fdw.Services.Pipelines.Endpoints;
+using Fdw.Services.Etl.Execution;
+using Fdw.Services.Pipelines.Abstractions.Runs;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Reqnroll;
@@ -82,6 +83,18 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
     [When("a run that writes the data set {string} is started")]
     public Task WhenARunWrites(string dataSet) => Start(new ReachedDataSet(dataSet, true));
 
+    [When("a pipeline that a step of the run starts reads the data set {string}")]
+    public Task WhenAStepStartsAPipeline(string dataSet) => scenario.StartChild("Step:Execute", false, dataSet);
+
+    [When("a pipeline that an orchestration node of the run starts reads the data set {string}")]
+    public Task WhenANodeStartsAPipeline(string dataSet) => scenario.StartChild("Node:Nightly", true, dataSet);
+
+    [Then("the pipeline is started")]
+    public void ThenThePipelineIsStarted() => scenario.Runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Once);
+
+    [Then("the pipeline is not started")]
+    public void ThenThePipelineIsNotStarted() => scenario.Runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Never);
+
     [Then("the run may start")]
     public void ThenTheRunMayStart()
     {
@@ -135,7 +148,7 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
         => scenario.Grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(permissions));
 
-    private Task Start(ReachedDataSet dataSet) => scenario.Start(new PipelineReach("Landing", [dataSet], []));
+    private Task Start(ReachedDataSet dataSet) => scenario.Start(new PipelineReach("Landing", [dataSet], []) { PipelineId = Guid.CreateVersion7() });
 
     // The refusal's code, and every message it carries, joined.
     private string Refused(string code)

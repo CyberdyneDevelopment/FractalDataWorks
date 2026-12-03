@@ -69,6 +69,8 @@ namespace Fdw.MessageLogging.Generators
         internal static string LoggingUnsupportedLanguageVersionMessageFormat => GetResourceString("LoggingUnsupportedLanguageVersionMessage");
         internal static string InvalidTypeCodeTitle => GetResourceString("InvalidTypeCodeTitle");
         internal static string InvalidTypeCodeMessage => GetResourceString("InvalidTypeCodeMessage");
+        internal static string MessagePartNotStatedTitle => GetResourceString("MessagePartNotStatedTitle");
+        internal static string MessagePartNotStatedMessage => GetResourceString("MessagePartNotStatedMessage");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static string GetResourceString(string resourceKey, string? defaultValue = null) =>

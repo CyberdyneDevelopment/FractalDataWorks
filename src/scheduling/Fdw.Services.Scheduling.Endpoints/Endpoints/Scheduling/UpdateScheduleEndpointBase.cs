@@ -49,7 +49,13 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        if (!existingResult.IsSuccess || existingResult.Value == null)
+        // A read that fails is passed up with its own code, never answered as not found (FDW-8360).
+        if (existingResult.IsFailure)
+        {
+            return existingResult.ToNewResult<ScheduleDetailDto?>();
+        }
+
+        if (existingResult.Value == null)
         {
             return GenericResult<ScheduleDetailDto?>.Success((ScheduleDetailDto?)null);
         }
@@ -63,7 +69,12 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
     {
         var originalResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        if (!originalResult.IsSuccess || originalResult.Value is null)
+        if (originalResult.IsFailure)
+        {
+            return originalResult.ToNewResult<ScheduleDetailDto>();
+        }
+
+        if (originalResult.Value is null)
         {
             return GenericResult<ScheduleDetailDto>.Failure(
                 ScheduleEndpointLog.ScheduleNotFound(Logger, request.Name));

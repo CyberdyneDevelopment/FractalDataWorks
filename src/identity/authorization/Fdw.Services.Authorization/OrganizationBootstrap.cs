@@ -147,7 +147,7 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
             var removed = await _roles.Delete(NameOf(organizationId, role.RoleName), cancellationToken).ConfigureAwait(false);
             if (removed.IsFailure)
             {
-                return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{organizationId}'", removed.CurrentMessage));
+                return GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{organizationId}'", removed.CurrentMessage));
             }
         }
 
@@ -169,8 +169,8 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
         return all.IsSuccess && all.Value is { } roles
             ? GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success(
                 [.. roles.Where(role => role.OrganizationId == organizationId && role.IsCurrent && !role.IsDeleted)])
-            : GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage));
+            : UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .ToNewResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
     }
 
     private async Task<IGenericResult> Save(Guid organizationId, IOrganizationRoleImplementationConfiguration template, CancellationToken cancellationToken)
@@ -189,6 +189,6 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
             RoleDomain, RoleDomain, name, cancellationToken).ConfigureAwait(false);
         return saved.IsSuccess
             ? saved
-            : GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{template.RoleName}' of organization '{organizationId}'", saved.CurrentMessage));
+            : GenericResult.Caused(saved, OrganizationAccessLog.WriteFailed(_logger, $"Role '{template.RoleName}' of organization '{organizationId}'", saved.CurrentMessage));
     }
 }

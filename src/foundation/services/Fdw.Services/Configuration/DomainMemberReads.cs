@@ -72,7 +72,7 @@ public static class DomainMemberReads
 
         return read.Outcome.IsFailure
             ? read.Outcome.ToNewResult<IReadOnlyList<TImplementationConfiguration>>()
-            : GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found);
+            : GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found, page.Messages);
     }
 
     // The members asked for by identity, or none when the request asks for any.

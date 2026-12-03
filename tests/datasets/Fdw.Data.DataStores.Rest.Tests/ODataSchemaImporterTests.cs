@@ -318,7 +318,7 @@ public sealed class ODataSchemaImporterTests
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
-        result.Messages[0].Code.ShouldBe("REST-91000");
+        result.Messages[0].Code.ShouldBe("RESTIMPORTER-91000");
     }
 
     [Fact]

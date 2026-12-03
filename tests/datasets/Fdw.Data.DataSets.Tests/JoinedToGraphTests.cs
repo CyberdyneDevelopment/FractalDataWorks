@@ -83,14 +83,17 @@ public sealed class JoinedToGraphTests
 
     [Fact]
     [Trait("Category", "DataSets.FDW6973")]
-    public void ARightJoinIsTheLeftJoinOfItsSidesTurned()
+    // FDW-8516: a Right join is the Left join of its sides turned, so the MergeJoin's left is the stored right source, and a field both sides map
+    // (CustomerCode here) would carry the right source's value on a matched row where the stored data set answers the left's: refused, nothing converted.
+    public void ARightJoinWhoseSidesMapTheSameFieldIsRefusedNamingTheJoinAndTheField()
     {
         var converted = JoinedToGraph.Convert(OrdersCustomers("Right"), 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var join = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
-        join.JoinKind.ShouldBe("LeftOuter");
-        converted.Value.Links.Single(l => string.Equals(l.ToInput, "left", StringComparison.Ordinal)).FromComponent.ShouldBe("Customers");
+        converted.IsFailure.ShouldBeTrue();
+        converted.Code!.Code.ShouldBe("DATASETS-20040");
+        var message = converted.CurrentMessage.ShouldNotBeNull();
+        message.ShouldContain("join 0 of type 'Right'");
+        message.ShouldContain("'CustomerCode'");
     }
 
     [Fact]
@@ -126,17 +129,12 @@ public sealed class JoinedToGraphTests
             FederationStrategy = "Sequential",
             FederationOptions = [new DataSetFederationOptionConfiguration { OptionName = "OrdersSources", OptionValue = "true" }],
         };
-        var chains = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Archive"] = new Dictionary<string, IReadOnlyList<AttachedFieldTransformation>> { ["OrderId"] = [new AttachedFieldTransformation(TrimId, "Trim", 0)] },
-        };
-
-        var converted = JoinedToGraph.Convert(union, 100, chains, NullLogger.Instance);
+        var converted = JoinedToGraph.Convert(union, 100, NoChains, NullLogger.Instance);
 
         converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
         var all = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "UnionAll", StringComparison.Ordinal));
         converted.Value.Links.Count(l => string.Equals(l.ToComponent, "union", StringComparison.Ordinal)).ShouldBe(2);
-        all.Fields.Single(f => string.Equals(f.InputName, "Archive", StringComparison.Ordinal)).TransformationChain.ShouldHaveSingleItem().TransformationId.ShouldBe(TrimId);
+        all.Fields.Single(f => string.Equals(f.InputName, "Archive", StringComparison.Ordinal)).SourceField.ShouldBe("order_no");
         converted.Value.FederationStrategy.ShouldBe("Sequential", "a Federated data set's stated strategy becomes the Graph data set's");
         converted.Value.FederationOptions.ShouldHaveSingleItem().OptionName.ShouldBe("OrdersSources");
         converted.Value.GraphFields.ShouldHaveSingleItem().FedByField.ShouldBe("OrderId");
@@ -146,7 +144,8 @@ public sealed class JoinedToGraphTests
     [Trait("Category", "DataSets.FDW6808")]
     public void EveryColumnPairBecomesOneKeyOnEachSideInThePairsOrder()
     {
-        var data = OrdersCustomers("Right");
+        // An Inner join: a Right join whose sides share CustomerCode is refused (FDW-8516), and the pairs' order is the same for every join kind.
+        var data = OrdersCustomers("Inner");
         data.Joins[0].Columns =
         [
             new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerCode", RightFieldName = "CustomerCode", Ordinal = 1 },
@@ -157,9 +156,8 @@ public sealed class JoinedToGraphTests
 
         converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
         var join = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
-        // A right join is turned, so each pair's sides are swapped.
         join.Columns.Select(c => (c.SettingName, c.Ordinal, c.ColumnName)).ShouldBe(
-            [("leftKeys", 0, "CustomerName"), ("rightKeys", 0, "OrderId"), ("leftKeys", 1, "CustomerCode"), ("rightKeys", 1, "CustomerCode")]);
+            [("leftKeys", 0, "OrderId"), ("rightKeys", 0, "CustomerName"), ("leftKeys", 1, "CustomerCode"), ("rightKeys", 1, "CustomerCode")]);
     }
 
     [Fact]
@@ -198,5 +196,57 @@ public sealed class JoinedToGraphTests
         var message = converted.CurrentMessage.ShouldNotBeNull();
         message.ShouldContain("'Cross'");
         message.ShouldContain("source 'Blank'");
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW8516")]
+    public void AMappingWithATransformationChainIsRefusedByNameBecauseAGraphReadRunsNone()
+    {
+        var chains = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Customers"] = new Dictionary<string, IReadOnlyList<AttachedFieldTransformation>> { ["CustomerName"] = [new AttachedFieldTransformation(TrimId, "Trim", 0)] },
+        };
+
+        var converted = JoinedToGraph.Convert(OrdersCustomers("Inner"), 100, chains, NullLogger.Instance);
+
+        converted.IsFailure.ShouldBeTrue();
+        converted.Code!.Code.ShouldBe("DATASETS-20040");
+        converted.CurrentMessage.ShouldNotBeNull().ShouldContain("the transformation chain of field 'CustomerName'");
+    }
+
+    // The shared name is the one field both sources map, as a Federated join on same-named keys states it (the combined row keeps it once).
+    private static CompoundDataSetConfiguration SharingTheKey(string type)
+    {
+        var data = OrdersCustomers(type);
+        data.Fields = [new DataSetFieldConfiguration { Name = "CustomerCode", Ordinal = 0 }, new DataSetFieldConfiguration { Name = "CustomerName", Ordinal = 1 }];
+        data.Sources = [Source("Orders", ("CustomerCode", "customer_code")), Source("Customers", ("CustomerCode", "code"), ("CustomerName", "name"))];
+        return data;
+    }
+
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("Right")]
+    [Trait("Category", "DataSets.FDW8516")]
+    public void AJoinThatKeepsEveryRightRowIsRefusedWhenBothSidesMapTheSameField(string type)
+    {
+        var converted = JoinedToGraph.Convert(SharingTheKey(type), 100, NoChains, NullLogger.Instance);
+
+        converted.IsFailure.ShouldBeTrue();
+        converted.Code!.Code.ShouldBe("DATASETS-20040");
+        var message = converted.CurrentMessage.ShouldNotBeNull();
+        message.ShouldContain("'CustomerCode'");
+        message.ShouldContain($"'{type}'");
+    }
+
+    [Theory]
+    [InlineData("Inner")]
+    [InlineData("Left")]
+    [Trait("Category", "DataSets.FDW8516")]
+    public void AJoinThatKeepsNoUnmatchedRightRowConvertsWhenBothSidesMapTheSameField(string type)
+    {
+        var converted = JoinedToGraph.Convert(SharingTheKey(type), 100, NoChains, NullLogger.Instance);
+
+        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
+        converted.Value!.GraphFields.Single(f => string.Equals(f.Name, "CustomerCode", StringComparison.Ordinal)).FedByField.ShouldBe("CustomerCode");
     }
 }

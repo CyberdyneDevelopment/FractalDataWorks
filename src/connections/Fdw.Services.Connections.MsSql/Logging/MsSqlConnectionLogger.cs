@@ -321,7 +321,7 @@ public static partial class MsSqlConnectionLogger
     /// <param name="logger">The logger instance.</param>
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(
-        EventId = 51002,
+        EventId = 69002,
         Level = LogLevel.Error,
         Message = "Authentication validation failed")]
     public static partial IGenericMessage AuthValidationFailed(ILogger logger);
@@ -332,7 +332,7 @@ public static partial class MsSqlConnectionLogger
     /// <param name="logger">The logger instance.</param>
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(
-        EventId = 51003,
+        EventId = 69003,
         Level = LogLevel.Error,
         Message = "Failed to process authentication")]
     public static partial IGenericMessage AuthProcessingFailed(ILogger logger);
@@ -344,7 +344,7 @@ public static partial class MsSqlConnectionLogger
     /// <summary>
     /// Logs when a SQL permission denied error (229) occurs.
     /// </summary>
-    [MessageLogging(EventId = 50001, Level = LogLevel.Error, Message = "SQL permission denied on '{commandText}'")]
+    [MessageLogging(EventId = 69001, Level = LogLevel.Error, Message = "SQL permission denied on '{commandText}'")]
     public static partial IGenericMessage PermissionDenied(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
@@ -613,7 +613,7 @@ public static partial class MsSqlConnectionLogger
     /// </summary>
     // Why 20001: the catalog's InvalidInput. The command handed to the connection is the bad input; this
     // is not a database failure, and nothing was sent.
-    [MessageLogging(EventId = 20001, Level = LogLevel.Error, Message = "Input '{name}' is invalid: {reason}")]
+    [MessageLogging(EventId = 20001, Level = LogLevel.Error, Message = "Input '{name}' is invalid: {reason}", TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N' })]
     public static partial IGenericMessage SessionContextInputInvalid(ILogger logger, string name, string reason);
 
     /// <summary>Logs a session context batch asked to run under a timeout below one second (FDW-4904); zero would mean "no timeout", so nothing is sent.</summary>

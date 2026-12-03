@@ -81,7 +81,13 @@ public sealed class RunStream : IRunStream
             return GenericResult.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.RunStreamRetentionSeconds, out var retention, identity.TenantId) || retention <= 0)
+        var kept = _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId);
+        if (kept.IsFailure || kept.Value is not { } keptStated)
+        {
+            return kept;
+        }
+
+        if (!keptStated.TryGetValue(out var retention) || retention <= 0)
         {
             return GenericResult.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamRetentionSeconds, "written"));
         }
@@ -164,7 +170,13 @@ public sealed class RunStream : IRunStream
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.RunStreamPageSize, out var page, tenantId) || page <= 0)
+        var sized = _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId);
+        if (sized.IsFailure || sized.Value is not { } sizedStated)
+        {
+            return sized.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+        }
+
+        if (!sizedStated.TryGetValue(out var page) || page <= 0)
         {
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
         }

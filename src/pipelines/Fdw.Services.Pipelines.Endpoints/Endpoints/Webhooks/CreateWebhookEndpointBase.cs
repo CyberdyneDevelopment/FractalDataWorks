@@ -51,7 +51,7 @@ public abstract class CreateWebhookEndpointBase : CrudCreateEndpointBase<Webhook
     protected override async Task<IGenericResult<bool>> CheckExists(WebhookPayload request, CancellationToken ct)
     {
         var existing = await _triggers.Find(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value != null);
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
     /// <inheritdoc />

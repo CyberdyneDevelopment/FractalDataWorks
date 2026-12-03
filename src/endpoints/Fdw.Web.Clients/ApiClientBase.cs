@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Web.Clients.Abstractions.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -117,7 +118,8 @@ public abstract class ApiClientBase
 
     /// <summary>
     /// Performs a GET request for a list endpoint, handling both paginated envelope
-    /// (<c>{"items":[...]}</c>) and flat array (<c>[...]</c>) response formats.
+    /// (<c>{"items":[...]}</c>) and flat array (<c>[...]</c>) response formats. A success carries a <see cref="LeftOutListMemberMessage"/> for each member
+    /// the answer's <c>leftOut</c> member states (FDW-8360).
     /// </summary>
     protected async Task<IGenericResult<IReadOnlyList<T>>> GetList<T>(string path, CancellationToken ct = default)
     {
@@ -159,7 +161,7 @@ public abstract class ApiClientBase
             }
 
             ClientLog.RequestCompleted(Logger, "GET", RequestUri(path));
-            return GenericResult<IReadOnlyList<T>>.Success(items ?? []);
+            return GenericResult<IReadOnlyList<T>>.Success(items ?? [], LeftOut(doc.RootElement));
         }
         catch (HttpRequestException ex)
         {
@@ -182,6 +184,17 @@ public abstract class ApiClientBase
     {
         PropertyNameCaseInsensitive = true
     };
+
+    // The members a list answer states it could not compose (its leftOut member, FDW-8360), each carried on the success so a caller sees them; an answer that states
+    // none, a flat array included, carries none.
+    private static List<IGenericMessage> LeftOut(JsonElement answer)
+    {
+        if (answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("leftOut", out var leftOut))
+            return [];
+
+        var members = leftOut.Deserialize<IReadOnlyList<LeftOutListMember>>(SharedJsonOptions) ?? [];
+        return [.. members.Select(member => new LeftOutListMemberMessage(member))];
+    }
 
     /// <summary>
     /// Builds a coded failure for a non-success HTTP response, folding in the server's response

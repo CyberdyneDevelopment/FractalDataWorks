@@ -97,9 +97,27 @@ public static class ResultHttpStatusMapper
     // Why a code that opted in, in any category: a refusal says why (Mike, 2026-10-16, FDW-1566), and a code that formats a
     // client message says its text was written for the caller. Every other failure answers with its category's generic
     // text, because its message was written for the log. The details are the result's own, so the code must be the
-    // result's own code and not one found further down its chain.
+    // result's own code and not one found further down its chain. A code that wrote nothing leaves it to the latest message
+    // that did.
     private static string? ClientReason(IResultCode code, IGenericResult result)
-        => ReferenceEquals(result.Code, code) ? code.FormatClientMessage(result.Details) : null;
+    {
+        var own = ReferenceEquals(result.Code, code) ? code.FormatClientMessage(result.Details) : null;
+        return string.IsNullOrWhiteSpace(own) ? LatestClientReason(result) : own;
+    }
+
+    // The text of the latest failure message written for the caller; null when none was. GenericResult.Caused keeps the cause first, so the
+    // status and code stay its own, and appends the caller's message, which says what happened to the request (FDW-8504).
+    private static string? LatestClientReason(IGenericResult result)
+    {
+        var failures = result.FailureMessages();
+        for (var i = failures.Count - 1; i >= 0; i--)
+        {
+            if (ClientReason(failures[i].Message) is { Length: > 0 } text)
+                return text;
+        }
+
+        return null;
+    }
 
     // The same for a failure built from a [MessageLogging] message: the reason is the text the method wrote for the caller
     // (a ClientMessage template, so the message is an IClientMessage), never the log's own line. Any other message was
@@ -109,10 +127,14 @@ public static class ResultHttpStatusMapper
 
     // The same for a failure built from [MessageLogging] messages, one for each rule a validator refused (FDW-4738). The code and the status
     // are the first message's; the reason names every Validation-category rule that failed, because the first one alone would hide the others
-    // from a caller who must fix them all. A first message that is not a client message, or another category, answers as one message does.
+    // from a caller who must fix them all. A first message that is not a client message leaves the reason to the latest one that is; a first
+    // message that is one, in another category, answers as one message does.
     private static string? ClientReason(IGenericResult result, FailureMessage first, IResultCategory category)
     {
-        if (first.Message is not IClientMessage || !ReferenceEquals(category, ResultCategories.ByName("Validation")))
+        if (first.Message is not IClientMessage)
+            return LatestClientReason(result);
+
+        if (!ReferenceEquals(category, ResultCategories.ByName("Validation")))
             return ClientReason(first.Message);
 
         var reasons = new List<string>();

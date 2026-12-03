@@ -21,8 +21,13 @@ public static class DatabaseResetWatchInterval
     /// <returns>The interval, or the failure naming the setting.</returns>
     public static IGenericResult<TimeSpan> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        var seconds = settings.GetEffectiveValue<int>(SettingDefinitions.ResetWatchIntervalSeconds);
-        return seconds <= 0
+        var read = settings.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds);
+        if (read.IsFailure || read.Value is not { } stated)
+        {
+            return read.ToNewResult<TimeSpan>();
+        }
+
+        return !stated.TryGetValue(out var seconds) || seconds <= 0
             ? GenericResult<TimeSpan>.Failure(DatabaseResetWatcherLog.IntervalSettingMissing(logger, SettingDefinitions.ResetWatchIntervalSeconds))
             : GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(seconds));
     }

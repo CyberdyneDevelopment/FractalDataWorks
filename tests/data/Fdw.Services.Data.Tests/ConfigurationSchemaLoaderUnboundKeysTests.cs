@@ -183,7 +183,7 @@ public sealed class ConfigurationSchemaLoaderUnboundKeysTests
         var loaded = Load(Schema(connectionKind: "NoSuchConnectionKind", configuration: ""","NoSuchMember":1"""));
 
         loaded.IsFailure.ShouldBeTrue();
-        loaded.Messages.Select(m => m.Code).ShouldContain("DATA-61025");
+        loaded.Messages.Select(m => m.Code).ShouldContain("CONFIGGATEWAYPRO-61025");
         loaded.Messages.Select(m => m.Code).ShouldNotContain(Code);
     }
 }

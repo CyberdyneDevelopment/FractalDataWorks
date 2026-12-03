@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Web.RestEndpoints.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
@@ -64,8 +65,9 @@ public abstract class ClearDataStoreContainerPagingEndpointBase : CrudDeleteEndp
     protected override async Task<IGenericResult> Delete(DataStoreContainerPagingRequest request, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } location)
-            return found;
+        if (found.IsFailure) return found;
+        if (found.Value is not { } location)
+            return GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "DataStoreContainer", GetResourceIdentifier(request)));
 
         ContainerPagingBuilder.Apply(location.Container, null, ImmutableDictionary<string, string?>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase));
         return await Resolve<IDataStoreWrites>().UpdateStore(location.Store, ct).ConfigureAwait(false);

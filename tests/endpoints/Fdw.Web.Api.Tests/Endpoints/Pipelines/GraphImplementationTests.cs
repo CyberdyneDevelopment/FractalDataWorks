@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Results;
 using Fdw.Messages;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -288,8 +289,8 @@ public sealed class GraphImplementationTests
     private static Mock<IEffectiveSettingsProvider> Ceilings(Guid tenant, int runSeconds = 600, int steps = 200)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null)).Returns(runSeconds);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null)).Returns(steps);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
         return settings;
     }
 

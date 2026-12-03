@@ -12,12 +12,14 @@ public static partial class GuideTargetResolverLog
 {
     /// <summary>Trace: the target is being resolved by type.</summary>
     [MessageLogging(EventId = 10001, Level = LogLevel.Trace,
-        Message = "GuideTargetResolver resolving type '{typeName}' across the solution")]
+        Message = "GuideTargetResolver resolving type '{typeName}' across the solution",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'T', 'A', 'R', 'G', 'E', 'T', 'R', 'E', 'S' })]
     public static partial IGenericMessage ResolvingType(ILogger logger, string typeName);
 
     /// <summary>Trace: the target is being resolved by project.</summary>
     [MessageLogging(EventId = 10002, Level = LogLevel.Trace,
-        Message = "GuideTargetResolver resolving project '{projectName}'")]
+        Message = "GuideTargetResolver resolving project '{projectName}'",
+        TypeCode = new[] { 'G', 'U', 'I', 'D', 'E', 'T', 'A', 'R', 'G', 'E', 'T', 'R', 'E', 'S' })]
     public static partial IGenericMessage ResolvingProject(ILogger logger, string projectName);
 
     /// <summary>Trace: the target is being resolved by type within a project.</summary>

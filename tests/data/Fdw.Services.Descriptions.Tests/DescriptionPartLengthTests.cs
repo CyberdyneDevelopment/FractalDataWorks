@@ -55,12 +55,12 @@ public sealed class DescriptionPartLengthTests
 
     private sealed class EnglishToday : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
 
-        public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
+        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
-            value = (T)(object)"en-US";
-            return settingName == SettingDefinitions.DescriptionLanguage;
+            return settingName == SettingDefinitions.DescriptionLanguage
+                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of((T)(object)"en-US"))
+                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
         }
     }
 
@@ -134,8 +134,8 @@ public sealed class DescriptionPartLengthTests
         var key = new DescriptionKey("DataSet", "Text", Guid.Parse("00000000-0000-0000-0000-0000000000a1"), "en-US");
 
         // Stored as parts of 10, read by a service whose part length is now 4000 and by one whose is 3: the same text.
-        var big = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 4000);
-        var small = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 3);
+        var big = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 4000, new DefaultDescriptionServiceType(), null);
+        var small = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 3, new DefaultDescriptionServiceType(), null);
 
         (await big.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).Value![key.ThingId].Text.ShouldBe("alpha beta gamma");
         (await small.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).Value![key.ThingId].Text.ShouldBe("alpha beta gamma");

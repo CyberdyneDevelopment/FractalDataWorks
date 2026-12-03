@@ -1,5 +1,6 @@
 using System;
 using System.Security.Claims;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Settings;
 using Fdw.Web.RestEndpoints.Models;
@@ -23,30 +24,29 @@ public sealed class PaginationQueryApiKeyTests
     // Declared for every caller, or for exactly one tenant and role: a later setup wins, so an override is declared after the server value.
     private static void Declare(Mock<IEffectiveSettingsProvider> settings, string name, int value, Guid? tenantId = null, string? roleName = null)
     {
-        var declared = value;
         if (tenantId is null && roleName is null)
         {
             settings
-                .Setup(s => s.TryGetEffectiveValue<int>(name, out declared, It.IsAny<Guid?>(), It.IsAny<string?>()))
-                .Returns(true);
+                .Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
+                .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
             return;
         }
 
         settings
-            .Setup(s => s.TryGetEffectiveValue<int>(name, out declared, tenantId, roleName))
-            .Returns(true);
+            .Setup(s => s.Read<int>(name, tenantId, roleName))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
     }
 
     // The interactive settings are declared for every test: the caller either never reads the ApiKey ones, or never reads these.
     private static Mock<IEffectiveSettingsProvider> Settings(int? apiKeyDefault, int? apiKeyMax)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
-            .Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(100);
+            .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
         settings
-            .Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(1000);
+            .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
         if (apiKeyDefault is { } defaultSize)
             Declare(settings, SettingDefinitions.ApiKeyDefaultPaginationSize, defaultSize);
         if (apiKeyMax is { } maxSize)
@@ -169,12 +169,11 @@ public sealed class PaginationQueryApiKeyTests
     public void TheApiKeySettingsAreResolvedForTheCallersTenantAndRole()
     {
         var settings = Settings(0, 0);
-        int unused;
 
         PaginationQuery.Parse(Context("", settings.Object, ApiKey("Auditor")), NullLogger.Instance);
 
-        settings.Verify(s => s.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyMaxPaginationSize, out unused, TenantId, "Auditor"), Times.Once);
-        settings.Verify(s => s.TryGetEffectiveValue<int>(SettingDefinitions.ApiKeyDefaultPaginationSize, out unused, TenantId, "Auditor"), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize, TenantId, "Auditor"), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyDefaultPaginationSize, TenantId, "Auditor"), Times.Once);
     }
 
     // Why an absent setting fails instead of reading as 0: 0 is how an operator says no limit, so a setting nobody declared

@@ -1,5 +1,6 @@
 using System;
 using System.Security.Claims;
+using Fdw.Results;
 using Fdw.Services.Settings;
 using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.AspNetCore.Http;
@@ -17,13 +18,13 @@ public sealed class PaginationQueryTests
 {
     private static Mock<IEffectiveSettingsProvider> Settings(int defaultSize, int maxSize)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
-            .Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(defaultSize);
+            .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(defaultSize)));
         settings
-            .Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(maxSize);
+            .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maxSize)));
         return settings;
     }
 
@@ -130,8 +131,8 @@ public sealed class PaginationQueryTests
 
         PaginationQuery.Parse(context, NullLogger.Instance);
 
-        settings.Verify(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxPaginationSize, tenantId, "Admin"), Times.Once);
-        settings.Verify(s => s.GetEffectiveValue<int>(SettingDefinitions.DefaultPaginationSize, tenantId, "Admin"), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, tenantId, "Admin"), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, tenantId, "Admin"), Times.Once);
     }
 
     [Fact]
@@ -166,10 +167,10 @@ public sealed class PaginationQueryTests
 
     private static Mock<IEffectiveSettingsProvider> RowCapSettings(int cap)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
-            .Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculatedFilterRows, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(cap);
+            .Setup(s => s.Read<int>(SettingDefinitions.MaxCalculatedFilterRows, It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(cap)));
         return settings;
     }
 

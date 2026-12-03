@@ -21,6 +21,7 @@ using Shouldly;
 using Xunit;
 
 using Fdw.Services.Data;
+using Fdw.Tests.Shared;
 namespace Fdw.Operations.Tests.Execution;
 
 /// <summary>
@@ -162,6 +163,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);
@@ -208,6 +210,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);
@@ -253,6 +256,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);
@@ -300,6 +304,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);
@@ -332,6 +337,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             notificationProvider: null,
             notificationRuleProvider: null);
@@ -377,6 +383,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);
@@ -423,6 +430,7 @@ public sealed class ExecutionTrackingServiceNotificationTests
             new StubGatewayProvider(_mockGateway.Object),
             LoggerFactory,
             SystemContext(),
+            new ExecutionReachStore().Scopes(SystemContext()),
             "OpsDb",
             _mockNotificationProvider.Object,
             _mockRuleProvider.Object);

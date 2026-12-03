@@ -49,7 +49,7 @@ public sealed class NotificationRuleConfigurationValidator : FdwConfigurationVal
         When(x => x.Description is not null, () =>
         {
             RuleFor(x => x.Description!)
-                .IsSafeString(1000);
+                .HasNoControlCharacters();
         });
     }
 }

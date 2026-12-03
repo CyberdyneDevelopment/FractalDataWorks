@@ -541,6 +541,62 @@ public sealed class RecursiveCascadeSaveTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public async Task ADeletedMemberIsUnplacedInTheUnitThatDeletesIt()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        var placement = new RecordingPlacement();
+        var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Delete(stored.Id, TestContext.Current.CancellationToken);
+
+        // FDW-8470: the member is unplaced whether or not it needs placing now, and the delete commits with it.
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var unplaced = placement.Unplaced.ShouldHaveSingleItem();
+        unplaced.Kind.ShouldBe("TestKind");
+        unplaced.Id.ShouldBe(stored.Id);
+        unplaced.Name.ShouldBe(stored.Name);
+        gateway.Transaction.Committed.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFailingUnplacementFailsTheDeleteAndRollsTheUnitBack()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), new RecordingPlacement { UnplaceFails = true }, _ => false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Delete(stored.Id, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("unplacement refused");
+        gateway.Deleted.ShouldBeEmpty();
+        gateway.Transaction.RolledBack.ShouldBeTrue();
+        gateway.Transaction.Committed.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AProviderThatDoesNotDeclarePlacementUnplacesNothing()
+    {
+        var stored = StoredMember();
+        var gateway = StoredAggregate(stored);
+        var domain = Observing(gateway);
+
+        var result = await domain.Delete(stored.Id, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        gateway.Transaction.Committed.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public async Task AMemberThatNeedsNoPlacementIsNotPlaced()
     {
         var gateway = new RecordingGateway();
@@ -697,11 +753,11 @@ public sealed class RecursiveCascadeSaveTests
     private static readonly Guid KeptMap = Guid.Parse("80060000-0000-0000-0000-000000000002");
     private static readonly Guid GoneMap = Guid.Parse("80060000-0000-0000-0000-000000000003");
 
-    private static DomainConfiguration StoredMember() =>
+    internal static DomainConfiguration StoredMember() =>
         new() { Id = Guid.CreateVersion7(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
 
     // A store that holds one member with one operation of two mappings: what each retire answers, by container.
-    private static RecordingGateway StoredAggregate(DomainConfiguration stored) => new()
+    internal static RecordingGateway StoredAggregate(DomainConfiguration stored) => new()
     {
         StoredRow = stored,
         DataStores = [RecordingGateway.TestRootStoreWithChildren()],
@@ -861,7 +917,7 @@ public sealed class RecursiveCascadeSaveTests
         gateway.Transaction.RolledBack.ShouldBeTrue();
     }
 
-    private static TestRootImplementationProvider ImplementationProvider(IConfigurationGateway gateway)
+    internal static TestRootImplementationProvider ImplementationProvider(IConfigurationGateway gateway)
         => new(GatewayProviderFor(gateway));
 
     // ========================================================================
@@ -1192,10 +1248,20 @@ public sealed class RecursiveCascadeSaveTests
 
         public bool Fails { get; init; }
 
+        public List<PlacementRequest> Unplaced { get; } = [];
+
+        public bool UnplaceFails { get; init; }
+
         public Task<IGenericResult> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Placed.Add(request);
             return Task.FromResult(Fails ? GenericResult.Failure(new GenericMessage("placement refused")) : GenericResult.Success());
+        }
+
+        public Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        {
+            Unplaced.Add(request);
+            return Task.FromResult(UnplaceFails ? GenericResult.Failure(new GenericMessage("unplacement refused")) : GenericResult.Success());
         }
     }
 
@@ -1215,7 +1281,7 @@ public sealed class RecursiveCascadeSaveTests
     /// Gateway test double that records every configuration record saved through it, so the test can
     /// assert which levels of the hierarchy were persisted.
     /// </summary>
-    private sealed class RecordingGateway : IConfigurationGateway
+    internal sealed class RecordingGateway : IConfigurationGateway
     {
         /// <summary>The connection this fake stands in for.</summary>
         public string ConnectionName => "PlatformConfiguration";
@@ -1564,10 +1630,10 @@ public sealed class RecursiveCascadeSaveTests
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
-    private static AnyConnectionGateways GatewayProviderFor(IConfigurationGateway gateway)
+    internal static AnyConnectionGateways GatewayProviderFor(IConfigurationGateway gateway)
         => new AnyConnectionGateways(gateway);
 
-    private sealed class AnyConnectionGateways : IConfigurationGatewayProvider
+    internal sealed class AnyConnectionGateways : IConfigurationGatewayProvider
     {
         private readonly IConfigurationGateway _gateway;
 

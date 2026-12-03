@@ -20,6 +20,7 @@ public class UpdateCommandBuilder<T>
     private string? _dataStoreName;
     private string? _pathName;
     private string[]? _returnColumns;
+    private string[]? _sets;
     private readonly Stack<FilterGroupBuilder> _groupStack = new();
     private FilterGroupBuilder? _rootGroup;
     private readonly Dictionary<string, object> _metadata = new(StringComparer.OrdinalIgnoreCase);
@@ -177,6 +178,18 @@ public class UpdateCommandBuilder<T>
     }
 
     /// <summary>
+    /// States the fields the update sets (FDW-8698): only these are written. A record a read returned states them, since its read may have withheld a
+    /// field that writing it back whole would set to its default.
+    /// </summary>
+    /// <param name="fields">The field names; each must be a field an update can set and carried by the record.</param>
+    /// <returns>This builder.</returns>
+    public UpdateCommandBuilder<T> Sets(params string[] fields)
+    {
+        _sets = fields;
+        return this;
+    }
+
+    /// <summary>
     /// Builds and returns a <see cref="DataGatewayCall"/> containing the update command
     /// and its <see cref="DataStoreTarget"/> address.
     /// </summary>
@@ -218,7 +231,7 @@ public class UpdateCommandBuilder<T>
             }
         }
 
-        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
+        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
         return new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName));
     }
 

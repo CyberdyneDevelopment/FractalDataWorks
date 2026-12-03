@@ -1,4 +1,5 @@
 using System.Threading;
+using Fdw.Results;
 using Fdw.Services.Pipelines.Logging;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
@@ -24,13 +25,20 @@ public sealed class PipelineEventRelaySwitch
         _logger = logger ?? NullLogger<PipelineEventRelaySwitch>.Instance;
     }
 
-    /// <summary>Gets whether the relay is switched on.</summary>
-    public bool IsOn()
+    /// <summary>Tells whether the relay is switched on.</summary>
+    /// <returns>Whether it is on; or the failure of a read of the setting, which is no answer that the relay is off (FDW-8119).</returns>
+    public IGenericResult<bool> IsOn()
     {
-        if (!_settings.TryGetEffectiveValue<bool>(SettingDefinitions.PipelineEventRelayEnabled, out var on))
+        var read = _settings.Read<bool>(SettingDefinitions.PipelineEventRelayEnabled);
+        if (read.IsFailure || read.Value is not { } stated)
+        {
+            return read.ToNewResult<bool>();
+        }
+
+        if (!stated.TryGetValue(out var on))
         {
             Announce(() => PipelineEventRelayLog.RelaySettingMissing(_logger, SettingDefinitions.PipelineEventRelayEnabled));
-            return false;
+            return GenericResult<bool>.Success(false);
         }
 
         if (!on)
@@ -38,7 +46,7 @@ public sealed class PipelineEventRelaySwitch
             Announce(() => PipelineEventRelayLog.RelayOff(_logger, SettingDefinitions.PipelineEventRelayEnabled));
         }
 
-        return on;
+        return GenericResult<bool>.Success(on);
     }
 
     private void Announce(System.Action log)

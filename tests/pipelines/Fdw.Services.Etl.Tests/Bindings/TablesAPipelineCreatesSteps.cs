@@ -9,7 +9,8 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Results;
-using Fdw.Services.Pipelines.Endpoints;
+using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Etl.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Reqnroll;
@@ -97,10 +98,10 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
     [When("a run that writes the table {string}.{string} of {string} is started")]
     public async Task WhenARunIsStarted(string path, string table, string store)
     {
-        var reach = new PipelineReach("Landing", [], [new ReachedContainer(store, path, table, true)]);
+        var reach = new PipelineReach("Landing", [], [new ReachedContainer(store, path, table, true)]) { PipelineId = Guid.CreateVersion7() };
         var authority = new PipelineRunAuthority(
             scenario.Grants.Object, scenario.DataSets.Object, scenario.Connections.Object, scenario.DataStores.Object, scenario.Judgment.Object,
-            scenario.Nesting.Object);
+            scenario.Nesting.Object, scenario.RunWrites.Object, Mock.Of<ITenantProvider>(), new AuthenticationContextAccessor());
 
         // Started from a step of a running pipeline: the start must still read nothing through that run's held tables.
         using (RunContainers.Open(Guid.NewGuid()))

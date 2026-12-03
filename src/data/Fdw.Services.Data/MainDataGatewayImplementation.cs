@@ -147,6 +147,13 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
                 sp.GetRequiredService<IDataStoreItemOwnership>(),
                 new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreWrites>>()),
                 sp.GetService<ILogger<DataStoreWrites>>()));
+            // FDW-8482: what a pipeline run writes in an owned path or container is decided at the same scope, and recorded the same way, before the run is admitted.
+            builder.Services.TryAddScoped<IDataStoreRunWrites>(sp => new DataStoreRunWrites(
+                sp.GetRequiredService<IDataStoreConfigurationProvider>(),
+                sp.GetRequiredService<IDataStoreItemOwnership>(),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreRunWrites>>()),
+                sp.GetRequiredService<IAuthenticationContextAccessor>(),
+                sp.GetService<ILogger<DataStoreRunWrites>>()));
             // FDW-8121: a detach, a close or a delete of a workspace that releases a path or container it owns passes the same decision as a write of
             // it. Add, not TryAdd: it replaces the workspaces package's gate, which refuses what nobody decides.
             builder.Services.AddScoped<IWorkspaceOwnedItemGate>(sp => new DataStoreOwnedItemGate(

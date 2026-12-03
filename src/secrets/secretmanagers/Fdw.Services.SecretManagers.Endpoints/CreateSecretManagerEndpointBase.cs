@@ -74,9 +74,15 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
             }
 
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
-            var existing = existingResult.IsSuccess ? existingResult.Value : null;
 
-            if (existing != null)
+            // A read that failed is passed up with its own failure, never read as "no such secret manager", so a create does not go ahead on a name that could not be checked (FDW-7144).
+            if (existingResult.IsFailure)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            if (existingResult.Value != null)
             {
                 SecretManagerEndpointLog.SecretManagerAlreadyExists(_logger, req.Name);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SecretManagerEndpointLog.CreateSecretManagerNameAlreadyExists(_logger, req.Name)), HttpContext)).ConfigureAwait(false);

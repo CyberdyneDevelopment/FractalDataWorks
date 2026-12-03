@@ -197,17 +197,17 @@ public static partial class DataOptionRulesLog
     public static partial IGenericMessage RuleNotRemoved(ILogger logger, string rule);
 
     /// <summary>RuleChangeForbidden (FDW-6339). Declared by stage 1 so its code is fixed; stage 2 returns it.</summary>
-    [MessageLogging(EventId = 51680, Level = LogLevel.Warning, Message = "User '{userId}' may not change data option rule '{rule}': not its custodian and not a holder of '{permission}'",
+    [MessageLogging(EventId = 101680, Level = LogLevel.Warning, Message = "User '{userId}' may not change data option rule '{rule}': not its custodian and not a holder of '{permission}'",
         ClientMessage = "Only the rule's custodian or a holder of {permission} may change rule {rule}.")]
     public static partial IGenericMessage RuleChangeForbidden(ILogger logger, string userId, string rule, string permission);
 
     /// <summary>PermissionNotHeld (FDW-6339). Declared by stage 1 so its code is fixed; stage 2 returns it.</summary>
-    [MessageLogging(EventId = 51681, Level = LogLevel.Warning, Message = "User '{userId}' may not set '{permission}' as a data option rule's permission: the user does not hold it",
+    [MessageLogging(EventId = 101681, Level = LogLevel.Warning, Message = "User '{userId}' may not set '{permission}' as a data option rule's permission: the user does not hold it",
         ClientMessage = "You can only require a permission you hold; you do not hold {permission}.")]
     public static partial IGenericMessage PermissionNotHeld(ILogger logger, string userId, string permission);
 
     /// <summary>OwnerNotVisible (FDW-6339). Declared by stage 1 so its code is fixed; stage 2 returns it.</summary>
-    [MessageLogging(EventId = 51682, Level = LogLevel.Warning, Message = "User '{userId}' cannot see the data option owner {ownerKind} '{ownerId}'",
+    [MessageLogging(EventId = 101682, Level = LogLevel.Warning, Message = "User '{userId}' cannot see the data option owner {ownerKind} '{ownerId}'",
         ClientMessage = "You cannot see {ownerKind} {ownerId}.")]
     public static partial IGenericMessage OwnerNotVisible(ILogger logger, string userId, string ownerKind, string ownerId);
 

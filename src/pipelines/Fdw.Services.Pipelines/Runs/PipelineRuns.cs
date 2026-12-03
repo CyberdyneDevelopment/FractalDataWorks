@@ -74,6 +74,11 @@ public sealed class PipelineRuns : IPipelineRuns
         if (found.IsFailure || found.Value is not { } pipeline)
             return found.ToNewResult<Guid>();
 
+        // An abstract pipeline (FDW-8724) is refused here by name, by the check a host's trigger asks before it records a run. A type no option names is refused by the
+        // runner's lookup below.
+        if (AbstractPipelineStart.Refusal(pipeline, _logger) is { } abstractStart)
+            return abstractStart.ToNewResult<Guid>();
+
         var runner = RunnerOf(pipeline, start.RequiredRunMode);
         if (runner.IsFailure || runner.Value is not { } chosen)
             return runner.ToNewResult<Guid>();

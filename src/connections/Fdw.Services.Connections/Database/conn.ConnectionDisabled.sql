@@ -2,7 +2,7 @@
 -- Disabling inserts a row; enabling saves a new version of the same row carrying EnabledAt and EnabledReason; disabling again saves another, so the history of both stays.
 -- The state is kept apart from the Connection's definition (conn.Connection is identity only, FDW-805): an evaluation firing on the ETL host writes here without saving
 -- the connection, so it cannot race a person's edit, and an ordinary save of the connection cannot write a stale state back.
--- ConnectionId holds a foreign key to the Connection domain row's Id, which is unique across every row (UX_Connection_Id).
+-- ConnectionId cites the Connection domain row's Id with no foreign key: the row is versioned on write, so its Id repeats across versions (UX_Connection_Id_Current, FDW-8397).
 -- TenantId is the Connection's own tenant, stamped by the writer: a writer signed in as the system has no tenant in session, and the column default would put the row where the Connection's tenant cannot see it.
 CREATE TABLE conn.ConnectionDisabled
     (

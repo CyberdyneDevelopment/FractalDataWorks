@@ -15,8 +15,6 @@ namespace Fdw.Calculations.Endpoints.CalculationEntities;
 /// </summary>
 internal static class CalculationVersionWrite
 {
-    private const int MaxDescription = 2000;
-
     internal static async Task<IGenericResult<SavedCalculationVersionResponse>> Save(
         CalculationVersionServices services, SaveCalculationVersionRequest request, Guid callerTenantId, string writeRight, ILogger logger, CancellationToken cancellationToken)
     {
@@ -31,9 +29,9 @@ internal static class CalculationVersionWrite
             return GenericResult<SavedCalculationVersionResponse>.Failure(CalculationVersionLog.CalculationNotFound(logger, request.Id.ToString("D")));
         }
 
-        if (Invalid(request.Description) is { } reason)
+        if (string.IsNullOrWhiteSpace(request.Description))
         {
-            return GenericResult<SavedCalculationVersionResponse>.Failure(CalculationVersionLog.VersionInvalid(logger, baseCalculation.Name, reason));
+            return GenericResult<SavedCalculationVersionResponse>.Failure(CalculationVersionLog.VersionInvalid(logger, baseCalculation.Name, "the description is empty"));
         }
 
         var allowed = await CallerPlaces.CanWrite(
@@ -127,16 +125,4 @@ internal static class CalculationVersionWrite
 
     private static string PlaceText(CalculationVersionPlaceRequest place)
         => string.Create(CultureInfo.InvariantCulture, $"{place.PlaceKind} '{place.PlaceId:D}'");
-
-    private static string? Invalid(string description)
-    {
-        if (string.IsNullOrWhiteSpace(description))
-        {
-            return "the description is empty";
-        }
-
-        return description.Length > MaxDescription
-            ? $"the description is {description.Length} characters; at most {MaxDescription} are kept"
-            : null;
-    }
 }

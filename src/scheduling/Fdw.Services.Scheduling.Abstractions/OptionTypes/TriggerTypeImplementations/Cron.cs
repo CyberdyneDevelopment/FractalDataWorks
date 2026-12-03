@@ -82,190 +82,6 @@ public sealed class Cron : TriggerTypeBase
     }
 
     /// <summary>
-    /// Calculates the next execution time based on the cron expression and timezone.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing the cron expression and optional timezone.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <returns>
-    /// The next execution time in UTC, or null if the cron expression will never match again.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// This method parses the cron expression from the trigger configuration and calculates
-    /// the next occurrence after the specified reference time. The calculation process:
-    /// </para>
-    /// <list type="number">
-    ///   <item><description>Extract cron expression from trigger configuration</description></item>
-    ///   <item><description>Parse timezone if provided, default to UTC</description></item>
-    ///   <item><description>Use the later of lastExecution or current time as reference</description></item>
-    ///   <item><description>Calculate next occurrence using Cronos library</description></item>
-    ///   <item><description>Convert result back to UTC for consistent storage</description></item>
-    /// </list>
-    /// <para>
-    /// The method handles daylight saving time transitions by using the configured timezone
-    /// and ensures accurate scheduling across time zone changes.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // Daily at 9 AM Eastern Time
-    /// var trigger = CreateTrigger("0 9 * * *", "America/New_York");
-    /// var nextExecution = cronTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
-    /// 
-    /// // Every 15 minutes
-    /// var trigger = CreateTrigger("0 */15 * * * *");
-    /// var nextExecution = cronTrigger.CalculateNextExecution(trigger, lastRun);
-    /// 
-    /// // Using cron descriptors
-    /// var trigger = CreateTrigger("@daily");
-    /// var nextExecution = cronTrigger.CalculateNextExecution(trigger, null);
-    /// </code>
-    /// </example>
-    [ConventionOverride(MaxCyclomaticComplexity = 20)]  // Cron expression parsing with timezone conversion and multiple fallback paths
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        if (trigger?.Configuration == null)
-        {
-            return null;
-        }
-
-        // Extract cron expression
-        if (!trigger.Configuration.TryGetValue(CronExpressionKey, out var cronExpressionObj) ||
-            cronExpressionObj is not string cronExpression ||
-            string.IsNullOrWhiteSpace(cronExpression))
-        {
-            return null;
-        }
-
-        try
-        {
-            // Parse cron expression
-            var cronExpr = CronExpression.Parse(cronExpression);
-
-            // Get timezone, default to UTC
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-
-            // Use the later of lastExecution or current time as reference
-            var referenceTime = DateTime.UtcNow;
-            if (lastExecution.HasValue && lastExecution.Value > referenceTime)
-            {
-                referenceTime = lastExecution.Value;
-            }
-
-            // Convert reference time to the target timezone for calculation
-            var referenceTimeInZone = TimeZoneInfo.ConvertTimeFromUtc(referenceTime, timeZone);
-
-            // Calculate next occurrence in the target timezone
-            var nextOccurrence = cronExpr.GetNextOccurrence(referenceTimeInZone, timeZone);
-
-            // Convert back to UTC for storage
-            return nextOccurrence?.ToUniversalTime();
-        }
-        catch (CronFormatException ex)
-        {
-            // Invalid cron expression format — log and return null so the scheduler skips this trigger
-            SchedulingLogger.CalculateNextRunCronFormatFailed(_logger, ex, cronExpression);
-            return null;
-        }
-        catch (TimeZoneNotFoundException ex)
-        {
-            // Invalid timezone — log warning and fall back to UTC calculation
-            SchedulingLogger.CalculateNextRunTimeZoneFailed(_logger, ex, cronExpression);
-            try
-            {
-                var cronExpr = CronExpression.Parse(cronExpression);
-                var referenceTime = lastExecution is { } last ? last : DateTime.UtcNow;
-                return cronExpr.GetNextOccurrence(referenceTime, TimeZoneInfo.Utc);
-            }
-            catch (Exception fallbackEx)
-            {
-                // UTC fallback also failed — log and give up
-                SchedulingLogger.CalculateNextRunFallbackFailed(_logger, fallbackEx);
-                return null;
-            }
-        }
-        catch (ArgumentException ex)
-        {
-            // Other parsing errors — log and return null so the scheduler skips this trigger
-            SchedulingLogger.CalculateNextRunArgumentFailed(_logger, ex, cronExpression);
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Determines whether the cron trigger is due to execute at <paramref name="now"/>.
-    /// </summary>
-    /// <param name="trigger">The trigger carrying the cron expression and optional timezone.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <param name="now">The current time.</param>
-    /// <returns><c>true</c> if a scheduled occurrence has elapsed since the last run; otherwise <c>false</c>.</returns>
-    /// <remarks>
-    /// Why: the base <see cref="TriggerTypeBase.IsDue"/> delegates to <see cref="CalculateNextExecution"/>,
-    /// which is now-anchored — it returns the NEXT future fire so the scheduler can persist NextRunTime —
-    /// so "that future time &lt;= now" can never be true for a recurring cron, and a cron schedule would
-    /// never fire. Due-ness instead asks whether a scheduled occurrence has elapsed since the last run:
-    /// compute the next occurrence STRICTLY AFTER the last execution and check whether it has arrived. A
-    /// never-run schedule is evaluated from one minute ago (the default evaluation cadence) so its first
-    /// fire lands at the next boundary without replaying historical occurrences.
-    /// </remarks>
-    public override bool IsDue(IGenericTrigger trigger, DateTime? lastExecution, DateTimeOffset now)
-    {
-        if (trigger?.Configuration == null)
-        {
-            return false;
-        }
-
-        if (!trigger.Configuration.TryGetValue(CronExpressionKey, out var cronExpressionObj) ||
-            cronExpressionObj is not string cronExpression ||
-            string.IsNullOrWhiteSpace(cronExpression))
-        {
-            return false;
-        }
-
-        try
-        {
-            var cronExpr = CronExpression.Parse(cronExpression);
-
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-
-            // Next occurrence strictly after the last run (or one minute ago for a never-run schedule);
-            // due once that occurrence is at or before now.
-            var fromUtc = lastExecution is { } lastRun ? lastRun : now.UtcDateTime.AddMinutes(-1);
-            var fromInZone = TimeZoneInfo.ConvertTimeFromUtc(fromUtc, timeZone);
-            var nextOccurrence = cronExpr.GetNextOccurrence(fromInZone, timeZone)?.ToUniversalTime();
-
-            return nextOccurrence.HasValue && nextOccurrence.Value <= now.UtcDateTime;
-        }
-        catch (CronFormatException ex)
-        {
-            SchedulingLogger.CalculateNextRunCronFormatFailed(_logger, ex, cronExpression);
-            return false;
-        }
-        catch (TimeZoneNotFoundException ex)
-        {
-            SchedulingLogger.CalculateNextRunTimeZoneFailed(_logger, ex, cronExpression);
-            return false;
-        }
-        catch (ArgumentException ex)
-        {
-            SchedulingLogger.CalculateNextRunArgumentFailed(_logger, ex, cronExpression);
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Validates that the trigger configuration contains a valid cron expression and timezone.
     /// </summary>
     /// <param name="trigger">The trigger configuration to validate.</param>
@@ -334,39 +150,18 @@ public sealed class Cron : TriggerTypeBase
             return GenericResult.Failure(SchedulingLogger.InvalidCronExpression(_logger, ex.Message, cronExpression));
         }
 
-        // Validate timezone if provided
-        if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-            timeZoneObj is string timeZoneId &&
-            !string.IsNullOrWhiteSpace(timeZoneId))
+        // The time zone is stated and exists (FDW-8150): nothing assumes UTC.
+        var zone = StatedTimeZone(trigger, TimeZoneIdKey, _logger);
+        if (zone.IsFailure)
         {
-            try
-            {
-                TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-            catch (TimeZoneNotFoundException ex)
-            {
-                return GenericResult.Failure(SchedulingLogger.InvalidTimezoneIdentifierWithException(_logger, ex, timeZoneId, ex.Message));
-            }
-            catch (InvalidTimeZoneException ex)
-            {
-                return GenericResult.Failure(SchedulingLogger.InvalidTimezoneConfiguration(_logger, ex.Message, timeZoneId));
-            }
+            return zone;
         }
 
         // Validate that the cron expression will actually fire (not just syntactically valid)
         try
         {
             var cronExpr = CronExpression.Parse(cronExpression);
-            var timeZone = TimeZoneInfo.Utc;
-
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var tzObj) &&
-                tzObj is string tzId &&
-                !string.IsNullOrWhiteSpace(tzId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(tzId);
-            }
-
-            var nextOccurrence = cronExpr.GetNextOccurrence(DateTime.UtcNow, timeZone);
+            var nextOccurrence = cronExpr.GetNextOccurrence(DateTime.UtcNow, zone.Value!);
             if (!nextOccurrence.HasValue)
             {
                 return GenericResult.Failure(SchedulingLogger.CronExpressionWillNeverExecute(_logger, cronExpression));
@@ -404,17 +199,17 @@ public sealed class Cron : TriggerTypeBase
             return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.CronExpressionRequired(_logger, CronExpressionKey));
         }
 
+        var zone = StatedTimeZone(trigger, TimeZoneIdKey, _logger);
+        if (zone.IsFailure)
+        {
+            return zone.ToNewResult<DateTimeOffset>();
+        }
+
+        var timeZone = zone.Value!;
+
         try
         {
             var cronExpr = CronExpression.Parse(cronExpression);
-
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
 
             var referenceTime = DateTime.UtcNow;
             if (lastExecution.HasValue && lastExecution.Value > referenceTime)

@@ -53,6 +53,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
         var attribute = DatumTypes.ByName("Attribute").Id;
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "NflDb",
             Paths =

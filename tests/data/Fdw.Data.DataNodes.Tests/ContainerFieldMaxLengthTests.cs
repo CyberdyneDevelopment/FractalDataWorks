@@ -20,6 +20,7 @@ public sealed class ContainerFieldMaxLengthTests
     {
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "ConfigurationDb",
             Paths =

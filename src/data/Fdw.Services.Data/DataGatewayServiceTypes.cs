@@ -66,6 +66,8 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
 
         // The gateway factories are built on the policy that says whether a join in memory ignores case, which the Settings service type registers (FDW-8053); checked once at Initialize, after every registration.
         Requires<Fdw.Data.Abstractions.IInMemoryJoinPolicy>(DataGatewayLogger.JoinPolicyNotRegistered);
+        // The gateway factories pass the federation settings to every gateway they build, which the data store domain registers (FDW-8481).
+        Requires<FederationSettings>(DataGatewayLogger.FederationSettingsNotRegistered);
 
         // Domain-level, in the collection: the connection name is a value and the rest comes from
         // DI, which is why it is a factory delegate. It has to exist before an option can register

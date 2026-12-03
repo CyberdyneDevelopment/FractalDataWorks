@@ -277,7 +277,7 @@ public static partial class AuthenticationValidationLog
     /// <summary>Logged when an API key's owner lacks the permission its kind requires (FDW-910).</summary>
     // Warning, not Error: the handler refused exactly as configured -- an operator limited this kind
     // of credential to some users, and this owner is not one of them.
-    [MessageLogging(EventId = 51501, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101501, Level = LogLevel.Warning,
         Message = "A {kind} owned by user '{userId}' was refused: the owner does not hold '{permission}', which this API key service requires of that kind")]
     public static partial IGenericMessage ApiKeyNotPermitted(ILogger logger, string kind, string userId, string permission);
 

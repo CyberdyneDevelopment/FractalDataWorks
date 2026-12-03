@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// OpenID Connect authentication method.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "OpenIDConnect", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "OpenIDConnect")]
 public sealed class OpenIDConnectAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

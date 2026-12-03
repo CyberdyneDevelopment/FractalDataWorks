@@ -87,6 +87,8 @@ public sealed class InheritedSettingEndpointTests
         var settings = new Mock<IInheritedSettings>();
         settings.Setup(s => s.Get(It.IsAny<SettingScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<EffectiveSetting>.Success(Setting("500", SettingScope.PlatformLevel)));
+        settings.Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success([Setting("500", SettingScope.PlatformLevel)]));
         var result = setFails
             ? GenericResult<EffectiveSetting>.Failure(new GenericMessage("the setting is locked at the Platform level"))
             : GenericResult<EffectiveSetting>.Success(after!);

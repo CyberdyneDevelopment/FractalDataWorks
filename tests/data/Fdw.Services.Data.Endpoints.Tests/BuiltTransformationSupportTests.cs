@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Results;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints;
 using Fdw.Services.Settings;
@@ -18,10 +19,10 @@ public sealed class BuiltTransformationSupportTests
 {
     private static IEffectiveSettingsProvider Settings(int results = 500, int nodes = 20000, int depth = 32)
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(results);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(nodes);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(depth);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(results)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(nodes)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
         return settings.Object;
     }
 

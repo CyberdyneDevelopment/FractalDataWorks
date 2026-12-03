@@ -41,11 +41,6 @@ public sealed class CreateRoleRequestValidatorTests
             .ShouldContain(e => e.PropertyName == "Description" && e.ErrorMessage == "Value contains invalid control characters");
 
     [Fact]
-    public void ADescriptionOfTheColumnsFiveHundredCharactersIsAccepted() =>
-        new Sut().Validate(new CreateRoleRequest { Name = "analyst", Description = new string('x', 500), IsTenantScoped = false }).IsValid.ShouldBeTrue();
-
-    [Fact]
-    public void ADescriptionOverTheColumnsFiveHundredCharactersIsRefused() =>
-        new Sut().Validate(new CreateRoleRequest { Name = "analyst", Description = new string('x', 501) }).Errors
-            .ShouldContain(e => e.PropertyName == "Description");
+    public void ADescriptionOfAnyLengthIsAcceptedHereBecauseTheLimitIsTheDescriptionStores() =>
+        new Sut().Validate(new CreateRoleRequest { Name = "analyst", Description = new string('x', 20_000), IsTenantScoped = false }).IsValid.ShouldBeTrue();
 }

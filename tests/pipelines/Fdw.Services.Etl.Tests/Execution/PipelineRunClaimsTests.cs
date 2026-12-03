@@ -13,7 +13,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 
 /// <summary>
 /// Tests for what a pipeline run claims from the scheduler (FDW-3085, FDW-3117): a test run writes no table but still carries its pipeline's
-/// cap, a pipeline that cannot be read as a graph runs alone with no cap, a graph that does not state its parallel runs fails the run, and
+/// cap, a pipeline that cannot be read as a graph claims no table and has no cap, an Execute SQL step claims no table and takes no lock on the host (FDW-8763), a graph that does not state its parallel runs fails the run, and
 /// runs of one pipeline are held to the limit the pipeline states.
 /// </summary>
 public sealed class PipelineRunClaimsTests
@@ -50,22 +50,92 @@ public sealed class PipelineRunClaimsTests
             Request(pipelineId, testRows: 10), Graph(3, "Refuse"), NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.Alone.ShouldBeFalse();
-        claim.Value.WriteKeys.ShouldBeEmpty();
+        claim.Value!.WriteKeys.ShouldBeEmpty();
         claim.Value.Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 3, true));
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task APipelineThatCannotBeReadAsAGraphRunsAloneWithNoCap()
+    public async Task APipelineThatCannotBeReadAsAGraphClaimsNoTableAndNoCap()
     {
         var claim = await PipelineRunClaims.For(
             Request(Guid.NewGuid()), Mock.Of<IPipelineImplementationConfiguration>(), NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.Alone.ShouldBeTrue();
+        claim.Value!.WriteKeys.ShouldBeEmpty();
         claim.Value.Cap.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task APipelineWithAnExecuteSqlStepClaimsNoTableAndNoLockOnTheHost()
+    {
+        // FDW-8763: what a SQL script writes is not in the pipeline, so the step claims nothing, and the run is held back by the limits alone.
+        var graph = Graph(3, "Queue");
+        graph.Components.Add(new PipelineComponentConfiguration { Name = "rebuild", ComponentType = "ExecuteSql", DataStoreName = "Warehouse", ScriptText = "UPDATE dbo.Totals SET Done = 1" });
+
+        var claim = await PipelineRunClaims.For(Request(Guid.NewGuid()), graph, NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
+        claim.Value!.WriteKeys.ShouldBeEmpty();
+        claim.Value.ServerLimit.ShouldBe(8);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task TwoPipelinesWithExecuteSqlStepsAreInFlightTogether()
+    {
+        // FDW-8763: each pipeline's claim is worked out from its own graph, and the scheduler starts both at once.
+        var claims = new List<PipelineRunClaim>();
+        foreach (var name in new[] { "Rebuild totals", "Rebuild balances" })
+        {
+            var graph = Graph(3, "Queue");
+            graph.Components.Add(new PipelineComponentConfiguration { Name = name, ComponentType = "ExecuteSql", DataStoreName = "Warehouse", ScriptText = "UPDATE dbo.Totals SET Done = 1" });
+            var claim = await PipelineRunClaims.For(Request(Guid.NewGuid()), graph, NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
+            claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
+            claims.Add(claim.Value!);
+        }
+
+        var scheduler = new PipelineRunScheduler(TimeProvider.System);
+        await scheduler.Enter(claims[0], TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await scheduler.Enter(claims[1], TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        scheduler.Running.ShouldBe(2);
+        scheduler.Waiting.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task UsesThatCannotBeReadForTheRunsValuesFailTheClaimNamingTheVariableAndTakeNoLock()
+    {
+        // FDW-8763: a graph whose values cannot be rendered used to become a host lock; now its own failure is the claim's, and the run does not start.
+        var graph = Graph(3, "Queue");
+        graph.Variables.Add(new PipelineVariableConfiguration { Name = "Count", DataType = "Int32", ValueText = "seven" });
+        graph.Components.Add(new PipelineComponentConfiguration { Name = "src", ComponentType = "DataSetSource", DataSetName = "{{Count}}", BatchSize = 2 });
+
+        var claim = await PipelineRunClaims.For(Request(Guid.NewGuid()), graph, NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        claim.IsFailure.ShouldBeTrue();
+        claim.CurrentMessage.ShouldNotBeNull().ShouldContain("Count");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ADestinationThatDoesNotResolveToOneContainerFailsTheClaimWithItsCodeAndTakesNoLock()
+    {
+        // FDW-8763: no substitute for the claim that cannot be worked out: the run does not start, and no whole-host claim is made in its place.
+        var graph = Graph(3, "Queue");
+        graph.Components.Add(new PipelineComponentConfiguration { Name = "orders", ComponentType = "ContainerDestination", DataStoreName = "Warehouse", PathName = "dbo", ContainerName = "Orders" });
+
+        var claim = await PipelineRunClaims.For(Request(Guid.NewGuid()), graph, NoTargets, Limits, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        claim.IsFailure.ShouldBeTrue();
+        claim.Messages.Select(message => message.Code).ShouldContain("PIPELINERUN-22108");
     }
 
     [Fact]

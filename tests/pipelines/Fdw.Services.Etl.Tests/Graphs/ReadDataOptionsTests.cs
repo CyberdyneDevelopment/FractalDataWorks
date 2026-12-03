@@ -398,9 +398,9 @@ public sealed class ReadDataOptionsTests
     {
         Name = "options",
         ComponentType = "ReadDataOptions",
-        OptionsDataStoreName = "Settings",
-        OptionsContainerName = "data.DataConfigurationRule",
-        OptionValuesContainerName = "data.DataConfigurationRuleValue",
+        OptionsDataStore = "Settings",
+        OptionsContainer = "data.DataConfigurationRule",
+        OptionValuesContainer = "data.DataConfigurationRuleValue",
         DataStoreName = "Warehouse",
         PathName = "dbo",
         ContainerName = "Orders",

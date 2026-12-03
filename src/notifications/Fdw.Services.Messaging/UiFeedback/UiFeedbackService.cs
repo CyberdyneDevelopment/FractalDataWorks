@@ -22,8 +22,8 @@ namespace Fdw.Services.Messaging;
 /// </summary>
 /// <remarks>
 /// The caller is the authentication context's: the author and tenant of a comment are theirs, never stated by the request, and a read reaches the tenants
-/// <see cref="ExecutionTenantScope.For"/> says (the platform and the system see every tenant's comments, anyone else sees their own tenant's). A comment out of
-/// reach is answered as not found.
+/// <see cref="IExecutionTenantScopes.ToReachRows"/> says (the system sees every tenant's comments, the platform every tenant's but the system
+/// tenant's unless a server setting admits it, anyone else their own tenant's). A comment out of reach is answered as not found.
 /// </remarks>
 public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 {
@@ -40,6 +40,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
     private readonly AlertStore _alerts;
     private readonly UiFeedbackAnswerers _answerers;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
     private readonly IPermissionHolders _holders;
     private readonly IMessageService _messages;
     private readonly IUserNames _userNames;
@@ -50,7 +51,8 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
     /// <param name="logger">The logger instance.</param>
     /// <param name="dataGateways">Resolves the data gateway when a call is made.</param>
     /// <param name="messaging">Resolves where this deployment keeps its messaging data.</param>
-    /// <param name="authContext">Supplies the caller, whose identity and tenant every comment carries and whose tenant scopes every read.</param>
+    /// <param name="authContext">Supplies the caller, whose identity and tenant every comment carries and whose reach scopes every read.</param>
+    /// <param name="scopes">Says which tenants' comments the caller reaches.</param>
     /// <param name="userNames">Reads the caller's user name from their account, for the rows that record who acted (FDW-2199).</param>
     /// <param name="holders">Says who holds the permission to read comments, the people a new comment is told to.</param>
     /// <param name="messages">Tells each of them, and marks an alert read when it is acknowledged.</param>
@@ -63,6 +65,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         IDataGatewayProvider dataGateways,
         IMessagingConfigurationProvider messaging,
         IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes,
         IUserNames userNames,
         IPermissionHolders holders,
         IMessageService messages,
@@ -74,6 +77,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         _alerts = new AlertStore(_logger, dataGateways, messaging);
         _answerers = new UiFeedbackAnswerers(_logger, settings);
         _authContext = authContext;
+        _scopes = scopes;
         _userNames = userNames;
         _holders = holders;
         _messages = messages;
@@ -90,7 +94,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("save");
+            var caller = await Caller("save", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -142,13 +146,17 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("list");
+            var caller = await Caller("list", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<IReadOnlyList<UiFeedbackPayload>>();
 
             var request = ListRequestFor(caller.Value, query);
             if (!request.IsSuccess)
                 return request.ToNewResult<IReadOnlyList<UiFeedbackPayload>>();
+
+            // A caller that reaches no tenant is asked nothing of the store: the filter has no term that says "no tenant".
+            if (caller.Value.Scope.ReachesNothing)
+                return GenericResult<IReadOnlyList<UiFeedbackPayload>>.Success([]);
 
             var visible = await VisibleRows(caller.Value, query, request.Value, cancellationToken).ConfigureAwait(false);
             if (!visible.IsSuccess)
@@ -187,7 +195,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("read");
+            var caller = await Caller("read", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -209,7 +217,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("read the picture of");
+            var caller = await Caller("read the picture of", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPicture>();
 
@@ -242,7 +250,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("edit");
+            var caller = await Caller("edit", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -279,7 +287,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("delete");
+            var caller = await Caller("delete", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return (IGenericResult)caller;
 
@@ -306,7 +314,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("comment on");
+            var caller = await Caller("comment on", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackCommentPayload>();
 
@@ -355,7 +363,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("list the comments on");
+            var caller = await Caller("list the comments on", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<IReadOnlyList<UiFeedbackCommentPayload>>();
 
@@ -384,7 +392,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("agree with");
+            var caller = await Caller("agree with", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -440,7 +448,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("take back the agreement with");
+            var caller = await Caller("take back the agreement with", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -475,7 +483,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("find an alert of");
+            var caller = await Caller("find an alert of", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<AlertSubject?>();
 
@@ -509,7 +517,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller("act on an alert of");
+            var caller = await Caller("act on an alert of", cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return (IGenericResult)caller;
 
@@ -537,7 +545,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         try
         {
-            var caller = Caller(operation.ToLowerInvariant());
+            var caller = await Caller(operation.ToLowerInvariant(), cancellationToken).ConfigureAwait(false);
             if (!caller.IsSuccess)
                 return caller.ToNewResult<UiFeedbackPayload>();
 
@@ -719,18 +727,22 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         return GenericResult.Success();
     }
 
-    private IGenericResult<UiFeedbackCaller> Caller(string operation)
+    private async Task<IGenericResult<UiFeedbackCaller>> Caller(string operation, CancellationToken cancellationToken)
     {
         if (_authContext.Current is not { IsAuthenticated: true } context
             || !Guid.TryParse(context.UserId, out var userId)
             || context.ActiveTenantId is not { } tenantId)
             return GenericResult<UiFeedbackCaller>.Failure(MessagingLog.UiFeedbackCallerRequired(_logger, operation));
 
+        var reach = await _scopes.ToReachRows(context, cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<UiFeedbackCaller>();
+
         var permissions = context.Permissions.ToList();
         return GenericResult<UiFeedbackCaller>.Success(new UiFeedbackCaller(
             userId,
             tenantId,
-            ExecutionTenantScope.For(context),
+            reach.Value!,
             PermissionCoverage.Covers(permissions, ReadPermission),
             PermissionCoverage.Covers(permissions, WritePermission),
             context.ActiveOrgId,
@@ -984,7 +996,8 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
         var filter = new UiFeedbackFilter
         {
-            TenantId = caller.Scope.ReachesAll ? null : caller.Scope.TenantId,
+            TenantId = caller.Scope.TenantId,
+            ExcludedTenantId = caller.Scope.ExcludedTenantId,
             State = query.State is null ? null : canonicalState,
             Route = query.Route,
             Urgency = query.Urgency is null ? null : canonicalUrgency

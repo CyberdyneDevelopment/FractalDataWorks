@@ -16,4 +16,10 @@ public interface IDescriptionType : ITypeOption<int, DescriptionTypeBase>
     /// the owner's name, and a save of any other states none, so a hit names what it describes and where it is.
     /// </summary>
     bool HasOwner { get; }
+
+    /// <summary>
+    /// Gets where the row of a thing of this type is kept, for a type whose system-owned things a platform administrator may describe when the server setting
+    /// <c>SystemOwnedDescriptionAdministration</c> allows it (FDW-8411): only the secret managers and the organization roles. Null for every other type.
+    /// </summary>
+    DescriptionOwningRow? SystemOwnedRow { get; }
 }

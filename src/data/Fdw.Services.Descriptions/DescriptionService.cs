@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Collections;
 using Fdw.Commands.Data;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Fdw.ServiceTypes;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
 using Fdw.Services.Configuration.Logging;
@@ -27,7 +30,7 @@ namespace Fdw.Services.Descriptions;
 /// one is split (<see cref="DescriptionParts"/>) and every read joins the parts back, so no caller sees one. Nothing here is defaulted: a missing type, sub-type, thing,
 /// language or text is a failed result that names it, and a read of a language that has no row is not found.
 /// </summary>
-public sealed class DescriptionService : IDescriptionService, IDescriptionWriter, IDescriptionReader
+public sealed partial class DescriptionService : IDescriptionService, IDescriptionWriter, IDescriptionReader
 {
     // The members of one thing are a handful (a sub-type in a language each, and each in a few parts), so a read of them takes the whole page rather than a limit
     // that would cut a thing's descriptions short; the same marker TagSelection uses for every row.
@@ -41,6 +44,8 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly int _partLength;
+    private readonly ITypeOption _declaring;
+    private readonly ISystemRoleConfiguration? _systemRoles;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DescriptionService"/> class.</summary>
@@ -49,6 +54,11 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
     /// <param name="gateways">The configuration gateway, whose key chunk size says how many keys one read names.</param>
     /// <param name="authentication">The calling principal, whose tenant's own language applies when it has one. A singleton accessor, so the service is one too and a provider that holds it is not captive.</param>
     /// <param name="partLength">The most characters one row holds: <see cref="DescriptionServiceTypes.PartLength"/>, which registration refuses below 1. A longer text is saved as parts.</param>
+    /// <param name="declaring">The service type that declares the length limit a server that states no <c>DescriptionMaximumLength</c> has.</param>
+    /// <param name="systemRoles">
+    /// Says which role is the administrator's, for a platform administrator's write of a system-owned description (FDW-8411). Null on a host that registers no
+    /// administrator role (no authorization service type): then such a write, with its setting on, is refused, and nothing else depends on it.
+    /// </param>
     /// <param name="logger">The logger.</param>
     public DescriptionService(
         IDescriptionConfigurationProvider descriptions,
@@ -56,6 +66,8 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         IConfigurationGatewayProvider gateways,
         IAuthenticationContextAccessor authentication,
         int partLength,
+        ITypeOption declaring,
+        ISystemRoleConfiguration? systemRoles,
         ILogger<DescriptionService>? logger = null)
     {
         if (partLength < 1)
@@ -66,15 +78,25 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         _gateways = gateways;
         _authentication = authentication;
         _partLength = partLength;
+        _declaring = declaring;
+        _systemRoles = systemRoles;
         _logger = logger ?? NullLogger<DescriptionService>.Instance;
     }
 
     /// <inheritdoc />
     public IGenericResult<string> Language()
-        => _settings.TryGetEffectiveValue<string>(SettingDefinitions.DescriptionLanguage, out var language, _authentication.Current?.ActiveTenantId) && !string.IsNullOrWhiteSpace(language)
+    {
+        var read = _settings.Read<string>(SettingDefinitions.DescriptionLanguage, _authentication.Current?.ActiveTenantId);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<string>();
+        }
+
+        return found.TryGetValue(out var language) && !string.IsNullOrWhiteSpace(language)
             ? GenericResult<string>.Success(language)
             : GenericResult<string>.Failure(
                 DescriptionsResultCodes.ByName("DescriptionLanguageNotStated"), _logger, ResultDetails.Create("setting", SettingDefinitions.DescriptionLanguage));
+    }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Save(
@@ -114,6 +136,13 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         if (language.IsFailure || language.Value is not { } tag) return language;
 
         var key = new DescriptionKey(type, subType, thingId, tag);
+        Func<ConfigurationWriteScope, Task<IGenericResult>> write = string.IsNullOrWhiteSpace(text)
+            ? moved => Delete(key, moved, cancellationToken)
+            : moved => Save(key, thingName, null, text!, moved, cancellationToken);
+        var deferred = await WrittenAfterOwner(type, thingId, unit, write, cancellationToken).ConfigureAwait(false);
+        if (deferred.IsFailure || deferred.Value is true)
+            return deferred;
+
         return string.IsNullOrWhiteSpace(text)
             ? await Delete(key, unit, cancellationToken).ConfigureAwait(false)
             : await Save(key, thingName, null, text, unit, cancellationToken).ConfigureAwait(false);
@@ -124,6 +153,10 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
     {
         var valid = CheckThing(type, thingId);
         if (valid.IsFailure) return valid;
+
+        var deferred = await WrittenAfterOwner(type, thingId, unit, moved => DeleteAbout(type, thingId, moved, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (deferred.IsFailure || deferred.Value is true)
+            return deferred;
 
         return await RemoveRows(
             [Equal("DescriptionType", type), Equal("ThingId", thingId)], keepThingIds: [], unit, cancellationToken).ConfigureAwait(false);
@@ -506,6 +539,9 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
                 ResultDetails.Create("type", key.Type, "thingId", key.ThingId.ToString("D"), "language", key.Language));
         }
 
+        var within = WithinMaximumLength(key, text);
+        if (within.IsFailure) return within.ToNewResult<IReadOnlyList<IDescriptionImplementationConfiguration>>();
+
         DescriptionsLog.Saving(_logger, key.AsName());
         var texts = DescriptionParts.Split(text, _partLength);
         var parts = new List<IDescriptionImplementationConfiguration>(texts.Count);
@@ -527,6 +563,38 @@ public sealed class DescriptionService : IDescriptionService, IDescriptionWriter
         }
 
         return GenericResult<IReadOnlyList<IDescriptionImplementationConfiguration>>.Success(parts);
+    }
+
+    // The one limit on a description's length, judged before anything of it is written (FDW-8303): what the caller's settings state, else what the service type
+    // declares; 0 is no limit. A value that is neither, or none at all, refuses the save and is never read as no limit.
+    private IGenericResult WithinMaximumLength(DescriptionKey key, string text)
+    {
+        const string name = SettingDefinitions.DescriptionMaximumLength;
+        var read = _settings.Read<string>(name, _authentication.Current?.ActiveTenantId);
+        if (read.IsFailure || read.Value is not { } found)
+            return read.ToNewResult<string>();
+
+        object? inForce = null;
+        if (found.TryGetValue(out var stated))
+            inForce = stated;
+        else if (ServiceTypeDefaults.TryResolve(_declaring, name, out var declared))
+            inForce = declared;
+
+        var written = Convert.ToString(inForce, CultureInfo.InvariantCulture);
+        if (!int.TryParse(written, NumberStyles.Integer, CultureInfo.InvariantCulture, out var maximum) || maximum < 0)
+        {
+            return GenericResult.Failure(
+                DescriptionsResultCodes.ByName("DescriptionMaximumLengthInvalid"), _logger,
+                ResultDetails.Create("setting", name, "value", written ?? string.Empty));
+        }
+
+        return maximum == 0 || text.Length <= maximum
+            ? GenericResult.Success()
+            : GenericResult.Failure(
+                DescriptionsResultCodes.ByName("DescriptionTextTooLong"), _logger,
+                ResultDetails.Create("type", key.Type, "thingId", key.ThingId.ToString("D"), "language", key.Language)
+                    .With("length", text.Length.ToString(CultureInfo.InvariantCulture))
+                    .With("maximum", maximum.ToString(CultureInfo.InvariantCulture)));
     }
 
     // The current descriptions a filter selects are read on the unit, and each is deleted in it, except the things named. Answers how many rows it removed.

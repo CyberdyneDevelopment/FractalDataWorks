@@ -49,7 +49,7 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
         var found = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.RoleNotRead(_logger, roleName, found.CurrentMessage));
+            return GenericResult.Caused(found, UserRoleAssignmentLog.RoleNotRead(_logger, roleName, found.CurrentMessage));
         }
 
         if (found.Value is null)
@@ -66,7 +66,7 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
             .ConfigureAwait(false);
         if (!held.IsSuccess || held.Value is null)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
+            return UpstreamFailure.Of(held, UserRoleAssignmentLog.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
         }
 
         // Why nothing is written: saving again would write a second domain row before the unique (UserId, RoleId, TenantId) index refused
@@ -93,7 +93,7 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
             .ConfigureAwait(false);
         if (!saved.IsSuccess)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.NotSaved(_logger, found.Value.Name, userId, tenantId, saved.CurrentMessage));
+            return GenericResult.Caused(saved, UserRoleAssignmentLog.NotSaved(_logger, found.Value.Name, userId, tenantId, saved.CurrentMessage));
         }
 
         UserRoleAssignmentLog.Assigned(_logger, found.Value.Name, userId, tenantId);

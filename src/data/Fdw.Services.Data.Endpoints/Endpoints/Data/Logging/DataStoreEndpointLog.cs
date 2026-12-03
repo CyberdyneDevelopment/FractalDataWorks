@@ -26,7 +26,7 @@ public static partial class DataStoreEndpointLog
 
     /// <summary>Logs when the connection a data store references cannot be read, so a response cannot name it.</summary>
     [MessageLogging(EventId = 90111, Level = LogLevel.Error, Message = "DataStore '{dataStoreName}' references connection '{connectionId}', which could not be read, so the response cannot name it")]
-    public static partial IGenericMessage ConnectionNameUnresolved(ILogger logger, Guid connectionId, string dataStoreName);
+    public static partial IGenericMessage ConnectionNameUnresolved(ILogger logger, Guid? connectionId, string dataStoreName);
 
     /// <summary>The response left out the connection name because this caller may not see the connection.</summary>
     [MessageLogging(EventId = 11025, Level = LogLevel.Debug, Message = "DataStore '{dataStoreName}' response leaves out connection '{connectionId}': {reason}")]
@@ -40,6 +40,14 @@ public static partial class DataStoreEndpointLog
     /// <summary>Logs when the connection name in a create/update request does not match any known connection.</summary>
     [MessageLogging(EventId = 31001, Level = LogLevel.Warning, Message = "Connection '{connectionName}' not found — cannot resolve ConnectionId for data store '{dataStoreName}'")]
     public static partial IGenericMessage ConnectionNotFound(ILogger logger, string connectionName, string dataStoreName);
+
+    /// <summary>Logs that an abstract data store was given a connection and is now real, under the same Id (FDW-8723).</summary>
+    [MessageLogging(EventId = 11040, Level = LogLevel.Information, Message = "Data store '{dataStoreName}' is connected to '{connectionName}' and is now of store type '{storeType}'")]
+    public static partial IGenericMessage DataStoreConnected(ILogger logger, string dataStoreName, string connectionName, string storeType);
+
+    /// <summary>Logs that a data store created abstract (FDW-8723) states a connection; an abstract store has none until it is connected.</summary>
+    [MessageLogging(EventId = 21004, Level = LogLevel.Warning, Message = "Data store '{dataStoreName}' is created abstract, with no connection, so it cannot state connection '{connectionName}'; create it abstract with no connection, or connect it later")]
+    public static partial IGenericMessage AbstractStoreGivenConnection(ILogger logger, string dataStoreName, string connectionName);
 
     /// <summary>Logs when a data store is asked for a data store type its connection's kind cannot back in this deployment.</summary>
     [MessageLogging(EventId = 21003, Level = LogLevel.Warning, Message = "Data store '{dataStoreName}' cannot have data store type '{storeType}': connection type '{connectionType}' offers [{available}]")]
@@ -62,7 +70,7 @@ public static partial class DataStoreEndpointLog
     /// A duplicate is a conflict with what is stored, not a missing thing, so it sits in the Conflict band (4xxxx, HTTP 409)
     /// with every other "already exists" refusal. It was 31004, in the NotFound band, and answered 404 (FDW-1050).
     /// </remarks>
-    [MessageLogging(EventId = 41000, Level = LogLevel.Warning, Message = "Container '{containerName}' already exists in path '{pathName}' of DataStore '{dataStoreName}'")]
+    [MessageLogging(EventId = 41000, Level = LogLevel.Warning, Message = "Container '{containerName}' already exists in path '{pathName}' of DataStore '{dataStoreName}'", TypeCode = new[] { 'S', 'T', 'O', 'R', 'E', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ContainerAlreadyExists(ILogger logger, string containerName, string pathName, string dataStoreName);
 
     /// <summary>Logs when a container is successfully added to a data store path.</summary>
@@ -74,7 +82,7 @@ public static partial class DataStoreEndpointLog
     public static partial IGenericMessage InvalidKeyType(ILogger logger, string keyName, string typeId);
 
     /// <summary>Logs when a Foreign key does not name the container and key it references.</summary>
-    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' must declare both ReferencedContainerName and ReferencedKeyName")]
+    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' must declare both ReferencedContainerName and ReferencedKeyName", TypeCode = new[] { 'S', 'T', 'O', 'R', 'E', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ForeignKeyReferenceMissing(ILogger logger, string keyName);
 
     /// <summary>Logs when a key field names a field the same create request does not define.</summary>

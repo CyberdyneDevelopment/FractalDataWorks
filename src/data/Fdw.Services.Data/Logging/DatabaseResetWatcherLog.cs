@@ -16,13 +16,14 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="interval">How often the databases are looked at.</param>
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 10001, Level = LogLevel.Information,
-        Message = "Watching the configuration databases for a reset, looking every {interval}")]
+        Message = "Watching the configuration databases for a reset, looking every {interval}",
+        TypeCode = new[] { 'D', 'B', 'R', 'E', 'S', 'E', 'T', 'W', 'A', 'T', 'C', 'H', 'E', 'R' })]
     public static partial IGenericMessage Started(ILogger logger, TimeSpan interval);
 
     /// <summary>Logged when the host has no result cache, so there is nothing a reset could leave stale.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11962, Level = LogLevel.Information,
         Message = "This host keeps no result cache, so a database reset cannot leave a cached read stale; the configuration databases are not watched")]
     public static partial IGenericMessage NoCache(ILogger logger);
 
@@ -31,7 +32,7 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="connection">The configuration connection.</param>
     /// <param name="generation">The generation it reports, or a note that it could not be reached.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 11963, Level = LogLevel.Debug,
         Message = "First look at the database behind connection '{connection}': {generation}")]
     public static partial IGenericMessage FirstLook(ILogger logger, string connection, string generation);
 
@@ -39,7 +40,7 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="logger">The logger.</param>
     /// <param name="connection">The configuration connection.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 11964, Level = LogLevel.Debug,
         Message = "Connection '{connection}' cannot tell which generation of its database it reaches, so it is not watched")]
     public static partial IGenericMessage CannotTell(ILogger logger, string connection);
 
@@ -49,7 +50,7 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="previous">The generation it had.</param>
     /// <param name="current">The generation it has now.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11965, Level = LogLevel.Information,
         Message = "The database behind connection '{connection}' was reset (generation '{previous}' became '{current}'); the result cache was emptied")]
     public static partial IGenericMessage Reset(ILogger logger, string connection, string previous, string current);
 
@@ -59,7 +60,8 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="reason">Why it could not be reached.</param>
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 71005, Level = LogLevel.Warning,
-        Message = "The database behind connection '{connection}' cannot be reached ({reason}); the result cache was emptied")]
+        Message = "The database behind connection '{connection}' cannot be reached ({reason}); the result cache was emptied",
+        TypeCode = new[] { 'D', 'B', 'R', 'E', 'S', 'E', 'T', 'W', 'A', 'T', 'C', 'H', 'E', 'R' })]
     public static partial IGenericMessage Unreachable(ILogger logger, string connection, string reason);
 
     /// <summary>Logged when a database that could not be reached can be reached again and the result cache was emptied.</summary>
@@ -67,7 +69,7 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="connection">The configuration connection.</param>
     /// <param name="generation">The generation it reports now.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11966, Level = LogLevel.Information,
         Message = "The database behind connection '{connection}' can be reached again at generation '{generation}'; the result cache was emptied")]
     public static partial IGenericMessage Reachable(ILogger logger, string connection, string generation);
 
@@ -77,7 +79,8 @@ public static partial class DatabaseResetWatcherLog
     /// <param name="connection">The configuration connection.</param>
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 71006, Level = LogLevel.Error,
-        Message = "Asking connection '{connection}' for the generation of its database failed")]
+        Message = "Asking connection '{connection}' for the generation of its database failed",
+        TypeCode = new[] { 'D', 'B', 'R', 'E', 'S', 'E', 'T', 'W', 'A', 'T', 'C', 'H', 'E', 'R' })]
     public static partial IGenericMessage AskFailed(ILogger logger, Exception ex, string connection);
 
     /// <summary>Logged when the setting that says how often to look is missing or not positive.</summary>
@@ -99,7 +102,7 @@ public static partial class DatabaseResetWatcherLog
     /// <summary>Logged when the watcher stops.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 10001, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11967, Level = LogLevel.Information,
         Message = "Stopped watching the configuration databases for a reset")]
     public static partial IGenericMessage Stopped(ILogger logger);
 }

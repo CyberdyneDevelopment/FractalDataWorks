@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,6 +81,12 @@ public sealed class InheritedSettings : IInheritedSettings
             return loaded.ToNewResult<EffectiveSetting>();
         }
 
+        var broken = await BrokenRecord(layers, settingName, cancellationToken).ConfigureAwait(false);
+        if (broken.IsFailure)
+        {
+            return broken.ToNewResult<EffectiveSetting>();
+        }
+
         var view = ViewOf(layers, settingName);
         if (view.IsFailure || view.Value is not { } found)
         {
@@ -97,10 +104,22 @@ public sealed class InheritedSettings : IInheritedSettings
         SettingScope scope, IReadOnlyCollection<string> settingNames, CancellationToken cancellationToken = default)
     {
         var loaded = await Load(scope, OrganizationRights.Read, cancellationToken).ConfigureAwait(false);
-        return loaded.IsFailure || loaded.Value is not { } layers
-            ? loaded.ToNewResult<IReadOnlyList<EffectiveSetting>>()
-            : GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
-                [.. settingNames.Select(name => Resolve(layers, name)).OfType<EffectiveSetting>()]);
+        if (loaded.IsFailure || loaded.Value is not { } layers)
+        {
+            return loaded.ToNewResult<IReadOnlyList<EffectiveSetting>>();
+        }
+
+        // A setting named that has no value row at a level it reaches is a broken record, which is no setting nobody stated (FDW-8119).
+        foreach (var name in settingNames)
+        {
+            var broken = await BrokenRecord(layers, name, cancellationToken).ConfigureAwait(false);
+            if (broken.IsFailure)
+            {
+                return broken.ToNewResult<IReadOnlyList<EffectiveSetting>>();
+            }
+        }
+
+        return GenericResult<IReadOnlyList<EffectiveSetting>>.Success([.. settingNames.Select(name => Resolve(layers, name)).OfType<EffectiveSetting>()]);
     }
 
     /// <inheritdoc />
@@ -111,6 +130,12 @@ public sealed class InheritedSettings : IInheritedSettings
         if (loaded.IsFailure || loaded.Value is not { } layers)
         {
             return loaded.ToNewResult<EffectiveSetting>();
+        }
+
+        var broken = await BrokenRecord(layers, settingName, cancellationToken).ConfigureAwait(false);
+        if (broken.IsFailure)
+        {
+            return broken.ToNewResult<EffectiveSetting>();
         }
 
         var refused = Guard(scope, layers, settingName, locked);
@@ -185,13 +210,49 @@ public sealed class InheritedSettings : IInheritedSettings
 
     private static Guid ServerRowId(Layers layers, string settingName) => layers.Server.First(row => Same(row.Name, settingName)).Id;
 
+    // A record of the setting at a level the scope reaches that has no value row: the member read leaves such a record out, so it would read as a setting nobody
+    // stated. Asked only where no member row of the name was read, so a setting that is stated costs nothing (FDW-8119).
+    private async Task<IGenericResult> BrokenRecord(Layers layers, string settingName, CancellationToken cancellationToken)
+    {
+        if (!layers.Server.Any(row => Same(row.Name, settingName)))
+        {
+            var server = await SettingRecords.RequireNone(_server, settingName, _logger, cancellationToken).ConfigureAwait(false);
+            if (server.IsFailure)
+            {
+                return server;
+            }
+        }
+
+        if (layers.TenantId is { } tenantId && !layers.Tenant.Any(row => Same(row.SettingName, settingName)))
+        {
+            var tenant = await SettingRecords.RequireNone(
+                _tenants, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken).ConfigureAwait(false);
+            if (tenant.IsFailure)
+            {
+                return tenant;
+            }
+        }
+
+        return layers.OrganizationId is { } organizationId && !layers.Organization.Any(row => Same(row.SettingName, settingName))
+            ? await SettingRecords.RequireNone(
+                _organizations, string.Concat(organizationId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken).ConfigureAwait(false)
+            : GenericResult.Success();
+    }
+
     private IGenericResult<EffectiveSetting> ViewOf(Layers layers, string settingName)
     {
         var view = Resolve(layers, settingName);
         return view is null
-            ? GenericResult<EffectiveSetting>.Failure(InheritedSettingsLog.SettingNotFound(_logger, settingName))
+            ? GenericResult<EffectiveSetting>.Failure(SwitchedOff(layers, settingName) ?? InheritedSettingsLog.SettingNotFound(_logger, settingName))
             : GenericResult<EffectiveSetting>.Success(view);
     }
+
+    // The refusal for a setting whose platform record exists and is switched off, or null. Nothing of it is in force, so it is neither answered as a
+    // setting that does not exist nor written: the record is made active first, by whoever states that it should be (FDW-8356).
+    private IGenericMessage? SwitchedOff(Layers layers, string settingName)
+        => layers.Server.FirstOrDefault(row => Same(row.Name, settingName)) is { IsActive: false }
+            ? InheritedSettingsLog.SettingSwitchedOff(_logger, settingName)
+            : null;
 
     // The level above the scope that holds a lock on the setting, or null when none does.
     private static string? LockedAbove(SettingScope scope, Layers layers, string settingName)
@@ -218,6 +279,11 @@ public sealed class InheritedSettings : IInheritedSettings
         if (string.Equals(scope.Level, SettingScope.OrganizationLevel, StringComparison.Ordinal) && locked)
         {
             return InheritedSettingsLog.OrganizationCannotLock(_logger, settingName);
+        }
+
+        if (SwitchedOff(layers, settingName) is { } switchedOff)
+        {
+            return switchedOff;
         }
 
         if (!string.Equals(scope.Level, SettingScope.PlatformLevel, StringComparison.Ordinal) && Resolve(layers, settingName) is null)
@@ -365,6 +431,11 @@ public sealed class InheritedSettings : IInheritedSettings
     // Clears the lock a platform or tenant level holds; the refusal if there was none to clear, or null.
     private async Task<IGenericMessage?> Unlock(SettingScope scope, Layers layers, string settingName, CancellationToken cancellationToken)
     {
+        if (SwitchedOff(layers, settingName) is { } switchedOff)
+        {
+            return switchedOff;
+        }
+
         if (string.Equals(scope.Level, SettingScope.PlatformLevel, StringComparison.Ordinal))
         {
             var server = layers.Server.FirstOrDefault(row => Same(row.Name, settingName) && row.IsLocked);

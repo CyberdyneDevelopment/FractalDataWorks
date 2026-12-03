@@ -85,7 +85,7 @@ public sealed class AssertedMethodsConcurrencyTests
         var flows = new StaticFlowProvider(Flow());
         return (new AuthenticationRunner(
                 new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutions(), flows,
-                new NamedSteps().Add("shared", step).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns()),
+                new NamedSteps().Add("shared", step).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck()),
             issuer);
     }
 
@@ -122,7 +122,7 @@ public sealed class AssertedMethodsConcurrencyTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutions(), new StaticFlowProvider(Flow()),
-            new NamedSteps().Add("shared", silent).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns());
+            new NamedSteps().Add("shared", silent).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck());
 
         await runner.Run(Flow(), TestContext.Current.CancellationToken);
 
@@ -147,7 +147,7 @@ public sealed class AssertedMethodsConcurrencyTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutions(), new StaticFlowProvider(Flow()),
-            new NamedSteps().Add("shared", relays).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns());
+            new NamedSteps().Add("shared", relays).Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck());
 
         await runner.Run(Flow(), TestContext.Current.CancellationToken);
 

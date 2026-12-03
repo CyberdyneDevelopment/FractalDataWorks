@@ -17,7 +17,11 @@ public static class PipelineRunRestartLimit
     /// <returns>The number of times, zero or more; a failure naming the setting when it is not set or is negative.</returns>
     public static IGenericResult<int> Read(IEffectiveSettingsProvider settings, ILogger logger)
     {
-        return settings.TryGetEffectiveValue<int>(SettingDefinitions.MaxPipelineRunRestarts, out var limit) && limit >= 0
+        var read = settings.Read<int>(SettingDefinitions.MaxPipelineRunRestarts);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit >= 0
             ? GenericResult<int>.Success(limit)
             : GenericResult<int>.Failure(PipelineRunRecoveryLog.RestartLimitMissing(logger, SettingDefinitions.MaxPipelineRunRestarts));
     }

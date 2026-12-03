@@ -51,6 +51,10 @@ internal sealed class UserAudienceSteps
     [Given("sign-ins can be ended again")]
     public void GivenSignInsCanBeEndedAgain() => _scenario.SignInsUnendable = false;
 
+    [Given("changes can be recorded again")]
+    public void GivenChangesCanBeRecordedAgain() => _scenario.Unrecordable = false;
+
+    [Given("the caller sets the audience of {string} to {string}")]
     [When("the caller sets the audience of {string} to {string}")]
     public Task WhenSet(string username, string tenant)
         => _scenario.Set(username, _scenario.Tenant(tenant), TestContext.Current.CancellationToken);
@@ -75,6 +79,12 @@ internal sealed class UserAudienceSteps
     [Then("the answer is a failure")]
     public void ThenTheAnswerIsAFailure() => _scenario.Status.ShouldBeGreaterThanOrEqualTo(400);
 
+    [Then("the answer's code is {string}")]
+    public void ThenTheAnswersCodeIs(string code) => _scenario.AnswerCode.ShouldBe(code);
+
+    [Then("the answer says {string}")]
+    public void ThenTheAnswerSays(string text) => _scenario.AnswerDetail.ShouldBe(text);
+
     [Then("the stored audience of {string} is {string}")]
     public void ThenTheStoredAudienceIs(string username, string tenant)
     {
@@ -94,6 +104,10 @@ internal sealed class UserAudienceSteps
 
     [Then("the change is recorded from {string} to no audience")]
     public void ThenClearingIsRecorded(string tenant) => ThenRecorded("UserAudienceCleared", _scenario.Tenant(tenant).ToString(), null);
+
+    [Then("the change is recorded from {string} to {string}")]
+    public void ThenReplacingIsRecorded(string before, string after)
+        => ThenRecorded("UserAudienceSet", _scenario.Tenant(before).ToString(), _scenario.Tenant(after).ToString());
 
     [Then("nothing was stored or recorded")]
     public void ThenNothingWasStoredOrRecorded()

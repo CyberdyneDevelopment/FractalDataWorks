@@ -17,6 +17,7 @@ namespace Fdw.Services.Etl.Scenarios.Tests.Steps;
 internal sealed class GraphDataSetSteps(ScenarioState state, FileJoinState files, GraphDataSetState graph)
 {
     private const string Source = "read";
+    private const string Keep = "keep";
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -37,6 +38,40 @@ internal sealed class GraphDataSetSteps(ScenarioState state, FileJoinState files
 
         _ = await state.ExpectAsync(HttpMethod.Post, "/datasets/graph", body, [201], Cancel).ConfigureAwait(false);
         files.DataSet = name;
+    }
+
+    // The data set states its first field as OrderId, fed by the output field Id: before FDW-8516 a read answered no OrderId, and a run read it as null.
+    [Given("a Graph data set over JoinOrders whose field OrderId is fed by the output field Id")]
+    public async Task GivenARenamedGraphDataSet()
+    {
+        var name = "scn-graphrenamed-" + state.Suffix;
+        var store = files.DataStore ?? throw new InvalidOperationException("The scenario makes its data set before its data store.");
+        var body = GraphDataSetBodies.RenamedDataSet(name, store);
+
+        var validated = await state.ExpectAsync(HttpMethod.Post, "/datasets/graph/validate", body, [200], Cancel).ConfigureAwait(false);
+        using (var json = validated.Json())
+        {
+            json.RootElement.GetProperty("isValid").GetBoolean().ShouldBeTrue($"The host finds the Graph data set body unsound: {validated.Body}");
+        }
+
+        _ = await state.ExpectAsync(HttpMethod.Post, "/datasets/graph", body, [201], Cancel).ConfigureAwait(false);
+        files.DataSet = name;
+    }
+
+    // The condition is stated in the pipeline's condition language: the order's OrderId is the file's Id column, which holds 1, 2 and 3.
+    [When("a pipeline reads the data set and keeps the rows whose OrderId is {string}")]
+    public async Task WhenAPipelineKeepsTheRows(string value)
+    {
+        var name = "scn-graphkeep-" + state.Suffix;
+        var dataSet = files.DataSet ?? throw new InvalidOperationException("The scenario runs its pipeline before it made its data set.");
+        _ = await state.ExpectAsync(
+            HttpMethod.Post, "/pipelines/graph",
+            GraphDataSetBodies.ReadAndKeepPipeline(name, await HostCalls.OrganizationId(state, Cancel).ConfigureAwait(false), Source, Keep, dataSet, $"{GraphDataSetBodies.RenamedField} == \"{value}\""),
+            [201], Cancel).ConfigureAwait(false);
+
+        // Kept before the run, so the shared hook removes the pipeline even when the run fails.
+        state.Pipeline = new Subject("Pipeline", name, Guid.Empty);
+        state.Run = await HostCalls.RunToItsEnd(state, name, Cancel).ConfigureAwait(false);
     }
 
     // Read back whole (the route reads the data set's whole aggregate): the component and the fields out are children of the record, the read that

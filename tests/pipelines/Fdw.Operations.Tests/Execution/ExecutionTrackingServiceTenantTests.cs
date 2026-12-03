@@ -20,6 +20,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Shared;
 
 namespace Fdw.Operations.Tests.Execution;
 
@@ -61,7 +62,7 @@ public sealed class ExecutionTrackingServiceTenantTests
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(caller);
         return new ExecutionTrackingService(
-            new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, "OpsDb");
+            new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb");
     }
 
     private static IAuthenticationContext ActingIn(Guid? tenantId, bool global = false)
@@ -217,7 +218,7 @@ public sealed class ExecutionTrackingServiceTenantTests
     }
 
     [Fact]
-    public async Task CallerActingInGlobalReadsEveryTenantsItem()
+    public async Task CallerActingInGlobalReadsAnotherTenantsItem()
     {
         var item = Item(TenantB);
         Returns(item);

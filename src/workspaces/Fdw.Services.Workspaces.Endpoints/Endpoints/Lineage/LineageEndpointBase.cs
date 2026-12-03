@@ -5,6 +5,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,7 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
         ILogger logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -32,7 +33,7 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
     {
         LineageLogger = logger ?? NullLogger.Instance;
         Reader = new LineageReader(
-            new MapSources(dataSets, dataStores, pipelines, variations, categories),
+            new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories),
             new MapScopeSelector(workspaces, access, LineageLogger),
             authorization,
             LineageLogger);

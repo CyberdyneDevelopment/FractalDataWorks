@@ -78,7 +78,9 @@ internal static class UserAudienceChange
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// Success when the change is stored and recorded and the sign-ins are ended; otherwise what failed. A change that is stored stays.
+    /// Success when the change is stored and recorded and the sign-ins are ended; otherwise what failed. A change that is stored stays, and
+    /// a failure after it is the one that failed, with a message that says the change is stored and what sending the request again does
+    /// (FDW-8504). When the sign-ins are neither ended nor recorded, it is the revocation store's failure.
     /// </returns>
     internal static async Task<IGenericResult> Apply(
         IUserConfigurationProvider users, ITokenRevocationStore revocations, IAdministrativeAudit audit, ISystemRoleConfiguration roles,
@@ -105,8 +107,6 @@ internal static class UserAudienceChange
         // After the store, so no sign-in made in between keeps the old audience. On every change, whatever the audience was: after a
         // failure here the new one is already stored, and the same request sent again must still end them.
         var ended = await revocations.RevokeAll(userId, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
-        if (ended.IsFailure)
-            UserEndpointLog.UserAudienceSignInsNotEnded(logger, idOrName, ended.CurrentMessage);
 
         // Recorded even when they are not ended: the change is stored, and a later record would give the new audience as the old one.
         var recorded = await audit.Record(
@@ -114,14 +114,15 @@ internal static class UserAudienceChange
                 audience is null ? "UserAudienceCleared" : "UserAudienceSet", UserItemKind, userId.ToString(),
                 AdministrativeLevels.ByName("Platform"), null, before?.ToString(), audience?.ToString(), null),
             cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (ended.IsFailure)
         {
-            UserEndpointLog.UserAudienceNotAudited(logger, idOrName, recorded.CurrentMessage);
-            return ended.IsFailure ? ended : recorded;
+            return GenericResult.Caused(ended, recorded.IsFailure
+                ? UserEndpointLog.UserAudienceSignInsNotEndedNorAudited(logger, idOrName, ended.CurrentMessage, recorded.CurrentMessage)
+                : UserEndpointLog.UserAudienceSignInsNotEnded(logger, idOrName, ended.CurrentMessage));
         }
 
-        if (ended.IsFailure)
-            return ended;
+        if (recorded.IsFailure)
+            return GenericResult.Caused(recorded, UserEndpointLog.UserAudienceNotAudited(logger, idOrName, recorded.CurrentMessage));
 
         UserEndpointLog.UserAudienceChanged(logger, idOrName);
         return GenericResult.Success();

@@ -166,7 +166,7 @@ public static partial class UserLog
     /// Logs credential validation failure.
     /// </summary>
     [MessageLogging(
-        EventId = 51002,
+        EventId = 91002,
         Level = LogLevel.Error,
         Message = "Credential validation failed for user '{username}'")]
     public static partial IGenericMessage CredentialValidationFailed(ILogger logger, Exception ex, string username);

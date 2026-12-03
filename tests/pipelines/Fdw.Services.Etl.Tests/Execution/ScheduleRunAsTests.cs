@@ -92,6 +92,32 @@ public sealed class ScheduleRunAsTests
         result.Value.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
+    // The trigger asks who a fire acts as before it judges the start, when no run is recorded yet (FDW-8673): the person is the same.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AFireAskedAboutBeforeItsRunIsRecordedRunsAsThePersonTheGrantNames()
+    {
+        var result = await Sut().Resolve(Fire() with { ExecutionId = null }, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value.ShouldNotBeNull().PersonId.ShouldBe(Person);
+    }
+
+    // A refusal before the run is recorded is still the refusal of the rule, with its own code (FDW-8673).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AFireAskedAboutBeforeItsRunIsRecordedIsRefusedByAGrantThatHasEnded()
+    {
+        GrantIs(new RunGrant { Id = Grant, PersonId = Person, ExpiresAt = Now, Permissions = ["datasets:read", "pipelines:execute"] });
+
+        var result = await Sut().Resolve(Fire() with { ExecutionId = null }, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("SCHEDULERUNAS-100847");
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]

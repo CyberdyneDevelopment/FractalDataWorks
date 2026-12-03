@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// Managed Identity authentication method for Azure resources.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "ManagedIdentity", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "ManagedIdentity")]
 public sealed class ManagedIdentityAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

@@ -30,8 +30,5 @@ public class CalculationEditModelValidator : AbstractValidator<CalculationEditMo
         RuleFor(x => x.Formula)
             .NotEmpty().WithMessage("Formula is required")
             .MaximumLength(10000).WithMessage("Formula must be 10000 characters or less");
-
-        RuleFor(x => x.Description)
-            .MaximumLength(2000).WithMessage("Description must be 2000 characters or less");
     }
 }

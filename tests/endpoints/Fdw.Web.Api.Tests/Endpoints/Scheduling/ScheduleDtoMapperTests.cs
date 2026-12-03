@@ -83,6 +83,8 @@ public sealed class ScheduleDtoMapperTests
         schedule.Description = "Every fifteen minutes";
         schedule.Implementation = "Cron";
         schedule.CronExpression = "0 0/15 * * * ?";
+        schedule.EventName = "FileArrived";
+        schedule.OneTimeDateTime = DateTimeOffset.UtcNow.AddDays(30);
         schedule.TimeZoneId = "Europe/Berlin";
         schedule.MissedFireRule = "FireOnce";
         schedule.NextRunTime = DateTimeOffset.UtcNow.AddMinutes(15);

@@ -12,7 +12,8 @@ public static partial class DataSetResolverLog
 {
     /// <summary>Traces what a name resolved to.</summary>
     [MessageLogging(EventId = 11000, Level = LogLevel.Debug,
-        Message = "Resolved '{name}' to a {kind}")]
+        Message = "Resolved '{name}' to a {kind}",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'E', 'T', 'R', 'E', 'S', 'O', 'L', 'V', 'E', 'R' })]
     public static partial IGenericMessage Resolved(ILogger logger, string name, string kind);
 
     /// <summary>Refuses a variation whose data set no longer exists.</summary>

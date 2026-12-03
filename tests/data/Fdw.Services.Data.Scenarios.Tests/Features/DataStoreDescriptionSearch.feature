@@ -71,31 +71,24 @@ Feature: A data store list finds a data store by its descriptions
     When the person searches the data stores for "{alpha} counts" matching "exact"
     Then the search finds nothing
 
-  # Two scenarios are left out of this feature, by a ruling of Release-Supervisor (2026-11-30): "A description of two parts is shown whole and found inside each part"
-  # and "Only the first part starts a description, and the first part alone is not the whole of it". They make a data store whose description is longer than the
-  # part length (4000) through POST /datastores, and the route refuses it: a data store's description is at most 1000 characters, a limit written as a literal in
-  # DataStoreConfigurationValidator (IsSafeString(1000)), as the data set routes cap theirs at 500 (FDW-8303; the data store site is on that item). A limit of 1.7.0,
-  # stated, not a fault of this story. The container and data view features hold the same two scenarios, and they passed on dev (scen-desc-8144-dev).
-  # They return when FDW-8303 lets a data store's description reach two parts. Their text is kept below, and the steps they use are still bound:
-  #
-  # Scenario: A description of two parts is shown whole and found inside each part
-  #   Given a data store "long" whose description fills its first part from {head} and then reads "{beta} {gamma}"
-  #   When the person searches the data stores for "{beta}" matching "contains"
-  #   Then the answer lists exactly "long"
-  #   And the row "long" shows its whole description
-  #   When the person searches the data stores for "{gamma}" matching "contains"
-  #   Then the answer lists exactly "long"
-  #
-  # Scenario: Only the first part starts a description, and the first part alone is not the whole of it
-  #   Given a data store "long" whose description fills its first part from {head} and then reads "{beta} {gamma}"
-  #   When the person searches the data stores for "{head}" matching "startsWith"
-  #   Then the answer lists exactly "long"
-  #   When the person searches the data stores for "{beta}" matching "startsWith"
-  #   Then the search finds nothing
-  #   When the person searches the data stores for the first part of "long" matching "exact"
-  #   Then the search finds nothing
-  #   When the person searches the data stores for the text across the first boundary of "long"
-  #   Then the search finds nothing
+  Scenario: A description of two parts is shown whole and found inside each part
+    Given a data store "long" whose description fills its first part from {head} and then reads "{beta} {gamma}"
+    When the person searches the data stores for "{beta}" matching "contains"
+    Then the answer lists exactly "long"
+    And the row "long" shows its whole description
+    When the person searches the data stores for "{gamma}" matching "contains"
+    Then the answer lists exactly "long"
+
+  Scenario: Only the first part starts a description, and the first part alone is not the whole of it
+    Given a data store "long" whose description fills its first part from {head} and then reads "{beta} {gamma}"
+    When the person searches the data stores for "{head}" matching "startsWith"
+    Then the answer lists exactly "long"
+    When the person searches the data stores for "{beta}" matching "startsWith"
+    Then the search finds nothing
+    When the person searches the data stores for the first part of "long" matching "exact"
+    Then the search finds nothing
+    When the person searches the data stores for the text across the first boundary of "long"
+    Then the search finds nothing
 
   Scenario: Paging and the total count data stores, however many descriptions match
     Given a data store "first" with the description "A {delta} store"

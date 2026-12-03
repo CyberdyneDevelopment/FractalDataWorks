@@ -152,8 +152,11 @@ internal sealed class PipelineRunOpening
     // The run the start would open is the runs above it and itself: the most is the setting's, and a setting that is not set to a positive number refuses the start.
     private IGenericResult JudgeChain(PipelineStart start, string pipelineName, int runsAbove)
     {
-        var maximum = _settings.GetEffectiveValue<int>(SettingDefinitions.MaxPipelineChainDepth, start.TenantId);
-        if (maximum <= 0)
+        var read = _settings.Read<int>(SettingDefinitions.MaxPipelineChainDepth, start.TenantId);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read;
+
+        if (!stated.TryGetValue(out var maximum) || maximum <= 0)
             return GenericResult.Failure(PipelineRunStartLog.PipelineChainLimitNotSet(_logger, pipelineName, SettingDefinitions.MaxPipelineChainDepth));
 
         return runsAbove + 1 > maximum

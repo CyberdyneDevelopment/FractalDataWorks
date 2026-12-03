@@ -28,9 +28,9 @@ CREATE TABLE sched.ScheduleConfiguration
         -- The stored grant the schedule's runs act under (FDW-6144): the Id of a pipe.RunGrant, which holds the person the runs act as, what they may do while the person is away and when that ends.
         -- Null for a schedule whose runs act as no person. No foreign key: a grant is versioned (its Id repeats across versions) and lives in another schema's versioned table.
         ,RunGrantId          UNIQUEIDENTIFIER   NULL
-        -- How many fires of the schedule in a row failed to start a run (FDW-6144): the one value the scheduler's recorder keeps and reports to the thresholds that judge the schedule. Stated by every write, no DEFAULT.
+        -- How many fires of the schedule in a row failed to start a run (FDW-6144): the one value the scheduler's recorder keeps and reports to the evaluations that judge the schedule. Stated by every write, no DEFAULT.
         ,ConsecutiveFailures INT                NOT NULL
-        -- When and why a threshold paused the schedule (FDW-6144); both null for a schedule no threshold paused, and cleared when a person enables it again.
+        -- When and why an evaluation paused the schedule (FDW-6144); both null for a schedule no evaluation paused, and cleared when a person enables it again.
         ,PausedAt            DATETIMEOFFSET     NULL
         ,PausedReason        VARCHAR(2000)      NULL
         ,TimeZoneId          VARCHAR(100)      NOT NULL

@@ -1,0 +1,46 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Logging;
+using Fdw.Results;
+using Fdw.Services.Settings;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Fdw.Operations.Execution;
+
+/// <summary>Reads the server setting <c>ManualTriggerRecordsTenantOf</c> and answers the choice it states (<see cref="IManualTriggerTenants"/>).</summary>
+/// <remarks>
+/// The order is the active server row, then the value the operations service option declares or a host overrides. A read that fails is a failure and never the
+/// declared value, and a value that is none of <see cref="RunTenantChoices"/> is a failure naming the choices.
+/// </remarks>
+public sealed class ManualTriggerTenants : IManualTriggerTenants
+{
+    private readonly IExecutionReachFacts _facts;
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="ManualTriggerTenants"/> class.</summary>
+    /// <param name="facts">Reads the setting.</param>
+    /// <param name="logger">The logger.</param>
+    public ManualTriggerTenants(IExecutionReachFacts facts, ILogger<ManualTriggerTenants>? logger = null)
+    {
+        _facts = facts;
+        _logger = logger ?? NullLogger<ManualTriggerTenants>.Instance;
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<IRunTenantChoice>> Current(CancellationToken cancellationToken = default)
+    {
+        var value = await _facts.ValueOf(SettingDefinitions.ManualTriggerRecordsTenantOf, cancellationToken).ConfigureAwait(false);
+        if (value.IsFailure)
+            return value.ToNewResult<IRunTenantChoice>();
+
+        var choice = RunTenantChoices.ByName(value.Value!);
+        return ReferenceEquals(choice, RunTenantChoices.NotFound)
+            ? GenericResult<IRunTenantChoice>.Failure(OperationsLog.ManualTriggerChoiceUnknown(
+                _logger, SettingDefinitions.ManualTriggerRecordsTenantOf, value.Value!, string.Join(", ", RunTenantChoices.All().Select(option => option.Name).Order(StringComparer.Ordinal))))
+            : GenericResult<IRunTenantChoice>.Success(choice);
+    }
+}

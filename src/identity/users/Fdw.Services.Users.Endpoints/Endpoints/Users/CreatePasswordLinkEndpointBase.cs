@@ -125,11 +125,14 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
         if (!await PasswordUsable(user.Id, req.IdOrName, ct).ConfigureAwait(false))
             return;
 
-        if (ReadSettings() is not { } settings)
+        var read = ReadSettings();
+        if (read.IsFailure)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
         }
+
+        var settings = read.Value;
 
         if (CallerId() is not { } createdBy)
         {
@@ -191,26 +194,36 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     }
 
     // The two settings a link needs. Neither has a default: a missing one is named in the log and the
-    // request is refused.
-    private (int LifetimeMinutes, string Url)? ReadSettings()
+    // request is refused, and one that cannot be read is answered with the read's own failure (FDW-8119).
+    private IGenericResult<(int LifetimeMinutes, string Url)> ReadSettings()
     {
         var settings = Resolve<IEffectiveSettingsProvider>();
 
-        var lifetimeMinutes = settings.GetEffectiveValue<int>(SettingDefinitions.PasswordLinkLifetimeMinutes);
-        if (lifetimeMinutes <= 0)
+        var lifetime = settings.Read<int>(SettingDefinitions.PasswordLinkLifetimeMinutes);
+        if (lifetime.IsFailure || lifetime.Value is not { } lifetimeStated)
+        {
+            return lifetime.ToNewResult<(int LifetimeMinutes, string Url)>();
+        }
+
+        if (!lifetimeStated.TryGetValue(out var lifetimeMinutes) || lifetimeMinutes <= 0)
         {
             UserEndpointLog.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkLifetimeMinutes);
-            return null;
+            return GenericResult<(int LifetimeMinutes, string Url)>.Failure(UserEndpointLog.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger));
         }
 
-        var url = settings.GetEffectiveValue<string>(SettingDefinitions.PasswordLinkUrl);
-        if (string.IsNullOrWhiteSpace(url))
+        var address = settings.Read<string>(SettingDefinitions.PasswordLinkUrl);
+        if (address.IsFailure || address.Value is not { } addressStated)
+        {
+            return address.ToNewResult<(int LifetimeMinutes, string Url)>();
+        }
+
+        if (!addressStated.TryGetValue(out var url) || string.IsNullOrWhiteSpace(url))
         {
             UserEndpointLog.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkUrl);
-            return null;
+            return GenericResult<(int LifetimeMinutes, string Url)>.Failure(UserEndpointLog.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger));
         }
 
-        return (lifetimeMinutes, url);
+        return GenericResult<(int LifetimeMinutes, string Url)>.Success((lifetimeMinutes, url));
     }
 
     // The administrator making the request, recorded on the link as who allowed it.
@@ -235,8 +248,11 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
             return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the user has no email address"));
 
         // Why a setting: the channel is configured data, as a notification rule's is; no name is assumed.
-        var channel = Resolve<IEffectiveSettingsProvider>().GetEffectiveValue<string>(SettingDefinitions.PasswordLinkNotificationChannel);
-        if (string.IsNullOrWhiteSpace(channel))
+        var read = Resolve<IEffectiveSettingsProvider>().Read<string>(SettingDefinitions.PasswordLinkNotificationChannel);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<string>();
+
+        if (!stated.TryGetValue(out var channel) || string.IsNullOrWhiteSpace(channel))
             return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, $"the setting '{SettingDefinitions.PasswordLinkNotificationChannel}' is not set"));
 
         if (TryResolve<INotificationDispatcher>() is not { } dispatcher)

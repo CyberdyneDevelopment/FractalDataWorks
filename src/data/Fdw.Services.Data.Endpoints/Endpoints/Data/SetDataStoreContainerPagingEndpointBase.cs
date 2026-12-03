@@ -7,6 +7,7 @@ using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Data.Results;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -70,12 +71,6 @@ public abstract class SetDataStoreContainerPagingEndpointBase : CrudUpdateEndpoi
         if (found.Value is null)
             return GenericResult<DataStoreContainerPagingDto?>.Success(null);
 
-        // The caller's tenant is asked before anything is said about the store: a refusal that names the store's type or its connection would tell a caller what a store
-        // it may not change is made of (FDW-5562).
-        var permitted = await _dataStoreProvider.PermitWrite(found.Value.Store.Id, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
-            return permitted.ToNewResult<DataStoreContainerPagingDto?>();
-
         var report = await ContainerPagingBuilder.Report(_dataStoreProvider, _connectionProvider, found.Value, Logger, ct).ConfigureAwait(false);
         return report.IsFailure
             ? report.ToNewResult<DataStoreContainerPagingDto?>()
@@ -87,7 +82,8 @@ public abstract class SetDataStoreContainerPagingEndpointBase : CrudUpdateEndpoi
         SetDataStoreContainerPagingRequest request, DataStoreContainerPagingDto existing, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } location)
+        if (found.IsFailure) return found.ToNewResult<DataStoreContainerPagingDto>();
+        if (found.Value is not { } location)
             return GenericResult<DataStoreContainerPagingDto>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, request.Name));
 
         var style = ContainerPagingBuilder.StyleOf(request.PagingStyle);
@@ -98,9 +94,13 @@ public abstract class SetDataStoreContainerPagingEndpointBase : CrudUpdateEndpoi
                 ResultDetails.Create("container", location.Container.Name));
         }
 
-        var connection = await _connectionProvider.Get(location.Store.ConnectionId, ct).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is null)
-            return GenericResult<DataStoreContainerPagingDto>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, location.Store.ConnectionId, location.Store.Name));
+        var connectionId = DataStoreConnection.Of(location.Store.Name, location.Store.ConnectionId, location.Store.Implementation, Logger);
+        if (connectionId.IsFailure) return connectionId.ToNewResult<DataStoreContainerPagingDto>();
+
+        var connection = await _connectionProvider.Get(connectionId.Value, ct).ConfigureAwait(false);
+        if (connection.IsFailure) return connection.ToNewResult<DataStoreContainerPagingDto>();
+        if (connection.Value is null)
+            return GenericResult<DataStoreContainerPagingDto>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, connectionId.Value, location.Store.Name));
 
         var settings = ContainerPagingBuilder.Stated(request.PagingSettings);
         var refusal = ContainerPagingBuilder.Refusal(

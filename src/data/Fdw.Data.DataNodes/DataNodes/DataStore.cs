@@ -24,7 +24,7 @@ internal sealed class DataStore : IDataStore
     public string Name { get; }
 
     /// <inheritdoc />
-    public Guid ConnectionId { get; }
+    public Guid? ConnectionId { get; }
 
     /// <inheritdoc />
     public IReadOnlyList<IDataNodePath> Paths { get; private set; }
@@ -47,7 +47,7 @@ internal sealed class DataStore : IDataStore
     /// <inheritdoc />
     public bool DeclaredByHost { get; }
 
-    internal DataStore(string name, Guid connectionId, IReadOnlyList<IDataNodePath> paths, bool declaredByHost, string? description = null, ILogger? logger = null)
+    internal DataStore(string name, Guid? connectionId, IReadOnlyList<IDataNodePath> paths, bool declaredByHost, string? description = null, ILogger? logger = null)
     {
         DeclaredByHost = declaredByHost;
         Name = name;

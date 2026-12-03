@@ -29,4 +29,7 @@ public sealed class DateTimeDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTime)value).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

@@ -488,7 +488,18 @@ public sealed class GraphPipeline : EtlPipelineBase
     // per run; a stated value below zero refuses the run.
     private IGenericResult<int> UnmatchedKeySampleSize()
     {
-        if (_settings is not null && _settings.TryGetEffectiveValue<int>(SettingDefinitions.PipelineUnmatchedKeySample, out var stated))
+        if (_settings is null)
+        {
+            return GenericResult<int>.Success(UnmatchedKeySample);
+        }
+
+        var read = _settings.Read<int>(SettingDefinitions.PipelineUnmatchedKeySample);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<int>();
+        }
+
+        if (found.TryGetValue(out var stated))
         {
             return stated < 0
                 ? GenericResult<int>.Failure(GraphLog.UnmatchedKeySampleNegative(_logger, SettingDefinitions.PipelineUnmatchedKeySample, stated))
@@ -502,7 +513,18 @@ public sealed class GraphPipeline : EtlPipelineBase
     // type's declared default. Read once per run; a stated value below zero refuses the run.
     private IGenericResult<TimeSpan> CommitReportInterval()
     {
-        if (_settings is not null && _settings.TryGetEffectiveValue<int>(SettingDefinitions.PipelineCommittedReportSeconds, out var stated))
+        if (_settings is null)
+        {
+            return GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(CommittedReportSeconds));
+        }
+
+        var read = _settings.Read<int>(SettingDefinitions.PipelineCommittedReportSeconds);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<TimeSpan>();
+        }
+
+        if (found.TryGetValue(out var stated))
         {
             return stated < 0
                 ? GenericResult<TimeSpan>.Failure(GraphLog.CommittedReportSecondsNegative(_logger, SettingDefinitions.PipelineCommittedReportSeconds, stated))

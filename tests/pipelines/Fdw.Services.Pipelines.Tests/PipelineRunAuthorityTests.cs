@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
@@ -10,8 +12,9 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Etl.Results;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Data.Abstractions;
-using Fdw.Services.Pipelines.Endpoints;
+using Fdw.Services.Etl.Execution;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -28,11 +31,12 @@ namespace Fdw.Services.Pipelines.Tests;
 public sealed class PipelineRunAuthorityTests
 {
     private static readonly Guid TenantId = new("11111111-1111-1111-1111-111111111111");
-    private static readonly PipelineReach Reach = new("Nightly", [new ReachedDataSet("Orders", false), new ReachedDataSet("OrdersCopy", true)], []);
+    private static readonly Guid PipelineId = new("33333333-3333-3333-3333-333333333333");
+    private static readonly PipelineReach Reach = new("Nightly", [new ReachedDataSet("Orders", false), new ReachedDataSet("OrdersCopy", true)], []) { PipelineId = PipelineId };
     private static readonly PipelineReach StoreReach = new(
-        "Nightly", [new ReachedDataSet("OrdersCopy", true)], [new ReachedContainer("Feeds", "orders/v1", "orders", false)]);
+        "Nightly", [new ReachedDataSet("OrdersCopy", true)], [new ReachedContainer("Feeds", "orders/v1", "orders", false)]) { PipelineId = PipelineId };
     private static readonly PipelineReach DestinationStoreReach = new(
-        "Nightly", [new ReachedDataSet("Orders", false)], [new ReachedContainer("Warehouse", "orders/v1", "orders", true)]);
+        "Nightly", [new ReachedDataSet("Orders", false)], [new ReachedContainer("Warehouse", "orders/v1", "orders", true)]) { PipelineId = PipelineId };
 
     private readonly Mock<IRoleGrants> _grants = new();
     private readonly Mock<IDataSetConfigurationProvider> _dataSets = new();
@@ -43,11 +47,24 @@ public sealed class PipelineRunAuthorityTests
     // A container the caller's recorded read does not find is one recorded where the caller cannot see it, in these tests (FDW-7988): the words of the refusal stay those of today.
     private readonly Mock<IUnrecordedContainerJudgment> _unrecorded = new();
 
+    // The owners' judgment of the containers a run writes (FDW-8482) admits them in these tests unless one states otherwise.
+    private readonly Mock<IDataStoreRunWrites> _runWrites = new();
+    private readonly Mock<ITenantProvider> _tenants = new();
+
+    // The ambient caller the judgment reads as (FDW-8747): the host's view unless the run acts as a person.
+    private readonly AuthenticationContextAccessor _accessor = new();
+
     public PipelineRunAuthorityTests()
-        => _unrecorded
+    {
+        _unrecorded
             .Setup(j => j.Judge(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string store, string path, string container, CancellationToken _) => GenericResult<UnrecordedContainerStanding>.Success(
                 UnrecordedContainerStanding.Refused($"container '{container}' in path '{path}' of data store '{store}' is not visible to the caller")));
+        _runWrites
+            .Setup(w => w.Admit(
+                It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+    }
 
     // How the data store provider says a store or a container is not there for the caller: a failure in the Missing category (a 3xxxx number).
     private static GenericMessage Missing() => new GenericMessage(MessageSeverity.Error, "not there for this caller", "DATA-31100");
@@ -62,7 +79,8 @@ public sealed class PipelineRunAuthorityTests
         result.Code.ShouldNotBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
     }
 
-    private PipelineRunAuthority Build() => new(_grants.Object, _dataSets.Object, _connections.Object, _dataStores.Object, _unrecorded.Object, NestingThatPasses());
+    private PipelineRunAuthority Build() => new(
+        _grants.Object, _dataSets.Object, _connections.Object, _dataStores.Object, _unrecorded.Object, NestingThatPasses(), _runWrites.Object, _tenants.Object, _accessor);
 
     // The nesting check passes: these tests judge no nested data set; GraphDataSetsARunReaches.feature judges the check's own answers (FDW-8269).
     private static IDataSetNestingCheck NestingThatPasses()
@@ -75,6 +93,18 @@ public sealed class PipelineRunAuthorityTests
     private static IAuthenticationContext Caller(Guid? tenantId, params string[] roles)
     {
         var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.ActiveTenantId).Returns(tenantId);
+        caller.SetupGet(c => c.Roles).Returns(roles);
+        caller.SetupGet(c => c.UserId).Returns("22222222-2222-2222-2222-222222222222");
+        return caller.Object;
+    }
+
+    // A person: authenticated and naming a user by a Guid, which is what a run's person is (RunPerson.Of). The loose mock above is not authenticated, so a start by
+    // it acts as no person, and is judged as its pipeline's tenant run.
+    private static IAuthenticationContext PersonCaller(Guid? tenantId, params string[] roles)
+    {
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.IsAuthenticated).Returns(true);
         caller.SetupGet(c => c.ActiveTenantId).Returns(tenantId);
         caller.SetupGet(c => c.Roles).Returns(roles);
         caller.SetupGet(c => c.UserId).Returns("22222222-2222-2222-2222-222222222222");
@@ -159,6 +189,13 @@ public sealed class PipelineRunAuthorityTests
         Visible("Orders", "OrdersCopy");
         ConnectionsVisible("Main");
         StoreVisible("Store");
+    }
+
+    // The container the destination reach writes is visible in a store the roles can write (FDW-8482).
+    private void WarehouseWritable()
+    {
+        StoreVisible("Warehouse");
+        ContainerVisible("Warehouse", "orders/v1", "orders", visible: true);
     }
 
     private void RolesCarryAll() => RolesCarry(
@@ -347,7 +384,7 @@ public sealed class PipelineRunAuthorityTests
         Visible("Orders", "Rejects");
         ConnectionsVisible("Main");
         StoreVisible("Store");
-        var reach = new PipelineReach("Nightly", [new ReachedDataSet("Orders", false), new ReachedDataSet("Rejects", true)], []);
+        var reach = new PipelineReach("Nightly", [new ReachedDataSet("Orders", false), new ReachedDataSet("Rejects", true)], []) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
             NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -364,7 +401,7 @@ public sealed class PipelineRunAuthorityTests
         RolesCarry("datasets:read", "datasets:write", "connections:read", "connections:write", "datastores:write");
         StoreVisible("Reference");
         ContainerVisible("Reference", "ref/v1", "customers", visible: true);
-        var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Reference", "ref/v1", "customers", false)]);
+        var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Reference", "ref/v1", "customers", false)]) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
             NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -381,7 +418,7 @@ public sealed class PipelineRunAuthorityTests
         RolesCarry("datasets:read", "datasets:write", "connections:read", "connections:write", "datastores:read");
         StoreVisible("Feeds");
         ContainerVisible("Feeds", "orders/v1", "orders", visible: true);
-        var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Feeds", "orders/v1", "orders", true)]);
+        var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Feeds", "orders/v1", "orders", true)]) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
             NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -604,7 +641,7 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         EverythingVisible();
 
-        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"],
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, null,
             NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -615,7 +652,7 @@ public sealed class PipelineRunAuthorityTests
     [Trait("Category", "Security")]
     public async Task AScheduledRunWithNoRolesIsRefused()
     {
-        var result = await Build().AuthorizeScheduled(Reach, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -629,10 +666,75 @@ public sealed class PipelineRunAuthorityTests
         RolesCarry("datasets:read", "connections:read", "datastores:read");
         EverythingVisible();
 
-        var result = await Build().AuthorizeScheduled(Reach, ["DataReader"],
+        var result = await Build().AuthorizeScheduled(Reach, ["DataReader"], TenantId, null,
             NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    // FDW-8482: what the roles reach is judged first; what the run writes is then judged at its owner's scope, as the identity the run acts with.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheOwnersJudgmentIsAskedForTheContainerTheRunWritesAsThePipelinesTenantRun()
+    {
+        RolesCarryAll();
+        EverythingVisible();
+        WarehouseWritable();
+
+        var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, null,
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _runWrites.Verify(
+            w => w.Admit(
+                It.Is<IAuthenticationContext>(runner => runner is TenantRunAuthenticationContext && runner.UserId == PipelineId.ToString("D", CultureInfo.InvariantCulture) && runner.ActiveTenantId == TenantId),
+                "Nightly",
+                It.Is<IReadOnlyList<DataStoreRunTarget>>(targets => targets.Contains(new DataStoreRunTarget("Warehouse", "orders/v1", "orders"))),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScheduledRunWithARunAsPersonIsJudgedAsThatPerson()
+    {
+        var person = new Guid("44444444-4444-4444-4444-444444444444");
+        RolesCarryAll();
+        EverythingVisible();
+        WarehouseWritable();
+        var tenant = new Mock<ITenant>();
+        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+
+        var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, person,
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _runWrites.Verify(
+            w => w.Admit(
+                It.Is<IAuthenticationContext>(runner => runner.UserId == person.ToString() && runner.Roles.Contains("DataEngineer")),
+                "Nightly", It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARefusalOfTheOwnersJudgmentIsTheStartsOwnAnswer()
+    {
+        RolesCarryAll();
+        EverythingVisible();
+        WarehouseWritable();
+        _runWrites
+            .Setup(w => w.Admit(
+                It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(Broke()));
+
+        var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, null,
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        ShouldBeTheLookupsOwnFailure(result);
     }
 
     // FDW-3630: a lookup answers three ways, and only two of them are the caller's access. A lookup that broke is its own failure with its own messages, not a refusal of the run.
@@ -771,10 +873,171 @@ public sealed class PipelineRunAuthorityTests
     {
         var log = new CapturingLogger();
 
-        var result = await Build().AuthorizeScheduled(Reach, null, log, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, log, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         log.Levels.ShouldContain(LogLevel.Warning);
         log.Levels.ShouldNotContain(LogLevel.Error);
+    }
+
+    // FDW-8737: a person's start judged in a tenant other than the one they act in (the pipeline's, under ManualTriggerRecordsTenantOf = Pipeline):
+    // the writes are admitted as that person in the stated tenant.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartJudgedInAnotherTenantIsJudgedAsThePersonInThatTenant()
+    {
+        var global = new Guid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+        RolesCarryAll();
+        EverythingVisible();
+        WarehouseWritable();
+        var tenant = new Mock<ITenant>();
+        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+
+        var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), DestinationStoreReach, ["DataEngineer"], TenantId,
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _runWrites.Verify(
+            w => w.Admit(
+                It.Is<IAuthenticationContext>(runner => runner.UserId == "22222222-2222-2222-2222-222222222222" && runner.ActiveTenantId == TenantId),
+                "Nightly", It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    // FDW-8754: a person's start in another tenant reads as that person there: the tenant view sees the data set, the person's view does not, so it is refused.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartInAnotherTenantReadsAsThePersonAndIsRefusedWhenThePersonMayNotReadWhatItReaches()
+    {
+        var global = new Guid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+        RolesCarryAll();
+        ConnectionsVisible("Main");
+        StoreVisible("Store");
+        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
+                ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
+                : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+        var hostView = new TenantRunAuthenticationContext(PipelineId, "Nightly", TenantId, ["DataEngineer"], []);
+        _accessor.Current = hostView;
+
+        var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), Reach, ["DataEngineer"], TenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("not visible");
+        _accessor.Current.ShouldBeSameAs(hostView);
+    }
+
+    // FDW-8754: in the caller's own tenant the caller is the view, so nothing is read as another identity and no tenant is read.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartInTheCallersOwnTenantIsJudgedAsTheCallerAndReadsNoTenant()
+    {
+        RolesCarryAll();
+        EverythingVisible();
+        var caller = Caller(TenantId, "DataEngineer");
+        _accessor.Current = caller;
+        var readAs = new List<IAuthenticationContext?>();
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => readAs.Add(_accessor.Current))
+            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+
+        var result = await Build().AuthorizeIn(caller, Reach, ["DataEngineer"], TenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        readAs.ShouldAllBe(runner => ReferenceEquals(runner, caller));
+        _tenants.Verify(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // The person still holds the roles they name, whatever tenant the start is judged in.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartJudgedInAnotherTenantIsRefusedForARoleThePersonDoesNotHold()
+    {
+        var result = await Build().AuthorizeIn(Caller(TenantId, "DataEngineer"), Reach, ["Admin"], TenantId,
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-8747: a run that acts as a granted person is judged in that person's view, not the tenant's. Here the tenant run sees the data set and the person
+    // does not: the start is refused, where it was admitted and then failed when it ran as the person.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScheduledRunActingAsAPersonWhoMayNotReadADataSetItReachesIsRefused()
+    {
+        var person = new Guid("55555555-5555-5555-5555-555555555555");
+        RolesCarryAll();
+        ConnectionsVisible("Main");
+        StoreVisible("Store");
+        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
+                ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
+                : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+        var hostView = new TenantRunAuthenticationContext(PipelineId, "Nightly", TenantId, ["DataEngineer"], []);
+        _accessor.Current = hostView;
+
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("not visible");
+        _accessor.Current.ShouldBeSameAs(hostView, "the caller before the judgment is restored after it");
+    }
+
+    // FDW-8747: the person's view is the ambient caller for the reads, narrowed to the run roles in the run's tenant.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScheduledRunActingAsAPersonReadsAsThatPersonInTheRunsTenant()
+    {
+        var person = new Guid("55555555-5555-5555-5555-555555555555");
+        RolesCarryAll();
+        EverythingVisible();
+        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        var readAs = new List<IAuthenticationContext?>();
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => readAs.Add(_accessor.Current))
+            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        readAs.ShouldNotBeEmpty();
+        readAs.ShouldAllBe(runner => runner != null && runner.UserId == person.ToString() && runner.ActiveTenantId == TenantId && runner.Roles.Contains("DataEngineer"));
+        _accessor.Current.ShouldBeNull();
+    }
+
+    // FDW-8747: a run that acts as no person is judged in the view the host opens, as before.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScheduledRunActingAsNoPersonReadsInTheHostsView()
+    {
+        RolesCarryAll();
+        EverythingVisible();
+        var hostView = new TenantRunAuthenticationContext(PipelineId, "Nightly", TenantId, ["DataEngineer"], []);
+        _accessor.Current = hostView;
+        var readAs = new List<IAuthenticationContext?>();
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => readAs.Add(_accessor.Current))
+            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        readAs.ShouldAllBe(runner => ReferenceEquals(runner, hostView));
+        _tenants.Verify(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

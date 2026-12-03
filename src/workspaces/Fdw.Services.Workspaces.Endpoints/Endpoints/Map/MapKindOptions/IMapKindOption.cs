@@ -1,8 +1,8 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections;
-using Fdw.Configuration;
 using Fdw.Results;
-using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
@@ -15,9 +15,13 @@ public interface IMapKindOption : ITypeOption<int, MapKindOptionBase>
     /// <returns>The node id.</returns>
     string NodeId(Guid id);
 
-    /// <summary>Gets the domain table of this kind as a list.</summary>
-    /// <param name="providers">The domain providers.</param>
-    /// <param name="logger">Records the refusal when the registered provider cannot list its domain table.</param>
-    /// <returns>The domain list, or the refusal: a kind the summary does not count from a domain table has no list to give.</returns>
-    IGenericResult<IDomainRecordProvider<DomainConfiguration>> Records(MapCountProviders providers, ILogger logger);
+    /// <summary>Counts the members of this kind from its domain table.</summary>
+    /// <param name="providers">The domain lists.</param>
+    /// <param name="logger">Records the refusal of a kind that has no domain table.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The total of the domain table (null when the store gave none), the failure of the read, or the refusal: a kind the summary does not
+    /// count from a domain table has none to give.
+    /// </returns>
+    Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default);
 }

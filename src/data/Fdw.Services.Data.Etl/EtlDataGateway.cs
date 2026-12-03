@@ -39,6 +39,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Etl;
 
@@ -472,14 +473,13 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
                 DataGatewayLogger.DataStoreNotFoundForSource(_logger, dataStore));
         }
 
+        // An abstract store (FDW-8723) has no connection, so every command on it is refused here by name, before a connection is looked up.
         var store = storeResult.Value;
-        if (store.ConnectionId == Guid.Empty)
-        {
-            return GenericResult<(Guid, IDataConnection)>.Failure(
-                DataGatewayLogger.DataStoreHasNoConnectionId(_logger, dataStore));
-        }
+        var connectionId = DataStoreConnection.Of(dataStore, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<(Guid, IDataConnection)>();
 
-        var connectionResult = await _connectionProvider.Get(store.ConnectionId, cancellationToken).ConfigureAwait(false);
+        var connectionResult = await _connectionProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value == null)
         {
             var reason = connectionResult.NoValueReason().Message;
@@ -487,11 +487,11 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
             return ConnectionFailures.RaisedBy<(Guid, IDataConnection)>(
                 ConnectionFailures.Caused<IDataConnection>(
                     connectionResult,
-                    DataGatewayLogger.DataStoreConnectionNotResolved(_logger, dataStore, store.ConnectionId.ToString(), reason)),
-                store.ConnectionId);
+                    DataGatewayLogger.DataStoreConnectionNotResolved(_logger, dataStore, connectionId.Value.ToString(), reason)),
+                connectionId.Value);
         }
 
-        return GenericResult<(Guid, IDataConnection)>.Success((store.ConnectionId, connectionResult.Value));
+        return GenericResult<(Guid, IDataConnection)>.Success((connectionId.Value, connectionResult.Value));
     }
 
     // Runs one command's work on the container, timed and logged the same for every command.
@@ -534,8 +534,13 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
                     _logger, target.DataStore, "the DataStore could not be resolved"));
         }
 
+        // Before any cache is read: an abstract store (FDW-8723) is refused by name, not as a partition that could not be found.
+        var connectionId = DataStoreConnection.Of(target.DataStore, storeResult.Value.ConnectionId, storeResult.Value.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<IConnectionType>();
+
         var connectionResult = await _connectionConfigProvider
-            .Get(storeResult.Value.ConnectionId, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+            .Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value is null)
         {
             return GenericResult<IConnectionType>.Failure(

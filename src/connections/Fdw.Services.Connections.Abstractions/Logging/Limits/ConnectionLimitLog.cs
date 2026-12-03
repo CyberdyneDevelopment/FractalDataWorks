@@ -80,7 +80,8 @@ public static partial class ConnectionLimitLog
     /// Logs when a limit check is skipped because no limits are configured.
     /// </summary>
     [MessageLogging(EventId = 11003, Level = LogLevel.Trace,
-        Message = "No limits configured for connection '{connectionId}' — skipping enforcement")]
+        Message = "No limits configured for connection '{connectionId}' — skipping enforcement",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage NoLimitsConfigured(
         ILogger logger,
         Guid connectionId);
@@ -89,7 +90,8 @@ public static partial class ConnectionLimitLog
     /// Logs when the daily limit counter is reset by the nightly job.
     /// </summary>
     [MessageLogging(EventId = 11004, Level = LogLevel.Information,
-        Message = "Daily limit counters reset for {connectionCount} connections")]
+        Message = "Daily limit counters reset for {connectionCount} connections",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage DailyCountersReset(
         ILogger logger,
         int connectionCount);
@@ -98,7 +100,8 @@ public static partial class ConnectionLimitLog
     /// Logs when the daily-limit reset job's delay is cancelled by host shutdown (a clean, expected exit).
     /// </summary>
     [MessageLogging(EventId = 11005, Level = LogLevel.Debug,
-        Message = "Daily limit reset job cancelled during host shutdown")]
+        Message = "Daily limit reset job cancelled during host shutdown",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage ResetJobCancelledDuringShutdown(
         ILogger logger,
         Exception ex);

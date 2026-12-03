@@ -26,14 +26,26 @@ public sealed record PipelineRunLimitCeilings(int MaxRunSeconds, int MaxSteps)
     /// <returns>The ceilings, or the refusal naming the first setting that is not a positive number.</returns>
     public static IGenericResult<PipelineRunLimitCeilings> Read(IEffectiveSettingsProvider settings, Guid tenantId, ILogger logger)
     {
-        var runSeconds = settings.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenantId);
-        if (runSeconds <= 0)
-            return GenericResult<PipelineRunLimitCeilings>.Failure(PipelineRunLog.AtOnceCeilingNotSet(logger, SettingDefinitions.InteractiveMaxRunSecondsCeiling));
+        var runSeconds = Positive(settings, logger, SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenantId);
+        if (runSeconds.IsFailure)
+            return runSeconds.ToNewResult<PipelineRunLimitCeilings>();
 
-        var steps = settings.GetEffectiveValue<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenantId);
-        return steps <= 0
-            ? GenericResult<PipelineRunLimitCeilings>.Failure(PipelineRunLog.AtOnceCeilingNotSet(logger, SettingDefinitions.InteractiveMaxStepsCeiling))
-            : GenericResult<PipelineRunLimitCeilings>.Success(new PipelineRunLimitCeilings(runSeconds, steps));
+        var steps = Positive(settings, logger, SettingDefinitions.InteractiveMaxStepsCeiling, tenantId);
+        return steps.IsFailure
+            ? steps.ToNewResult<PipelineRunLimitCeilings>()
+            : GenericResult<PipelineRunLimitCeilings>.Success(new PipelineRunLimitCeilings(runSeconds.Value, steps.Value));
+    }
+
+    // A ceiling that must be a positive number: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or that is not positive the refusal that names it.
+    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid tenantId)
+    {
+        var read = settings.Read<int>(settingName, tenantId);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var ceiling) && ceiling > 0
+            ? GenericResult<int>.Success(ceiling)
+            : GenericResult<int>.Failure(PipelineRunLog.AtOnceCeilingNotSet(logger, settingName));
     }
 
     /// <summary>Judges what a pipeline states against the ceilings in force.</summary>

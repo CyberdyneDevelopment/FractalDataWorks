@@ -49,7 +49,7 @@ public abstract class CreateIdentityEndpointBase<TConfig, TRequest>
     protected override async Task<IGenericResult<bool>> CheckExists(TRequest request, CancellationToken ct)
     {
         var existing = await Identities.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value is not null);
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
     /// <inheritdoc />

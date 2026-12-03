@@ -243,8 +243,27 @@ public static class GraphPayloadReader
             graph.DroppedOutputs.Add(new PipelineDroppedOutputConfiguration { ComponentName = dropped.Component, OutputName = dropped.Node });
         }
 
+        for (var position = 0; position < payload.IntendedFlows.Count; position++)
+        {
+            graph.IntendedFlows.Add(IntendedFlow(payload.IntendedFlows[position], position));
+        }
+
         return GenericResult<GraphPipelineConfiguration>.Success(graph);
     }
+
+    // An id the payload states is kept, so a flow that is stated again is the same flow; one that states none is a new flow.
+    internal static PipelineIntendedFlowConfiguration IntendedFlow(GraphIntendedFlowPayload flow, int position) => new()
+    {
+        Id = flow.Id is { } stated && stated != Guid.Empty ? stated : Guid.CreateVersion7(),
+        Direction = flow.Direction,
+        TargetKind = flow.TargetKind,
+        DataSetName = flow.DataSet,
+        DataStoreName = flow.DataStore,
+        PathName = flow.Path,
+        ContainerName = flow.Container,
+        Note = flow.Note,
+        Ordinal = position,
+    };
 
     internal static IGenericResult<PipelineComponentConfiguration> ReadComponent(
         GraphComponentPayload payload, List<GraphProblem>? problems, IReadOnlyDictionary<string, Guid> transformationIds)

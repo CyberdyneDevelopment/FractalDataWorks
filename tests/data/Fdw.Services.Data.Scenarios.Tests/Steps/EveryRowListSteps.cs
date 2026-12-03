@@ -26,6 +26,10 @@ internal sealed class EveryRowListSteps
     [Given("the fixture thing of the {string} list")]
     public void Fixture(string list) => Read(list, string.Empty);
 
+    // The script holds the table for a stated time, so the run states that it is held; nothing here can look at a lock (FDW-8484).
+    [Given("the organization roles table is held by the fixture")]
+    public static void OrganizationRolesHeld() => ScenarioHost.Required("FDW_SCENARIO_ORGANIZATION_ROLES_HELD");
+
     [Given("the broken fixture thing of the {string} list")]
     public void BrokenFixture(string list) => Read(list, "BROKEN_");
 

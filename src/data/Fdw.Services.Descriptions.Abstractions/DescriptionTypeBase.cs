@@ -27,4 +27,8 @@ public abstract class DescriptionTypeBase : TypeOptionBase<DescriptionTypeBase>,
 
     /// <inheritdoc />
     public bool HasOwner { get; }
+
+    /// <inheritdoc />
+    /// <remarks>Only the types that state it are reached; every other type's description is written by the caller's session, always.</remarks>
+    public virtual DescriptionOwningRow? SystemOwnedRow => null;
 }

@@ -18,6 +18,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using CmdBuilders = Fdw.Commands.Data.Extensions;
 using Fdw.Conventions;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Messaging;
 
@@ -907,6 +908,7 @@ public sealed class MessageService : IMessageService, IAlertSource
 
 
     /// <summary>Update record for the Delivered transition (Status + DeliveredAt only).</summary>
+    [UpdateRecord]
     private sealed class MessageDeliveredUpdate
     {
         public string? Status { get; set; }
@@ -915,6 +917,7 @@ public sealed class MessageService : IMessageService, IAlertSource
     }
 
     /// <summary>Update record for the Read transition (Status + ReadAt only).</summary>
+    [UpdateRecord]
     private sealed class MessageReadUpdate
     {
         public string? Status { get; set; }
@@ -923,6 +926,7 @@ public sealed class MessageService : IMessageService, IAlertSource
     }
 
     /// <summary>Update record for the Archived transition (Status + ArchivedAt only).</summary>
+    [UpdateRecord]
     private sealed class MessageArchivedUpdate
     {
         public string? Status { get; set; }

@@ -1,4 +1,5 @@
 using System;
+using Fdw.Results;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Endpoints;
 using Fdw.Services.Settings;
@@ -30,7 +31,7 @@ public sealed class GraphContainerDepthTests
     private static Mock<IEffectiveSettingsProvider> Setting(int maximum)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxContainerDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(maximum);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxContainerDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
         return settings;
     }
 

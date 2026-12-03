@@ -41,7 +41,8 @@ public sealed class DataSetChildDescriptionsTests
         return new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
-            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object);
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
     }
 
     private static SimpleDataSetConfiguration Simple(params (Guid Id, string Column, string? Description)[] aggregates)
@@ -91,8 +92,13 @@ public sealed class DataSetChildDescriptionsTests
     }
 
     // The unit is passed through to the writer and never touched here, so a stand-in needs none.
-    private Task<IGenericResult> Written(IDataSetImplementationConfiguration dataSet)
-        => Provider().Written(dataSet, null!, TestContext.Current.CancellationToken);
+    private async Task<IGenericResult> Written(IDataSetImplementationConfiguration dataSet)
+    {
+        // Every save prepares the record before its unit opens (FDW-8596); this data set states no store, so the check reads none.
+        var provider = Provider();
+        var prepared = await provider.Prepare(dataSet, TestContext.Current.CancellationToken);
+        return prepared.IsFailure ? prepared : await provider.Written(dataSet, null!, TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     [Trait("Priority", "P0")]

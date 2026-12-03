@@ -73,7 +73,7 @@ internal sealed class TokenRevocationStore : ITokenRevocationStore
 
         var result = await _gateways.Execute<int>(TokenManagerTypes.RevocationConnection, call, cancellationToken).ConfigureAwait(false);
         if (result.IsFailure)
-            return GenericResult.Failure(RevocationLog.RevokeFailed(_logger, jti));
+            return GenericResult.Caused(result, RevocationLog.RevokeFailed(_logger, jti));
 
         RevocationLog.Revoked(_logger, jti);
         return GenericResult.Success();
@@ -81,25 +81,29 @@ internal sealed class TokenRevocationStore : ITokenRevocationStore
 
     /// <inheritdoc/>
     /// <remarks>
+    /// <para>
     /// Runs under <see cref="SystemAuthenticationContextScope"/> for the same reason as
     /// <see cref="Revoke"/>: the row lands in a System-owned table whatever tenant the caller acts in.
+    /// </para>
+    /// <para>
+    /// Two cut-offs are written: the one asked for, and then one at the moment the first is stored (FDW-8503). A cut-off states a moment
+    /// earlier than the one its row can first be read. A sign-in that asked <see cref="EndedSince"/> in between was told nothing had
+    /// ended, and its credential may be later than the first cut-off. The second is later than that credential, so it is refused when it
+    /// is used.
+    /// </para>
     /// </remarks>
     public async Task<IGenericResult> RevokeAll(
         Guid userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
-        var call = Insert.Into<UserTokenRevocationEntry>(UserContainerName)
-            .DataStore(TokenManagerTypes.RevocationConnection)
-            .Path(PathName)
-            .Value(new UserTokenRevocationEntry { UserId = userId, RevokedAt = revokedAt });
+        var asked = await CutOff(userId, revokedAt, cancellationToken).ConfigureAwait(false);
+        if (asked.IsFailure)
+            return asked;
 
-        var result = await _gateways.Execute<int>(TokenManagerTypes.RevocationConnection, call, cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
-            return GenericResult.Failure(RevocationLog.UserRevokeFailed(_logger, userId));
-
-        RevocationLog.UserRevoked(_logger, userId, revokedAt);
-        return GenericResult.Success();
+        // After the first by at least a tick: the pair of user and moment is the table's key, so the same instant could not be stored twice.
+        var stored = DateTimeOffset.UtcNow;
+        return await CutOff(userId, stored > revokedAt ? stored : revokedAt.AddTicks(1), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -137,7 +141,7 @@ internal sealed class TokenRevocationStore : ITokenRevocationStore
         var tokenResult = await _gateways.Execute<IEnumerable<RevokedAccessTokenEntry>>(TokenManagerTypes.RevocationConnection, tokenCall, cancellationToken)
             .ConfigureAwait(false);
         if (tokenResult.IsFailure)
-            return GenericResult<bool>.Failure(RevocationLog.CheckFailed(_logger, jti));
+            return GenericResult.Caused(tokenResult, RevocationLog.CheckFailed(_logger, jti)).ToNewResult<bool>();
 
         if (tokenResult.Value!.Any())
         {
@@ -145,22 +149,61 @@ internal sealed class TokenRevocationStore : ITokenRevocationStore
             return GenericResult<bool>.Success(true);
         }
 
-        var userCall = Query.From<UserTokenRevocationEntry>(TokenManagerTypes.RevocationConnection, PathName, UserContainerName)
-            .Where(r => r.UserId).Equal(userId)
-            .Where(r => r.RevokedAt).GreaterThanOrEqual(issuedAt)
-            .Build();
+        var ended = await CutOffsSince(userId, issuedAt, cancellationToken).ConfigureAwait(false);
+        if (ended.IsFailure)
+            return GenericResult.Caused(ended, RevocationLog.CheckFailed(_logger, jti)).ToNewResult<bool>();
 
-        var userResult = await _gateways.Execute<IEnumerable<UserTokenRevocationEntry>>(TokenManagerTypes.RevocationConnection, userCall, cancellationToken)
-            .ConfigureAwait(false);
-        if (userResult.IsFailure)
-            return GenericResult<bool>.Failure(RevocationLog.CheckFailed(_logger, jti));
-
-        if (userResult.Value!.Any())
+        if (ended.Value)
         {
             RevocationLog.PresentedUserRevoked(_logger, jti, userId);
             return GenericResult<bool>.Success(true);
         }
 
         return GenericResult<bool>.Success(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One query, under <see cref="SystemAuthenticationContextScope"/> like <see cref="IsRevoked"/>: whoever issues a credential asks
+    /// before its caller is a principal.
+    /// </remarks>
+    public async Task<IGenericResult<bool>> EndedSince(Guid userId, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
+
+        var ended = await CutOffsSince(userId, since, cancellationToken).ConfigureAwait(false);
+        return ended.IsFailure
+            ? GenericResult.Caused(ended, RevocationLog.EndedCheckFailed(_logger, userId)).ToNewResult<bool>()
+            : ended;
+    }
+
+    private async Task<IGenericResult> CutOff(Guid userId, DateTimeOffset revokedAt, CancellationToken cancellationToken)
+    {
+        var call = Insert.Into<UserTokenRevocationEntry>(UserContainerName)
+            .DataStore(TokenManagerTypes.RevocationConnection)
+            .Path(PathName)
+            .Value(new UserTokenRevocationEntry { UserId = userId, RevokedAt = revokedAt });
+
+        var result = await _gateways.Execute<int>(TokenManagerTypes.RevocationConnection, call, cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+            return GenericResult.Caused(result, RevocationLog.UserRevokeFailed(_logger, userId));
+
+        RevocationLog.UserRevoked(_logger, userId, revokedAt);
+        return GenericResult.Success();
+    }
+
+    // Whether a user-wide cut-off at or after the moment is recorded; the failure is the gateway's own.
+    private async Task<IGenericResult<bool>> CutOffsSince(Guid userId, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var call = Query.From<UserTokenRevocationEntry>(TokenManagerTypes.RevocationConnection, PathName, UserContainerName)
+            .Where(r => r.UserId).Equal(userId)
+            .Where(r => r.RevokedAt).GreaterThanOrEqual(since)
+            .Build();
+
+        var result = await _gateways.Execute<IEnumerable<UserTokenRevocationEntry>>(TokenManagerTypes.RevocationConnection, call, cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsFailure
+            ? result.ToNewResult<bool>()
+            : GenericResult<bool>.Success(result.Value!.Any());
     }
 }

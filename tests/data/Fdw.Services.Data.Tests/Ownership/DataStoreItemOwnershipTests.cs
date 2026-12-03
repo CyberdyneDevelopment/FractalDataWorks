@@ -80,7 +80,8 @@ public sealed class DataStoreItemOwnershipTests
         assigned.Value!.WorkspaceId.ShouldBe(VendorTeamId);
         assigned.Value.OrganizationId.ShouldBe(OrganizationId);
         fixture.Owned.ShouldHaveSingleItem().ShouldBe((VendorTeamId, DataContainerResourceKind.KindName, FeedId));
-        fixture.StoreWriteChecks.ShouldBe(1);
+        // Once as the store is found for the write (FDW-5598), once by the store's rule.
+        fixture.TenantGateAsks.ShouldBe(2);
     }
 
     [Fact]
@@ -146,7 +147,7 @@ public sealed class DataStoreItemOwnershipTests
 
         var assigned = await fixture.Service.Assign(Container(FeedName), "VendorTeam", TestContext.Current.CancellationToken);
 
-        Codes(assigned).ShouldContain(c => c!.EndsWith("51760", StringComparison.Ordinal));
+        Codes(assigned).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
         fixture.Owned.ShouldBeEmpty();
     }
 
@@ -155,13 +156,14 @@ public sealed class DataStoreItemOwnershipTests
     [Trait("Category", "Security")]
     public async Task AContainerUnderAnOwnedPathIsLentAtThePathOwnersScopeNotTheStores()
     {
-        // The caller holds no store permission but may write both workspaces: the path's owner decides, so the store is never asked.
+        // The caller holds no store permission but may write both workspaces: the path's owner decides, so the store's rule is never asked.
         var fixture = new Fixture(pathOwners: [(PathId, VendorTeamId)], holdsStoreWrite: false);
 
         var assigned = await fixture.Service.Assign(Container(FeedName), "Analysts", TestContext.Current.CancellationToken);
 
         assigned.IsSuccess.ShouldBeTrue(assigned.CurrentMessage);
-        fixture.StoreWriteChecks.ShouldBe(0);
+        // Only as the store is found for the write (FDW-5598).
+        fixture.TenantGateAsks.ShouldBe(1);
         fixture.Owned.ShouldHaveSingleItem().ShouldBe((AnalystsId, DataContainerResourceKind.KindName, FeedId));
     }
 
@@ -177,7 +179,8 @@ public sealed class DataStoreItemOwnershipTests
 
         released.IsFailure.ShouldBeTrue();
         fixture.Released.ShouldBeEmpty();
-        fixture.StoreWriteChecks.ShouldBe(0);
+        // Only as the store is found for the write (FDW-5598).
+        fixture.TenantGateAsks.ShouldBe(1);
     }
 
     [Fact]
@@ -226,7 +229,7 @@ public sealed class DataStoreItemOwnershipTests
         var refused = await fixture.Service.MayWrite(StoreId, Container(FeedName), null, TestContext.Current.CancellationToken);
         var permitted = await new Fixture().Service.MayWrite(StoreId, Container(FeedName), null, TestContext.Current.CancellationToken);
 
-        Codes(refused).ShouldContain(c => c!.EndsWith("51760", StringComparison.Ordinal));
+        Codes(refused).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
         permitted.IsSuccess.ShouldBeTrue(permitted.CurrentMessage);
     }
 
@@ -273,7 +276,7 @@ public sealed class DataStoreItemOwnershipTests
                 .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
             stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
             stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>()))
-                .Callback(() => StoreWriteChecks++)
+                .Callback(() => TenantGateAsks++)
                 .ReturnsAsync(GenericResult.Success());
 
             var provider = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
@@ -331,7 +334,7 @@ public sealed class DataStoreItemOwnershipTests
 
         public List<WorkspaceResourceOwner> Released { get; } = [];
 
-        public int StoreWriteChecks { get; private set; }
+        public int TenantGateAsks { get; private set; }
 
         private static List<WorkspaceResourceOwner> Rows(IReadOnlyList<(Guid Item, Guid Workspace)>? rows) =>
             [.. (rows is null ? [] : rows).Select(row => new WorkspaceResourceOwner(Guid.CreateVersion7(), row.Item, row.Workspace))];

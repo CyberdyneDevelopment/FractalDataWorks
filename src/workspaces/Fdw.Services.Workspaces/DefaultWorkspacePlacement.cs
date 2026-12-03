@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
@@ -192,6 +193,43 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
             new WorkspaceResourceConfigurationCommand().Insert(_dataStoreName, _pathName, resource, foreignKey),
             new DataStoreTarget(_dataStoreName, _pathName, ResourceContainer),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Reads the current links of the thing in the unit (every relationship: an attachment is a link as the owning row is), then retires each, marked
+    /// deleted, in the same unit. The founding setting is not asked: links made while it was on are taken away after it is off. Read as the caller, so
+    /// a link the caller's tenant may not see is left (FDW-8470).
+    /// </remarks>
+    public async Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        if (ReferenceEquals(WorkspaceResourceKinds.ByName(request.Kind), WorkspaceResourceKinds.NotFound))
+            return UnknownKind(request);
+
+        var target = new DataStoreTarget(_dataStoreName, _pathName, ResourceContainer);
+        var query = new QueryCommandBuilder<Dictionary<string, object?>>(_dataStoreName, _pathName, ResourceContainer)
+            .Where("ResourceType", request.Kind)
+            .Where("ResourceId", request.Id)
+            .Where("IsCurrent", true)
+            .Where("IsDeleted", false)
+            .Build().Command;
+        var read = await unit.Read<IEnumerable<Dictionary<string, object?>>>(query, target, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure) return read;
+
+        var links = read.Value?.ToList() ?? [];
+        var linkIds = links.Select(link => link.TryGetValue("Id", out var id) ? id : null).OfType<Guid>().ToList();
+        if (linkIds.Count != links.Count)
+            return GenericResult.Failure(DefaultWorkspaceLog.LinkIdNotAnswered(_logger, request.Name, request.Kind));
+
+        DefaultWorkspaceLog.Unplacing(_logger, request.Name, request.Kind, linkIds.Count);
+        foreach (var linkId in linkIds)
+        {
+            var retired = await unit.Write(
+                new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [linkId], markDeleted: true), target, cancellationToken).ConfigureAwait(false);
+            if (retired.IsFailure) return retired;
+        }
+
+        return GenericResult.Success();
     }
 
     private IGenericResult UnknownKind(PlacementRequest request) =>
