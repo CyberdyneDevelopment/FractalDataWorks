@@ -273,8 +273,11 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     }
 
     /// <summary>The database path of a JOIN target, found by name among the containers of the primary container's data store.</summary>
-    /// <remarks>Container names are unique within a data store; none, or more than one, refuses the join.</remarks>
-    private static IDatabasePath JoinTargetPath(IDataContainer primary, string targetContainerName)
+    /// <remarks>
+    /// A container name is unique within its path, not within the store (FDW-8880): none, or more than one, refuses the join, and the refusal lists the paths that
+    /// hold the name. A join states its target by name only, so a name two paths hold is not answered with one of them.
+    /// </remarks>
+    private static IGenericResult<IDatabasePath> JoinTargetPath(IDataContainer primary, string targetContainerName)
     {
         var store = primary.Parent.Store;
         var matches = store.Paths
@@ -282,13 +285,15 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             .Where(c => string.Equals(c.Name, targetContainerName, StringComparison.Ordinal))
             .ToList();
         if (matches.Count != 1)
-            throw new ArgumentException(
-                $"JOIN target container '{targetContainerName}' is declared {matches.Count} times in data store '{store.Name}'; it must be declared exactly once.",
-                nameof(targetContainerName));
-        if (matches[0].Path is not IDatabasePath path)
-            throw new ArgumentException(
-                $"JOIN target container '{targetContainerName}' is not in a database path.", nameof(targetContainerName));
-        return path;
+        {
+            return GenericResult<IDatabasePath>.Failure(MsSqlTranslatorLog.JoinTargetNotDeclaredOnce(
+                NullLogger<MsSqlQueryTranslator>.Instance, primary.Name, targetContainerName, store.Name, string.Join(", ", matches.Select(c => c.Parent.Name))));
+        }
+
+        return matches[0].Path is IDatabasePath path
+            ? GenericResult<IDatabasePath>.Success(path)
+            : GenericResult<IDatabasePath>.Failure(MsSqlTranslatorLog.JoinTargetNotDatabasePath(
+                NullLogger<MsSqlQueryTranslator>.Instance, primary.Name, targetContainerName));
     }
 
     /// <summary>
@@ -347,7 +352,10 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             // The join target is qualified with its own path's schema: a child and its owner can be
             // declared in different paths (transform.FieldMappingTransformation hangs from
             // data.DataSetFieldMapping), so the primary path's schema is not the target's.
-            var targetPath = JoinTargetPath(container, join.TargetContainerName);
+            var targetResult = JoinTargetPath(container, join.TargetContainerName);
+            if (!targetResult.IsSuccess || targetResult.Value is not { } targetPath)
+                return targetResult.ToNewResult<SqlCommand>();
+
             var targetQuoted = string.IsNullOrEmpty(targetPath.Database)
                 ? $"{dialect.QuoteIdentifier(targetPath.Schema!)}.{dialect.QuoteIdentifier(join.TargetContainerName)}"
                 : $"{dialect.QuoteIdentifier(targetPath.Database)}.{dialect.QuoteIdentifier(targetPath.Schema!)}.{dialect.QuoteIdentifier(join.TargetContainerName)}";

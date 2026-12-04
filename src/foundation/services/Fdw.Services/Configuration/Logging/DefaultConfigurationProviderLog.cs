@@ -1018,10 +1018,10 @@ public static partial class DefaultConfigurationProviderLog
         Message = "Implementation '{configType}' in '{container}' has no domain container: no domain provider registered it")]
     public static partial IGenericMessage DomainNotAttached(ILogger logger, string configType, string container);
 
-    /// <summary>Logged when a data store declares one container name in more than one of its paths.</summary>
+    /// <summary>Logged when a data store declares one container name in more than one of its paths and the container is looked up by that name alone.</summary>
     [MessageLogging(EventId = 61025, Level = LogLevel.Error,
-        Message = "Container '{container}' is declared {count} times in data store '{store}'; a container name must be declared once")]
-    public static partial IGenericMessage ContainerDeclaredMoreThanOnce(ILogger logger, string container, string store, int count);
+        Message = "Container '{container}' is declared {count} times in data store '{store}', in the paths [{paths}]; a container looked up by its name alone must be declared once")]
+    public static partial IGenericMessage ContainerDeclaredMoreThanOnce(ILogger logger, string container, string store, int count, string paths);
 
     /// <summary>Logged when an implementation provider is asked for by a name nothing registered.</summary>
     [MessageLogging(EventId = 61023, Level = LogLevel.Error,

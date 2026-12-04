@@ -178,7 +178,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         }
 
         var containers = BuildPaths(target, paths);
-        var all = containers.Select(c => c.Container).ToList();
+        var all = target.Paths.SelectMany(path => path.Containers.Select(container => new ReferenceableContainer(path.Name, container))).ToList();
 
         foreach (var foreignPass in new[] { false, true })
         {
@@ -200,7 +200,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         }
 
         DataStoreEndpointLog.TreeBuiltFromRequest(
-            Logger, target.Name, target.Paths.Count, all.Count, all.Sum(c => c.Fields.Count));
+            Logger, target.Name, target.Paths.Count, all.Count, all.Sum(c => c.Container.Fields.Count));
         return GenericResult.Success();
     }
 

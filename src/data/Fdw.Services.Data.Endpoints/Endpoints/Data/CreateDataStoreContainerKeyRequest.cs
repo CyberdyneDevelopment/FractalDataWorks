@@ -23,6 +23,12 @@ public class CreateDataStoreContainerKeyRequest
     public string? ReferencedContainerName { get; set; }
 
     /// <summary>
+    /// Gets or sets the path that holds <see cref="ReferencedContainerName"/>, for a Foreign key (FDW-8880). Required when two paths of the DataStore hold a container
+    /// of that name; the key is refused with the paths otherwise. Null when only one path holds it.
+    /// </summary>
+    public string? ReferencedPath { get; set; }
+
+    /// <summary>
     /// Gets or sets the name of the referenced key on <see cref="ReferencedContainerName"/>, for a
     /// Foreign key. Null for a non-referencing key.
     /// </summary>

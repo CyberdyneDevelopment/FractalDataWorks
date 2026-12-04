@@ -103,9 +103,9 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
             if (invalid is not null)
                 return QueryCommandLog.UnionIdentifierInvalid(NullLogger.Instance, container.Name, invalid);
 
-            var declared = UnionContainers(container, name).Count;
-            if (declared != 1)
-                return QueryCommandLog.UnionContainerNotDeclaredOnce(NullLogger.Instance, container.Name, name, declared);
+            var declared = UnionContainers(container, name);
+            if (declared.Count != 1)
+                return QueryCommandLog.UnionContainerNotDeclaredOnce(NullLogger.Instance, container.Name, name, declared.Count, string.Join(", ", declared.Select(held => held.Parent.Name)));
 
             var columns = string.Join(", ", fields.Select(field => field.Alias));
             if (fields.Count == 0 || !string.Equals(columns, expected, StringComparison.Ordinal))
@@ -115,7 +115,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
         return null;
     }
 
-    // The containers of the query container's store that carry this name; names are unique within a store.
+    // The containers of the query container's store that carry this name: one per path that holds it, since a name is unique within a path and not within a store (FDW-8880).
     private static List<IDataContainer> UnionContainers(IDataContainer container, string name) =>
         [.. container.Parent.Store.Paths
             .SelectMany(path => path.Containers)

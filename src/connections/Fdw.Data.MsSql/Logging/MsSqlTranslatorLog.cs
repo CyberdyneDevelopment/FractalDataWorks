@@ -97,6 +97,30 @@ public static partial class MsSqlTranslatorLog
         string containerName,
         string identifier);
 
+    /// <summary>Logs that a query's join target is not declared exactly once among the containers of its store, and which paths hold the name (FDW-8880).</summary>
+    [MessageLogging(
+        EventId = 21030,
+        Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which data store '{store}' holds in the paths [{paths}]; a join names its target once, so the name must be held in one path",
+        ClientMessage = "The query on '{containerName}' joins '{target}', which the data store holds in the paths [{paths}]: a join names its target once, so the name must be held in one path")]
+    public static partial IGenericMessage JoinTargetNotDeclaredOnce(
+        ILogger logger,
+        string containerName,
+        string target,
+        string store,
+        string paths);
+
+    /// <summary>Logs that a query's join target is not in a database path (FDW-8880).</summary>
+    [MessageLogging(
+        EventId = 21031,
+        Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which is not in a database path",
+        ClientMessage = "The query on '{containerName}' joins '{target}', which is not in a database path")]
+    public static partial IGenericMessage JoinTargetNotDatabasePath(
+        ILogger logger,
+        string containerName,
+        string target);
+
     /// <summary>Logged when a query pages its rows with no ordering and its container declares no primary key to order by (FDW-3454).</summary>
     [MessageLogging(
         EventId = 21020,

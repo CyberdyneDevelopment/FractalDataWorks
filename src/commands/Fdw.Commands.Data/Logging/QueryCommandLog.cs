@@ -53,9 +53,9 @@ public static partial class QueryCommandLog
 
     /// <summary>Logs that a union stacks a container its store does not declare exactly once (FDW-6946).</summary>
     [MessageLogging(EventId = 22035, Level = LogLevel.Error,
-        Message = "Query on container '{containerName}' stacks container '{branch}', which its data store declares {count} times; it must be declared once",
-        ClientMessage = "The query on '{containerName}' stacks container '{branch}', which its data store declares {count} times; it must be declared once")]
-    public static partial IGenericMessage UnionContainerNotDeclaredOnce(ILogger logger, string containerName, string branch, int count);
+        Message = "Query on container '{containerName}' stacks container '{branch}', which its data store declares {count} times, in the paths [{paths}]; it must be declared once",
+        ClientMessage = "The query on '{containerName}' stacks container '{branch}', which its data store declares {count} times, in the paths [{paths}]; it must be declared once")]
+    public static partial IGenericMessage UnionContainerNotDeclaredOnce(ILogger logger, string containerName, string branch, int count, string paths);
 
     /// <summary>
     /// Logs that a query pages a union and states no order (FDW-6946): stacked rows have no one declared order to page by, so the order is the

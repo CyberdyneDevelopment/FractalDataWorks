@@ -125,6 +125,18 @@ public static partial class ConfigurationGatewayLog
         Message = "ConfigurationGateway.ResolveContainer: container '{containerName}' not found in any path of DataStore '{dataStoreName}'")]
     public static partial IGenericMessage ResolveContainerNotFoundInAnyPath(ILogger logger, string containerName, string dataStoreName);
 
+    /// <summary>
+    /// Logs that a container was named with no path and two or more paths of the data store hold one of that name (FDW-8880).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="containerName">The container name given.</param>
+    /// <param name="dataStoreName">The data store.</param>
+    /// <param name="paths">The paths that hold a container of that name, comma separated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refusal carries.</returns>
+    [MessageLogging(EventId = 21470, Level = LogLevel.Error,
+        Message = "ConfigurationGateway.ResolveContainer: container '{containerName}' is held in the paths [{paths}] of DataStore '{dataStoreName}'; state the path")]
+    public static partial IGenericMessage ResolveContainerInSeveralPaths(ILogger logger, string containerName, string dataStoreName, string paths);
+
     /// <summary>Traces entry into ConfigurationGateway.Execute with the target address.</summary>
     [MessageLogging(EventId = 11017, Level = LogLevel.Trace,
         Message = "ConfigurationGateway.Execute entry: store='{dataStore}', path='{path}', container='{container}'")]

@@ -316,7 +316,7 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         AddDataStoreContainerRequest request, DataContainerConfiguration container, IDataStoreImplementationConfiguration store)
     {
         return DataStoreContainerBuilder.Keys(
-            request.Name, request.Keys, container, store.Paths.SelectMany(p => p.Containers), Logger);
+            request.Name, request.Keys, container, store.Paths.SelectMany(p => p.Containers.Select(c => new ReferenceableContainer(p.Name, c))), Logger);
     }
 
     /// <summary>Gets the names of the fields participating in the container's keys of the given type.</summary>

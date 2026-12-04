@@ -12,7 +12,7 @@ namespace Fdw.Services.Data.Execution;
 /// </summary>
 /// <remarks>
 /// The translator finds a join target by name among the containers of the primary container's store, so a command that joins needs those containers
-/// resolved with its own. Container names are unique within a store, so a name is all that identifies one.
+/// resolved with its own. A container name is unique within its path, not within a store (FDW-8880), and a command states its other containers by name, so a name two paths hold is refused by the translator with the paths listed.
 /// </remarks>
 public static class ContainersJoined
 {

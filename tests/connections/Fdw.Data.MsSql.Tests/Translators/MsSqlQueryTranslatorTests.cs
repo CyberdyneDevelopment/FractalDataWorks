@@ -160,6 +160,53 @@ public sealed class MsSqlQueryTranslatorTests
         return order;
     }
 
+    // A store whose paths "sales" and "tmp" each hold a container named Customer, with Order in "sales" (FDW-8880): a name alone does not say which.
+    private static Mock<IDataContainer> TwoPathsHoldCustomer()
+    {
+        var order = CreateContainer(name: "Order", schema: "dbo", fields: [CreateField("order_id").Object, CreateField("status").Object]);
+        var salesCustomer = CreateContainer(name: "Customer", schema: "dbo");
+        var tmpCustomer = CreateContainer(name: "Customer", schema: "tmp");
+        var sales = new Mock<IDataNodePath>();
+        sales.Setup(p => p.Name).Returns("sales");
+        sales.Setup(p => p.Containers).Returns([order.Object, salesCustomer.Object]);
+        var tmp = new Mock<IDataNodePath>();
+        tmp.Setup(p => p.Name).Returns("tmp");
+        tmp.Setup(p => p.Containers).Returns([tmpCustomer.Object]);
+        var store = new Mock<IDataStore>();
+        store.Setup(s => s.Name).Returns("Store");
+        store.Setup(s => s.Paths).Returns([sales.Object, tmp.Object]);
+        sales.Setup(p => p.Store).Returns(store.Object);
+        tmp.Setup(p => p.Store).Returns(store.Object);
+        order.Setup(c => c.Parent).Returns(sales.Object);
+        salesCustomer.Setup(c => c.Parent).Returns(sales.Object);
+        tmpCustomer.Setup(c => c.Parent).Returns(tmp.Object);
+        return order;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8880")]
+    public async Task AJoinToAContainerNameTwoPathsHoldIsRefusedWithThePathsAndNotAnsweredWithOne()
+    {
+        var result = await _sut.Translate(JoinedRead("Inner", withCondition: true), TwoPathsHoldCustomer().Object, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "MSSQL-21030", StringComparison.Ordinal));
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("[sales, tmp]");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8880")]
+    public async Task AUnionOfAContainerNameTwoPathsHoldIsRefusedWithThePaths()
+    {
+        var result = await _sut.Translate(UnionRead(null, null), TwoPathsHoldCustomer().Object, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22035", StringComparison.Ordinal));
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("[sales, tmp]");
+    }
+
     // A Compound read joining Customer by the given type, with the one join condition or none (FDW-5099).
     private static QueryCommand<object> JoinedRead(string joinType, bool withCondition) =>
         Joined(new JoinExpression { TargetContainerName = "Customer", JoinType = joinType, JoinConditions = withCondition ? [("customer_code", "code")] : [] });

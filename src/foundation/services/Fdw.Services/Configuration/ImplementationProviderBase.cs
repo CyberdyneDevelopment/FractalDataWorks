@@ -1127,8 +1127,9 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     }
 
     // A container is found wherever the data store declares it: a child need not be in this provider's
-    // path (transform.FieldMappingTransformation hangs from data.DataSetFieldMapping). Container names
-    // are unique within a store; none, or more than one, is a failure.
+    // path (transform.FieldMappingTransformation hangs from data.DataSetFieldMapping). A container is
+    // found here by its name alone, so one name must be held in one path; none, or more than one, is a
+    // failure, and the failure lists the paths (FDW-8880).
     private IGenericResult<IDataContainer> LookupContainer(string containerName)
     {
         var gateway = Gateway();
@@ -1149,7 +1150,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
                 DefaultConfigurationProviderLog.ContainerNotFoundInStore(_logger, typeof(TConfiguration).Name, containerName, DataStoreName));
         if (matches.Count > 1)
             return GenericResult<IDataContainer>.Failure(
-                DefaultConfigurationProviderLog.ContainerDeclaredMoreThanOnce(_logger, containerName, DataStoreName, matches.Count));
+                DefaultConfigurationProviderLog.ContainerDeclaredMoreThanOnce(_logger, containerName, DataStoreName, matches.Count, string.Join(", ", matches.Select(c => c.Parent.Name))));
 
         return GenericResult<IDataContainer>.Success(matches[0]);
     }

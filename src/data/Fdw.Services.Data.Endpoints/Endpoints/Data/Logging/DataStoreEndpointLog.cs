@@ -93,6 +93,10 @@ public static partial class DataStoreEndpointLog
     [MessageLogging(EventId = 31006, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references container '{containerName}', which was not found in DataStore '{dataStoreName}'")]
     public static partial IGenericMessage ReferencedContainerNotFound(ILogger logger, string keyName, string containerName, string dataStoreName);
 
+    /// <summary>Logs when a Foreign key's referenced container name is held by two or more paths of the DataStore and the request states no path (FDW-8880).</summary>
+    [MessageLogging(EventId = 21471, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references container '{containerName}', which DataStore '{dataStoreName}' holds in the paths [{paths}]; state the ReferencedPath")]
+    public static partial IGenericMessage ReferencedContainerInSeveralPaths(ILogger logger, string keyName, string containerName, string dataStoreName, string paths);
+
     /// <summary>Logs when a Foreign key's referenced key does not exist on the referenced container.</summary>
     [MessageLogging(EventId = 31007, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references key '{referencedKeyName}' on container '{containerName}', which was not found")]
     public static partial IGenericMessage ReferencedKeyNotFound(ILogger logger, string keyName, string referencedKeyName, string containerName);

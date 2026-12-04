@@ -224,6 +224,61 @@ public class AddDataStoreContainerEndpointTests
         result.Value![0].ReferencedKeyId.ShouldBe(customerKey.Id);
     }
 
+    // A store whose paths "spglobal" and "tmp" each hold a container named Reference, each with a key named PK_Reference of its own (FDW-8880).
+    private static (DataStoreImplementationConfiguration Store, DataContainerKeyConfiguration TmpKey) StoreWithReferenceInTwoPaths()
+    {
+        var spglobalKey = new DataContainerKeyConfiguration { Id = Guid.CreateVersion7(), Name = "PK_Reference", TypeId = "PrimaryKey" };
+        var tmpKey = new DataContainerKeyConfiguration { Id = Guid.CreateVersion7(), Name = "PK_Reference", TypeId = "PrimaryKey" };
+        var store = EmptyStore();
+        store.Paths =
+        [
+            new DataPathConfiguration { Name = "spglobal", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [spglobalKey] }] },
+            new DataPathConfiguration { Name = "tmp", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [tmpKey] }] },
+        ];
+        return (store, tmpKey);
+    }
+
+    private static AddDataStoreContainerRequest ForeignKeyToReference(string? referencedPath) => new()
+    {
+        Name = "TestStore",
+        Keys =
+        [
+            new CreateDataStoreContainerKeyRequest
+            {
+                Name = "FK_Reference",
+                TypeId = "Foreign",
+                ReferencedContainerName = "Reference",
+                ReferencedPath = referencedPath,
+                ReferencedKeyName = "PK_Reference",
+                KeyFields = [new CreateDataStoreContainerKeyFieldRequest { FieldName = "ReferenceId", Ordinal = 0 }],
+            },
+        ],
+    };
+
+    [Fact]
+    public void BuildKeysRefusesAForeignKeyToANameTwoPathsHoldAndListsThePaths()
+    {
+        var (store, _) = StoreWithReferenceInTwoPaths();
+        var orders = new DataContainerConfiguration { Name = "Orders", Fields = [new DataContainerFieldConfiguration { Id = Guid.CreateVersion7(), Name = "ReferenceId" }] };
+
+        var result = new Endpoint().CallBuildKeys(ForeignKeyToReference(referencedPath: null), orders, store);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("[spglobal, tmp]");
+    }
+
+    [Fact]
+    public void BuildKeysResolvesAForeignKeyToTheContainerOfTheStatedPath()
+    {
+        var (store, tmpKey) = StoreWithReferenceInTwoPaths();
+        var orders = new DataContainerConfiguration { Name = "Orders", Fields = [new DataContainerFieldConfiguration { Id = Guid.CreateVersion7(), Name = "ReferenceId" }] };
+
+        var result = new Endpoint().CallBuildKeys(ForeignKeyToReference(referencedPath: "tmp"), orders, store);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value![0].ReferencedKeyId.ShouldBe(tmpKey.Id);
+    }
+
     [Fact]
     public void KeyFieldNamesReturnsOnlyTheRequestedKeyType()
     {

@@ -237,6 +237,19 @@ public static partial class DataStoreLoaderLog
     public static partial IGenericMessage BuilderReferencedContainerNotFound(ILogger logger, string keyName, string containerName, string referencedContainer);
 
     /// <summary>
+    /// Logs that a foreign key names a referenced container that two or more paths of the store hold, and states no key id that says which (FDW-8880).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="keyName">The foreign key's name.</param>
+    /// <param name="containerName">The name of the container that holds the key.</param>
+    /// <param name="referencedContainer">The referenced container's name.</param>
+    /// <param name="paths">The paths that hold a container of that name, comma separated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
+    [MessageLogging(EventId = 41063, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced container '{referencedContainer}', which the store holds in the paths [{paths}], and states no referenced key id that says which: the store is not built; state the referenced key's id")]
+    public static partial IGenericMessage BuilderReferencedContainerAmbiguous(ILogger logger, string keyName, string containerName, string referencedContainer, string paths);
+
+    /// <summary>
     /// Logs that an FK key names a referenced key on a referenced container that was not found, so the referenced field is unresolved.
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>

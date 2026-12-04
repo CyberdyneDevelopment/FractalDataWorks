@@ -687,34 +687,31 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         // Every other container the read looks at: a write to any of them changes what it answers, whether it joins that container or only tests its rows (FDW-8143).
         foreach (var container in OtherContainerReads.All(command.Filter, command.Joins))
         {
-            var tag = TagOf(target.DataStore, container);
-            if (tag is null)
+            var held = TagsOf(target.DataStore, container);
+            if (held.Count == 0)
                 return GenericResult<IReadOnlyList<string>>.Failure(ConfigurationGatewayLog.ExecuteFailed(
                     _logger, target.Container, $"Container '{container}', which the query also reads, is not declared in data store '{target.DataStore}'"));
 
-            tags.Add(tag);
+            tags.AddRange(held);
         }
 
         return GenericResult<IReadOnlyList<string>>.Success(tags);
     }
 
-    // The invalidation tag a write to a container drops: its path and its name. Container names are unique
-    // within a data store, so the name alone finds it.
-    private string? TagOf(string dataStoreName, string containerName)
+    // The invalidation tags of the containers of this name: each one's path and its name. Two paths may hold a container of one name (FDW-8880), and a query that
+    // states the name alone reads whichever the command resolves, so a write to any of them drops its entry; none held is an empty list.
+    private List<string> TagsOf(string dataStoreName, string containerName)
     {
-        foreach (var store in _dataStores.Value)
+        var tags = new List<string>();
+        foreach (var store in _dataStores.Value.Where(store => string.Equals(store.Name, dataStoreName, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!string.Equals(store.Name, dataStoreName, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            foreach (var container in store.Paths.SelectMany(path => path.Containers))
-            {
-                if (string.Equals(container.Name, containerName, StringComparison.Ordinal))
-                    return string.Concat(container.Parent.Name, ".", container.Name);
-            }
+            tags.AddRange(store.Paths
+                .SelectMany(path => path.Containers)
+                .Where(container => string.Equals(container.Name, containerName, StringComparison.Ordinal))
+                .Select(container => string.Concat(container.Parent.Name, ".", container.Name)));
         }
 
-        return null;
+        return tags;
     }
 
     /// <inheritdoc/>
@@ -1031,16 +1028,30 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             return pathResult.Value!.Container(target.Container);
         }
 
-        var paths = store.Paths;
-        for (var i = 0; i < paths.Count; i++)
+        return ResolveByName(store, target.Container);
+    }
+
+    // No path is stated, so the name alone must find one container: a name that two paths hold is not answered with the first of them (FDW-8880).
+    private IGenericResult<IDataContainer> ResolveByName(IDataStore store, string containerName)
+    {
+        var holders = new List<IDataContainer>();
+        for (var i = 0; i < store.Paths.Count; i++)
         {
-            var candidateResult = paths[i].Container(target.Container);
-            if (candidateResult.IsSuccess)
-                return candidateResult;
+            var candidateResult = store.Paths[i].Container(containerName);
+            if (candidateResult.IsSuccess && candidateResult.Value is not null)
+                holders.Add(candidateResult.Value);
         }
 
-        return GenericResult<IDataContainer>.Failure(
-            ConfigurationGatewayLog.ResolveContainerNotFoundInAnyPath(_logger, target.Container, dataStoreName));
+        if (holders.Count > 1)
+        {
+            return GenericResult<IDataContainer>.Failure(ConfigurationGatewayLog.ResolveContainerInSeveralPaths(
+                _logger, containerName, store.Name, string.Join(", ", holders.Select(holder => holder.Parent.Name))));
+        }
+
+        return holders.Count == 1
+            ? GenericResult<IDataContainer>.Success(holders[0])
+            : GenericResult<IDataContainer>.Failure(
+                ConfigurationGatewayLog.ResolveContainerNotFoundInAnyPath(_logger, containerName, store.Name));
     }
 
     // Why these are explicit and refuse: a data gateway routes a command to a connection using an

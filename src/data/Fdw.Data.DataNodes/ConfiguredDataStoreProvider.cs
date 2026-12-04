@@ -195,7 +195,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the named containers, then the containers their keys refer to, each with its fields, keys and key fields in a statement per table (FDW-4254), and builds
-    /// those only. Container names are unique within a store, so a name finds its container whatever path it is in.
+    /// those only. A container name is unique within its path, not within the store (FDW-8880): the containers of the name are read from every path and built each under its own path, and the container returned is the one of the path stated.
     /// </remarks>
     public async Task<IGenericResult<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default)

@@ -104,11 +104,14 @@ internal sealed class ReadDataOptionsStepSettingsSteps(ReadDataOptionsStepSettin
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            var candidate = Path.Combine(directory.FullName, "public", TableFile);
-            if (File.Exists(candidate))
-                return candidate;
+            // Why both layouts: the workspace keeps the source under public/, and the GitHub mirror is flattened (no public/), so the file sits at one of the two beside the same root.
+            foreach (var candidate in new[] { Path.Combine(directory.FullName, "public", TableFile), Path.Combine(directory.FullName, TableFile) })
+            {
+                if (File.Exists(candidate))
+                    return candidate;
+            }
         }
 
-        throw new FileNotFoundException("the table file " + TableFile + " was not found above " + AppContext.BaseDirectory);
+        throw new FileNotFoundException("the table file " + TableFile + " was not found above " + AppContext.BaseDirectory + ", under public/ or at the repository root");
     }
 }
