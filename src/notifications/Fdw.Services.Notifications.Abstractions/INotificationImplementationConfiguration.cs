@@ -1,4 +1,5 @@
 using Fdw.Configuration;
+using Fdw.Services.SecretManagers.Abstractions;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -10,16 +11,14 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// the core package — the dependency runs the other way. Declaring the interface here is what lets
 /// <see cref="INotificationServiceProvider"/> name its configuration at all.
 /// </remarks>
-public interface INotificationImplementationConfiguration : IImplementationConfiguration
+public interface INotificationImplementationConfiguration : IImplementationConfiguration, ISecretReference
 {
     /// <summary>Gets or sets whether the notification is enabled. Stored on the domain row; every implementation declares it.</summary>
     bool IsEnabled { get; set; }
 
-    /// <summary>Gets or sets the name of the secret manager that holds the notification's credentials, or null when it needs none.</summary>
-    string? SecretManagerName { get; set; }
-
-    /// <summary>Gets or sets the key of the notification's credentials in the secret manager, or null when it needs none.</summary>
-    string? SecretKeyName { get; set; }
+    // The secret manager name, the secret key name and the administrator who stated them are the members of ISecretReference (FDW-9223):
+    // only a platform administrator states which secret a notification reads, and a notification whose reference no administrator stated
+    // does not read it.
 
     /// <summary>Gets or sets what the notification is for, kept on the domain row.</summary>
     string? Description { get; set; }

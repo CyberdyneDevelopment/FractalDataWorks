@@ -6,6 +6,7 @@ using Fdw.Data.Options;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
+using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -43,10 +44,7 @@ internal static class DataConfigurationRuleChecks
     /// <summary>Checks the owner kind against the owner kinds collection.</summary>
     internal static IGenericMessage? Owner(ILogger logger, string ownerKind)
     {
-        var kind = DataOptionOwnerKinds.ByName(ownerKind);
-        return ReferenceEquals(kind, DataOptionOwnerKinds.NotFound)
-            ? DataOptionRulesLog.OwnerKindNotFound(logger, ownerKind, string.Join(", ", DataOptionOwnerKinds.All().Select(known => known.Name)))
-            : null;
+        return DataOwnerChecks.KindRefusal(logger, DataOptionOwnerKinds.ForRules(), ownerKind);
     }
 
     /// <summary>Checks the values of a rule: one is needed, each is stated whole, and the number is one the kind takes.</summary>

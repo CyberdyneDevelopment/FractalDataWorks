@@ -51,14 +51,16 @@ mk() { MK=$(mktemp) || exit 3; TMPS+=("$MK"); }  # sets MK; not called in $(...)
 
 # PEOPLE: <person> is the token file's name; the scenarios read FDW_SCENARIO_TOKEN_<PERSON> (upper case, - as _). A story that needs another person
 # or permission adds it here and says so in its README section.
-PEOPLE=(read write containers none settings lists configuration console secrets other-tenant other-tenant-lists)
+PEOPLE=(read write containers none settings lists configuration promotion console secrets tenant-admin other-tenant other-tenant-lists)
 # A username is letters, digits and underscores, starting with a letter (CreateUserRequestValidator); a role name may hold hyphens.
 user_of() { echo "scenario_${1//-/_}"; }
 place_of() { case $1 in settings|secrets) echo admin;; other-tenant*) echo other;; *) echo home;; esac; }
-role_of() { case $1 in none|secrets) echo "";; *) echo "scenario-$1-role";; esac; }
+role_of() { case $1 in none|secrets|tenant-admin) echo "";; *) echo "scenario-$1-role";; esac; }
 # seeded_of person: the seeded roles a person holds beside its own. secrets (FDW-8147): the secret manager list asks the platform administrator's policy
-# (system:admin), which no permission grants: the Admin role, held in the global tenant, answers it (PermissionClaimsPreProcessor).
-seeded_of() { case $1 in secrets) echo "Admin";; *) echo "";; esac; }
+# (system:admin), which no permission grants: the Admin role, held in the global tenant, answers it (PermissionClaimsPreProcessor). The same person makes and
+# searches the identities (FDW-9223): only a platform administrator states the secret an identity reads. tenant-admin (FDW-9246): the Admin role held in the
+# scenarios' own tenant, which is not the global one, so not a platform administrator: refused the secret manager routes.
+seeded_of() { case $1 in secrets|tenant-admin) echo "Admin";; *) echo "";; esac; }
 perms_of() {
   case $1 in
     read)       echo "datastores:read" ;;                                              # FDW-5663
@@ -77,6 +79,10 @@ perms_of() {
     configuration) echo "connections:read connections:write connections:delete evaluations:read evaluations:write" # FDW-8146
                    echo "datasets:read datasets:write datasets:delete workspaces:read workspaces:write workspaces:delete"
                    echo "tags:read tags:write tags:delete" ;;                       # FDW-8294: links the fixture tag to its connections
+    promotion)     echo "workspaces:read workspaces:write workspaces:delete"                   # FDW-9165: makes two workspaces, promotes between them, reads what moved
+                   echo "datastores:read datastores:write datastores:delete connections:read"
+                   echo "datasets:read datasets:write datasets:delete"
+                   echo "data-views:read data-views:write data-views:delete calculation-entities:read calculation-entities:write calculation-entities:delete" ;; # FDW-9475: a view and a calculation it states a workspace for
     console)       echo "pipelines:read pipelines:hold pipelines:offer pipelines:answer users:read settings/role:read" # 1.7.0 console screens (RUI-1487, RUI-1488)
                    echo "categories:read configurations:read messages:read quality/rules:read schedules:read workspaces:read" # the Studio's entry reads
                    echo "datasets:read datasets:write datastores:read connections:read" ;;   # the data set editors (fields, keys, sources) on AfcPlayers

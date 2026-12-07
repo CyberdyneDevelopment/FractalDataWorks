@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Sets;
 
 /// <summary>Checks the shape of a calculation set before any formula is compiled: names are present and unique, and every table named exists.</summary>
 internal static class CalculationSetChecker
 {
-    internal static IGenericResult Check(CalculationSetDefinition definition)
+    internal static IGenericResult Check(CalculationSetDefinition definition, ILogger logger)
     {
         var tables = definition.TableInputs.Select(table => table.Name).ToList();
         var problem = FirstOf(
@@ -18,7 +19,7 @@ internal static class CalculationSetChecker
             () => Duplicate("output", definition.Outputs.Select(output => output.Name)),
             () => DerivedProblem(definition, tables),
             () => OutputsProblem(definition, tables));
-        return problem is null ? GenericResult.Success() : SetFailure.Of("SetDefinitionInvalid", definition.Name, problem);
+        return problem is null ? GenericResult.Success() : SetFailure.Of("SetDefinitionInvalid", logger, definition.Name, problem);
     }
 
     // The first problem wins: each check runs only when the ones before it found none.

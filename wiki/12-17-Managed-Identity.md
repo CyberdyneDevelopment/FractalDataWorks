@@ -86,7 +86,7 @@ Fdw.Services.Identity.Abstractions   (netstandard2.0)
 ├── IIdentityServiceConfiguration    typed-body marker
 ├── IIdentityServiceFactory
 ├── IIdentityServiceType
-└── IIdentityTokenCache              expiry-aware, audience-keyed
+└── IIdentityTokenCache              expiry-aware, keyed by identity id and audience
 
 Fdw.Services.Identity                (net10.0)
 ├── IdentityServiceConfiguration     [ManagedConfiguration] parent header (sec.Identity)
@@ -191,7 +191,7 @@ belongs in its own change.
 
 ## 5. Caching
 
-Tokens are cached by `(configuration name, audience, ordered scopes)` and reused until a refresh skew
+Tokens are cached by `(identity row id, audience, ordered scopes)`: the id of the identity row the caller read, never the name, which another tenant may hold too. A token is reused until a refresh skew
 before expiry. Acquiring a fresh token per outbound call would put the identity provider on the hot
 path of every request and make it a hard dependency of every call.
 

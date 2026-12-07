@@ -13,4 +13,10 @@ public interface IStatedFieldsCommand : IDataCommand
 {
     /// <summary>Gets the fields the write sets, or <see langword="null"/> when it states none.</summary>
     IReadOnlyList<string>? Sets { get; }
+
+    /// <summary>
+    /// Gets the fields the write selects by column list, datum type list or all, with what it does with a null value (FDW-8719), or <see langword="null"/>
+    /// when it states none. Not stated together with <see cref="Sets"/>.
+    /// </summary>
+    UpdateFieldSelection? Selection { get; }
 }

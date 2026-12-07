@@ -72,6 +72,12 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
     /// </summary>
     public IReadOnlyList<string>? Sets { get; init; }
 
+    /// <summary>
+    /// Gets the fields the update selects by column list, datum type list or all, and what it does with a null value (FDW-8719). Left unstated, the update
+    /// is as <see cref="Sets"/> and <see cref="UpdateScope"/> say; stated together with <see cref="Sets"/> it is refused.
+    /// </summary>
+    public UpdateFieldSelection? Selection { get; init; }
+
     /// <inheritdoc />
     /// <remarks>The copy updates the same data with the same soft-delete, returned columns and metadata (FDW-5069).</remarks>
     public IDataCommand NarrowedTo(IFilterExpression scope) => new UpdateCommand<T>(Data)
@@ -80,6 +86,7 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
         SoftDelete = SoftDelete,
         ReturnColumns = ReturnColumns,
         Sets = Sets,
+        Selection = Selection,
         Metadata = Metadata,
     };
 }

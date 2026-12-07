@@ -51,17 +51,18 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
         }
 
         return Task.FromResult(
             GenericResult<NpgsqlCommand>.Failure(
                 PostgreSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<PostgreSqlUpdateTranslator>.Instance,
+                    logger,
                     "PostgreSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -74,6 +75,7 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     public Task<IGenericResult<NpgsqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -81,13 +83,13 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
             if (container == null)
             {
                 return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull")));
+                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
                 return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath")));
+                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             RefuseSoftDeleteOnUpdate(command, container);
@@ -97,15 +99,15 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
             {
                 return Task.FromResult(
                     GenericResult<NpgsqlCommand>.Failure(
-                        PostgreSqlDataResultCodes.ByName("MissingInputData"),
+                        PostgreSqlDataResultCodes.ByName("MissingInputData"), logger,
                         ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
             // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
             // its default is refused, never sent (FDW-8698).
-            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
             if (choice.Problem is { } problem)
-                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(UpdateScopeLog.Refused(NullLogger<PostgreSqlUpdateTranslator>.Instance, container.Name, problem)));
+                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
 
             var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields);
 
@@ -115,34 +117,23 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
         {
             return Task.FromResult(
                 GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"),
+                    PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
                     ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
             return Task.FromResult(
                 GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"),
+                    PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
                     ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
             return Task.FromResult(
                 GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"),
+                    PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
-    }
-
-    // The fields an update may set. The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the
-    // WHERE, and with one a record that carries its key would write that one key value onto every row the filter matches. Identity and computed columns
-    // are never written.
-    private static List<IField> UpdatableFields(IStorageContainer container)
-    {
-        var keyColumns = container.PrimaryKeyFieldNames();
-        return container.Schema.Fields
-            .Where(f => !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase) && !f.IsIdentity && !f.IsComputed)
-            .ToList();
     }
 
     /// <summary>

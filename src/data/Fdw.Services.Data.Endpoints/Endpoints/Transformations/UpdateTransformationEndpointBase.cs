@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints.Logging;
@@ -64,28 +65,25 @@ public abstract class UpdateTransformationEndpointBase : CrudUpdateEndpointBase<
             return GenericResult.Failure(
                 FieldMappingTransformationEndpointLog.SystemProvidedTransformationImmutable(Logger, existing.Name));
 
-        var current = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is null)
-            return GenericResult.Failure(FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
-
-        return Prepare(request, current.Value);
+        var current = await Current(request.Name, ct).ConfigureAwait(false);
+        return current.IsFailure ? current : await Prepare(request, current.Value!, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<TransformationPayload>> Update(
         UpdateTransformationRequest request, TransformationPayload existing, CancellationToken ct)
     {
-        var current = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is null)
-            return GenericResult<TransformationPayload>.Failure(
-                FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
+        var current = await Current(request.Name, ct).ConfigureAwait(false);
+        if (current.IsFailure)
+            return current.ToNewResult<TransformationPayload>();
 
-        var prepared = Prepare(request, current.Value);
+        var stored = current.Value!;
+        var prepared = await Prepare(request, stored, ct).ConfigureAwait(false);
         if (prepared.IsFailure)
             return prepared.ToNewResult<TransformationPayload>();
 
         var saved = await _transformations
-            .Update(prepared.Value!, TransformationDomain.Name, current.Value.Implementation, request.Name, ct)
+            .Update(prepared.Value!, TransformationDomain.Name, stored.Implementation, request.Name, ct)
             .ConfigureAwait(false);
         if (saved.IsFailure)
             return saved.ToNewResult<TransformationPayload>();
@@ -97,17 +95,22 @@ public abstract class UpdateTransformationEndpointBase : CrudUpdateEndpointBase<
             return GenericResult<TransformationPayload>.Failure(
                 FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
 
-        FieldMappingTransformationEndpointLog.TransformationSaved(Logger, request.Name, current.Value.Implementation);
-        return TransformationEndpointSupport.ToDetail(reread.Value, _context);
+        FieldMappingTransformationEndpointLog.TransformationSaved(Logger, request.Name, stored.Implementation);
+        return await TransformationEndpointSupport.ToDetail(reread.Value, _context, ct).ConfigureAwait(false);
     }
 
+    // A failed read is passed up with its own code; only a transformation that is not there answers TransformationNotFound (FDW-8952).
+    private async Task<IGenericResult<ITransformationImplementationConfiguration>> Current(string name, CancellationToken ct) =>
+        (await _transformations.Get(name, ct).ConfigureAwait(false)).WhenAbsent(() =>
+            GenericResult<ITransformationImplementationConfiguration>.Failure(FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, name)));
+
     // The stored transformation's own kind checks the change and builds what replaces it.
-    private IGenericResult<ITransformationImplementationConfiguration> Prepare(
-        UpdateTransformationRequest request, ITransformationImplementationConfiguration current)
+    private async Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(
+        UpdateTransformationRequest request, ITransformationImplementationConfiguration current, CancellationToken ct)
     {
         var kind = TransformationEndpointSupport.FindKind(current.Implementation, Logger);
         return kind.IsFailure
             ? kind.ToNewResult<ITransformationImplementationConfiguration>()
-            : kind.Value!.PrepareUpdate(request, current, _context);
+            : await kind.Value!.PrepareUpdate(request, current, _context, ct).ConfigureAwait(false);
     }
 }

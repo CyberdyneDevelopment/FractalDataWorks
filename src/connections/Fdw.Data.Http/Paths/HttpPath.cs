@@ -7,6 +7,7 @@ using Fdw.Data.DataStores.Abstractions;
 using Fdw.Data.Http.Results;
 using Fdw.Results;
 using IDataNodePath = Fdw.Data.DataStores.Abstractions.IDataPath;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Http.Paths;
 
@@ -105,7 +106,7 @@ public sealed class HttpPath : PathBase, IDataPath<IStorageContainer>, IReaddres
         return new HttpPath(resolvedPath, _containers, _parameters);
     }
 
-    IGenericResult IDataNodePath.ValidateParameters(IDictionary<string, object> parameters)
+    IGenericResult IDataNodePath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger)
     {
         if (!((IDataNodePath)this).RequiresParameters)
             return GenericResult.Success();
@@ -115,7 +116,7 @@ public sealed class HttpPath : PathBase, IDataPath<IStorageContainer>, IReaddres
             if (parameters == null || !parameters.ContainsKey(param.Name))
             {
                 return GenericResult.Failure(
-                    DataHttpResultCodes.ByName("RequiredParameterMissing"),
+                    DataHttpResultCodes.ByName("RequiredParameterMissing"), logger,
                     ResultDetails.Create().With("ParameterName", param.Name));
             }
         }

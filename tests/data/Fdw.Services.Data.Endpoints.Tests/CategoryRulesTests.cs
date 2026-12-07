@@ -7,6 +7,7 @@ using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -39,7 +40,7 @@ public sealed class CategoryRulesTests
     [Trait("Category", "DataIntegrity")]
     public void ACategoryUnderAnExistingParentIsAcceptedAndNamesTheParentsIdentity()
     {
-        var parent = CategoryRules.Parent(Payload(), Tree());
+        var parent = CategoryRules.Parent(Payload(), Tree(), NullLogger.Instance);
 
         parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
         parent.Value.ShouldBe(Football);
@@ -50,7 +51,7 @@ public sealed class CategoryRulesTests
     [Trait("Category", "DataIntegrity")]
     public void ATopLevelCategoryHasNoParent()
     {
-        var parent = CategoryRules.Parent(Payload(parent: null), Tree());
+        var parent = CategoryRules.Parent(Payload(parent: null), Tree(), NullLogger.Instance);
 
         parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
         parent.Value.ShouldBeNull();
@@ -61,7 +62,7 @@ public sealed class CategoryRulesTests
     [Trait("Category", "DataIntegrity")]
     public void EveryProblemOfAWriteIsNamedAtOnce()
     {
-        var refused = CategoryRules.Parent(Payload(name: "a/b", displayName: " ", parent: "nowhere"), Tree());
+        var refused = CategoryRules.Parent(Payload(name: "a/b", displayName: " ", parent: "nowhere"), Tree(), NullLogger.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         var message = refused.CurrentMessage.ShouldNotBeNull();
@@ -75,8 +76,8 @@ public sealed class CategoryRulesTests
     [Trait("Category", "DataIntegrity")]
     public void ACategoryUnderAParentOfAnotherTypeOrOfATypeThatDoesNotExistIsRefused()
     {
-        var otherType = CategoryRules.Parent(Payload(type: "Custom"), Tree());
-        var noType = CategoryRules.Parent(Payload(type: "Nothing"), Tree());
+        var otherType = CategoryRules.Parent(Payload(type: "Custom"), Tree(), NullLogger.Instance);
+        var noType = CategoryRules.Parent(Payload(type: "Nothing"), Tree(), NullLogger.Instance);
 
         otherType.IsFailure.ShouldBeTrue();
         otherType.CurrentMessage.ShouldNotBeNull().ShouldContain("cannot sit under it");
@@ -100,8 +101,8 @@ public sealed class CategoryRulesTests
     [Trait("Category", "DataIntegrity")]
     public void AMoveUnderACategoryBelowItIsRefused()
     {
-        CategoryRules.Move(Tree(), Sports, Football).IsFailure.ShouldBeTrue();
-        CategoryRules.Move(Tree(), Football, null).IsSuccess.ShouldBeTrue();
+        CategoryRules.Move(Tree(), Sports, Football, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        CategoryRules.Move(Tree(), Football, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -153,7 +154,7 @@ public sealed class CategoryRulesTests
     {
         var tree = TwoFinances(out _, out _);
 
-        var parent = CategoryRules.Parent(Payload(name: "budgets", parent: "finance"), tree);
+        var parent = CategoryRules.Parent(Payload(name: "budgets", parent: "finance"), tree, NullLogger.Instance);
 
         parent.IsFailure.ShouldBeTrue();
         parent.CurrentMessage.ShouldNotBeNull().ShouldContain("more than one tenant or organisation");
@@ -167,7 +168,7 @@ public sealed class CategoryRulesTests
         var tree = TwoFinances(out var financeA, out var loansA);
         var current = tree.Find(loansA).ShouldNotBeNull().Node.ParentId;
 
-        var parent = CategoryRules.Parent(Payload(name: "loans", displayName: "Loans, edited", parent: "finance"), tree, current);
+        var parent = CategoryRules.Parent(Payload(name: "loans", displayName: "Loans, edited", parent: "finance"), tree, NullLogger.Instance, current);
 
         parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
         parent.Value.ShouldBe(financeA);
@@ -209,7 +210,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(TenantA, null);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsSuccess.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -219,7 +220,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(Global, null);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsSuccess.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -229,7 +230,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(Guid.Parse("EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE"), null);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsSuccess.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -239,7 +240,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(Global, Group);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsFailure.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -249,7 +250,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(TenantA, null);
 
-        var refused = CategoryRules.Scope(tree, parent, Global, null);
+        var refused = CategoryRules.Scope(tree, parent, Global, null, NullLogger.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("another tenant or organisation");
@@ -262,7 +263,7 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(TenantB, null);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsFailure.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -272,9 +273,9 @@ public sealed class CategoryRulesTests
     {
         var (tree, parent) = TreeWith(TenantA, Group);
 
-        CategoryRules.Scope(tree, parent, TenantA, null).IsFailure.ShouldBeTrue();
-        CategoryRules.Scope(tree, parent, TenantA, Group).IsSuccess.ShouldBeTrue();
-        CategoryRules.Scope(tree, parent, Global, null).IsFailure.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, TenantA, Group, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        CategoryRules.Scope(tree, parent, Global, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -284,6 +285,6 @@ public sealed class CategoryRulesTests
     {
         var (tree, _) = TreeWith(TenantA, null);
 
-        CategoryRules.Scope(tree, null, Global, null).IsSuccess.ShouldBeTrue();
+        CategoryRules.Scope(tree, null, Global, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 }

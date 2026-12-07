@@ -85,21 +85,21 @@ public sealed class ServerSettingConfigurationProvider
     /// read on another connection would wait for the save's own uncommitted rows. A language that is not stated fails the save here, with
     /// <c>DescriptionLanguageNotStated</c>, before any unit is open; nothing is written. A save that states no text asks nothing.
     /// </remarks>
-    public Task<IGenericResult> Prepare(IServerSettingImplementationConfiguration record, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Prepare(IServerSettingImplementationConfiguration record, CancellationToken cancellationToken = default)
     {
         if (record.Description is null)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return GenericResult.Success();
         }
 
-        var language = _writer.Value.Language();
+        var language = await _writer.Value.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } stated)
         {
-            return Task.FromResult<IGenericResult>(language);
+            return language;
         }
 
         _languages.AddOrUpdate(record, stated);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return GenericResult.Success();
     }
 
     /// <inheritdoc />
@@ -149,7 +149,8 @@ public sealed class ServerSettingConfigurationProvider
     public IGenericResult Admits(IServerSettingImplementationConfiguration record) => Judged(record.Name);
 
     /// <inheritdoc/>
-    public IGenericResult AdmitsRemoval(Guid id) => Judged(id.ToString());
+    /// <remarks>Judged by the name the id's stored row has, as a write is: a platform-administrator-only setting is removed only by the platform administrator (FDW-9293).</remarks>
+    public IGenericResult AdmitsRemoval(Guid id, string name) => Judged(name);
 
     private IGenericResult Judged(string setting)
     {

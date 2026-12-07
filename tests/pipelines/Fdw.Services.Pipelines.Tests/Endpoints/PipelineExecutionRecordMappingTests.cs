@@ -3,6 +3,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -70,7 +71,7 @@ public sealed class PipelineExecutionRecordMappingTests
         var reader = new RecordDictionaryReader([new System.Collections.Generic.Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id, ["PipelineName"] = "Load", ["Status"] = "Succeeded" }]);
         reader.Read().ShouldBeTrue();
 
-        var mapped = PocoMapperCollection.ByName(nameof(PipelineExecutionDbRecord)).MapFromReader(reader, new Mock<IStorageContainer>().Object);
+        var mapped = PocoMapperCollection.ByName(nameof(PipelineExecutionDbRecord)).MapFromReader(reader, new Mock<IStorageContainer>().Object, NullLogger.Instance);
 
         mapped.IsSuccess.ShouldBeTrue(mapped.CurrentMessage);
         var record = mapped.Value.ShouldBeOfType<PipelineExecutionDbRecord>();

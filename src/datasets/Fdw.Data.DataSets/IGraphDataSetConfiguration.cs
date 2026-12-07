@@ -7,7 +7,7 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// A reader that asks for <see cref="IDataSetImplementationConfiguration.Fields"/> gets the fields out as the shared field type; the
 /// stored rows are <see cref="GraphFields"/>. Nothing is stored for the rows themselves: reading the data set runs the graph.
 /// </remarks>
-public interface IGraphDataSetConfiguration : IDataSetImplementationConfiguration
+public interface IGraphDataSetConfiguration : IOwnedDataSetConfiguration
 {
     /// <summary>Gets or sets the name of the component that carries the fields out, which a read runs to; null while the data set is abstract.</summary>
     string? FieldsOutComponent { get; set; }

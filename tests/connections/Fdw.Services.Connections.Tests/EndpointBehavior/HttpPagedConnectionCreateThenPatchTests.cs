@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -23,19 +25,19 @@ public sealed class HttpPagedConnectionCreateThenPatchTests
 {
     [Fact]
     [Trait("Priority", "P0")]
-    public void APagedHttpConnectionCanBeCreatedThenEditedThenItsStyleChanged()
+    public async Task APagedHttpConnectionCanBeCreatedThenEditedThenItsStyleChanged()
     {
         var behavior = HttpBehavior();
 
         // Create, as POST /connections fills and binds it.
-        var filled = ConnectionCreateDefaults.Fill(
+        var filled = await ConnectionCreateDefaults.Fill(
             Json("""
                 { "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped",
                   "pagingStyle": "OffsetLimit",
                   "authentication": { "PagingOffsetParameter": "offset", "PagingLimitParameter": "limit", "PagingPageSize": "50" } }
                 """),
             behavior, Option(), new Lazy<IEffectiveSettingsProvider>(() => new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object),
-            Guid.Empty, "Walk", NullLogger.Instance);
+            Guid.Empty, "Walk", NullLogger.Instance, TestContext.Current.CancellationToken);
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
         var created = behavior.Bind(filled.Value, NullLogger.Instance);
         created.IsSuccess.ShouldBeTrue(created.CurrentMessage);

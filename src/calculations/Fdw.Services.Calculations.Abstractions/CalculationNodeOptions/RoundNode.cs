@@ -43,12 +43,12 @@ public sealed class RoundNode : CalculationNodeBase
     {
         if (node.Places is not { } places || places < 0 || places > MaxPlaces)
         {
-            return Invalid(node, $"a Round needs places from 0 to {MaxPlaces}");
+            return Invalid(node, scope, $"a Round needs places from 0 to {MaxPlaces}");
         }
 
         return node.Mode is { } mode && !ReferenceEquals(RoundingModes.ByName(mode), RoundingModes.NotFound)
             ? GenericResult.Success()
-            : Invalid(node, $"a Round needs a mode, one of {string.Join(", ", ModeNames())}");
+            : Invalid(node, scope, $"a Round needs a mode, one of {string.Join(", ", ModeNames())}");
     }
 
     /// <inheritdoc />

@@ -13,6 +13,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -51,6 +52,7 @@ public sealed class PostgreSqlBulkDeleteTranslatorTests
         => _sut.Translate(
             new BulkDeleteCommand<Dictionary<string, object?>>(rows, options) { SoftDelete = soft },
             Container("code", "name", "is_deleted", "status"),
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
     [Fact]

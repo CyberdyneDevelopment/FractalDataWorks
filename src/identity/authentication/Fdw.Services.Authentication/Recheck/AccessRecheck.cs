@@ -75,8 +75,8 @@ public sealed class AccessRecheck : IAccessRecheck
         return GenericResult.Success();
     }
 
-    private static IGenericResult Overtaken(Fdw.Messages.IGenericMessage why)
-        => GenericResult.Chain(AuthenticationResultCodes.ByName("SignInOvertaken"), GenericResult.Failure(why));
+    private IGenericResult Overtaken(Fdw.Messages.IGenericMessage why)
+        => GenericResult.Chain(AuthenticationResultCodes.ByName("SignInOvertaken"), GenericResult.Failure(why), _logger);
 
     private async Task<IGenericResult<bool>> IsOn(CancellationToken cancellationToken)
     {

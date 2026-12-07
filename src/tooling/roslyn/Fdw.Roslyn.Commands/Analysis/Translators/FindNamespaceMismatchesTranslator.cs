@@ -43,9 +43,8 @@ public sealed class FindNamespaceMismatchesTranslator
     {
         if (command is null)
         {
-            FindNamespaceMismatchesTranslatorLog.CommandCannotBeNull(Logger);
             return GenericResult<QueryResult<NamespaceMismatchReport>>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
         }
 
         FindNamespaceMismatchesTranslatorLog.Scanning(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution, command.IncludeTests);
@@ -83,9 +82,9 @@ public sealed class FindNamespaceMismatchesTranslator
 
         if (kept.Count == 0)
         {
-            FindNamespaceMismatchesTranslatorLog.NamespaceMismatchesNotFound(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution);
             return GenericResult<QueryResult<NamespaceMismatchReport>>.Failure(
                 RoslynResultCodes.ByName("NamespaceMismatchesNotFound"),
+                Logger,
                 ResultDetails.Create().With("Scope", command.Scope ?? RoslynReportPlaceholders.WholeSolution));
         }
 

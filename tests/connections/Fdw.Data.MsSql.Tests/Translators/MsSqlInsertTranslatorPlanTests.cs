@@ -7,6 +7,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -47,7 +48,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -66,7 +67,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(new List<object>());
 
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -79,7 +80,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -89,7 +90,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(new List<object>());
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -104,7 +105,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
 
         var command = new Mock<IDataCommand>();
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -121,7 +122,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(42);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -149,7 +150,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(entities);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // A real SQL command (FDW-1152): no marker, no stored procedure, the rows bound as parameters.
         result.IsSuccess.ShouldBeTrue();
@@ -178,7 +179,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(entities);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("[Name]");
@@ -203,7 +204,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(new List<object> { new { Name = "Test" }, new { Name = "Other" } });
 
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Destination.ShouldBe("[dbo].[Customers]");
@@ -218,7 +219,7 @@ public sealed class MsSqlInsertTranslatorPlanTests
     {
         var container = CreateContainer(fields: [CreateField("Name").Object]);
 
-        var result = MsSqlInsertTranslator.Plan(new Mock<IDataCommand>().Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(new Mock<IDataCommand>().Object, container.Object, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }

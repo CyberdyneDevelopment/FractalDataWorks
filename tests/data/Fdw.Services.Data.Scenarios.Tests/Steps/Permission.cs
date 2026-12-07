@@ -20,14 +20,23 @@ internal enum Permission
     OtherTenantLists,
 
     /// <summary>
-    /// A platform administrator (the seeded Admin role in the global tenant), for the secret manager list alone: it asks <c>system:admin</c>, a policy no
-    /// permission grants (FDW-8147).
+    /// A platform administrator (the seeded Admin role in the global tenant), for the secret manager list, which asks <c>system:admin</c>, a policy no permission grants
+    /// (FDW-8147), and for the identities, whose secret reference only a platform administrator states (FDW-9223).
     /// </summary>
     Secrets,
+
+    /// <summary>
+    /// A tenant administrator: the seeded Admin role held in the scenarios' own tenant, not the global one, so not a platform administrator (FDW-9246). It reaches
+    /// none of the secret managers the platform seeded.
+    /// </summary>
+    TenantAdministrator,
 
     /// <summary>A person who may read the list of all data stores' containers and not the data stores.</summary>
     Containers,
 
     /// <summary>A person who may read and change connections, evaluations, transformations and workspaces.</summary>
     Configure,
+
+    /// <summary>A person who may read and change workspaces, data sets and data stores, to make two workspaces, promote between them and read what moved (FDW-8982).</summary>
+    Promote,
 }

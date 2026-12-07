@@ -36,14 +36,14 @@ internal static class ConfigurationOwnTextRows
         var texts = new Dictionary<Guid, string>();
         foreach (var row in read.Value)
         {
-            var mapped = mapper.MapFromDictionary(row);
+            var mapped = mapper.MapFromDictionary(row, logger);
             if (mapped.IsFailure || mapped.Value is not TDomain record)
                 return mapped.ToNewResult<ConfigurationRowsWithText<TDomain>>();
 
             // The row a page reads past itself only says that another page follows: its description belongs to that page.
             if (pageSize is not { } size || records.Count < size)
             {
-                var taken = declared.Descriptions.Take(row, join, declared.DescriptionType, record.Id, text => texts[record.Id] = text);
+                var taken = await declared.Descriptions.Take(row, join, declared.DescriptionType, record.Id, text => texts[record.Id] = text, cancellationToken).ConfigureAwait(false);
                 if (taken.IsFailure)
                     return taken.ToNewResult<ConfigurationRowsWithText<TDomain>>();
             }

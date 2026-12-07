@@ -449,6 +449,30 @@ public class GenericResult : IGenericResult
     /// <returns>A failed result.</returns>
     public static IGenericResult Failure(params IGenericMessage[] messages) => new GenericResult(false, messages);
 
+    /// <summary>
+    /// Creates one failed result from several failed results, keeping the text each coded failure wrote for the caller.
+    /// </summary>
+    /// <param name="failures">The failed results, in the order the answer lists them.</param>
+    /// <returns>
+    /// A failed result whose messages are those of each failure, in order. The message a result's own code built is a client message when that code writes text for the caller
+    /// (<see cref="IResultCode.FormatClientMessage"/>), so an answer can list each refusal with its own code and text (FDW-9069).
+    /// </returns>
+    /// <remarks>
+    /// Why this and not <see cref="Failure(IEnumerable{IGenericMessage})"/> over each result's messages: the message a code builds is written for the log, and the text the code writes for
+    /// the caller is read from the result's code and details, which a flattened list of messages no longer has. The answer then said nothing of why, and listed no refusal.
+    /// </remarks>
+    public static IGenericResult Combine(IEnumerable<IGenericResult> failures) => new GenericResult(false, failures.SelectMany<IGenericResult, IGenericMessage>(MessagesForTheCaller).ToList());
+
+    // The failure's messages, with the one its own code built made a client message when the code writes text for the caller.
+    private static IReadOnlyList<IGenericMessage> MessagesForTheCaller(IGenericResult failure)
+    {
+        if (failure.Code is not { } code || code.FormatClientMessage(failure.Details) is not { Length: > 0 } text)
+            return failure.Messages;
+
+        var own = failure.Messages.FirstOrDefault(message => message is not IClientMessage && string.Equals(message.Code, code.Code, StringComparison.Ordinal));
+        return [.. failure.Messages.Select(message => ReferenceEquals(message, own) ? new ClientMessage(MessageSeverity.Error, message.Message, message.Code, message.Source, text) : message)];
+    }
+
 
     /// <summary>
     /// Creates a failed result with a result code.

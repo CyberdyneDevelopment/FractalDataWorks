@@ -47,7 +47,8 @@ CREATE UNIQUE INDEX UX_Identity_Id_Current
     WHERE IsCurrent = 1;
 GO
 
+-- Why: a name is unique within a tenant, not across tenants: another tenant's identity is not visible to a caller (FDW-9266), so a name it holds is not a name taken.
 CREATE UNIQUE INDEX UX_Identity_Name_Current
-    ON sec.[Identity]([Name])
+    ON sec.[Identity]([Name], TenantId)
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO

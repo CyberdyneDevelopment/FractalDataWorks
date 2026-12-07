@@ -60,16 +60,16 @@ public sealed class OriginCheckCsrfProtection : SessionCsrfProtectionBase
     {
         var origin = request.Headers.Origin.ToString();
         if (origin.Length == 0)
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, "the request names no Origin")));
+            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.OriginMissing(
+                logger, Name, request.Method, request.Path, configuration.Name)));
 
         if (configuration.AllowedOrigins is not { } allowed)
             return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.SessionServiceInvalid(
                 logger, configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from")));
 
         if (!Origins(allowed).Contains(origin, StringComparer.Ordinal))
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, $"Origin '{origin}' is not listed")));
+            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.OriginNotListed(
+                logger, Name, request.Method, request.Path, configuration.Name, origin)));
 
         SessionLog.CsrfPassed(logger, Name, request.Method, request.Path, configuration.Name);
         return Task.FromResult<IGenericResult>(GenericResult.Success());

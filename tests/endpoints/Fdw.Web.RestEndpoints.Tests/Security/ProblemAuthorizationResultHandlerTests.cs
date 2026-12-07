@@ -2,13 +2,18 @@ using System.IO;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Fdw.Messages;
+using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.RestEndpoints.Security;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Shouldly;
 
 namespace Fdw.Web.RestEndpoints.Tests.Security;
@@ -66,5 +71,45 @@ public sealed class ProblemAuthorizationResultHandlerTests
 
         nextCalled.ShouldBeTrue();
         context.Response.StatusCode.ShouldBe(200);
+    }
+
+    // FDW-8861: a scheme that recognised the request and refused it for what it sent recorded why; the host answers that refusal, its status from the message's number.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task HandleAsyncChallengedWithARecordedRefusalAnswersTheRefusalAndNotAMissingSignIn()
+    {
+        var context = BuildContext("datasets:write");
+        AuthenticationRefusals.Record(context.Items, GenericResult.Failure(new ClientMessage(
+            MessageSeverity.Warning, "CSRF protection refused a PATCH", "TEST-101505", null,
+            "Origin 'http://127.0.0.1:5173' is not listed in the AllowedOrigins of Session service 'ConsoleSession'. Add it to AllowedOrigins to allow PATCH requests from it.")));
+        var sut = new ProblemAuthorizationResultHandler(NullLogger<ProblemAuthorizationResultHandler>.Instance);
+        var nextCalled = false;
+
+        await sut.HandleAsync(_ => { nextCalled = true; return Task.CompletedTask; }, context, Policy(), PolicyAuthorizationResult.Challenge());
+
+        nextCalled.ShouldBeFalse();
+        context.Response.StatusCode.ShouldBe(403);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body, cancellationToken: TestContext.Current.CancellationToken);
+        body.RootElement.GetProperty("code").GetString().ShouldBe("TEST-101505");
+        body.RootElement.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("http://127.0.0.1:5173");
+        body.RootElement.GetProperty("referenceId").GetString().ShouldBe(context.TraceIdentifier);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task HandleAsyncChallengedWithNoRecordedRefusalStillGoesToTheChallenge()
+    {
+        var authentication = new Mock<IAuthenticationService>();
+        var context = BuildContext("datasets:write");
+        context.RequestServices = new ServiceCollection().AddLogging().AddSingleton(authentication.Object).BuildServiceProvider();
+        var sut = new ProblemAuthorizationResultHandler(NullLogger<ProblemAuthorizationResultHandler>.Instance);
+
+        await sut.HandleAsync(_ => Task.CompletedTask, context, Policy(), PolicyAuthorizationResult.Challenge());
+
+        authentication.Verify(a => a.ChallengeAsync(context, It.IsAny<string?>(), It.IsAny<AuthenticationProperties?>()), Times.Once);
+        context.Response.Body.Length.ShouldBe(0);
     }
 }

@@ -40,10 +40,9 @@ public sealed class CreateSnapshotTranslator
     {
         if (string.IsNullOrWhiteSpace(command.SnapshotName))
         {
-            CreateSnapshotTranslatorLog.SnapshotNameRequired(Logger);
             return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
                 GenericResult<MutationResult<SnapshotData>>.Failure(
-                RoslynResultCodes.ByName("SnapshotNameRequired")));
+                RoslynResultCodes.ByName("SnapshotNameRequired"), Logger));
         }
 
         CreateSnapshotTranslatorLog.Creating(Logger, command.SnapshotName);

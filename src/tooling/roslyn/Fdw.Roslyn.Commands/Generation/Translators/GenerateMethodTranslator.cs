@@ -40,9 +40,8 @@ public sealed class GenerateMethodTranslator : RoslynCommandTranslatorBase<Gener
     {
         if (string.IsNullOrEmpty(command.MethodName))
         {
-            GenerateMethodTranslatorLog.MethodNameRequired(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("MethodNameRequired"));
+                RoslynResultCodes.ByName("MethodNameRequired"), Logger);
         }
 
         GenerateMethodTranslatorLog.Generating(Logger, command.MethodName, command.FilePath, command.Line, command.Column);
@@ -50,18 +49,17 @@ public sealed class GenerateMethodTranslator : RoslynCommandTranslatorBase<Gener
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GenerateMethodTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GenerateMethodTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -70,9 +68,8 @@ public sealed class GenerateMethodTranslator : RoslynCommandTranslatorBase<Gener
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GenerateMethodTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -85,9 +82,8 @@ public sealed class GenerateMethodTranslator : RoslynCommandTranslatorBase<Gener
 
         if (typeDecl is null)
         {
-            GenerateMethodTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         // Adjust return type for async

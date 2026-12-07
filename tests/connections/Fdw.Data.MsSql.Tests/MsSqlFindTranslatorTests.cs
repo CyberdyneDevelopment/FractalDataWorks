@@ -8,6 +8,7 @@ using Fdw.Data.MsSql;
 using Fdw.Schema.Properties;
 using Moq;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests;
 
@@ -24,7 +25,7 @@ public sealed class MsSqlFindTranslatorTests
 
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns(fields ?? Array.Empty<IField>());
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
 
         var mockContainer = new Mock<IStorageContainer>();
         mockContainer.Setup(c => c.Name).Returns(tableName);
@@ -64,7 +65,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -89,7 +90,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -117,7 +118,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -146,7 +147,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -170,7 +171,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -194,7 +195,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -217,7 +218,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -242,7 +243,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -271,7 +272,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -300,7 +301,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -323,7 +324,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -345,7 +346,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -373,7 +374,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -402,7 +403,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -429,7 +430,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -454,7 +455,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();

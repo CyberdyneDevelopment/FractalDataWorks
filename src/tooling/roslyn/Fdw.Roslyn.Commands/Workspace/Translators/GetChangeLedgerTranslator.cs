@@ -39,9 +39,8 @@ public sealed class GetChangeLedgerTranslator
 
         if (command.Ledger is null)
         {
-            GetChangeLedgerTranslatorLog.LedgerNotAvailable(Logger);
             return Task.FromResult(GenericResult<QueryResult<ChangeLedgerData>>.Failure(
-                RoslynResultCodes.ByName("LedgerNotAvailable")));
+                RoslynResultCodes.ByName("LedgerNotAvailable"), Logger));
         }
 
         var entries = command.Ledger.Entries;

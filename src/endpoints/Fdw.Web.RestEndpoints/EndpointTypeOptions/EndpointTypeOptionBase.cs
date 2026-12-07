@@ -264,7 +264,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <returns>The builder, or a failure the caller decides what to do with.</returns>
     public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, bool force = false)
     {
-        if (!force && (Configured || SkipConfiguration))
+        if (!force && ((Configured && !ServiceTypePhaseForce.IsForced) || SkipConfiguration))
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -294,7 +294,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         ILoggerFactory? loggerFactory = null,
         bool force = false)
     {
-        if (!force && (Registered || SkipRegistration))
+        if (!force && ((Registered && !ServiceTypePhaseForce.IsForced) || SkipRegistration))
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -322,7 +322,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <returns>The host, or a failure the caller decides what to do with.</returns>
     public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false)
     {
-        if (!force && (Initialized || SkipInitialization))
+        if (!force && ((Initialized && !ServiceTypePhaseForce.IsForced) || SkipInitialization))
         {
             return GenericResult<IHost>.Success(host);
         }

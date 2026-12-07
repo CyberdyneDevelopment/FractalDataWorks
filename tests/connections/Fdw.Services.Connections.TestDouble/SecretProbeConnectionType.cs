@@ -45,11 +45,16 @@ public sealed class SecretProbeConnectionType
         => ConnectionAuthentication<MockConnectionConfiguration>.None;
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideHostIdentity(MockConnectionConfiguration configuration)
+    protected override IGenericResult<bool> DecideHostIdentity(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration)
+    /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
+    protected override IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+
+    /// <inheritdoc/>
+    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
     {
         // A probe connection that carries no reference names no authentication method: like a real kind, it cannot say which credentials
         // it uses, and refuses with CredentialsUndetermined (the Connections-20004 of a connection saved or read with no method).
@@ -72,12 +77,12 @@ public sealed class SecretProbeConnectionType
 
     /// <inheritdoc/>
     /// <remarks>A probe connection that carries a reference names the method <c>Probe</c>, whose credential is a secret; one that carries none names no method and reads no secret.</remarks>
-    protected override IGenericResult<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration)
+    protected override IGenericResult<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult<bool>.Success(!string.IsNullOrEmpty(configuration.Description));
 
     /// <inheritdoc/>
     protected override IGenericResult BindCredentialReferences(
-        MockConnectionConfiguration configuration, string secretManagerName, IReadOnlyDictionary<string, string> secretKeyByField)
+        MockConnectionConfiguration configuration, string secretManagerName, IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult.Success();
 
     /// <inheritdoc/>

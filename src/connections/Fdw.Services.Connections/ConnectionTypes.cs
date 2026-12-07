@@ -1,5 +1,6 @@
 using Fdw.Abstractions;
 using Fdw.Collections;
+using Fdw.Documents.Records;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.ServiceTypes;
@@ -135,7 +136,15 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 return initialized;
 
             var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Connection");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            if (declared.IsFailure)
+                return declared.ToNewResult<IHost>();
+
+            // A link target kind has one source (FDW-8979): two sources claiming one are refused here, at start, not at the first link. The kinds a connection answers are
+            // compared when a store is composed, since they differ by organization.
+            var claimed = LinkTargetSources.Check(
+                host.Services.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(), [],
+                loggerFactory?.CreateLogger<ConnectionTypes>() ?? NullLogger<ConnectionTypes>.Instance);
+            return claimed.IsFailure ? claimed.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -223,8 +232,13 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConnectionAssignmentConfigurationProvider>(),
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
                     sp.GetRequiredService<IDocumentRecordConnectionProvider>(),
+                    sp.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(),
                     sp.GetService<ILoggerFactory>(),
                     sp.GetService<ILogger<DocumentRecordStores>>()));
+            // The link target kinds the owning packages declare (workspace, data set, data store, pipeline) are answered by one cited source, from each owner's own domain (FDW-8979).
+            // Another source is registered the same way by a package whose kinds are not cited domains; a kind two sources claim is refused at Initialize.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource, CitedLinkTargetSource>(sp =>
+                new CitedLinkTargetSource(sp.GetRequiredService<ICitedConfigurations>(), sp.GetService<ILogger<CitedLinkTargetSource>>())));
             builder.Services.TryAddScoped<IConnectionGrants>(sp =>
                 new ConnectionGrants(
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
@@ -352,28 +366,40 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             => Fdw.Services.Connections.Abstractions.Authentication.ConnectionAuthentication<IConnectionImplementationConfiguration>.None;
 
         /// <inheritdoc />
-        protected override IGenericResult<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration)
+        protected override IGenericResult<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult<bool>.Failure(
                 Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
-                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
-
-        protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration)
-            => GenericResult<ConnectionCredentialSlots>.Failure(
-                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         /// <inheritdoc />
-        protected override IGenericResult<bool> DecideReadsStoredSecret(IConnectionImplementationConfiguration configuration)
+        /// <remarks>A connection whose type is not registered says nothing about the addresses it calls, so they cannot be given (FDW-9221); stated here so the generator stubs nothing.</remarks>
+        protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => GenericResult<IReadOnlyList<Uri>>.Failure(
+                Results.ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
+                logger,
+                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+
+        protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => GenericResult<ConnectionCredentialSlots>.Failure(
+                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
+                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+
+        /// <inheritdoc />
+        protected override IGenericResult<bool> DecideReadsStoredSecret(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult<bool>.Failure(
                 Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         protected override IGenericResult BindCredentialReferences(
             IConnectionImplementationConfiguration configuration,
             string secretManagerName,
-            IReadOnlyDictionary<string, string> secretKeyByField)
+            IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult.Failure(
                 Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         /// <inheritdoc />
@@ -384,6 +410,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             ILoggerFactory? loggerFactory)
             => GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
                 Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"),
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(Name),
                 ResultDetails.Create("connectionType", Name));
     }
 }

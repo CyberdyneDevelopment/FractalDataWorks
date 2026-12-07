@@ -6,7 +6,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Services.Connections.Abstractions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -21,16 +21,17 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
     /// <param name="joins">The query's joins.</param>
     /// <param name="dialect">The dialect the statement is written in.</param>
     /// <param name="containerName">The queried container, for the message.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/> when every gathered join can be stated.</returns>
-    protected static IGenericMessage? GatheredRefusal(IReadOnlyList<IJoinExpression> joins, ISqlDialect dialect, string containerName)
+    protected static IGenericMessage? GatheredRefusal(IReadOnlyList<IJoinExpression> joins, ISqlDialect dialect, string containerName, ILogger logger)
     {
         foreach (var join in joins.Where(join => join.Gathered is not null))
         {
             var kind = StatedJoinType.Of(join.JoinType);
             if (!IsKeyword(kind.SqlKeyword, "LEFT JOIN") && !IsKeyword(kind.SqlKeyword, "INNER JOIN"))
-                return QueryCommandLog.GatheredJoinTypeNotPerformed(NullLogger.Instance, containerName, kind.Name);
+                return QueryCommandLog.GatheredJoinTypeNotPerformed(logger, containerName, kind.Name);
             if (dialect is not IGatheringDialect)
-                return QueryCommandLog.GatheredJoinNotSupported(NullLogger.Instance, containerName, dialect.GetType().Name);
+                return QueryCommandLog.GatheredJoinNotSupported(logger, containerName, dialect.GetType().Name);
         }
 
         return null;

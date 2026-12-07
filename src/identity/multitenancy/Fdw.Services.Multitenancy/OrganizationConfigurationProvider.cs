@@ -1,3 +1,4 @@
+using System;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Configuration;
@@ -23,6 +24,20 @@ public sealed class OrganizationConfigurationProvider
         string pathName,
         string containerName)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
+    {
+    }
+
+    /// <summary>Initializes the provider over a place the store states, read the first time a row is asked for (FDW-9172, h925): resolving the provider reads nothing.</summary>
+    /// <param name="logger">Logger for this provider instance.</param>
+    /// <param name="gatewayProvider">Supplies the gateway onto the place's connection.</param>
+    /// <param name="place">Reads the place the rows live in; it throws when the store does not state it, and that is not kept.</param>
+    /// <param name="containerName">The domain table.</param>
+    public OrganizationConfigurationProvider(
+        ILogger<OrganizationConfigurationProvider> logger,
+        IConfigurationGatewayProvider gatewayProvider,
+        Func<ConfigurationPlace> place,
+        string containerName)
+        : base(logger, gatewayProvider, place, containerName)
     {
     }
 }

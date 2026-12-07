@@ -14,7 +14,7 @@ namespace Fdw.Services.Connections.MsSql.Authentication;
 ///   var prototype = MsSqlAuthenticationTypes.ByName("SqlAuth");
 ///   var instance = prototype.CreateInstance();
 ///   // bind instance properties from IConfiguration
-///   var fragment = instance.BuildAuthFragment(resolvedPassword);
+///   instance.ApplyAuthentication(builder, values, resolvedPassword, logger);
 /// </summary>
 [TypeCollection(
     typeof(MsSqlAuthenticationConfiguration),

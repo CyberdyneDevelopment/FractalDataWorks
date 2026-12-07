@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Documents.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Configuration;
@@ -72,7 +73,7 @@ public sealed class ConnectionAssignments : IConnectionAssignments
             return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.FolderNotTaken(_logger, "assignment", purpose, baseFolder));
         }
 
-        var parsedFolder = DocumentPath.Parse(baseFolder);
+        var parsedFolder = DocumentPath.Parse(baseFolder, _logger);
         if (parsedFolder.IsFailure)
         {
             return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "base", baseFolder, parsedFolder.CurrentMessage));
@@ -202,20 +203,23 @@ public sealed class ConnectionAssignments : IConnectionAssignments
             return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.FieldRequired(_logger, "purpose"));
         }
 
-        var grant = await _grants.Get(grantId, cancellationToken).ConfigureAwait(false);
-        if (grant.IsFailure || grant.Value is null)
+        // A failed read is passed up with its own code; only a grant that is not there answers GrantIdNotFound (FDW-8952).
+        var read = (await _grants.Get(grantId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.GrantIdNotFound(_logger, grantId)));
+        if (read.IsFailure)
         {
-            return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.GrantIdNotFound(_logger, grantId));
+            return read;
         }
 
-        if (grant.Value.GranteeTenantId != tenantId)
+        var grant = read.Value!;
+        if (grant.GranteeTenantId != tenantId)
         {
             return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.NotTheTenantsGrant(_logger, grantId, organizationId));
         }
 
-        return string.Equals(grant.Value.Purpose, purpose, StringComparison.OrdinalIgnoreCase)
-            ? grant
-            : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.PurposeDiffers(_logger, grantId, grant.Value.Purpose, purpose));
+        return string.Equals(grant.Purpose, purpose, StringComparison.OrdinalIgnoreCase)
+            ? read
+            : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.PurposeDiffers(_logger, grantId, grant.Purpose, purpose));
     }
 
     // The assignment in force of an organization for a purpose; Success with a null value when there is none.

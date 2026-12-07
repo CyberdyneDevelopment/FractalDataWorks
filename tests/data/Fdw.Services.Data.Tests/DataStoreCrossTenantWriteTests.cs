@@ -226,12 +226,12 @@ public sealed class DataStoreCrossTenantWriteTests
 
         public List<(string ChangeName, Guid OwnerTenantId, Guid? ActorTenantId)> Asked { get; } = [];
 
-        public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId)
+        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
         {
             Asked.Add((changeName, ownerTenantId, actorTenantId));
-            return Refuses
+            return Task.FromResult(Refuses
                 ? GenericResult.Failure(CrossTenantChangeLog.Refused(NullLogger.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
-                : GenericResult.Success();
+                : GenericResult.Success());
         }
     }
 }

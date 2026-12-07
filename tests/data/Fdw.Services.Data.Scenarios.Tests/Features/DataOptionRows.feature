@@ -61,7 +61,8 @@ Feature: Data option rows
     Given a person who holds datastores:write
     When the person adds a row with the value "" to the container "Teams"
     Then the answer status is 400
-    And the answer carries the codes DATA-21671 and DATA-21676
+    And the answer carries the code DATA-21671
+    And the answer's own reason names row 1, so it carries no code DATA-21676
     And the container "Teams" holds 0 option rows
 
   @FDW-5664
@@ -69,7 +70,8 @@ Feature: Data option rows
     Given a person who holds datastores:write
     When the person adds the column "Division" and the value "East" twice to the container "Teams"
     Then the answer status is 400
-    And the answer carries the codes DATA-21672 and DATA-21676
+    And the answer carries the code DATA-21672
+    And the answer's own reason names row 2, so it carries no code DATA-21676
     And the container "Teams" holds 0 option rows
 
   @FDW-5664
@@ -77,7 +79,8 @@ Feature: Data option rows
     Given a person who holds datastores:write
     When the person adds a row that does not state active to the container "Teams"
     Then the answer status is 400
-    And the answer carries the codes DATA-21677 and DATA-21676
+    And the answer carries the code DATA-21677
+    And the answer's own reason names row 1, so it carries no code DATA-21676
     And the container "Teams" holds 0 option rows
 
   @FDW-5664

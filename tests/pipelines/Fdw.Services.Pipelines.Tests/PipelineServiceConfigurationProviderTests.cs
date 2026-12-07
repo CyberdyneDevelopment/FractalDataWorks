@@ -23,6 +23,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// no operational connection is named.
 /// </summary>
 [Trait("Category", "Configuration")]
+[Collection(nameof(PipelineOperationalConnectionCollection))]
 public sealed class PipelineServiceConfigurationProviderTests
 {
     [Fact]

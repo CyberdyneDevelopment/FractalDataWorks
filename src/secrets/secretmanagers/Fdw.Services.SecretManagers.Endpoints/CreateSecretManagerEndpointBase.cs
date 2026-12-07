@@ -91,9 +91,9 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
 
             var domainConfigurationId = Guid.NewGuid();
             // A value the request leaves out takes its setting for the caller's tenant (FDW-3823), never a type's initializer.
-            var bodyResult = SecretManagerSettings.ReadNew(
+            var bodyResult = await SecretManagerSettings.ReadNew(
                 req.SecretManagerType, req.Configuration, req.Name, Resolve<Lazy<IEffectiveSettingsProvider>>(),
-                new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, _logger);
+                new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, _logger, ct).ConfigureAwait(false);
             if (bodyResult.IsFailure || bodyResult.Value is null)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(bodyResult, HttpContext)).ConfigureAwait(false);

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -35,5 +36,5 @@ public abstract class ResultPolicyBase : TypeOptionBase<ResultPolicyBase>, IResu
     public bool ActsOnRun { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default);
+    public abstract Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
 }

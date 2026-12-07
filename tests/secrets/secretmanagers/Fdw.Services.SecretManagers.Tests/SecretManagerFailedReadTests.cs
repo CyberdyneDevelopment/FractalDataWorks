@@ -1,10 +1,15 @@
+using System;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Endpoints;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.SecretManagers.Tests;
@@ -28,6 +33,15 @@ public sealed class SecretManagerFailedReadTests
         return provider;
     }
 
+    // A caller who is not a platform administrator (FDW-9246): the delete reads in the caller's own session, so the provider is still the only stand-in that answers.
+    private static Action<DefaultHttpContext> TenantCaller() => ctx =>
+    {
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "tenant-admin")], "test"));
+        var roles = new Mock<ISystemRoleConfiguration>();
+        roles.Setup(r => r.IsPlatformAdmin(It.IsAny<ClaimsPrincipal>())).Returns(false);
+        ctx.AddTestServices(services => services.AddSingleton(roles.Object).AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor()));
+    };
+
     private static IGenericResult<ISecretManagerImplementationConfiguration> Failed() =>
         GenericResult<ISecretManagerImplementationConfiguration>.Failure(new GenericMessage("the store is down"));
 
@@ -48,7 +62,7 @@ public sealed class SecretManagerFailedReadTests
     public async Task ADeleteWhoseExistenceReadFailedIsAnsweredWithThatFailureAndNotAs404()
     {
         var provider = Reading(Failed());
-        var endpoint = Factory.Create<DeleteProbe>(provider.Object);
+        var endpoint = Factory.Create<DeleteProbe>(TenantCaller(), provider.Object);
 
         await endpoint.HandleAsync(new DeleteSecretManagerRequest { Name = "main" }, TestContext.Current.CancellationToken);
 
@@ -79,7 +93,7 @@ public sealed class SecretManagerFailedReadTests
     public async Task ADeleteWhoseExistenceReadWasCancelledDeletesNothingAndIsNotA404()
     {
         var provider = Reading(Cancelled());
-        var endpoint = Factory.Create<DeleteProbe>(provider.Object);
+        var endpoint = Factory.Create<DeleteProbe>(TenantCaller(), provider.Object);
 
         await endpoint.HandleAsync(new DeleteSecretManagerRequest { Name = "main" }, TestContext.Current.CancellationToken);
 
@@ -92,7 +106,7 @@ public sealed class SecretManagerFailedReadTests
     public async Task ADeleteOfANameNothingHoldsIsStill404AndDeletesNothing()
     {
         var provider = Reading(GenericResult<ISecretManagerImplementationConfiguration>.Success(null!));
-        var endpoint = Factory.Create<DeleteProbe>(provider.Object);
+        var endpoint = Factory.Create<DeleteProbe>(TenantCaller(), provider.Object);
 
         await endpoint.HandleAsync(new DeleteSecretManagerRequest { Name = "main" }, TestContext.Current.CancellationToken);
 

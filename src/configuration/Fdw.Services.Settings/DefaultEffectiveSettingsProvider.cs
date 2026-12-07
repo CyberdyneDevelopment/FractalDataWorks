@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Services.Settings.Logging;
@@ -38,9 +39,15 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
     }
 
     /// <inheritdoc/>
+#pragma warning disable VSTHRD002 // Why: Read<T> is a 1.x member of the public interface kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers use the overload that takes a CancellationToken (FDW-9091).
     public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        => Read<T>(settingName, tenantId, roleName, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
     {
-        var resolved = Resolve(settingName, tenantId, roleName);
+        var resolved = await Resolve(settingName, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (resolved.IsFailure || resolved.Value is not { } found)
         {
             return resolved.ToNewResult<StatedSetting<T>>();
@@ -64,11 +71,10 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
     // The one answer of a conversion, boxed so a value type that is its own default is still an answer.
     private sealed record Converted<T>(T Value);
 
-#pragma warning disable VSTHRD002 // Synchronously waiting on tasks
 #pragma warning disable FDW007 // Why: Sequential layered resolution (server -> tenant -> role) is inherently branchy but straightforward
-    private IGenericResult<Resolved> Resolve(string settingName, Guid? tenantId, string? roleName)
+    private async Task<IGenericResult<Resolved>> Resolve(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken)
     {
-        var serverRead = _server.Get(settingName).GetAwaiter().GetResult();
+        var serverRead = await _server.Get(settingName, cancellationToken).ConfigureAwait(false);
         if (serverRead.IsFailure)
         {
             return serverRead.ToNewResult<Resolved>();
@@ -77,7 +83,7 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         var serverSetting = serverRead.Value;
         if (serverSetting is null)
         {
-            var none = SettingRecords.RequireNone(_server, settingName, _logger, CancellationToken.None).GetAwaiter().GetResult();
+            var none = await SettingRecords.RequireNone(_server, settingName, _logger, cancellationToken).ConfigureAwait(false);
             if (none.IsFailure)
             {
                 return none.ToNewResult<Resolved>();
@@ -96,7 +102,7 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         // Why: a lock held by a level binds every level below it (FDW-1579), so a locked server value is the value for every tenant and role.
         if (tenantId.HasValue && !serverSetting.IsLocked)
         {
-            var tenantLevel = ReadTenant(settingName, tenantId.Value, effectiveValue);
+            var tenantLevel = await ReadTenant(settingName, tenantId.Value, effectiveValue, cancellationToken).ConfigureAwait(false);
             if (tenantLevel.IsFailure || tenantLevel.Value is not { } tenant)
             {
                 return tenantLevel.ToNewResult<Resolved>();
@@ -105,7 +111,7 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
             effectiveValue = tenant.Value;
             if (roleName is not null && !tenant.Locked)
             {
-                var roleLevel = ReadRole(settingName, tenantId.Value, roleName, effectiveValue);
+                var roleLevel = await ReadRole(settingName, tenantId.Value, roleName, effectiveValue, cancellationToken).ConfigureAwait(false);
                 if (roleLevel.IsFailure || roleLevel.Value is not { } role)
                 {
                     return roleLevel.ToNewResult<Resolved>();
@@ -120,9 +126,9 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
 
     private sealed record Level(string Value, bool Locked);
 
-    private IGenericResult<Level> ReadTenant(string settingName, Guid tenantId, string inherited)
+    private async Task<IGenericResult<Level>> ReadTenant(string settingName, Guid tenantId, string inherited, CancellationToken cancellationToken)
     {
-        var read = _tenant.Get().GetAwaiter().GetResult();
+        var read = await _tenant.Get(cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } rows)
         {
             return read.ToNewResult<Level>();
@@ -131,8 +137,8 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         var own = rows.FirstOrDefault(row => row.TenantId == tenantId && string.Equals(row.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
         if (own is null)
         {
-            var none = SettingRecords.RequireNone(_tenant, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, CancellationToken.None)
-                .GetAwaiter().GetResult();
+            var none = await SettingRecords.RequireNone(_tenant, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken)
+                .ConfigureAwait(false);
             return none.IsFailure ? none.ToNewResult<Level>() : GenericResult<Level>.Success(new Level(inherited, false));
         }
 
@@ -145,9 +151,9 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         return GenericResult<Level>.Success(new Level(own.SettingValue, own.IsLocked));
     }
 
-    private IGenericResult<Level> ReadRole(string settingName, Guid tenantId, string roleName, string inherited)
+    private async Task<IGenericResult<Level>> ReadRole(string settingName, Guid tenantId, string roleName, string inherited, CancellationToken cancellationToken)
     {
-        var read = _role.Get().GetAwaiter().GetResult();
+        var read = await _role.Get(cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } rows)
         {
             return read.ToNewResult<Level>();
@@ -160,7 +166,7 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         if (own is null)
         {
             var name = string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", roleName, "/", settingName);
-            var none = SettingRecords.RequireNone(_role, name, _logger, CancellationToken.None).GetAwaiter().GetResult();
+            var none = await SettingRecords.RequireNone(_role, name, _logger, cancellationToken).ConfigureAwait(false);
             return none.IsFailure ? none.ToNewResult<Level>() : GenericResult<Level>.Success(new Level(inherited, false));
         }
 
@@ -172,7 +178,6 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
         SettingsLog.SettingOverriddenAtRoleLevel(_logger, settingName, roleName, tenantId.ToString());
         return GenericResult<Level>.Success(new Level(own.SettingValue, false));
     }
-#pragma warning restore VSTHRD002
 #pragma warning restore FDW007
 
     private string ClampIfNumeric(

@@ -10,6 +10,7 @@ using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -92,7 +93,11 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
                 ResultDetails.Create("name", request.Name, "reason", "the caller cannot be named"));
         }
 
-        var built = await Build(request, category.Value.Id, ownerUserId, ct).ConfigureAwait(false);
+        // An owner the request states is judged before anything is written; one it leaves out is the caller (FDW-8785).
+        var owner = await DataSetOwnerRequests.OfCreate(request.Owner, request.Name, ownerUserId, HttpContext, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
+
+        var built = await Build(request, category.Value.Id, ownerUserId, owner.Value!, ct).ConfigureAwait(false);
         if (built.IsFailure) return built.ToNewResult<DataSetDetailResponse>();
 
         var config = built.Value!;
@@ -100,6 +105,9 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
         // Why the same judgment as the validate route: a body validate calls unsound is not saved (FDW-5442).
         var sound = await GraphDataSetSoundness.Judge(config, _sources, Logger, ct).ConfigureAwait(false);
         if (sound.IsFailure) return sound.ToNewResult<DataSetDetailResponse>();
+
+        // A workspace the request states owns the data set instead of the default one, in the unit that makes it (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataSet");
         var saved = await _dataSetProvider.Save(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure)
         {
@@ -111,7 +119,7 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
         return DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(config), category.Value.Tree, config.CategoryId, Logger);
     }
 
-    private async Task<IGenericResult<GraphDataSetConfiguration>> Build(CreateGraphDataSetRequest request, Guid? categoryId, Guid ownerUserId, CancellationToken ct)
+    private async Task<IGenericResult<GraphDataSetConfiguration>> Build(CreateGraphDataSetRequest request, Guid? categoryId, Guid ownerUserId, DataSetOwner owner, CancellationToken ct)
     {
         var values = new DataSetRequestValues(request.Name, Logger);
 
@@ -129,12 +137,12 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
             Description = request.Description ?? string.Empty,
             ClassificationId = request.ClassificationId,
             CategoryId = categoryId,
-            OwnerUserId = ownerUserId,
             Version = version.Value!,
             RecordTypeName = request.RecordTypeName,
             Caching = caching.Value,
         };
         DataSetNames.Set(graph, request.DisplayName, request.Abbreviation);
+        DataSetOwners.Set(graph, owner);
 
         var stated = GraphDataSetDefinitions.Apply(graph, request, values, GraphDataSetStamp.Saving(ownerUserId), Logger);
         if (stated.IsFailure) return stated.ToNewResult<GraphDataSetConfiguration>();

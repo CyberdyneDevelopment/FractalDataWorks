@@ -1,4 +1,5 @@
 using System;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -9,11 +10,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 internal static class SharedTenants
 {
-    private static readonly Guid Global = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
-    private static readonly Guid Default = Guid.Parse("EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE");
-
     /// <summary>Says whether a tenant's rows with no organisation are readable by everyone.</summary>
     /// <param name="tenantId">The tenant.</param>
     /// <returns>True for the global tenant and the default tenant.</returns>
-    public static bool Shares(Guid tenantId) => tenantId == Global || tenantId == Default;
+    public static bool Shares(Guid tenantId) => tenantId == PlatformTenants.GlobalTenant || tenantId == PlatformTenants.DefaultTenant;
 }

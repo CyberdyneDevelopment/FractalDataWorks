@@ -1,7 +1,7 @@
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Logging;
 using Fdw.Results;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -10,13 +10,14 @@ public static class SetBasedUnmatchedKeys
 {
     /// <summary>Reads how many unmatched keys a command asks for: none when it does not report them, a refusal when it asks for fewer than none.</summary>
     /// <param name="command">The command.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The sample size, <see langword="null"/> for a command that does not report, or the refusal.</returns>
-    public static IGenericResult<int?> SampleOf(IDataCommand command)
+    public static IGenericResult<int?> SampleOf(IDataCommand command, ILogger logger)
     {
         if (command is not IReportsUnmatchedKeys { UnmatchedKeySample: { } sample })
             return GenericResult<int?>.Success(null);
         return sample < 0
-            ? GenericResult<int?>.Failure(CommandOptionsLog.UnmatchedKeySampleNegative(NullLogger.Instance, command.CommandType, sample))
+            ? GenericResult<int?>.Failure(CommandOptionsLog.UnmatchedKeySampleNegative(logger, command.CommandType, sample))
             : GenericResult<int?>.Success(sample);
     }
 }

@@ -45,6 +45,7 @@ public static class SlotPlaceholderFilling
         {
             return GenericResult<TConfiguration>.Failure(
                 ServicesResultCodes.ByName("SlotValuesUnavailable"),
+                logger,
                 ResultDetails.Create("Identifier", identifier, "Provider", reader));
         }
 
@@ -53,6 +54,7 @@ public static class SlotPlaceholderFilling
         {
             return GenericResult<TConfiguration>.Failure(
                 ServicesResultCodes.ByName("InvalidConfigurationType"),
+                logger,
                 ResultDetails.Create("Provider", reader, "ExpectedType", typeof(TConfiguration).Name, "ActualType", copy.GetType().Name));
         }
 

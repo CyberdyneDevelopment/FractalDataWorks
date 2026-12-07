@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Execution;
@@ -121,21 +122,24 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
         stop.CancelAfter(TimeSpan.FromSeconds(_options.MaxRunSeconds));
         var step = new FlowStepContext(
             variables.Value, new FlowExecutor(), new FlowRunOptions { LinkCapacity = _options.LinkCapacity }, null, null);
-        var ran = await RunFlow(dataSet, built.Value, step, stop.Token).ConfigureAwait(false);
+        var ran = await RunFlow(built.Value, step, stop.Token).ConfigureAwait(false);
         return Outcome(dataSet, ran, collector, stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested);
     }
 
-    // Why a cancel is answered here (FDW-8888): the flow throws OperationCanceledException when a cancel lands between its steps and answers a failure when it lands in a step, so one cancel gave two answers
-    // by timing. Both are the failure the engine gives, and Outcome then judges by which token cancelled it, a time limit or the caller.
-    private async Task<IGenericResult> RunFlow(string dataSet, FlowPipeline flow, FlowStepContext step, CancellationToken stopToken)
+    // Why a cancel is answered here (FDW-9027): the flow throws OperationCanceledException when a cancel lands between its steps and answers a failure when it lands in a step, so one cancel gave two
+    // answers by timing. FlowSequence throws on purpose for the ETL run, which records the cancel and reads the throw, so the graph read, the one caller that answers a result, converts at its boundary.
+    // Both moments are the failure the engine gives: a cancel thrown between steps is answered with the engine's own cancel (FlowLog.RunCancelled, as FlowExecutor answers
+    // a cancel that lands in a step), never with the exception's text. Outcome then judges by which token cancelled, a time limit or the caller, so a caller's cancel is
+    // never the time limit.
+    private async Task<IGenericResult> RunFlow(FlowPipeline flow, FlowStepContext step, CancellationToken stopToken)
     {
         try
         {
             return await flow.Run(step, stopToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException cancelled) when (stopToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
         {
-            return GenericResult.Failure(DataServiceResultCodes.ByName("GraphDataSetRunFailed"), _logger, Details(dataSet, "reason", cancelled.Message));
+            return GenericResult.Failure(FlowLog.RunCancelled(_logger));
         }
     }
 

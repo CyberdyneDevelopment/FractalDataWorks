@@ -1,4 +1,11 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Operations.Abstractions.Results;
+using Fdw.Results;
+using Fdw.Services.Outbound;
+using Microsoft.Extensions.Logging;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Operations.Abstractions.TypeCollections.Escalation;
@@ -17,4 +24,12 @@ public sealed class WebhookEscalationRecipientType : EscalationRecipientTypeBase
         : base(name: "Webhook", description: "The recipient is a webhook URL")
     {
     }
+
+    /// <inheritdoc/>
+    /// <remarks>The recipient must be an absolute http or https address the platform administrator lists in <c>AllowedOutboundAddresses</c>.</remarks>
+    public override Task<IGenericResult> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
+        => Uri.TryCreate(recipient, UriKind.Absolute, out var address)
+           && (string.Equals(address.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) || string.Equals(address.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            ? addresses.Check(address, cancellationToken)
+            : Task.FromResult<IGenericResult>(GenericResult.Failure(OperationsResultCodes.ByName("EscalationRecipientAddressInvalid"), logger));
 }

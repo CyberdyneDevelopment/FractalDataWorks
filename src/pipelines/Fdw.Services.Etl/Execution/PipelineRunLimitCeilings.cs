@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Settings;
@@ -19,27 +21,38 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 public sealed record PipelineRunLimitCeilings(int MaxRunSeconds, int MaxSteps)
 {
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>Read</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<PipelineRunLimitCeilings> Read(IEffectiveSettingsProvider settings, Guid tenantId, ILogger logger)
+        => Read(settings, tenantId, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Reads the ceilings in force for a run's tenant from the settings.</summary>
     /// <param name="settings">The settings the ceilings are resolved from.</param>
     /// <param name="tenantId">The tenant the run belongs to.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The ceilings, or the refusal naming the first setting that is not a positive number.</returns>
-    public static IGenericResult<PipelineRunLimitCeilings> Read(IEffectiveSettingsProvider settings, Guid tenantId, ILogger logger)
+    public static async Task<IGenericResult<PipelineRunLimitCeilings>> Read(IEffectiveSettingsProvider settings, Guid tenantId, ILogger logger, CancellationToken cancellationToken = default)
     {
-        var runSeconds = Positive(settings, logger, SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenantId);
+        var runSeconds = await Positive(settings, logger, SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenantId, cancellationToken).ConfigureAwait(false);
         if (runSeconds.IsFailure)
             return runSeconds.ToNewResult<PipelineRunLimitCeilings>();
 
-        var steps = Positive(settings, logger, SettingDefinitions.InteractiveMaxStepsCeiling, tenantId);
+        var steps = await Positive(settings, logger, SettingDefinitions.InteractiveMaxStepsCeiling, tenantId, cancellationToken).ConfigureAwait(false);
         return steps.IsFailure
             ? steps.ToNewResult<PipelineRunLimitCeilings>()
             : GenericResult<PipelineRunLimitCeilings>.Success(new PipelineRunLimitCeilings(runSeconds.Value, steps.Value));
     }
 
     // A ceiling that must be a positive number: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or that is not positive the refusal that names it.
-    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid tenantId)
+    private static async Task<IGenericResult<int>> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid tenantId, CancellationToken cancellationToken)
     {
-        var read = settings.Read<int>(settingName, tenantId);
+        var read = await settings.Read<int>(settingName, tenantId, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 

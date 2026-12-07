@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Commands.Data.Abstractions.Tests.Translators;
 
@@ -85,6 +86,7 @@ public sealed class DataCommandTranslatorBaseTests
         public override Task<IGenericResult<string>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IGenericResult<string>>(

@@ -11,6 +11,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Logging;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -160,7 +161,7 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         => opened.IsFailure
             ? opened.ToNewResult<DataRecord>()
             : GenericResult<DataRecord>.Failure(
-                HttpResultCodes.ByName("ResponseRowExtractionFailed"),
+                HttpResultCodes.ByName("ResponseRowExtractionFailed"), _logger,
                 ResultDetails.Create().With("ErrorMessage", $"No row source reader available for format '{_container.Format?.Name}'."));
 
     /// <inheritdoc/>
@@ -208,7 +209,7 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
             using (response)
             {
                 return GenericResult<HttpResponseMessage>.Failure(
-                    HttpResultCodes.ByName("HttpErrorResponse"),
+                    HttpResultCodes.ByName("HttpErrorResponse"), _logger,
                     ResultDetails.Create(
                         "StatusCode", (int)response.StatusCode,
                         "ReasonPhrase", response.ReasonPhrase ?? string.Empty,
@@ -216,15 +217,19 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
                         .With("Page", page));
             }
         }
+        catch (HttpRequestException ex) when (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+        {
+            return refusal.ToNewResult<HttpResponseMessage>();
+        }
         catch (HttpRequestException ex)
         {
             return GenericResult<HttpResponseMessage>.Failure(
-                HttpResultCodes.ByName("RequestFailed"),
+                HttpResultCodes.ByName("RequestFailed"), _logger,
                 ResultDetails.Create().With("Page", page).With("ErrorMessage", ex.Message));
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return GenericResult<HttpResponseMessage>.Failure(HttpResultCodes.ByName("RequestTimeout"));
+            return GenericResult<HttpResponseMessage>.Failure(HttpResultCodes.ByName("RequestTimeout"), _logger);
         }
         finally
         {

@@ -95,7 +95,7 @@ public sealed class TenantFounding : ITenantFounding
         }
 
         // Judged before anything is made: whether this founding makes the default workspace. No setting row, host or option stating it is a coded failure.
-        var makesWorkspace = _policy.FoundingMakesDefaultWorkspace();
+        var makesWorkspace = await _policy.FoundingMakesDefaultWorkspace(cancellationToken).ConfigureAwait(false);
         if (makesWorkspace.IsFailure)
         {
             return makesWorkspace.ToNewResult<Guid>();

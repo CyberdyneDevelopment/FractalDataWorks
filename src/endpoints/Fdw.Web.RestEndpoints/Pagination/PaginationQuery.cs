@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
@@ -46,15 +48,26 @@ namespace Fdw.Web.RestEndpoints.Pagination;
 public static class PaginationQuery
 {
     /// <summary>
+    /// The 1.8.0 synchronous form of <c>Parse</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<PaginatedListRequest> Parse(HttpContext context, ILogger logger)
+        => Parse(context, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
+    /// <summary>
     /// Reads the page a list request asks for and resolves its size from settings.
     /// </summary>
     /// <param name="context">The current request.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>
     /// The page to cut; a failure when <c>skip</c> or <c>take</c> is not a valid number, or when a
     /// paging setting is missing.
     /// </returns>
-    public static IGenericResult<PaginatedListRequest> Parse(HttpContext context, ILogger logger)
+    public static async Task<IGenericResult<PaginatedListRequest>> Parse(HttpContext context, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (ReadNumber(context.Request.Query, "skip", 0, logger, out var skip) is { } skipInvalid)
             return GenericResult<PaginatedListRequest>.Failure(skipInvalid);
@@ -62,8 +75,18 @@ public static class PaginationQuery
         if (ReadNumber(context.Request.Query, "take", 1, logger, out var take) is { } takeInvalid)
             return GenericResult<PaginatedListRequest>.Failure(takeInvalid);
 
-        return Resolve(context, logger, skip.GetValueOrDefault(), take);
+        return await Resolve(context, logger, skip.GetValueOrDefault(), take, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>Resolve</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<PaginatedListRequest> Resolve(HttpContext context, ILogger logger, int skip, int? requestedTake)
+        => Resolve(context, logger, skip, requestedTake, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 
     /// <summary>
     /// Resolves the page for a skip and an optional requested take, sizing it from settings.
@@ -72,12 +95,14 @@ public static class PaginationQuery
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <param name="skip">How many items to skip; already validated as zero or more.</param>
     /// <param name="requestedTake">The take the caller asked for, or <see langword="null"/> when it asked for none.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The page to cut, its take capped at <see cref="SettingDefinitions.MaxPaginationSize"/>; a failure when a paging setting is missing.</returns>
     /// <remarks>
     /// For endpoints whose request declares its own paging fields, so their page sizes come from the
     /// same settings as every other list.
     /// </remarks>
-    public static IGenericResult<PaginatedListRequest> Resolve(HttpContext context, ILogger logger, int skip, int? requestedTake)
+    public static async Task<IGenericResult<PaginatedListRequest>> Resolve(
+        HttpContext context, ILogger logger, int skip, int? requestedTake, CancellationToken cancellationToken = default)
     {
         if (context.RequestServices.GetService<IEffectiveSettingsProvider>() is not { } settings)
             return GenericResult<PaginatedListRequest>.Failure(
@@ -86,29 +111,40 @@ public static class PaginationQuery
         var (tenantId, roleName) = Caller(context);
 
         return ApiKeyAuthenticationSchemes.Authenticated(context.User)
-            ? ResolveForApiKey(settings, logger, skip, requestedTake, tenantId, roleName)
-            : ResolveForUser(settings, logger, skip, requestedTake, tenantId, roleName);
+            ? await ResolveForApiKey(settings, logger, skip, requestedTake, tenantId, roleName, cancellationToken).ConfigureAwait(false)
+            : await ResolveForUser(settings, logger, skip, requestedTake, tenantId, roleName, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolveBatchSize</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<int> ResolveBatchSize(HttpContext context, ILogger logger)
+        => ResolveBatchSize(context, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 
     /// <summary>
     /// Resolves the size of the batches a read of every row is cut into, which is not a limit on what the caller gets.
     /// </summary>
     /// <param name="context">The current request.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The batch size: the default page the interactive settings give the caller's tenant and role, cut at their largest page; a failure when either setting is missing.</returns>
     /// <remarks>
     /// For an endpoint that reads page after page to answer a <see cref="PaginatedListRequest.IsUnlimited"/> request, or to
     /// stream an export. Always the interactive pair, whoever asks: the batch is how much is held in memory at once, which is
     /// not what an API key's limit settings decide, and there is one number to tune and one way for it to be missing.
     /// </remarks>
-    public static IGenericResult<int> ResolveBatchSize(HttpContext context, ILogger logger)
+    public static async Task<IGenericResult<int>> ResolveBatchSize(HttpContext context, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (context.RequestServices.GetService<IEffectiveSettingsProvider>() is not { } settings)
             return GenericResult<int>.Failure(
                 EndpointLogger.PaginationSettingsUnavailable(logger, nameof(IEffectiveSettingsProvider)));
 
         var (tenantId, roleName) = Caller(context);
-        var batch = ResolveForUser(settings, logger, 0, null, tenantId, roleName);
+        var batch = await ResolveForUser(settings, logger, 0, null, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         return batch.IsFailure
             ? batch.ToNewResult<int>()
             : GenericResult<int>.Success(batch.Value!.Take);
@@ -116,14 +152,14 @@ public static class PaginationQuery
 
     // A caller an API key authenticated: no limit unless the ApiKey settings set one. 0 is how an operator says so, and a
     // setting that is absent, unreadable or negative is refused, never read as 0.
-    private static IGenericResult<PaginatedListRequest> ResolveForApiKey(
-        IEffectiveSettingsProvider settings, ILogger logger, int skip, int? requestedTake, Guid? tenantId, string? roleName)
+    private static async Task<IGenericResult<PaginatedListRequest>> ResolveForApiKey(
+        IEffectiveSettingsProvider settings, ILogger logger, int skip, int? requestedTake, Guid? tenantId, string? roleName, CancellationToken cancellationToken)
     {
-        var maxTake = ApiKeyLimit(settings, logger, SettingDefinitions.ApiKeyMaxPaginationSize, tenantId, roleName);
+        var maxTake = await ApiKeyLimit(settings, logger, SettingDefinitions.ApiKeyMaxPaginationSize, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (maxTake.IsFailure)
             return maxTake.ToNewResult<PaginatedListRequest>();
 
-        var defaultTake = ApiKeyLimit(settings, logger, SettingDefinitions.ApiKeyDefaultPaginationSize, tenantId, roleName);
+        var defaultTake = await ApiKeyLimit(settings, logger, SettingDefinitions.ApiKeyDefaultPaginationSize, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (defaultTake.IsFailure)
             return defaultTake.ToNewResult<PaginatedListRequest>();
 
@@ -151,10 +187,10 @@ public static class PaginationQuery
     private static int WithoutAsking(int defaultTake)
         => defaultTake == 0 ? PaginatedListRequest.NoLimitTake : defaultTake;
 
-    private static IGenericResult<int> ApiKeyLimit(
-        IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName)
+    private static async Task<IGenericResult<int>> ApiKeyLimit(
+        IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken)
     {
-        var read = settings.Read<int>(settingName, tenantId, roleName);
+        var read = await settings.Read<int>(settingName, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 
@@ -165,9 +201,10 @@ public static class PaginationQuery
 
     // A setting that must be a positive number for the caller's scope: one that cannot be read answers the read's own failure (FDW-8119), one nobody states or
     // that is not positive answers the missing-setting refusal that names it.
-    private static IGenericResult<int> Positive(IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName)
+    private static async Task<IGenericResult<int>> Positive(
+        IEffectiveSettingsProvider settings, ILogger logger, string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken)
     {
-        var read = settings.Read<int>(settingName, tenantId, roleName);
+        var read = await settings.Read<int>(settingName, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 
@@ -176,16 +213,16 @@ public static class PaginationQuery
             : GenericResult<int>.Failure(EndpointLogger.PaginationSettingMissing(logger, settingName));
     }
 
-    private static IGenericResult<PaginatedListRequest> ResolveForUser(
-        IEffectiveSettingsProvider settings, ILogger logger, int skip, int? requestedTake, Guid? tenantId, string? roleName)
+    private static async Task<IGenericResult<PaginatedListRequest>> ResolveForUser(
+        IEffectiveSettingsProvider settings, ILogger logger, int skip, int? requestedTake, Guid? tenantId, string? roleName, CancellationToken cancellationToken)
     {
         // Both are resolved on every request, not only when needed, so a missing setting fails the
         // first list call rather than only the ones that happen to omit ?take=.
-        var maxTake = Positive(settings, logger, SettingDefinitions.MaxPaginationSize, tenantId, roleName);
+        var maxTake = await Positive(settings, logger, SettingDefinitions.MaxPaginationSize, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (maxTake.IsFailure)
             return maxTake.ToNewResult<PaginatedListRequest>();
 
-        var defaultTake = Positive(settings, logger, SettingDefinitions.DefaultPaginationSize, tenantId, roleName);
+        var defaultTake = await Positive(settings, logger, SettingDefinitions.DefaultPaginationSize, tenantId, roleName, cancellationToken).ConfigureAwait(false);
         if (defaultTake.IsFailure)
             return defaultTake.ToNewResult<PaginatedListRequest>();
 
@@ -200,25 +237,46 @@ public static class PaginationQuery
     }
 
     /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolveCalculatedRowCap</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<int> ResolveCalculatedRowCap(HttpContext context, ILogger logger)
+        => ResolveCalculatedRowCap(context, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
+    /// <summary>
     /// Resolves the most rows a data query may read to filter or sort on a calculated field (FDW-1045), which the caller's
     /// role, tenant or the server can set.
     /// </summary>
     /// <param name="context">The HTTP context of the request.</param>
     /// <param name="logger">The logger a failure is written to.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The cap, or the failure when the setting provider is absent or the setting resolves to nothing positive.</returns>
     /// <remarks>
     /// Resolved on every data query, like the pagination limits, so a missing setting fails the first query and not only
     /// the ones that happen to name a calculated field.
     /// </remarks>
-    public static IGenericResult<int> ResolveCalculatedRowCap(HttpContext context, ILogger logger)
+    public static async Task<IGenericResult<int>> ResolveCalculatedRowCap(HttpContext context, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (context.RequestServices.GetService<IEffectiveSettingsProvider>() is not { } settings)
             return GenericResult<int>.Failure(
                 EndpointLogger.PaginationSettingsUnavailable(logger, nameof(IEffectiveSettingsProvider)));
 
         var (tenantId, roleName) = Caller(context);
-        return Positive(settings, logger, SettingDefinitions.MaxCalculatedFilterRows, tenantId, roleName);
+        return await Positive(settings, logger, SettingDefinitions.MaxCalculatedFilterRows, tenantId, roleName, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolvePage</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<PaginatedListRequest> ResolvePage(HttpContext context, ILogger logger, int page, int? requestedPageSize)
+        => ResolvePage(context, logger, page, requestedPageSize, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 
     /// <summary>
     /// Resolves a page for endpoints whose request pages by number (<c>Page</c>/<c>PageSize</c>) rather
@@ -228,6 +286,7 @@ public static class PaginationQuery
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <param name="page">The 1-based page number the caller asked for.</param>
     /// <param name="requestedPageSize">The page size the caller asked for, or <see langword="null"/> when it asked for none.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>
     /// The page to cut, with <see cref="PaginatedListRequest.Skip"/> set to the items before it; a failure
     /// when the page or page size is not a positive number, or when a paging setting is missing.
@@ -237,7 +296,8 @@ public static class PaginationQuery
     /// used to be quietly clamped to page 1 of 25, so a caller's mistake came back as a different
     /// page than it asked for with nothing to say so.
     /// </remarks>
-    public static IGenericResult<PaginatedListRequest> ResolvePage(HttpContext context, ILogger logger, int page, int? requestedPageSize)
+    public static async Task<IGenericResult<PaginatedListRequest>> ResolvePage(
+        HttpContext context, ILogger logger, int page, int? requestedPageSize, CancellationToken cancellationToken = default)
     {
         if (page < 1)
             return GenericResult<PaginatedListRequest>.Failure(EndpointLogger.PaginationValueInvalid(
@@ -247,7 +307,7 @@ public static class PaginationQuery
             return GenericResult<PaginatedListRequest>.Failure(EndpointLogger.PaginationValueInvalid(
                 logger, "pageSize", requestedPageSize.Value.ToString(CultureInfo.InvariantCulture), "a whole number of 1 or more"));
 
-        var sized = Resolve(context, logger, 0, requestedPageSize);
+        var sized = await Resolve(context, logger, 0, requestedPageSize, cancellationToken).ConfigureAwait(false);
         if (sized.IsFailure)
             return sized;
 

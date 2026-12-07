@@ -12,6 +12,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -39,7 +40,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         mockField.Setup(f => f.IsComputed).Returns(false);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(new[] { mockField.Object });
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new[] { mockField.Object });
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new[] { mockField.Object });
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -77,7 +78,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - invalid column name causes exception -> failure
         result.IsSuccess.ShouldBeFalse();
@@ -108,7 +109,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - column starting with digit is invalid
         result.IsSuccess.ShouldBeFalse();
@@ -139,7 +140,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -171,7 +172,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -204,7 +205,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - single node group: no wrapping parens
         result.IsSuccess.ShouldBeTrue();
@@ -237,7 +238,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - empty group returns empty string, WHERE clause should be empty
         result.IsSuccess.ShouldBeTrue();
@@ -269,7 +270,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -306,7 +307,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -325,7 +326,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
 
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(new[] { fields.Object });
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new[] { fields.Object });
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new[] { fields.Object });
 
         var dbPath = new DatabasePath("", "dbo", "Test");
         var container = new Mock<IDataContainer>();
@@ -347,7 +348,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -379,7 +380,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
         // Act
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - null value should be passed as DBNull.Value parameter
         result.IsSuccess.ShouldBeTrue();
@@ -411,7 +412,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
     [InlineData("a value with spaces, digits 123 and ~punctuation~")]
     public async Task AFilterValueOfAsciiTextIsSentAsVarChar(string text)
     {
-        var result = await _sut.Translate(QueryFilteredBy(text).Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(QueryFilteredBy(text).Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var parameter = result.Value!.Parameters["@p0"];
@@ -428,7 +429,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
     [InlineData("na\u00efve caf\u00e9")]
     public async Task AFilterValueWithACharacterOutsideAsciiStaysNVarChar(string text)
     {
-        var result = await _sut.Translate(QueryFilteredBy(text).Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(QueryFilteredBy(text).Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var parameter = result.Value!.Parameters["@p0"];
@@ -445,7 +446,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         using var scope = KeyListSpillScope.Begin(new TranslationSettings(50), null);
 
         var result = await _sut.Translate(
-            QueryFilteredBy(new[] { "DAM", "RTM", "Z\u00fcrich" }, new InOperator()).Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+            QueryFilteredBy(new[] { "DAM", "RTM", "Z\u00fcrich" }, new InOperator()).Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Parameters["@p0_0"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarChar);
@@ -458,7 +459,7 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
     [Trait("Category", "DataIntegrity")]
     public async Task AFilterValueThatIsNotTextBindsAsItDid()
     {
-        var result = await _sut.Translate(QueryFilteredBy(42).Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(QueryFilteredBy(42).Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var parameter = result.Value!.Parameters["@p0"];

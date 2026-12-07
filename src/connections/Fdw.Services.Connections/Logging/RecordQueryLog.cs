@@ -135,6 +135,15 @@ public static partial class RecordQueryLog
     [MessageLogging(EventId = 21020, Level = LogLevel.Error, Message = "Unsupported query shape: the join to '{targetContainer}' gathers its rows, which a record query does not")]
     public static partial IGenericMessage UnsupportedGatheredJoin(ILogger logger, string targetContainer);
 
+    /// <summary>Logs that a join states a path other than the queried container's own, which a record query cannot read (FDW-8945): its loader reads a join target by name in the path it reads.</summary>
+    /// <param name="logger">The logger used to emit the log event.</param>
+    /// <param name="targetContainer">The container the join targets.</param>
+    /// <param name="pathName">The path the join states.</param>
+    /// <param name="queriedPathName">The path of the queried container, the only one a record query reads a join target in.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 21021, Level = LogLevel.Error, Message = "Unsupported query shape: the join to '{targetContainer}' states the path '{pathName}', and a record query reads a join target only in the path of the queried container, '{queriedPathName}'")]
+    public static partial IGenericMessage JoinTargetPathNotRead(ILogger logger, string targetContainer, string pathName, string queriedPathName);
+
     /// <summary>
     /// Logs that a decoded row omits (or nulls) a field the container declares as non-nullable.
     /// </summary>

@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,11 +23,11 @@ public sealed class CrossTenantChangePolicyTests
     [Trait("Category", "Security")]
     [InlineData(CrossTenantChangeOption.ConnectionEnable)]
     [InlineData(CrossTenantChangeOption.DataStoreWrite)]
-    public void ASettingRowThatIsOnAllowsAnotherTenantsAdministrator(string change)
+    public async Task ASettingRowThatIsOnAllowsAnotherTenantsAdministrator(string change)
     {
         var policy = new CrossTenantChangePolicy(new SettingsDouble { Stated = true }, NullLogger<CrossTenantChangePolicy>.Instance);
 
-        policy.Permit(change, Owner, Other).IsSuccess.ShouldBeTrue();
+        (await policy.Permit(change, Owner, Other, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -33,11 +35,11 @@ public sealed class CrossTenantChangePolicyTests
     [Trait("Category", "Security")]
     [InlineData(CrossTenantChangeOption.ConnectionEnable)]
     [InlineData(CrossTenantChangeOption.DataStoreWrite)]
-    public void ASettingRowThatIsOffRefusesAnotherTenantsAdministratorAndTheRefusalNamesTheSetting(string change)
+    public async Task ASettingRowThatIsOffRefusesAnotherTenantsAdministratorAndTheRefusalNamesTheSetting(string change)
     {
         var policy = new CrossTenantChangePolicy(new SettingsDouble { Stated = false }, NullLogger<CrossTenantChangePolicy>.Instance);
 
-        var result = policy.Permit(change, Owner, Other);
+        var result = await policy.Permit(change, Owner, Other, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         FailureCategory.IsForbidden(result).ShouldBeTrue();
@@ -49,21 +51,21 @@ public sealed class CrossTenantChangePolicyTests
     [Trait("Category", "Security")]
     [InlineData(CrossTenantChangeOption.ConnectionEnable, true)]
     [InlineData(CrossTenantChangeOption.DataStoreWrite, false)]
-    public void WithoutARowTheValueTheOptionDeclaresApplies(string change, bool allowed)
+    public async Task WithoutARowTheValueTheOptionDeclaresApplies(string change, bool allowed)
     {
         var policy = new CrossTenantChangePolicy(new SettingsDouble(), NullLogger<CrossTenantChangePolicy>.Instance);
 
-        policy.Permit(change, Owner, Other).IsSuccess.ShouldBe(allowed);
+        (await policy.Permit(change, Owner, Other, TestContext.Current.CancellationToken)).IsSuccess.ShouldBe(allowed);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void ASettingNoRowStatesAndNoOptionDeclaresIsACodedFailureAndNeverAStandInValue()
+    public async Task ASettingNoRowStatesAndNoOptionDeclaresIsACodedFailureAndNeverAStandInValue()
     {
         var policy = new CrossTenantChangePolicy(new SettingsDouble(), NullLogger<CrossTenantChangePolicy>.Instance);
 
-        var result = policy.Permit("NoSuchChange", Owner, Other);
+        var result = await policy.Permit("NoSuchChange", Owner, Other, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         FailureCategory.IsForbidden(result).ShouldBeFalse();
@@ -73,12 +75,12 @@ public sealed class CrossTenantChangePolicyTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void AChangeInTheCallersOwnTenantReadsNoSetting()
+    public async Task AChangeInTheCallersOwnTenantReadsNoSetting()
     {
         var settings = new SettingsDouble { Stated = false };
         var policy = new CrossTenantChangePolicy(settings, NullLogger<CrossTenantChangePolicy>.Instance);
 
-        policy.Permit(CrossTenantChangeOption.DataStoreWrite, Owner, Owner).IsSuccess.ShouldBeTrue();
+        (await policy.Permit(CrossTenantChangeOption.DataStoreWrite, Owner, Owner, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         settings.Reads.ShouldBeEmpty();
     }
@@ -86,11 +88,11 @@ public sealed class CrossTenantChangePolicyTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void ACallerWithNoActiveTenantIsRefusedAndNeverTreatedAsTheOwner()
+    public async Task ACallerWithNoActiveTenantIsRefusedAndNeverTreatedAsTheOwner()
     {
         var policy = new CrossTenantChangePolicy(new SettingsDouble { Stated = true }, NullLogger<CrossTenantChangePolicy>.Instance);
 
-        var result = policy.Permit(CrossTenantChangeOption.ConnectionEnable, Owner, null);
+        var result = await policy.Permit(CrossTenantChangeOption.ConnectionEnable, Owner, null, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         FailureCategory.IsForbidden(result).ShouldBeTrue();
@@ -113,6 +115,9 @@ public sealed class CrossTenantChangePolicyTests
 
         public System.Collections.Generic.List<string> Reads { get; } = [];
 
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

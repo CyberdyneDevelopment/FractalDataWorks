@@ -21,7 +21,7 @@ plan and from what `bindings` measured, prints it and uploads it as the artifact
 the release owner commits it here as `release-FDW-<N>.json` (data only, in no package's closure). A candidate (`N-rc.k`) writes a record
 too, but it is never committed: the baseline is always a stable release.
 
-Who reads it: the plan. `baseline_file` (or the variable `NUGET_BASELINE_FILE`) names the record to plan from; empty takes the record with
+Who reads it: the plan, and `releasepins.py` (FDW-9129), which generates from it the `FdwReleasePins.props` that reference-servicetypes, the hosts and databases-seed restore the release tier from. The plan: `baseline_file` (or the variable `NUGET_BASELINE_FILE`) names the record to plan from; empty takes the record with
 the highest number in this folder and prints which. The plan refuses, naming why: a missing file or folder, a record not named
 `release-FDW-<N>.json`, one without `release`, `packages` or the manifest, one whose release differs from its name, and one that is not the
 latest (a newer record here, or a newer release tag where the checkout has tags; the GitHub mirror has none).

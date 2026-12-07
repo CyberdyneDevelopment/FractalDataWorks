@@ -102,6 +102,10 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
                 sp => (PipelineServiceConfigurationProvider)sp.GetRequiredService<IPipelineConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IPipelineConfigurationProvider>());
+            // A cited domain (FDW-8979): a document link names a pipeline's durable id, and the link target check asks this provider whether it is current. One line per cited
+            // domain, in the two-type form TryAddEnumerable needs; the factory hands out the one provider instance the rest of the host reads through.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, PipelineServiceConfigurationProvider>(sp => sp.GetRequiredService<PipelineServiceConfigurationProvider>()));
+            builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
 
             // Which tenant a pipeline belongs to, for the trigger that records a run in it (FDW-8428).
             builder.Services.TryAddSingleton<IPipelineTenants>(sp => new PipelineTenants(

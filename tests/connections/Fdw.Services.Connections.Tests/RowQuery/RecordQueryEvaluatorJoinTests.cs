@@ -52,6 +52,28 @@ public sealed class RecordQueryEvaluatorJoinTests
     // A join whose key texts never differ in case alone keeps the same rows under either rule, so the server is not asked (FDW-8053).
     private static IInMemoryJoinPolicy NeverAsked() => new Mock<IInMemoryJoinPolicy>(MockBehavior.Strict).Object;
 
+    // A record query reads a join target by name in the path of the queried container only (FDW-8945): a join that states that path is read, one that states another is refused.
+    [Theory]
+    [Trait("Category", "RowQuery")]
+    [Trait("Category", "DataSets.FDW8945")]
+    [InlineData("OwnPath", true)]
+    [InlineData("OtherPath", false)]
+    public async Task AJoinThatStatesAPathIsReadOnlyInThePathOfTheQueriedContainer(string pathName, bool read)
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> customers = [Customer(1, "north", 2020)];
+        var inOwnPath = ContainerStub.Build("orders", "OwnPath", ("id", false), ("customer", true), ("region", true), ("year", true));
+        var result = await RecordQueryEvaluator.Evaluate(
+            [Order("A", 1, "north", 2020)], inOwnPath, filter: null,
+            joins: [new JoinExpression { TargetContainerName = "customers", TargetPathName = pathName, JoinType = "INNER", JoinConditions = [("customer", "code")] }],
+            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Customers, customers))),
+            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBe(read, result.CurrentMessage);
+        if (!read)
+            result.Messages.ShouldContain(message => string.Equals(message.Code, "CONNECTIONS-21021", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Category", "RowQuery")]
     [Trait("Category", "DataSets.FDW6809")]

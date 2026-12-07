@@ -25,6 +25,18 @@ internal sealed class ConnectionReminderLog : IReminderLog
         _runner.Run(organizationId, new ListReminderEntriesCommand(organizationId, requirementId), cancellationToken);
 
     /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListForDocument(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListDocumentRemindersCommand(organizationId, documentId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListLatest(Guid organizationId, int take, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListLatestRemindersCommand(organizationId, take), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListLatest(Guid organizationId, int skip, int take, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListLatestRemindersCommand(organizationId, skip, take), cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IGenericResult> Record(Guid organizationId, IReminderEntry entry, CancellationToken cancellationToken = default) =>
         await _runner.Run(organizationId, new RecordReminderCommand(organizationId, entry), cancellationToken).ConfigureAwait(false);
 }

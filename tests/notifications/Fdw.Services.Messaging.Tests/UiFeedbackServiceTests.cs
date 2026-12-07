@@ -48,6 +48,9 @@ public sealed class UiFeedbackServiceTests
     private sealed class StubSettings(Fixture fixture) : IEffectiveSettingsProvider
     {
 
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
                 ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))

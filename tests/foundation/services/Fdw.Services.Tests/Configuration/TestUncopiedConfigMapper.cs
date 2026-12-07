@@ -8,6 +8,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Tests.Configuration;
 
@@ -28,10 +29,10 @@ public sealed class TestUncopiedConfigMapper : PocoMapperBase
     public override IReadOnlyList<IChildCascadeDescriptor> CascadeChildren => [];
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container) => throw new NotSupportedException();
+    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data)
+    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         => data[nameof(TestUncopiedConfig.CopyFails)] is true
             ? GenericResult<object>.Failure(
                 MapperResultCodes.MappingFailed,

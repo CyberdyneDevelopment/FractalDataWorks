@@ -12,6 +12,9 @@ public partial class PipelineExecutionDbRecord
     /// <summary>Gets or sets the unique execution identifier.</summary>
     public Guid Id { get; set; }
 
+    /// <summary>Gets or sets the tenant the run belongs to; a read of the run asks for the caller's tenant (FDW-9209).</summary>
+    public Guid TenantId { get; set; }
+
     /// <summary>Gets or sets the pipeline name.</summary>
     public string PipelineName { get; set; } = string.Empty;
 

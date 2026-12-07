@@ -68,6 +68,12 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// </summary>
     protected virtual string NameColumn => "Name";
 
+    /// <summary>The column that holds this configuration's natural-key name, for a reader that selects rows by name without this command's own read (FDW-9322).</summary>
+    public string NameColumnName => NameColumn;
+
+    /// <summary>The column that holds this configuration's durable id, for the same reader (FDW-9322).</summary>
+    public string IdColumnName => IdColumn;
+
     /// <summary>
     /// The column that holds this configuration's durable id.
     /// </summary>

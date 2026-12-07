@@ -20,7 +20,7 @@ internal sealed class ConditionSteps
     public void TheRuleIsNegated() => _scenario.Context.IsNegated = true;
 
     [When("the rule is evaluated")]
-    public void TheRuleIsEvaluated() => _scenario.Answer = _scenario.Rule.ShouldNotBeNull().Evaluate(_scenario.Context);
+    public void TheRuleIsEvaluated() => _scenario.Answer = _scenario.Rule.ShouldNotBeNull().Evaluate(_scenario.Context, _scenario.Logger);
 
     [Then("the rule fires")]
     public void TheRuleFires()
@@ -29,6 +29,7 @@ internal sealed class ConditionSteps
 
         answer.IsSuccess.ShouldBeTrue();
         answer.Value.ShouldBeTrue();
+        _scenario.Logger.Entries.ShouldBeEmpty();
     }
 
     [Then("the rule is refused with the code {string} for its missing {string}")]
@@ -51,6 +52,8 @@ internal sealed class ConditionSteps
     {
         var answer = _scenario.Answer.ShouldNotBeNull();
 
+        _scenario.Logger.Entries.ShouldBeEmpty();
+
         answer.IsSuccess.ShouldBeTrue();
         answer.Value.ShouldBeFalse();
     }
@@ -62,6 +65,9 @@ internal sealed class ConditionSteps
 
         answer.IsSuccess.ShouldBeFalse();
         answer.Code.ShouldNotBeNull().Code.ShouldBe(code);
+
+        // The refusal wrote its line where it was made: one entry, whose event is the code.
+        _scenario.Logger.Entries.ShouldHaveSingleItem().Event.Name.ShouldBe(code);
 
         var details = answer.Details.ShouldNotBeNull().Data;
 

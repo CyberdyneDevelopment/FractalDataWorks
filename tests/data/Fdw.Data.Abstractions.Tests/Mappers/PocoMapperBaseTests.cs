@@ -5,6 +5,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 
@@ -99,7 +100,7 @@ public sealed class PocoMapperBaseTests
         {
         }
 
-        public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container)
+        public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger)
         {
             var poco = new TestPoco
             {
@@ -109,7 +110,7 @@ public sealed class PocoMapperBaseTests
             return GenericResult<object>.Success(poco);
         }
 
-        public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data)
+        public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         {
             var poco = new TestPoco
             {

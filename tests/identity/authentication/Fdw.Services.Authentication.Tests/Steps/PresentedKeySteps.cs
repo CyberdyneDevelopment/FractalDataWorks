@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
@@ -97,6 +98,16 @@ internal sealed class PresentedKeySteps
 
     [Then("the owner was read in the system's own context")]
     public void ThenTheOwnerWasReadAsTheSystem() => _scenario.ReadAsSystem.ShouldBe(true);
+
+    [Then("the tenant, the service's own row and the owner were each read in the system's own context")]
+    public void ThenEveryReadWasMadeAsTheSystem()
+    {
+        _scenario.ReadsBeforeSignIn.Keys.Order(System.StringComparer.Ordinal).ShouldBe(["the owner", "the service's own row", "the tenant"]);
+        _scenario.ReadsBeforeSignIn.Values.ShouldAllBe(asSystem => asSystem);
+    }
+
+    [Then("nothing was read in the system's own context")]
+    public void ThenNothingWasReadAsTheSystem() => _scenario.ReadsBeforeSignIn.ShouldBeEmpty();
 
     [Then("no caller is left in place after the read")]
     public void ThenNoCallerIsLeft() => _scenario.CallerAfter.ShouldBeNull();

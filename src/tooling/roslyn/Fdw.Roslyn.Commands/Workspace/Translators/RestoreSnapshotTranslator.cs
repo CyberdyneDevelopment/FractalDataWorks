@@ -41,10 +41,9 @@ public sealed class RestoreSnapshotTranslator
     {
         if (string.IsNullOrWhiteSpace(command.SnapshotId))
         {
-            RestoreSnapshotTranslatorLog.SnapshotIdRequired(Logger);
             return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
                 GenericResult<MutationResult<SnapshotData>>.Failure(
-                RoslynResultCodes.ByName("SnapshotIdRequired")));
+                RoslynResultCodes.ByName("SnapshotIdRequired"), Logger));
         }
 
         RestoreSnapshotTranslatorLog.Restoring(Logger, command.SnapshotId);
@@ -53,10 +52,10 @@ public sealed class RestoreSnapshotTranslator
         var restoredSolution = command.SnapshotSolution;
         if (restoredSolution is null)
         {
-            RestoreSnapshotTranslatorLog.SnapshotNotFound(Logger, command.SnapshotId);
             return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
                 GenericResult<MutationResult<SnapshotData>>.Failure(
                     RoslynResultCodes.ByName("SnapshotNotFound"),
+                    Logger,
                     ResultDetails.Create("SnapshotId", command.SnapshotId)));
         }
 

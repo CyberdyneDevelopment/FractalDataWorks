@@ -37,7 +37,10 @@ public static class GraphScriptAccess
             return GenericResult.Success();
         }
 
-        var message = EtlLog.GraphScriptsNotPermitted(logger, graph.Name, string.Join(", ", holding.Select(name => $"'{name}'")), WritePolicy);
-        return GenericResult.Failure(EtlResultCodes.ByName("GraphScriptsNotPermitted"), ResultDetails.Create("Reason", message.Message));
+        var components = string.Join(", ", holding.Select(name => $"'{name}'"));
+        return GenericResult.Failure(
+            EtlResultCodes.ByName("GraphScriptsNotPermitted"),
+            logger,
+            ResultDetails.Create("Reason", $"Pipeline '{graph.Name}' holds script text in {components}, and saving a script needs the {WritePolicy} permission, which the data engineer role has"));
     }
 }

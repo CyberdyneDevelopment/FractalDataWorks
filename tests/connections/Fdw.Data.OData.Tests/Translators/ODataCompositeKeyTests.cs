@@ -9,6 +9,7 @@ using Fdw.Data.OData;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData.Tests.Translators;
 
@@ -51,7 +52,7 @@ public sealed class ODataCompositeKeyTests
     {
         var command = Command(new Dictionary<string, object> { ["Data"] = new { OrderId = 7, LineNo = 2 }, ["Filter"] = OrderIdIs(7) });
 
-        var result = await new ODataUpdateTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, TestContext.Current.CancellationToken);
+        var result = await new ODataUpdateTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("CompositePrimaryKeyNotSupported");
@@ -65,7 +66,7 @@ public sealed class ODataCompositeKeyTests
     {
         var command = Command(new Dictionary<string, object> { ["Filter"] = OrderIdIs(7) });
 
-        var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, TestContext.Current.CancellationToken);
+        var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("CompositePrimaryKeyNotSupported");
@@ -78,7 +79,7 @@ public sealed class ODataCompositeKeyTests
     {
         var command = Command(new Dictionary<string, object> { ["Filter"] = OrderIdIs(7) });
 
-        var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId").Object, TestContext.Current.CancellationToken);
+        var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldBe("/OrderLines/7");

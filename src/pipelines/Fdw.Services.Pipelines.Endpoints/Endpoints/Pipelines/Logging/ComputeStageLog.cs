@@ -34,6 +34,11 @@ public static partial class ComputeStageLog
         Message = "The Compute stage's transformation {transformationId} was not found")]
     public static partial IGenericMessage TransformationIdNotFound(ILogger logger, Guid transformationId);
 
+    /// <summary>Logs a transformation that could not be read, which is not the same as one that does not exist.</summary>
+    [MessageLogging(EventId = 20729, Level = LogLevel.Error,
+        Message = "The Compute stage's transformation could not be read: {reason}")]
+    public static partial IGenericMessage TransformationNotRead(ILogger logger, string reason);
+
     /// <summary>Logs a transformation that is not a Built transformation.</summary>
     [MessageLogging(EventId = 20705, Level = LogLevel.Warning,
         Message = "The Compute stage's transformation '{transformationName}' is a {implementation}, which is not a Built transformation")]

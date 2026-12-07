@@ -16,9 +16,10 @@ namespace Fdw.Services.Identity.Abstractions;
 /// rather than only traffic whose token had aged out.
 /// </para>
 /// <para>
-/// Entries are keyed by identity-configuration name plus <see cref="IdentityTokenRequest.CacheKey"/>
-/// (audience and ordered scopes), because a token valid at one audience must never be handed to a
-/// call bound for another.
+/// Entries are keyed by <see cref="IdentityTokenKey.Value"/>: the identity row's own id plus
+/// <see cref="IdentityTokenRequest.CacheKey"/> (audience and ordered scopes). A token valid at one
+/// audience must never be handed to a call bound for another, and a token issued for one identity must
+/// never be handed to another identity, including one of the same name held by a different tenant.
 /// </para>
 /// <para>
 /// Implementations hold tokens in memory only and never persist them. A token is a bearer
@@ -32,27 +33,23 @@ public interface IIdentityTokenCache
     /// Returns a cached token that is still usable, acquiring one via <paramref name="acquire"/> only
     /// when there is no live entry.
     /// </summary>
-    /// <param name="configurationName">The identity configuration whose token this is.</param>
-    /// <param name="request">The request whose audience and scopes key the entry.</param>
+    /// <param name="key">The identity row, audience and scopes the token belongs to; the entry is stored and served by <see cref="IdentityTokenKey.Value"/> alone.</param>
     /// <param name="acquire">Invoked to obtain a fresh token when no usable entry exists.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>A usable token, or the failure that <paramref name="acquire"/> returned.</returns>
     Task<IGenericResult<IssuedIdentityToken>> GetOrAcquire(
-        string configurationName,
-        IdentityTokenRequest request,
+        IdentityTokenKey key,
         Func<CancellationToken, Task<IGenericResult<IssuedIdentityToken>>> acquire,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Drops the cached entry for <paramref name="configurationName"/> and <paramref name="request"/>,
-    /// so the next call acquires a fresh token.
+    /// Drops the cached entry for <paramref name="key"/>, so the next call acquires a fresh token.
     /// </summary>
-    /// <param name="configurationName">The identity configuration whose entry is dropped.</param>
-    /// <param name="request">The request identifying the entry.</param>
+    /// <param name="key">The key the entry was stored under.</param>
     /// <remarks>
     /// Call this when a peer rejects a token that had not yet reached its expiry — the provider may
     /// have revoked it, and the cache would otherwise keep serving a token that is known to fail
     /// until the clock catches up.
     /// </remarks>
-    void Invalidate(string configurationName, IdentityTokenRequest request);
+    void Invalidate(IdentityTokenKey key);
 }

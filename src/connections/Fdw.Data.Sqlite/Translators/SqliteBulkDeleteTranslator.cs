@@ -15,6 +15,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite;
 
@@ -39,47 +40,48 @@ public sealed class SqliteBulkDeleteTranslator : SqliteDataCommandTranslatorBase
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "BulkDelete", ex.Message);
             return Task.FromResult(GenericResult<SqliteCommand>.Failure(
-                SqliteDataResultCodes.ByName("DeleteTranslationFailed"),
+                SqliteDataResultCodes.ByName("DeleteTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IBulkDeleteCommand bulk)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger);
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedColumns.Problem(bulk.Options, container);
+        var problem = SetBasedColumns.Problem(bulk.Options, container, logger);
         if (problem is not null)
             return GenericResult<SqliteCommand>.Failure(problem);
 
-        var sample = SetBasedUnmatchedKeys.SampleOf(command);
+        var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
         return sample.IsFailure
             ? sample.ToNewResult<SqliteCommand>()
-            : GenericResult<SqliteCommand>.Success(Statements(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sample.Value));
+            : GenericResult<SqliteCommand>.Success(Statements(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sample.Value, logger));
     }
 
-    private static SqliteCommand Statements(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample)
+    private static SqliteCommand Statements(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample, ILogger logger)
     {
         var dialect = path.Dialect;
         var keys = SetBasedColumns.Declared(container, options.KeyColumns);
@@ -96,7 +98,7 @@ public sealed class SqliteBulkDeleteTranslator : SqliteDataCommandTranslatorBase
                 var staged = $"EXISTS (SELECT 1 FROM {stage} AS s WHERE {keyMatch})";
                 return soft is null
                     ? $"DELETE FROM {target} AS t WHERE {staged};"
-                    : $"{BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "CURRENT_TIMESTAMP", staged, (name, value) => AddOnce(command, name, value))};";
+                    : $"{BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "CURRENT_TIMESTAMP", staged, (name, value) => AddOnce(command, name, value), logger)};";
             });
             return command;
         }
@@ -104,7 +106,7 @@ public sealed class SqliteBulkDeleteTranslator : SqliteDataCommandTranslatorBase
         var sets = ValueSets(command, batch, keys, container, dialect);
         command.CommandText = InSavepoint("fdw_bulk_delete", sets.Select(values => soft is null
             ? $"{values}DELETE FROM {target} AS t WHERE {matched};"
-            : $"{values}{BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "CURRENT_TIMESTAMP", matched, (name, value) => AddOnce(command, name, value))};"));
+            : $"{values}{BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "CURRENT_TIMESTAMP", matched, (name, value) => AddOnce(command, name, value), logger)};"));
         return command;
     }
 

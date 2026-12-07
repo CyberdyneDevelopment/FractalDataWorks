@@ -24,7 +24,7 @@ internal sealed class DomainList
         ["notification rules"] = new("notification rules", "notifications/rules", null, PageItems, "name"),
         ["roles"] = new("roles", "roles", null, PageItems, "name"),
         ["permissions"] = new("permissions", "permissions", null, PageItems, "name"),
-        ["identities"] = new("identities", "identities", null, PageItems, "name"),
+        ["identities"] = new("identities", "identities", null, PageItems, "name") { StatesSecretReference = true },
         ["schedules"] = new("schedules", "schedules", null, PageItems, "name"),
         ["tags"] = new("tags", "tags", null, PageItems, "name"),
         ["notification lists"] = new("notification lists", "notifications/lists", null, PageItems, "name"),
@@ -74,8 +74,18 @@ internal sealed class DomainList
     /// </summary>
     internal bool ReadByPlatformAdministrator { get; private init; }
 
-    /// <summary>The person who makes, changes, removes and searches this list's things: the secrets person for a list only a platform administrator reads, the lists person for the others.</summary>
-    internal Permission Person => ReadByPlatformAdministrator ? Permission.Secrets : Permission.Lists;
+    /// <summary>
+    /// Gets whether a thing of this list states the secret it reads, which only a platform administrator states (FDW-9223: SECRETMANAGER-20002 refuses any other caller), so a
+    /// platform administrator makes, changes and searches its things. The thing is written in the tenant the administrator acts in, the global tenant, and the list answers
+    /// the things of the tenants its caller reaches (FDW-9266), so the lists person, who acts in the scenario tenant, does not reach it.
+    /// </summary>
+    internal bool StatesSecretReference { get; private init; }
+
+    /// <summary>
+    /// The person who makes, changes, removes and searches this list's things: the secrets person for a list only a platform administrator reads and for a list whose things state
+    /// a secret reference, the lists person for the others.
+    /// </summary>
+    internal Permission Person => ReadByPlatformAdministrator || StatesSecretReference ? Permission.Secrets : Permission.Lists;
 
     /// <summary>The member of a listed thing that holds the things under it, for a list that answers a tree; null for a flat list.</summary>
     internal string? ChildrenAt { get; private init; }

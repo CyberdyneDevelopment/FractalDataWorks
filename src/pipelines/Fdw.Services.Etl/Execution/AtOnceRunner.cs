@@ -85,7 +85,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
     /// <inheritdoc />
     public async Task<IGenericResult<Guid>> Start(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
     {
-        var limits = JudgeLimits(start, pipeline);
+        var limits = await JudgeLimits(start, pipeline, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure || limits.Value is not { } stated)
             return limits.ToNewResult<Guid>();
 
@@ -122,7 +122,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
 
     // The limits the pipeline states, judged against the ceilings in force now, before anything is written. A caller that states a shorter time limit shortens it.
     // A pipeline an at-once run starts (FDW-6701) is not judged against the ceilings: it takes its parent's limits, which were, and what its own pipeline states can only shorten them.
-    private IGenericResult<StatedLimits> JudgeLimits(PipelineStart start, IPipelineImplementationConfiguration pipeline)
+    private async Task<IGenericResult<StatedLimits>> JudgeLimits(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
     {
         if (start.ParentLimits is { } parent)
             return LimitsUnder(parent, start, pipeline);
@@ -133,7 +133,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
         if (pipeline is not IGraphPipelineConfiguration { MaxSteps: { } steps })
             return GenericResult<StatedLimits>.Failure(PipelineRunLog.AtOnceLimitNotStated(_logger, pipeline.Name, "step limit (MaxSteps)"));
 
-        var ceilings = PipelineRunLimitCeilings.Read(_settings, start.TenantId, _logger);
+        var ceilings = await PipelineRunLimitCeilings.Read(_settings, start.TenantId, _logger, cancellationToken).ConfigureAwait(false);
         if (ceilings.IsFailure || ceilings.Value is not { } inForce)
             return ceilings.ToNewResult<StatedLimits>();
 

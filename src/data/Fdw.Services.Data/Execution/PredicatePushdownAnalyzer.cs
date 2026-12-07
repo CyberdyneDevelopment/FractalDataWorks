@@ -115,9 +115,9 @@ public sealed class PredicatePushdownAnalyzer
         }
         catch (Exception ex)
         {
-            PredicatePushdownLog.DecompositionFailed(_logger, ex.Message);
             return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
                 DataServiceResultCodes.ByName("FilterDecompositionFailed"),
+                _logger,
                 ResultDetails.Create("Error", ex.Message));
         }
     }
@@ -195,13 +195,14 @@ public sealed class PredicatePushdownAnalyzer
         if (dataset == null)
         {
             return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
-                DataServiceResultCodes.ByName("DataSetConfigurationNull"));
+                DataServiceResultCodes.ByName("DataSetConfigurationNull"), _logger);
         }
 
         if (sources == null)
         {
             return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
-                DataServiceResultCodes.ByName("SourcesListNull"));
+                DataServiceResultCodes.ByName("SourcesListNull"),
+                _logger);
         }
 
         return null;
@@ -236,9 +237,9 @@ public sealed class PredicatePushdownAnalyzer
         }
         catch (Exception ex)
         {
-            PredicatePushdownLog.TranslationFailed(_logger, ex.Message);
             return GenericResult<IFilterExpression>.Failure(
                 DataServiceResultCodes.ByName("FilterTranslationFailed"),
+                _logger,
                 ResultDetails.Create("Error", ex.Message));
         }
     }

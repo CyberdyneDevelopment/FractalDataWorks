@@ -128,7 +128,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (string.IsNullOrEmpty(solutionPath))
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionPathRequired"));
+                WorkspaceResultCodes.ByName("SolutionPathRequired"), _logger);
         }
 
         var fullPath = Path.GetFullPath(solutionPath);
@@ -136,7 +136,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!File.Exists(fullPath))
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create().With("SolutionPath", fullPath));
         }
 
@@ -199,7 +199,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         catch (Exception ex)
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionCreationFailed"),
+                WorkspaceResultCodes.ByName("SessionCreationFailed"), _logger,
                 ResultDetails.Create().With("SolutionPath", fullPath).With("ErrorMessage", ex.Message));
         }
     }
@@ -239,7 +239,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (persisted is null)
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("PersistedSessionNotFound"),
+                WorkspaceResultCodes.ByName("PersistedSessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
@@ -247,7 +247,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!File.Exists(persisted.SolutionPath))
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create().With("SolutionPath", persisted.SolutionPath));
         }
 
@@ -299,7 +299,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         catch (Exception ex)
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionResumeFailed"),
+                WorkspaceResultCodes.ByName("SessionResumeFailed"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
@@ -314,7 +314,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"),
+                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
@@ -344,7 +344,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
+                WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
@@ -360,7 +360,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"),
+                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
@@ -397,7 +397,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
             return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"),
+                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
@@ -461,7 +461,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
             return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"),
+                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 

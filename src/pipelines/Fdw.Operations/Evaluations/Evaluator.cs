@@ -148,7 +148,7 @@ public sealed class Evaluator : IEvaluator
 
         EvaluationLog.RuleMatched(_logger, evaluation.Name, number, rule.Escalation, reason);
         var result = await escalation
-            .Handle(new EscalationFiring(subject, evaluation.Name, number, rule, values, reason), _services, cancellationToken).ConfigureAwait(false);
+            .Handle(new EscalationFiring(subject, evaluation.Name, number, rule, values, reason), _services, _logger, cancellationToken).ConfigureAwait(false);
         if (result.IsFailure)
         {
             EvaluationLog.ConsequenceFailed(_logger, rule.Escalation, number, evaluation.Name, result.CurrentMessage);

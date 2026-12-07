@@ -84,8 +84,8 @@ public sealed class SqlTranslatorBaseWhereTextTests
             Nodes = [Equal("active", true), Equal("tier", 2)],
         });
 
-        sql.ShouldBe("(\"active\" = @p0 AND \"tier\" = @p1)");
-        parameters.ShouldBe([("p0", (object?)true), ("p1", 2)]);
+        sql.ShouldBe("(\"active\" = TRUE AND \"tier\" = @p0)");
+        parameters.ShouldBe([("p0", (object?)2)]);
     }
 
     [Fact]
@@ -109,7 +109,35 @@ public sealed class SqlTranslatorBaseWhereTextTests
     {
         var (sql, _) = Build(new FilterGroup { Operator = LogicalOperator.And, Nodes = [Equal("active", true)] });
 
-        sql.ShouldBe("\"active\" = @p0");
+        sql.ShouldBe("\"active\" = TRUE");
+    }
+
+    [Theory]
+    [InlineData(true, "TRUE")]
+    [InlineData(false, "FALSE")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public void ABooleanIsWrittenAsTheDialectsLiteralAndTakesNoParameter(bool value, string literal)
+    {
+        var (sql, parameters) = Build(Equal("IsCurrent", value));
+
+        sql.ShouldBe($"\"IsCurrent\" = {literal}");
+        parameters.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public void ABooleanBesideAValueTakesNoParameterNumberSoTheOthersKeepTheirOrder()
+    {
+        var (sql, parameters) = Build(new FilterGroup
+        {
+            Operator = LogicalOperator.And,
+            Nodes = [Equal("Id", 7), Equal("IsCurrent", true), Equal("IsDeleted", false), Equal("Name", "a")],
+        });
+
+        sql.ShouldBe("(\"Id\" = @p0 AND \"IsCurrent\" = TRUE AND \"IsDeleted\" = FALSE AND \"Name\" = @p1)");
+        parameters.ShouldBe([("p0", (object?)7), ("p1", "a")]);
     }
 
     [Fact]

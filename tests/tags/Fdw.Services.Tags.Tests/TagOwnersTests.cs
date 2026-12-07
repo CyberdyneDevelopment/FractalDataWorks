@@ -64,7 +64,7 @@ public sealed class TagOwnersTests
         workspaces
             .Setup(w => w.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-                [new WorkspaceImplementationConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
+                [new DataWorkspaceConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
 
         var listed = await new TagOwners(context.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);
 
@@ -153,6 +153,9 @@ public sealed class TagOwnersTests
     // The one setting the tag owners read: how many organizations one list takes.
     private sealed class ReadSize(int? size) : Fdw.Services.Settings.IEffectiveSettingsProvider
     {
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

@@ -11,9 +11,10 @@ public static class EvaluationReads
     /// <summary>Reads an evaluation by name.</summary>
     /// <param name="evaluations">The evaluation provider.</param>
     /// <param name="name">The evaluation's name.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <param name="ct">Cancels the call.</param>
     /// <returns>The payload; a null value when no evaluation has that name; a failure when it cannot be read.</returns>
-    public static async Task<IGenericResult<EvaluationPayload?>> Find(IEvaluationConfigurationProvider evaluations, string name, CancellationToken ct)
+    public static async Task<IGenericResult<EvaluationPayload?>> Find(IEvaluationConfigurationProvider evaluations, string name, ILogger logger, CancellationToken ct)
     {
         var stored = await evaluations.Get(name, ct).ConfigureAwait(false);
         if (stored.IsFailure)
@@ -26,7 +27,7 @@ public static class EvaluationReads
             return GenericResult<EvaluationPayload?>.Success(null);
         }
 
-        var payload = EvaluationMapper.ToPayload(stored.Value);
+        var payload = EvaluationMapper.ToPayload(stored.Value, logger);
         return payload.IsFailure ? payload.ToNewResult<EvaluationPayload?>() : GenericResult<EvaluationPayload?>.Success(payload.Value);
     }
 
@@ -38,7 +39,7 @@ public static class EvaluationReads
     /// <returns>The payload; a failure when it cannot be read back.</returns>
     public static async Task<IGenericResult<EvaluationPayload>> Read(IEvaluationConfigurationProvider evaluations, string name, ILogger logger, CancellationToken ct)
     {
-        var found = await Find(evaluations, name, ct).ConfigureAwait(false);
+        var found = await Find(evaluations, name, logger, ct).ConfigureAwait(false);
         if (found.IsFailure)
         {
             return found.ToNewResult<EvaluationPayload>();
@@ -47,7 +48,7 @@ public static class EvaluationReads
         if (found.Value is null)
         {
             EvaluationEndpointLog.SavedButUnreadable(logger, name);
-            return EvaluationRefusal.Of<EvaluationPayload>(name, "it was saved and cannot be read back");
+            return EvaluationRefusal.Of<EvaluationPayload>(name, "it was saved and cannot be read back", logger);
         }
 
         return GenericResult<EvaluationPayload>.Success(found.Value);

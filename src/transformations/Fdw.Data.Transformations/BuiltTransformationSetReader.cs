@@ -5,6 +5,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Transformations;
 
@@ -31,16 +32,17 @@ public static class BuiltTransformationSetReader
     /// <summary>Reads the set the stored rows describe.</summary>
     /// <param name="built">The Built transformation as stored.</param>
     /// <param name="limits">The stated limits; the depth limit bounds how far a stored formula is followed.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The definition, or the coded refusal naming what is wrong with the rows.</returns>
-    public static IGenericResult<CalculationSetDefinition> ToDefinition(BuiltTransformationConfiguration built, CalculationLimits limits)
+    public static IGenericResult<CalculationSetDefinition> ToDefinition(BuiltTransformationConfiguration built, CalculationLimits limits, ILogger logger)
     {
-        var derived = ReadDerived(built);
+        var derived = ReadDerived(built, logger);
         if (derived.IsFailure)
         {
             return derived.ToNewResult<CalculationSetDefinition>();
         }
 
-        var outputs = ReadOutputs(built, limits);
+        var outputs = ReadOutputs(built, limits, logger);
         return outputs.IsFailure
             ? outputs.ToNewResult<CalculationSetDefinition>()
             : GenericResult<CalculationSetDefinition>.Success(new CalculationSetDefinition(built.Name, ReadTables(built), derived.Value!, outputs.Value!));
@@ -56,12 +58,12 @@ public static class BuiltTransformationSetReader
                 .Select(column => new TableColumnDefinition(column.Name, column.ValueType))])),
     ];
 
-    private static IGenericResult<IReadOnlyList<DerivedValueDefinition>> ReadDerived(BuiltTransformationConfiguration built)
+    private static IGenericResult<IReadOnlyList<DerivedValueDefinition>> ReadDerived(BuiltTransformationConfiguration built, ILogger logger)
     {
         var values = new List<DerivedValueDefinition>(built.DerivedValues.Count);
         foreach (var row in built.DerivedValues.OrderBy(candidate => candidate.ExecutionOrder))
         {
-            var value = ReadOneDerived(built.Name, row);
+            var value = ReadOneDerived(built.Name, row, logger);
             if (value.IsFailure)
             {
                 return value.ToNewResult<IReadOnlyList<DerivedValueDefinition>>();
@@ -73,7 +75,7 @@ public static class BuiltTransformationSetReader
         return GenericResult<IReadOnlyList<DerivedValueDefinition>>.Success(values);
     }
 
-    private static IGenericResult<DerivedValueDefinition> ReadOneDerived(string owner, BuiltTransformationDerivedConfiguration row)
+    private static IGenericResult<DerivedValueDefinition> ReadOneDerived(string owner, BuiltTransformationDerivedConfiguration row, ILogger logger)
     {
         if (Aggregates.TryGetValue(row.Kind, out var make))
         {
@@ -82,20 +84,20 @@ public static class BuiltTransformationSetReader
 
         if (!string.Equals(row.Kind, "Lookup", StringComparison.Ordinal))
         {
-            return Invalid<DerivedValueDefinition>(owner, $"derived value '{row.Name}' has the unknown kind '{row.Kind}'");
+            return Invalid<DerivedValueDefinition>(owner, $"derived value '{row.Name}' has the unknown kind '{row.Kind}'", logger);
         }
 
         return row.KeyColumn is { } key && row.MatchField is { } match
             ? GenericResult<DerivedValueDefinition>.Success(new LookupValue(row.Name, row.TableName, key, match, row.ColumnName))
-            : Invalid<DerivedValueDefinition>(owner, $"lookup '{row.Name}' lacks its key column or the value it searches for");
+            : Invalid<DerivedValueDefinition>(owner, $"lookup '{row.Name}' lacks its key column or the value it searches for", logger);
     }
 
-    private static IGenericResult<IReadOnlyList<TableOutputDefinition>> ReadOutputs(BuiltTransformationConfiguration built, CalculationLimits limits)
+    private static IGenericResult<IReadOnlyList<TableOutputDefinition>> ReadOutputs(BuiltTransformationConfiguration built, CalculationLimits limits, ILogger logger)
     {
         var outputs = new List<TableOutputDefinition>(built.TableOutputs.Count);
         foreach (var row in built.TableOutputs.OrderBy(candidate => candidate.ExecutionOrder))
         {
-            var output = ReadOneOutput(built, row, limits);
+            var output = ReadOneOutput(built, row, limits, logger);
             if (output.IsFailure)
             {
                 return output.ToNewResult<IReadOnlyList<TableOutputDefinition>>();
@@ -108,26 +110,26 @@ public static class BuiltTransformationSetReader
     }
 
     private static IGenericResult<TableOutputDefinition> ReadOneOutput(
-        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration row, CalculationLimits limits)
+        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration row, CalculationLimits limits, ILogger logger)
     {
-        var source = ReadSource(built, row, limits);
+        var source = ReadSource(built, row, limits, logger);
         if (source.IsFailure)
         {
             return source.ToNewResult<TableOutputDefinition>();
         }
 
-        var columns = ReadColumns(built, row, limits);
+        var columns = ReadColumns(built, row, limits, logger);
         return columns.IsFailure
             ? columns.ToNewResult<TableOutputDefinition>()
             : GenericResult<TableOutputDefinition>.Success(new TableOutputDefinition(row.Name, source.Value!, columns.Value!));
     }
 
     private static IGenericResult<RowSourceDefinition> ReadSource(
-        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration row, CalculationLimits limits)
+        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration row, CalculationLimits limits, ILogger logger)
     {
         if (string.Equals(row.RowSource, "Each", StringComparison.Ordinal) && row.SourceTable is { } each)
         {
-            var where = Formula(built, row.Name, null, WhereRole, limits, isRequired: false);
+            var where = Formula(built, row.Name, null, WhereRole, limits, isRequired: false, logger);
             return where.IsFailure
                 ? where.ToNewResult<RowSourceDefinition>()
                 : GenericResult<RowSourceDefinition>.Success(new EachRowSource(each, where.Value));
@@ -135,7 +137,7 @@ public static class BuiltTransformationSetReader
 
         if (string.Equals(row.RowSource, "Count", StringComparison.Ordinal) && row.IndexColumn is { } index)
         {
-            var count = Formula(built, row.Name, null, CountRole, limits, isRequired: true);
+            var count = Formula(built, row.Name, null, CountRole, limits, isRequired: true, logger);
             return count.IsFailure
                 ? count.ToNewResult<RowSourceDefinition>()
                 : GenericResult<RowSourceDefinition>.Success(new CountSource(count.Value!, index, row.SourceTable));
@@ -151,18 +153,18 @@ public static class BuiltTransformationSetReader
             return GenericResult<RowSourceDefinition>.Success(new EachGroupSource(grouped, by));
         }
 
-        return Invalid<RowSourceDefinition>(built.Name, $"output '{row.Name}' has the row source '{row.RowSource}' without what that source needs");
+        return Invalid<RowSourceDefinition>(built.Name, $"output '{row.Name}' has the row source '{row.RowSource}' without what that source needs", logger);
     }
 
     private static IGenericResult<IReadOnlyList<OutputColumnDefinition>> ReadColumns(
-        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration output, CalculationLimits limits)
+        BuiltTransformationConfiguration built, BuiltTransformationTableOutputConfiguration output, CalculationLimits limits, ILogger logger)
     {
         var columns = new List<OutputColumnDefinition>();
         foreach (var row in built.TableOutputColumns
             .Where(column => string.Equals(column.OutputName, output.Name, StringComparison.Ordinal))
             .OrderBy(column => column.ExecutionOrder))
         {
-            var column = ReadOneColumn(built, row, limits);
+            var column = ReadOneColumn(built, row, limits, logger);
             if (column.IsFailure)
             {
                 return column.ToNewResult<IReadOnlyList<OutputColumnDefinition>>();
@@ -175,7 +177,7 @@ public static class BuiltTransformationSetReader
     }
 
     private static IGenericResult<OutputColumnDefinition> ReadOneColumn(
-        BuiltTransformationConfiguration built, BuiltTransformationTableOutputColumnConfiguration row, CalculationLimits limits)
+        BuiltTransformationConfiguration built, BuiltTransformationTableOutputColumnConfiguration row, CalculationLimits limits, ILogger logger)
     {
         if (string.Equals(row.Kind, "Copy", StringComparison.Ordinal) && row.SourceName is { } source)
         {
@@ -184,21 +186,21 @@ public static class BuiltTransformationSetReader
 
         if (string.Equals(row.Kind, "Literal", StringComparison.Ordinal))
         {
-            return ReadLiteral(built.Name, row);
+            return ReadLiteral(built.Name, row, logger);
         }
 
         if (string.Equals(row.Kind, "Formula", StringComparison.Ordinal))
         {
-            var formula = Formula(built, row.OutputName, row.Name, ColumnRole, limits, isRequired: true);
+            var formula = Formula(built, row.OutputName, row.Name, ColumnRole, limits, isRequired: true, logger);
             return formula.IsFailure
                 ? formula.ToNewResult<OutputColumnDefinition>()
                 : GenericResult<OutputColumnDefinition>.Success(new FormulaColumn(row.Name, formula.Value!));
         }
 
-        return Invalid<OutputColumnDefinition>(built.Name, $"column '{row.Name}' of output '{row.OutputName}' has the kind '{row.Kind}' without what that kind needs");
+        return Invalid<OutputColumnDefinition>(built.Name, $"column '{row.Name}' of output '{row.OutputName}' has the kind '{row.Kind}' without what that kind needs", logger);
     }
 
-    private static IGenericResult<OutputColumnDefinition> ReadLiteral(string owner, BuiltTransformationTableOutputColumnConfiguration row)
+    private static IGenericResult<OutputColumnDefinition> ReadLiteral(string owner, BuiltTransformationTableOutputColumnConfiguration row, ILogger logger)
     {
         if (row.LiteralText is null)
         {
@@ -208,13 +210,13 @@ public static class BuiltTransformationSetReader
         var literalType = row.LiteralType is { } typeName ? LiteralTypes.ByName(typeName) : LiteralTypes.NotFound;
         var literal = ReferenceEquals(literalType, LiteralTypes.NotFound) ? null : literalType.Read(row.LiteralText);
         return literal is null
-            ? Invalid<OutputColumnDefinition>(owner, $"column '{row.Name}' of output '{row.OutputName}' states '{row.LiteralText}' as a '{row.LiteralType}', which it is not")
+            ? Invalid<OutputColumnDefinition>(owner, $"column '{row.Name}' of output '{row.OutputName}' states '{row.LiteralText}' as a '{row.LiteralType}', which it is not", logger)
             : GenericResult<OutputColumnDefinition>.Success(new LiteralColumn(row.Name, literal));
     }
 
     // One formula of a table output; an absent optional formula (a row condition) is null, an absent required one is a refusal.
     private static IGenericResult<CalculationNode?> Formula(
-        BuiltTransformationConfiguration built, string output, string? column, string role, CalculationLimits limits, bool isRequired)
+        BuiltTransformationConfiguration built, string output, string? column, string role, CalculationLimits limits, bool isRequired, ILogger logger)
     {
         var pieces = built.TableOutputNodes
             .Where(row => string.Equals(row.OutputName, output, StringComparison.Ordinal)
@@ -227,10 +229,10 @@ public static class BuiltTransformationSetReader
             return GenericResult<CalculationNode?>.Success(null);
         }
 
-        var tree = BuiltFormulaTrees.Read(built.Name, string.Join('/', new[] { output, column is { } named ? named : role.ToLowerInvariant() }), pieces, limits.MaxDepth);
+        var tree = BuiltFormulaTrees.Read(built.Name, string.Join('/', new[] { output, column is { } named ? named : role.ToLowerInvariant() }), pieces, limits.MaxDepth, logger);
         return tree.IsFailure ? tree.ToNewResult<CalculationNode?>() : GenericResult<CalculationNode?>.Success(tree.Value);
     }
 
-    private static IGenericResult<T> Invalid<T>(string owner, string reason) =>
-        SetFailure.Of<T>("SetDefinitionInvalid", owner, reason);
+    private static IGenericResult<T> Invalid<T>(string owner, string reason, ILogger logger) =>
+        SetFailure.Of<T>("SetDefinitionInvalid", logger, owner, reason);
 }

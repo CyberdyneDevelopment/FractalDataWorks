@@ -43,10 +43,10 @@ public sealed class AddDocumentTranslator : RoslynCommandTranslatorBase<AddDocum
 
         if (project is null)
         {
-            AddDocumentTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<MutationResult<AddDocumentResult>>>(
                 GenericResult<MutationResult<AddDocumentResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 

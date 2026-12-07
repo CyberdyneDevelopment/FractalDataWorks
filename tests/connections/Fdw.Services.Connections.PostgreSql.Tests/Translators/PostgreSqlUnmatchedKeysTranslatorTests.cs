@@ -8,6 +8,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -57,7 +58,7 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["code"], ["name"])) { UnmatchedKeySample = 5 };
 
-        var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         ShouldReport(result.Value!.CommandText, "UPDATE \"public\".\"customers\" AS t SET");
@@ -71,7 +72,7 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkDeleteCommand<Dictionary<string, object?>>(Rows(3), new BulkDeleteOptions(["code"])) { UnmatchedKeySample = 2 };
 
-        var result = await new PostgreSqlBulkDeleteTranslator().Translate(command, Container("code"), TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlBulkDeleteTranslator().Translate(command, Container("code"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         ShouldReport(result.Value!.CommandText, "DELETE FROM \"public\".\"customers\" AS t USING");
@@ -86,7 +87,7 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["code"], ["name"]));
 
-        var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldStartWith("UPDATE \"public\".\"customers\" AS t SET");
@@ -100,7 +101,7 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkDeleteCommand<Dictionary<string, object?>>(Rows(1), new BulkDeleteOptions(["code"])) { UnmatchedKeySample = -3 };
 
-        var result = await new PostgreSqlBulkDeleteTranslator().Translate(command, Container("code"), TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlBulkDeleteTranslator().Translate(command, Container("code"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
     }

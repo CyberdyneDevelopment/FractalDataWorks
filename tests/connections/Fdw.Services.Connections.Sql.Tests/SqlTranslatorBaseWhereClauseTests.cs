@@ -162,7 +162,7 @@ public sealed class SqlTranslatorBaseWhereClauseTests
 
         sql.ShouldContain("AND");
         sql.ShouldNotContain("OR");
-        captured.Count.ShouldBe(2);
+        captured.Count.ShouldBe(1);
     }
 
     [Fact]

@@ -90,33 +90,33 @@ public static class RulePaths
             return GenericResult<IRuleKind>.Success(kind);
         }
 
-        DataOptionLog.MethodNotFound(logger, text, method, kind.Method);
         return GenericResult<IRuleKind>.Failure(
             DataOptionResultCodes.ByName("DataOptionMethodNotFound"),
+            logger,
             ResultDetails.Create("Path", text, "Method", method).With("KindMethod", kind.Method));
     }
 
     private static IGenericResult<IRuleKind> LevelNotFound(ILogger logger, string text, int level, string name, string known)
     {
-        DataOptionLog.PathLevelNotFound(logger, text, level, name, known);
         return GenericResult<IRuleKind>.Failure(
             DataOptionResultCodes.ByName("DataOptionPathLevelNotFound"),
+            logger,
             ResultDetails.Create("Path", text, "Level", level).With("Name", name).With("Known", known));
     }
 
     private static IGenericResult<IRuleKind> BeforeKind(ILogger logger, string text, string name, string known)
     {
-        DataOptionLog.PathEndsBeforeKind(logger, text, name, known);
         return GenericResult<IRuleKind>.Failure(
             DataOptionResultCodes.ByName("DataOptionPathEndsBeforeKind"),
+            logger,
             ResultDetails.Create("Path", text, "Name", name).With("Known", known));
     }
 
     private static IGenericResult<IRuleKind> PastKind(ILogger logger, string text, string extra, string kind)
     {
-        DataOptionLog.PathContinuesPastKind(logger, text, extra, kind);
         return GenericResult<IRuleKind>.Failure(
             DataOptionResultCodes.ByName("DataOptionPathContinuesPastKind"),
+            logger,
             ResultDetails.Create("Path", text, "Extra", extra).With("Kind", kind));
     }
 }

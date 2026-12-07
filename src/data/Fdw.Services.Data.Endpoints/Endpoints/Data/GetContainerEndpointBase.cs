@@ -8,6 +8,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -80,8 +81,12 @@ public abstract class GetContainerEndpointBase : CrudGetEndpointBase<GetContaine
         var shown = await DataStoreItemOwnerReads.Show(
             Resolve<IDataStoreItemOwnership>(),
             [DataStoreItemOwnerReads.Container(store.Value.Id, request.Name, path.Id, path.Name, container.Id, container.Name, detail)], ct).ConfigureAwait(false);
-        return shown.IsFailure
-            ? shown.ToNewResult<DataStoreContainerDetailDto?>()
+        if (shown.IsFailure) return shown.ToNewResult<DataStoreContainerDetailDto?>();
+
+        // Where it came from when it was promoted into its workspace (FDW-8984).
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataContainerResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        return promoted.IsFailure
+            ? promoted.ToNewResult<DataStoreContainerDetailDto?>()
             : GenericResult<DataStoreContainerDetailDto?>.Success(detail);
     }
 

@@ -74,21 +74,26 @@ public sealed class DdlProbeConnectionType : ConnectionTypeBase<IGenericConnecti
             Fdw.Results.ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<bool> DecideHostIdentity(DdlProbeConnectionConfiguration configuration)
+    protected override Fdw.Results.IGenericResult<bool> DecideHostIdentity(DdlProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(DdlProbeConnectionConfiguration configuration)
+    /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
+    protected override Fdw.Results.IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(DdlProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Fdw.Results.GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+
+    /// <inheritdoc/>
+    protected override Fdw.Results.IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(DdlProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Success(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<bool> DecideReadsStoredSecret(DdlProbeConnectionConfiguration configuration)
+    protected override Fdw.Results.IGenericResult<bool> DecideReadsStoredSecret(DdlProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
     protected override Fdw.Results.IGenericResult BindCredentialReferences(
         DdlProbeConnectionConfiguration configuration,
         string secretManagerName,
-        System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField)
+        System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult.Success();
 }

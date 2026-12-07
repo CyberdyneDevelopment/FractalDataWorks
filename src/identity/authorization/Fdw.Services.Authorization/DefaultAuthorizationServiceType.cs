@@ -79,6 +79,10 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
         // holds one of those tables and declares no descriptions is refused here, not at the first list.
         Initialization((host, loggerFactory) =>
         {
+            // The system role mapping is read once, here, where the store is there: a host with no administrator role named stops at start (the read throws and the host does not start),
+            // and every later ask is answered from what was read.
+            _ = host.Services.GetRequiredService<ISystemRoleConfiguration>().AdminRoleName;
+
             var queries = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>();
             var declared = queries.DeclaredBeside(AuthorizationServiceTypes.ConfigurationConnection, "Role");
             if (declared.IsSuccess)
@@ -317,12 +321,12 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                 return domain;
             });
 
-            // Why the row is read here rather than injected: DefaultSystemRoleConfiguration throws
-            // when no administrator role is named, and it does that at construction so the process
-            // fails at startup instead of at the first authorization check.
+            // Why the read is handed over and not made here: resolving this singleton must read nothing, because a host's container is resolved before the store is there (a
+            // composition test, the Endpoints phase mapping its routes). DefaultSystemRoleConfiguration reads the row the first time a name is asked for and throws when no administrator
+            // role is named; Initialize below asks once, so the process fails at startup instead of at the first authorization check.
             builder.Services.TryAddSingleton<ISystemRoleConfiguration>(sp =>
                 new DefaultSystemRoleConfiguration(
-                    ReadSystemRoleMapping(sp),
+                    () => ReadSystemRoleMapping(sp),
                     sp.GetService<ILogger<DefaultSystemRoleConfiguration>>()));
 
             DefaultAuthorizationServiceTypeLog.Registered(

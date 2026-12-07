@@ -115,4 +115,9 @@ public class GraphPayload
 
     /// <summary>Gets or sets whether the pipeline is abstract: it has no components (FDW-8724). Answered, never read from a request.</summary>
     public bool IsAbstract { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new pipeline (FDW-9475): its Owns row is written there in the same unit as the pipeline, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before. Read on create only.</summary>
+    public string? OwningWorkspace { get; set; }
 }

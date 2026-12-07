@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Linq;
+using System.Threading;
 using Fdw.Results;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Services.Data.Clients.Models;
@@ -21,11 +23,11 @@ public sealed class BuiltTransformationKindSetTests
     private static TransformationKindContext Context()
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
         return new TransformationKindContext(settings.Object, NullLogger.Instance);
     }
 
@@ -56,9 +58,9 @@ public sealed class BuiltTransformationKindSetTests
         new() { Name = "FeeSet", Implementation = "Built", Inputs = Inputs(), TableInputs = Tables(), TableOutputs = outputs ?? Outputs() };
 
     [Fact]
-    public void ACreateWithTableOutputsBuildsAConfigurationHoldingTheSet()
+    public async Task ACreateWithTableOutputsBuildsAConfigurationHoldingTheSet()
     {
-        var prepared = new BuiltTransformationKind().Prepare(Create(), Context());
+        var prepared = await new BuiltTransformationKind().Prepare(Create(), Context(), TestContext.Current.CancellationToken);
 
         prepared.IsSuccess.ShouldBeTrue(prepared.CurrentMessage);
         var built = prepared.Value.ShouldBeOfType<BuiltTransformationConfiguration>();
@@ -68,45 +70,45 @@ public sealed class BuiltTransformationKindSetTests
     }
 
     [Fact]
-    public void ResultsAndTableOutputsTogetherAreRefused()
+    public async Task ResultsAndTableOutputsTogetherAreRefused()
     {
         var request = Create();
         request.Results = [new() { Name = "total", IsKept = true, Formula = Field("pct") }];
 
-        var refused = new BuiltTransformationKind().Prepare(request, Context());
+        var refused = await new BuiltTransformationKind().Prepare(request, Context(), TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("FeeSet");
     }
 
     [Fact]
-    public void TableInputsOrDerivedValuesWithoutTableOutputsAreRefusedNamingTheMember()
+    public async Task TableInputsOrDerivedValuesWithoutTableOutputsAreRefusedNamingTheMember()
     {
         var kind = new BuiltTransformationKind();
 
-        var tables = kind.Prepare(new CreateTransformationRequest { Name = "T", Implementation = "Built", Inputs = Inputs(), Results = [new() { Name = "x", Formula = Field("pct") }], TableInputs = Tables() }, Context());
-        var derived = kind.Prepare(new CreateTransformationRequest { Name = "T", Implementation = "Built", Inputs = Inputs(), Results = [new() { Name = "x", Formula = Field("pct") }], Derived = [new() { Name = "d", Kind = "Sum", Table = "Trades", Column = "Notional" }] }, Context());
+        var tables = await kind.Prepare(new CreateTransformationRequest { Name = "T", Implementation = "Built", Inputs = Inputs(), Results = [new() { Name = "x", Formula = Field("pct") }], TableInputs = Tables() }, Context(), TestContext.Current.CancellationToken);
+        var derived = await kind.Prepare(new CreateTransformationRequest { Name = "T", Implementation = "Built", Inputs = Inputs(), Results = [new() { Name = "x", Formula = Field("pct") }], Derived = [new() { Name = "d", Kind = "Sum", Table = "Trades", Column = "Notional" }] }, Context(), TestContext.Current.CancellationToken);
 
         tables.CurrentMessage.ShouldNotBeNull().ShouldContain("tableInputs");
         derived.CurrentMessage.ShouldNotBeNull().ShouldContain("derived");
     }
 
     [Fact]
-    public void AnOutputThatReadsANameItCannotSeeIsRefusedBeforeAnythingIsStored()
+    public async Task AnOutputThatReadsANameItCannotSeeIsRefusedBeforeAnythingIsStored()
     {
-        var refused = new BuiltTransformationKind().Prepare(Create(Outputs(reads: "Missing")), Context());
+        var refused = await new BuiltTransformationKind().Prepare(Create(Outputs(reads: "Missing")), Context(), TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Missing");
     }
 
     [Fact]
-    public void AChangeThatLeavesOutTheSetKeepsTheStoredOne()
+    public async Task AChangeThatLeavesOutTheSetKeepsTheStoredOne()
     {
         var kind = new BuiltTransformationKind();
-        var stored = kind.Prepare(Create(), Context()).Value!;
+        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).Value!;
 
-        var changed = kind.PrepareUpdate(new UpdateTransformationRequest { Description = "Fees at one percent" }, stored, Context());
+        var changed = await kind.PrepareUpdate(new UpdateTransformationRequest { Description = "Fees at one percent" }, stored, Context(), TestContext.Current.CancellationToken);
 
         changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
         var built = changed.Value.ShouldBeOfType<BuiltTransformationConfiguration>();
@@ -116,13 +118,13 @@ public sealed class BuiltTransformationKindSetTests
     }
 
     [Fact]
-    public void AReadDescribesTheStoredSetAsTheWirePayloads()
+    public async Task AReadDescribesTheStoredSetAsTheWirePayloads()
     {
         var kind = new BuiltTransformationKind();
-        var stored = kind.Prepare(Create(), Context()).Value!;
+        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).Value!;
         var payload = new TransformationPayload();
 
-        var detailed = kind.Detail(stored, payload, Context());
+        var detailed = await kind.Detail(stored, payload, Context(), TestContext.Current.CancellationToken);
 
         detailed.IsSuccess.ShouldBeTrue(detailed.CurrentMessage);
         payload.TableInputs.Single().Columns.Select(column => column.Name).ShouldBe(["TradeId", "Notional"]);

@@ -30,5 +30,14 @@ internal sealed class AnswerSteps
         Last().Body.ShouldContain($"Row {position} of the add is refused", Case.Sensitive, Last().Body);
     }
 
+    // DATA-21676 follows a refusal whose own message does not say which row it is about (DataOptionRowsLog.RowRefused). A refusal that names its row
+    // itself (DATA-21671, 21672, 21677: "Row {position} ...") is answered alone, so the answer names the row once and carries no DATA-21676 (FDW-9464).
+    [Then("the answer's own reason names row {int}, so it carries no code DATA-21676")]
+    public void OwnReasonNamesRow(int position)
+    {
+        Last().Body.ShouldContain($"Row {position} ", Case.Sensitive, Last().Body);
+        Last().Body.ShouldNotContain("DATA-21676", Case.Sensitive, Last().Body);
+    }
+
     private Answer Last() => _state.Answered;
 }

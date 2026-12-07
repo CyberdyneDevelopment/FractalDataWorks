@@ -7,7 +7,7 @@ using Fdw.Results;
 namespace Fdw.Services.Etl.Execution.Claims;
 
 /// <summary>
-/// The durable claim of pipeline runs (FDW-6629): what a run holds so that two runs that write the same table, share a stated key or exceed the cap of their pipeline do not run at once, kept in the
+/// The durable claim of pipeline runs (FDW-6629): what a run holds so that two runs that share a stated key or exceed the cap of their pipeline do not run at once, kept in the
 /// operational database so every host and both A/B copies see it. Each call is one of the three OpsDb procedures, called through the data gateway.
 /// </summary>
 public interface IPipelineRunClaimService

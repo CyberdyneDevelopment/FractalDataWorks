@@ -23,7 +23,7 @@ namespace Fdw.Workspace.Roslyn;
 /// </para>
 /// <para>
 /// When no session is active, operations return empty results or delegate to
-/// <see cref="NullRoslynWorkspace.Instance"/>.
+/// a <see cref="NullRoslynWorkspace"/>.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage] // Excluded: requires Roslyn MSBuildWorkspace
@@ -55,7 +55,7 @@ public sealed class ActiveSessionProxy : IRoslynWorkspace
         if (activeId is null)
         {
             return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("NoActiveSession"));
+                WorkspaceResultCodes.ByName("NoActiveSession"), _logger);
         }
 
         return _sessionManager.GetSessionWorkspaceSync(activeId.Value);
@@ -84,7 +84,7 @@ public sealed class ActiveSessionProxy : IRoslynWorkspace
     private IRoslynWorkspace GetWorkspace()
     {
         var result = GetWorkspaceResult();
-        return result.IsSuccess ? result.Value! : NullRoslynWorkspace.Instance;
+        return result.IsSuccess ? result.Value! : new NullRoslynWorkspace(_logger);
     }
 
     /// <inheritdoc/>

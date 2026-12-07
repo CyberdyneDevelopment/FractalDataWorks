@@ -14,6 +14,7 @@ using Fdw.Services.Connections.Sql;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql.Translators;
 
@@ -41,37 +42,38 @@ public abstract class PostgreSqlUpsertTranslatorBase : PostgreSqlDataCommandTran
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"),
+                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IUpsertCommand upsert)
             return GenericResult<NpgsqlCommand>.Failure(PostgreSqlTranslatorLog.InvalidCommandType(
-                NullLogger<PostgreSqlUpsertTranslatorBase>.Instance, Name, nameof(IUpsertCommand), command.GetType().Name));
+                logger, Name, nameof(IUpsertCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedUpsert.Problem(upsert.Options, container, "PostgreSQL");
+        var problem = SetBasedUpsert.Problem(upsert.Options, container, "PostgreSQL", logger);
         return problem is not null
             ? GenericResult<NpgsqlCommand>.Failure(problem)
             : GenericResult<NpgsqlCommand>.Success(Statement(upsert.Options, rows, container, path));

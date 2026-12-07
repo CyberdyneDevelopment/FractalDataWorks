@@ -31,11 +31,28 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
 
     private readonly IDataGateway _gateway;
     private readonly string? _operationalConnection;
-    private readonly PipelineRunClaimSettings _settings;
+    private readonly PipelineRunClaimSettingsHolder _holder;
     private readonly ILogger _logger;
     private readonly IPipelineLapsedClaims? _lapsed;
 
-    /// <summary>Initializes a new instance of the <see cref="PipelineRunClaimService"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="PipelineRunClaimService"/> class over the numbers the host reads when it starts.</summary>
+    /// <param name="gateway">The gateway that runs the procedures.</param>
+    /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
+    /// <param name="holder">Holds the four numbers of the claim. They are read when a claim is made, renewed or released, not when the service is made: a route builds its services while
+    /// the host maps its routes, before the settings are read at start (FDW-9102).</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="lapsed">Takes the lapsed claims every procedure answers (FDW-6986); null for a caller that has nothing to do with them.</param>
+    public PipelineRunClaimService(
+        IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
+    {
+        _lapsed = lapsed;
+        _gateway = gateway;
+        _operationalConnection = operationalConnection;
+        _holder = holder;
+        _logger = logger ?? NullLogger<PipelineRunClaimService>.Instance;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PipelineRunClaimService"/> class over settings already in hand.</summary>
     /// <param name="gateway">The gateway that runs the procedures.</param>
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="settings">The four numbers of the claim.</param>
@@ -43,12 +60,8 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
     /// <param name="lapsed">Takes the lapsed claims every procedure answers (FDW-6986); null for a caller that has nothing to do with them.</param>
     public PipelineRunClaimService(
         IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
+        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), logger, lapsed)
     {
-        _lapsed = lapsed;
-        _gateway = gateway;
-        _operationalConnection = operationalConnection;
-        _settings = settings;
-        _logger = logger ?? NullLogger<PipelineRunClaimService>.Instance;
     }
 
     /// <inheritdoc />
@@ -71,8 +84,8 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
                 ["Keys"] = JsonSerializer.Serialize(request.Keys.Select(key => new { keyType = key.Type.Name, claimKey = key.ClaimKey, cap = key.Cap })),
                 ["ExecutingHost"] = request.ExecutingHost,
                 ["ExecutingSlot"] = request.ExecutingSlot,
-                ["LeaseSeconds"] = _settings.LeaseSeconds,
-                ["LockTimeoutMilliseconds"] = _settings.LockTimeoutMilliseconds,
+                ["LeaseSeconds"] = _holder.Settings.LeaseSeconds,
+                ["LockTimeoutMilliseconds"] = _holder.Settings.LockTimeoutMilliseconds,
             },
             cancellationToken).ConfigureAwait(false);
         if (answered.IsFailure || answered.Value is not { } rows)
@@ -113,8 +126,8 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
                 ["ExecutionIds"] = JsonSerializer.Serialize(executionIds),
                 ["ExecutingHost"] = executingHost,
                 ["ExecutingSlot"] = executingSlot,
-                ["LeaseSeconds"] = _settings.LeaseSeconds,
-                ["LockTimeoutMilliseconds"] = _settings.LockTimeoutMilliseconds,
+                ["LeaseSeconds"] = _holder.Settings.LeaseSeconds,
+                ["LockTimeoutMilliseconds"] = _holder.Settings.LockTimeoutMilliseconds,
             },
             cancellationToken).ConfigureAwait(false);
         if (answered.IsFailure || answered.Value is not { } rows)
@@ -143,7 +156,7 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["ExecutionId"] = executionId,
-                ["LockTimeoutMilliseconds"] = _settings.LockTimeoutMilliseconds,
+                ["LockTimeoutMilliseconds"] = _holder.Settings.LockTimeoutMilliseconds,
             },
             cancellationToken).ConfigureAwait(false);
         if (answered.IsFailure || answered.Value is not { } rows)

@@ -1,6 +1,7 @@
 using System.Linq;
 using Fdw.Collections;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.Settings;
@@ -76,6 +77,8 @@ public sealed class WebMcpHosting
         builder.Services.TryAddSingleton<IWebMcpToolRegistry>(registry);
         builder.Services.TryAddSingleton(registry);
         builder.Services.TryAddSingleton<WebMcpJsGenerator>();
+        // The reader looks up the secret manager its row names in the platform's scope, which is set on this accessor (FDW-9246).
+        builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         builder.Services.TryAddSingleton<WebMcpHostSettingsReader>();
         WebMcpLog.Registered(loggerFactory?.CreateLogger<WebMcpHosting>() ?? (ILogger)NullLogger.Instance);
         return GenericResult<IHostApplicationBuilder>.Success(builder);

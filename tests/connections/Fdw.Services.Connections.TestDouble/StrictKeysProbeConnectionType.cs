@@ -39,21 +39,26 @@ public sealed class StrictKeysProbeConnectionType : ConnectionTypeBase<IGenericC
             Fdw.Results.ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<bool> DecideHostIdentity(StrictKeysProbeConnectionConfiguration configuration)
+    protected override Fdw.Results.IGenericResult<bool> DecideHostIdentity(StrictKeysProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(StrictKeysProbeConnectionConfiguration configuration)
+    /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
+    protected override Fdw.Results.IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(StrictKeysProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Fdw.Results.GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+
+    /// <inheritdoc/>
+    protected override Fdw.Results.IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(StrictKeysProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Success(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
-    protected override Fdw.Results.IGenericResult<bool> DecideReadsStoredSecret(StrictKeysProbeConnectionConfiguration configuration)
+    protected override Fdw.Results.IGenericResult<bool> DecideReadsStoredSecret(StrictKeysProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
     protected override Fdw.Results.IGenericResult BindCredentialReferences(
         StrictKeysProbeConnectionConfiguration configuration,
         string secretManagerName,
-        System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField)
+        System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
         => Fdw.Results.GenericResult.Success();
 }

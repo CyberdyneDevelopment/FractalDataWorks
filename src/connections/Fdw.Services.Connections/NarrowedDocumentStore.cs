@@ -45,9 +45,9 @@ public sealed class NarrowedDocumentStore : IDocumentStore
     {
         _connection = connection;
         StoredUnder = storedUnder;
-        _folder = new DocumentScope(folder);
-        Scope = new DocumentScope(DocumentPath.Root);
         _logger = logger ?? NullLogger<NarrowedDocumentStore>.Instance;
+        _folder = new DocumentScope(folder, _logger);
+        Scope = new DocumentScope(DocumentPath.Root, _logger);
     }
 
     /// <inheritdoc />

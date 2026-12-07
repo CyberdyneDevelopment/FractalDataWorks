@@ -106,7 +106,7 @@ public sealed class DataSetNamesTests
     {
         var request = new CreateDataSetRequest { Name = "Orders", DisplayName = new string('a', 201) };
 
-        var built = DataSetConfigurationFactory.Create(request, "Simple", null, Guid.NewGuid(), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
+        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
 
         built.IsSuccess.ShouldBeFalse();
         built.Code!.Code.ShouldBe("DATASETS-20031");
@@ -117,7 +117,7 @@ public sealed class DataSetNamesTests
     {
         var request = new CreateDataSetRequest { Name = "Orders", Abbreviation = new string('b', 21) };
 
-        var built = DataSetConfigurationFactory.Create(request, "Simple", null, Guid.NewGuid(), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
+        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
 
         built.IsSuccess.ShouldBeFalse();
         built.Code!.Code.ShouldBe("DATASETS-20032");

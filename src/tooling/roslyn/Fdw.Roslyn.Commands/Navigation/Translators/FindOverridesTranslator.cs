@@ -42,18 +42,17 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindOverridesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindOverridesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindOverridesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +71,8 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
 
         if (symbol is not IMethodSymbol and not IPropertySymbol and not IEventSymbol)
         {
-            FindOverridesTranslatorLog.SymbolMustBeMethodPropertyOrEvent(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("SymbolMustBeMethodPropertyOrEvent"));
+                RoslynResultCodes.ByName("SymbolMustBeMethodPropertyOrEvent"), Logger);
         }
 
         var overrides = new List<OverrideInfo>();

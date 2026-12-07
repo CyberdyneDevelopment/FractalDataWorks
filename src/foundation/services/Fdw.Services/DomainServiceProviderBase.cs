@@ -130,9 +130,9 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
         if (_domainConfigurationProvider is null)
         {
-            ServiceLogger.NoDomainConfigurationProviderRegistered(_logger, identifier);
             return GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("NoDomainConfigurationProvider"),
+                _logger,
                 ResultDetails.Create("Identifier", identifier));
         }
 
@@ -148,9 +148,9 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
         if (configuration.Value is null)
         {
-            ServiceLogger.ConfigurationNotFound(_logger, identifier);
             return GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("ConfigurationNotFound"),
+                _logger,
                 ResultDetails.Create("Identifier", identifier));
         }
 
@@ -195,12 +195,12 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     {
         if (!_implementations.TryGetValue(configuration.Implementation, out var implementationProviderFactory))
         {
-            ServiceLogger.NoFactoryRegistered(_logger, configuration.Implementation);
             ServiceLogger.FactoryLookupMiss(
                 _logger, GetType().Name, configuration.Implementation, identifier,
                 _implementations.Count == 0 ? "<empty>" : string.Join(", ", _implementations.Keys));
             return GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("NoFactoryRegistered"),
+                _logger,
                 ResultDetails.Create("Implementation", configuration.Implementation, "Identifier", identifier));
         }
 
@@ -225,6 +225,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         // handing that back would surface as a null reference in the caller instead of a failure.
         return created ?? GenericResult<TService>.Failure(
             ServicesResultCodes.ByName("InvalidFactoryType"),
+            _logger,
             ResultDetails.Create("Implementation", configuration.Implementation,
                                  "Identifier", identifier,
                                  "Provider", implementationProvider.GetType().Name));
@@ -233,10 +234,10 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     // ── Typed views ─────────────────────────────────────────────────────────
 
     async Task<IGenericResult<T>> IDomainServiceProvider.Get<T>(string name, CancellationToken cancellationToken)
-        => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false));
+        => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<T>> IDomainServiceProvider.Get<T>(Guid id, CancellationToken cancellationToken)
-        => Cast<T>(await Get(id, cancellationToken).ConfigureAwait(false));
+        => Cast<T>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IReadOnlyList<T>>> IDomainServiceProvider.Get<T>(CancellationToken cancellationToken)
     {
@@ -248,8 +249,9 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// <summary>Narrows a resolved service to a more specific type.</summary>
     /// <typeparam name="T">The type to narrow to.</typeparam>
     /// <param name="result">The resolved service.</param>
+    /// <param name="logger">The logger a failed narrowing writes its line to.</param>
     /// <returns>The narrowed service, or the original failure.</returns>
-    protected static IGenericResult<T> Cast<T>(IGenericResult<TService> result)
+    protected static IGenericResult<T> Cast<T>(IGenericResult<TService> result, ILogger logger)
         where T : IGenericService
     {
         if (result.IsSuccess)
@@ -258,6 +260,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
                 ? GenericResult<T>.Success(typed)
                 : GenericResult<T>.Failure(
                     ServicesResultCodes.ByName("ServiceCastFailed"),
+                    logger,
                     ResultDetails.Create("ExpectedType", typeof(T).Name,
                                          "ActualType", result.Value?.GetType().Name ?? LogPlaceholders.Null));
         }
@@ -278,9 +281,9 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
         if (_domainConfigurationProvider is null)
         {
-            ServiceLogger.NoDomainConfigurationProviderRegistered(_logger, "(all)");
             return GenericResult<IReadOnlyList<TService>>.Failure(
                 ServicesResultCodes.ByName("NoDomainConfigurationProvider"),
+                _logger,
                 ResultDetails.Create("Identifier", "(all)"));
         }
 
@@ -323,6 +326,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         {
             return Task.FromResult(GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("InvalidConfigurationType"),
+                _logger,
                 ResultDetails.Create("ExpectedType", typeof(TConfiguration).Name,
                                      "ActualType", configuration?.GetType().Name ?? LogPlaceholders.Null)));
         }
@@ -331,9 +335,9 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         // what it builds by the same name. A configuration without one cannot be resolved.
         if (string.IsNullOrWhiteSpace(typed.Name))
         {
-            ServiceLogger.ConfigurationNotFound(_logger, "(unnamed)");
             return Task.FromResult(GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("ConfigurationNotFound"),
+                _logger,
                 ResultDetails.Create("Identifier", "(unnamed)",
                                      "ConfigurationType", typed.GetType().Name)));
         }

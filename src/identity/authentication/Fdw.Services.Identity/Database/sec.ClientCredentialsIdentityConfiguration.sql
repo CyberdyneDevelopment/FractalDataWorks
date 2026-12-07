@@ -27,6 +27,7 @@ CREATE TABLE sec.ClientCredentialsIdentityConfiguration
         ,ModifyDate           DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy             VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf     VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,SecretReferenceStatedBy UNIQUEIDENTIFIER NULL
         ,CONSTRAINT FK_ClientCredentialsIdentityConfiguration_Identity FOREIGN KEY (IdentityRowId) REFERENCES sec.[Identity](RowId)
         ,CONSTRAINT PK_ClientCredentialsIdentityConfiguration PRIMARY KEY CLUSTERED (RowId)
     );

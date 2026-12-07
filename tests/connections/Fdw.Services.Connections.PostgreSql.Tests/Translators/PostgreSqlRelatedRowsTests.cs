@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -33,7 +34,7 @@ public sealed class PostgreSqlRelatedRowsTests
             ],
         };
 
-        var translated = await new PostgreSqlQueryTranslator().Translate(query, DataSets(), TestContext.Current.CancellationToken);
+        var translated = await new PostgreSqlQueryTranslator().Translate(query, DataSets(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
         var text = translated.Value!.CommandText;
@@ -64,7 +65,7 @@ public sealed class PostgreSqlRelatedRowsTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -603,5 +604,26 @@ public class ResultHttpStatusMapperTests
         var (_, response) = ResultHttpStatusMapper.Map(GenericResult.Caused(cause, context), CreateHttpContext());
 
         response.Detail.ShouldNotBeNull().ShouldNotContain("SRV01");
+    }
+
+    // FDW-9464: a refusal of another category than Validation lists its refusals too. An add refused because a row names an option type that is not there answers
+    // 404 with that refusal's code, and the body also says which row it was (DATA-21676), each with its own code and text.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void AMissingRefusalOfTwoClientMessagesListsBothWithTheirCodes()
+    {
+        var missing = new ClientMessage(MessageSeverity.Warning, "[DataOptions] 'NoSuchType' is not a data option type", $"DATAOPTION-{MissingCode}", null,
+            "'NoSuchType' is not a data option type.");
+        var row = new ClientMessage(MessageSeverity.Warning, "Row 1 of the add is refused, so no row is added", "DATA-21676", null,
+            "Row 1 of the add is refused, so no row is added.");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(GenericResult.Failure(missing, row), CreateHttpContext());
+
+        statusCode.ShouldBe(404);
+        response.Extensions["code"].ShouldBe($"DATAOPTION-{MissingCode}");
+        var refusals = response.Extensions["refusals"].ShouldBeAssignableTo<IReadOnlyList<IReadOnlyDictionary<string, string>>>().ShouldNotBeNull();
+        refusals.Select(refusal => refusal["code"]).ShouldBe([$"DATAOPTION-{MissingCode}", "DATA-21676"]);
+        refusals.Select(refusal => refusal["message"]).ShouldBe(["'NoSuchType' is not a data option type.", "Row 1 of the add is refused, so no row is added."]);
     }
 }

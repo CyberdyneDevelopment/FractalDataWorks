@@ -54,12 +54,12 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
     public override Task<IGenericResult<SqlCommand>> Translate(
         IVectorizedDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TranslateNearest(command, container));
+        => Task.FromResult(TranslateNearest(command, container, logger));
 
-    private static IGenericResult<SqlCommand> TranslateNearest(IVectorizedDataCommand command, IStorageContainer container)
+    private static IGenericResult<SqlCommand> TranslateNearest(IVectorizedDataCommand command, IStorageContainer container, ILogger logger)
     {
-        var logger = NullLogger<MsSqlNearestTranslator>.Instance;
         if (command is not INearestCommand nearest)
         {
             return GenericResult<SqlCommand>.Failure(MsSqlTranslatorLog.InvalidCommandType(
@@ -86,16 +86,13 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
         }
         catch (Exception ex)
         {
-            MsSqlNearestTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message);
-            return GenericResult<SqlCommand>.Failure(
-                MsSqlDataResultCodes.ByName("NearestTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
+            return GenericResult<SqlCommand>.Failure(MsSqlNearestTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message));
         }
     }
 
     private static IGenericResult<SqlCommand> Refused(ILogger logger, string container, string reason)
     {
-        MsSqlNearestTranslatorLog.InvalidOptions(logger, container, reason);
-        return GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidNearestOptions"), ResultDetails.Create("Reason", reason));
+        return GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidNearestOptions"), logger, ResultDetails.Create("Container", container, "Reason", reason));
     }
 
     // Why the search cannot be built as asked, or none when it can.
@@ -119,7 +116,7 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
         var dialect = path.Dialect;
         var vectorColumn = dialect.QuoteIdentifier(field.Name);
         var columns = container.Schema
-            .GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false)
+            .GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false)
             .Where(f => !string.Equals(f.Name, field.Name, StringComparison.OrdinalIgnoreCase))
             .Select(f => dialect.QuoteIdentifier(f.Name))
             .ToList();

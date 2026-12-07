@@ -18,7 +18,6 @@ using Fdw.Services.Etl.Abstractions.AnswerRequests;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Execution;
-using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Etl.Graphs.Logging;
@@ -149,7 +148,6 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         // They are scoped, so they are constructed in a scope of their own.
         using var scope = services.CreateScope();
         gaps.AddRange(PipelineRunPerson.JudgeServiceGaps(services, logger));
-        gaps.AddRange(PipelineRunClaimSettings.Gaps(services, logger));
         gaps.AddRange(PipelineConfigurationRequirements.Gaps(type, logger));
 
         // Why here (FDW-8269): the start of every run judges the data sets the pipeline reaches under the read's nesting rule, so a host that runs pipelines
@@ -167,6 +165,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
 
         _ = FlowBuildNeeds.Unused(contributions.Value, FlowStepBuilders.All(), FlowComponentBuilders.All(), logger);
         gaps.AddRange(FlowBuildNeeds.Gaps(FlowStepBuilders.All(), FlowComponentBuilders.All(), contributions.Value, logger));
+
+        // Not here, the work that needs the operational store (FDW-8827, FDW-9078): this phase is synchronous, and that work reads the store, so it is done by the hosted services' own StartAsync, which the
+        // host awaits before it listens (PipelineExecutionBackgroundService, PipelineAtOnceRecoveryService).
         return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
     }
 
@@ -235,7 +236,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
             ServiceLifetime.Scoped));
         builder.Services.TryAdd(new ServiceDescriptor(
             typeof(IGraphPipelineProvider),
-            sp => new GraphPipelineProvider(sp.GetRequiredService<IGraphPipelineFactory>()),
+            sp => new GraphPipelineProvider(sp.GetRequiredService<IGraphPipelineFactory>(), sp.GetService<ILogger<GraphPipelineProvider>>()),
             ServiceLifetime.Scoped));
 
         // Which pipelines write each data set, read from the pipelines themselves, and the latest run of each, for the status of a data set (FDW-4488).

@@ -9,6 +9,7 @@ using Fdw.Services.EtlGateway;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Scripts;
 
@@ -79,7 +80,7 @@ public sealed class ScriptPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void WhatASaveReadsIsWhatAReadWrites()
     {
-        var read = ScriptPayloadReader.Read(Sample(), System.Guid.CreateVersion7());
+        var read = ScriptPayloadReader.Read(Sample(), System.Guid.CreateVersion7(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value!.Domain.ShouldBe("Script");
@@ -98,7 +99,7 @@ public sealed class ScriptPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void ADraftThatIsNotSoundIsRefusedWhole()
     {
-        var read = ScriptPayloadReader.Read(new ScriptPayload { Name = "X" }, System.Guid.CreateVersion7());
+        var read = ScriptPayloadReader.Read(new ScriptPayload { Name = "X" }, System.Guid.CreateVersion7(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("data store");

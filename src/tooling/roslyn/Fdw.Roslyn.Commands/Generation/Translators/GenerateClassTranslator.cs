@@ -41,16 +41,14 @@ public sealed class GenerateClassTranslator : RoslynCommandTranslatorBase<Genera
     {
         if (string.IsNullOrEmpty(command.ClassName))
         {
-            GenerateClassTranslatorLog.ClassNameRequired(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"));
+                RoslynResultCodes.ByName("ClassNameRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.Namespace))
         {
-            GenerateClassTranslatorLog.NamespaceRequired(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"));
+                RoslynResultCodes.ByName("NamespaceRequired"), Logger);
         }
 
         GenerateClassTranslatorLog.Generating(Logger, command.ClassName, command.Namespace);
@@ -99,9 +97,9 @@ public sealed class GenerateClassTranslator : RoslynCommandTranslatorBase<Genera
             targetProject = solution.Projects.FirstOrDefault(p => string.Equals(p.Name, command.ProjectName, StringComparison.Ordinal));
             if (targetProject is null)
             {
-                GenerateClassTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
                 return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
             }
         }
@@ -110,9 +108,8 @@ public sealed class GenerateClassTranslator : RoslynCommandTranslatorBase<Genera
             targetProject = solution.Projects.FirstOrDefault();
             if (targetProject is null)
             {
-                GenerateClassTranslatorLog.NoProjectsFoundInSolution(Logger);
                 return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoProjectsFoundInSolution"));
+                RoslynResultCodes.ByName("NoProjectsFoundInSolution"), Logger);
             }
         }
 
@@ -129,9 +126,8 @@ public sealed class GenerateClassTranslator : RoslynCommandTranslatorBase<Genera
             var existingDoc = targetProject.GetDocument(existingDocId);
             if (existingDoc is null)
             {
-                GenerateClassTranslatorLog.FailedToLoadExistingDocument(Logger, fileName);
                 return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadExistingDocument"));
+                RoslynResultCodes.ByName("FailedToLoadExistingDocument"), Logger);
             }
 
             newDocument = existingDoc.WithSyntaxRoot(compilationUnit);

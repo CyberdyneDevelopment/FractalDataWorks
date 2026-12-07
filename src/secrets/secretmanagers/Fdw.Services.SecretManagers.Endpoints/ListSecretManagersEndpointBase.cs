@@ -18,6 +18,7 @@ using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.AspNetCore.Http;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Web.RestEndpoints.Security;
 
 namespace Fdw.Services.SecretManagers.Endpoints;
 
@@ -69,7 +70,15 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
     {
         SecretManagerEndpointLog.ListingSecretManagers(_logger);
 
-        var selected = await Selected(ct).ConfigureAwait(false);
+        // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
+        // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
+        IGenericResult<IReadOnlyList<ISecretManagerImplementationConfiguration>> selected;
+        using (PlatformAdministratorScope.Enter(
+            "GET /secret-managers", User, Resolve<ISystemRoleConfiguration>(), Resolve<IAuthenticationContextAccessor>(), _logger))
+        {
+            selected = await Selected(ct).ConfigureAwait(false);
+        }
+
         if (selected.IsFailure || selected.Value is not { } managers)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(selected, HttpContext)).ConfigureAwait(false);
@@ -85,7 +94,7 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
             .ToList();
 
         SecretManagerEndpointLog.SecretManagersListed(_logger, configs.Count);
-        var paging = PaginationQuery.Parse(HttpContext, _logger);
+        var paging = await PaginationQuery.Parse(HttpContext, _logger, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);

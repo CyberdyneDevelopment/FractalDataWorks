@@ -73,6 +73,8 @@ public abstract partial class SqlErrorHandlers : TypeCollectionBase<SqlErrorHand
     /// <summary>
     /// Looks up the handler for an error: the handler of its number when one claims it, otherwise the handler of its severity class (FDW-4361).
     /// A number always wins over a class, because the class cannot tell a lost login (4060, class 11) from a statement's own error.
+    /// A class is read only for a number above 0: the driver raises its own errors (the sign-in failing, an unreachable server) with number 0 or below and a class of its own
+    /// (11 for "Cannot generate SSPI context"), and that class says nothing of a statement the server refused (FDW-8826). Such an error no handler claims is the NotFound sentinel.
     /// </summary>
     /// <param name="sqlErrorNumber">The SQL Server error number.</param>
     /// <param name="sqlErrorClass">The severity class of the error.</param>
@@ -80,7 +82,7 @@ public abstract partial class SqlErrorHandlers : TypeCollectionBase<SqlErrorHand
     public static ISqlErrorHandler ByError(int sqlErrorNumber, int sqlErrorClass)
     {
         var byNumber = ByErrorNumber(sqlErrorNumber);
-        return ReferenceEquals(byNumber, NotFound) ? ByErrorClass(sqlErrorClass) : byNumber;
+        return ReferenceEquals(byNumber, NotFound) && sqlErrorNumber > 0 ? ByErrorClass(sqlErrorClass) : byNumber;
     }
 
     /// <summary>

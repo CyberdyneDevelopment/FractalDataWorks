@@ -461,6 +461,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             return resolved.ToNewResult<T>();
 
         var (container, connection) = resolved.Value;
+        if (PrivilegedReads.Refusal(command, target.Container, container.Schema, _authenticationContextAccessor?.Current, _options?.PrivilegedReadPermission, _logger) is { } privilegedRefusal)
+            return GenericResult<T>.Failure(privilegedRefusal);
+
         return await RunOnContainer(target, ct => connection.Execute<T>(command, container, ct), cancellationToken).ConfigureAwait(false);
     }
 

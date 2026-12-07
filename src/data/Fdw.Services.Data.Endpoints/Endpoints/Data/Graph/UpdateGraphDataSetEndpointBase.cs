@@ -95,6 +95,10 @@ public abstract class UpdateGraphDataSetEndpointBase : CrudUpdateEndpointBase<Up
         var category = await RequestedCategory(request, graph, ct).ConfigureAwait(false);
         if (category.IsFailure) return category.ToNewResult<DataSetDetailResponse>();
 
+        // An owner the request states is judged against the one stored, before anything else is merged; one it leaves out keeps the stored (FDW-8785).
+        var owner = await DataSetOwnerRequests.ApplyToUpdate(request.Owner, graph, HttpContext, Logger, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
+
         var applied = await Apply(request, graph, category.Value, GraphDataSetStamp.Saving(User), ct).ConfigureAwait(false);
         if (applied.IsFailure) return applied.ToNewResult<DataSetDetailResponse>();
 

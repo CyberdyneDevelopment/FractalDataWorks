@@ -44,18 +44,17 @@ public sealed class GetSemanticModelTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetSemanticModelTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<SemanticModelData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetSemanticModelTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<SemanticModelData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +62,8 @@ public sealed class GetSemanticModelTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetSemanticModelTranslatorLog.FailedToGetSemanticModel(Logger, command.FilePath);
             return GenericResult<QueryResult<SemanticModelData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSemanticModel"));
+                RoslynResultCodes.ByName("FailedToGetSemanticModel"), Logger);
         }
 
         var declaredSymbols = new List<SymbolDeclaration>();

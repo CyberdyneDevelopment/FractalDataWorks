@@ -7,7 +7,7 @@ using Fdw.Messages;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Protocols;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -30,7 +30,7 @@ public sealed class FilterOperatorTranslationTests
 {
     private static readonly HttpProtocolContext Context = new(
         new Mock<IGenericConfiguration>().Object,
-        new Mock<ILoggerFactory>().Object,
+        NullLoggerFactory.Instance,
         null,
         null,
         null);

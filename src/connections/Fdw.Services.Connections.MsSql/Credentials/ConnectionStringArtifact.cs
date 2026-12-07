@@ -21,12 +21,11 @@ namespace Fdw.Services.Connections.MsSql;
 /// <code>
 /// // Created by authentication type in factory
 /// var auth = MsSqlAuthenticationTypes.ByName(config.AuthenticationType);
-/// var fragment = auth.BuildAuthFragment(config.AdditionalProperties, resolvedPassword);
 /// var builder = BuildBaseConnectionString(config);
-/// builder.Append(fragment.Value);
+/// auth.ApplyAuthentication(builder, config.AdditionalProperties, resolvedPassword, logger);
 ///
 /// // Connection string finalized in factory
-/// var connectionString = builder.ToString().TrimEnd(';');
+/// var connectionString = builder.ConnectionString;
 /// var artifact = new ConnectionStringArtifact(connectionString);
 /// </code>
 /// </example>

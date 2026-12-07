@@ -13,6 +13,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Web.Clients.Abstractions.Results;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -89,6 +90,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "GET", path).ToNewResult<T>();
+
             // Why branch on StatusCode: GetFromJsonAsync throws on any non-success response, with
             // .NET populating StatusCode from that response since .NET 5 -- a null StatusCode is
             // the transport-level failure (no response at all), which carries no status to map.
@@ -117,11 +122,74 @@ public abstract class ApiClientBase
     }
 
     /// <summary>
-    /// Performs a GET request for a list endpoint, handling both paginated envelope
-    /// (<c>{"items":[...]}</c>) and flat array (<c>[...]</c>) response formats. A success carries a <see cref="LeftOutListMemberMessage"/> for each member
-    /// the answer's <c>leftOut</c> member states (FDW-8360).
+    /// Performs GET requests for a list endpoint that pages, one after another, until the answer says <c>hasMore</c> is false, and answers every item (FDW-8961).
+    /// Handles both the paginated envelope (<c>{"items":[...]}</c>) and the flat array (<c>[...]</c>), which is one request. A success carries a
+    /// <see cref="LeftOutListMemberMessage"/> for each member the answers' <c>leftOut</c> members state (FDW-8360).
     /// </summary>
+    /// <remarks>
+    /// Each request after the first adds <c>skip</c>, the number of items read so far; no page size is sent, so the host's paging settings give it. A page that fails ends the
+    /// read with its own failure, and the items of the pages before it are not answered, since a shorter list would hide what the later pages hold. A page that says
+    /// <c>hasMore</c> and holds no item cannot advance the read and fails it, with <see cref="ClientLog.PageDidNotAdvance"/>; a page that states a <c>skip</c> other than
+    /// the one asked (a host that ignores it) fails it too, with <see cref="ClientLog.PageNotFromTheSkipAsked"/>, so the read never goes round the same page. A call that states a page of its own, with a
+    /// <c>skip</c> or <c>take</c> in its path, reads that page with <see cref="GetPage{T}"/> and says so by that name.
+    /// </remarks>
+    /// <typeparam name="T">The item type.</typeparam>
+    /// <param name="path">The relative request path, with its own query or none, and no <c>skip</c> of its own.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Every item of every page, or the failure of the page that failed.</returns>
     protected async Task<IGenericResult<IReadOnlyList<T>>> GetList<T>(string path, CancellationToken ct = default)
+    {
+        var items = new List<T>();
+        var leftOut = new List<IGenericMessage>();
+        while (true)
+        {
+            var uri = items.Count == 0 ? path : $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}skip={items.Count}";
+            var page = await ReadListPage<T>(uri, ct).ConfigureAwait(false);
+            if (!page.IsSuccess || page.Value is not { } read)
+            {
+                return page.ToNewResult<IReadOnlyList<T>>();
+            }
+
+            if (read.Skip is { } answered && answered != items.Count)
+            {
+                return GenericResult<IReadOnlyList<T>>.Failure(ClientLog.PageNotFromTheSkipAsked(Logger, "GET", RequestUri(uri), answered, items.Count));
+            }
+
+            items.AddRange(read.Items);
+            leftOut.AddRange(read.LeftOut);
+            if (!read.HasMore)
+            {
+                return GenericResult<IReadOnlyList<T>>.Success(items, leftOut);
+            }
+
+            if (read.Items.Count == 0)
+            {
+                return GenericResult<IReadOnlyList<T>>.Failure(ClientLog.PageDidNotAdvance(Logger, "GET", RequestUri(uri)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Performs one GET request for a list endpoint and answers the one page it returns, whatever its <c>hasMore</c> says (FDW-8961).
+    /// </summary>
+    /// <remarks>
+    /// For a call that states the page it wants, with a <c>skip</c> or <c>take</c> in its path: the caller chose the page, so no other is read. The answer is as
+    /// <see cref="GetList{T}"/> gives for one page, the left-out members (FDW-8360) included.
+    /// </remarks>
+    /// <typeparam name="T">The item type.</typeparam>
+    /// <param name="path">The relative request path, with the page it asks for.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The items of that one page, or the failure of its read.</returns>
+    protected async Task<IGenericResult<IReadOnlyList<T>>> GetPage<T>(string path, CancellationToken ct = default)
+    {
+        var page = await ReadListPage<T>(path, ct).ConfigureAwait(false);
+        return page.IsSuccess && page.Value is { } read
+            ? GenericResult<IReadOnlyList<T>>.Success(read.Items, read.LeftOut)
+            : page.ToNewResult<IReadOnlyList<T>>();
+    }
+
+    // One answer of a list endpoint: its items, whether it says another page follows, and the members it left out.
+    private async Task<IGenericResult<ListPageRead<T>>> ReadListPage<T>(string path, CancellationToken ct)
     {
         ClientLog.SendingRequest(Logger, "GET", RequestUri(path));
         try
@@ -129,7 +197,7 @@ public abstract class ApiClientBase
             var response = await HttpClient.GetAsync(path, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                return (await NonSuccessDetail("GET", path, response, ct).ConfigureAwait(false)).ToNewResult<IReadOnlyList<T>>();
+                return (await NonSuccessDetail("GET", path, response, ct).ConfigureAwait(false)).ToNewResult<ListPageRead<T>>();
             }
 
             using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -146,7 +214,7 @@ public abstract class ApiClientBase
             }
             else
             {
-                return GenericResult<IReadOnlyList<T>>.Failure(
+                return GenericResult<ListPageRead<T>>.Failure(
                     ClientLog.ResponseShapeUnrecognized(Logger, "GET", RequestUri(path)));
             }
 
@@ -156,29 +224,44 @@ public abstract class ApiClientBase
                 && doc.RootElement.TryGetProperty("error", out var error)
                 && error.ValueKind != JsonValueKind.Null)
             {
-                return GenericResult<IReadOnlyList<T>>.Failure(
+                return GenericResult<ListPageRead<T>>.Failure(
                     ClientLog.PageEndedEarly(Logger, "GET", RequestUri(path), error.GetRawText()));
             }
 
             ClientLog.RequestCompleted(Logger, "GET", RequestUri(path));
-            return GenericResult<IReadOnlyList<T>>.Success(items ?? [], LeftOut(doc.RootElement));
+            return GenericResult<ListPageRead<T>>.Success(new ListPageRead<T>(items ?? [], HasMore(doc.RootElement), Skip(doc.RootElement), LeftOut(doc.RootElement)));
         }
         catch (HttpRequestException ex)
         {
-            return GenericResult<IReadOnlyList<T>>.Failure(
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "GET", path).ToNewResult<ListPageRead<T>>();
+
+            return GenericResult<ListPageRead<T>>.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<IReadOnlyList<T>>.Failure(
+            return GenericResult<ListPageRead<T>>.Failure(
                 ClientLog.DeserializationFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<T>>.Failure(
+            return GenericResult<ListPageRead<T>>.Failure(
                 ClientLog.UnexpectedError(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
     }
+
+    // What one answer of a list endpoint holds, for the read of a list that pages: its skip is what the page says it starts from.
+    private sealed record ListPageRead<T>(IReadOnlyList<T> Items, bool HasMore, int? Skip, List<IGenericMessage> LeftOut);
+
+    // The skip a page states it starts from; none for a flat array and for a page that states none.
+    private static int? Skip(JsonElement answer)
+        => answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("skip", out var skip) && skip.TryGetInt32(out var from) ? from : null;
+
+    // An answer that is a page says whether another follows in its hasMore member; a flat array and a page that states none are the whole list.
+    private static bool HasMore(JsonElement answer)
+        => answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("hasMore", out var more) && more.ValueKind == JsonValueKind.True;
 
     private static readonly JsonSerializerOptions SharedJsonOptions = new()
     {
@@ -286,6 +369,18 @@ public abstract class ApiClientBase
         return GenericResult.Chain(code, inner, Logger, details);
     }
 
+    /// <summary>Answers a request the allowed-address handler refused: the refusal's own code, details and status, with the exception that carried it as the cause.</summary>
+    /// <param name="refusal">The refusal the exception carried.</param>
+    /// <param name="ex">The exception the HTTP stack raised.</param>
+    /// <param name="method">The HTTP method of the request.</param>
+    /// <param name="path">The path of the request.</param>
+    /// <returns>The refusal chained over the failure of the request; a refusal that states no code or details is returned as it is, for it is already a failure.</returns>
+    private IGenericResult Refused(IGenericResult refusal, HttpRequestException ex, string method, string path)
+    {
+        var cause = GenericResult.Failure(ClientLog.HttpRequestFailed(Logger, ex, method, RequestUri(path), ex.Message));
+        return refusal is { Code: { } code, Details: { } details } ? GenericResult.Chain(code, cause, Logger, details) : refusal;
+    }
+
     /// <summary>Names the <see cref="ClientResultCodes"/> option matching an HTTP status.</summary>
     /// <remarks>
     /// Only the bands this client has actually seen a downstream FDW host answer get their own
@@ -336,6 +431,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path).ToNewResult<TResponse>();
+
             return GenericResult<TResponse>.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
@@ -372,6 +471,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path);
+
             return GenericResult.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
@@ -409,6 +512,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path);
+
             return GenericResult.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
@@ -448,6 +555,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path).ToNewResult<TResponse>();
+
             return GenericResult<TResponse>.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
@@ -484,6 +595,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "PATCH", path);
+
             return GenericResult.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
@@ -528,6 +643,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "PATCH", path).ToNewResult<TResponse>();
+
             return GenericResult<TResponse>.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
@@ -564,6 +683,10 @@ public abstract class ApiClientBase
         }
         catch (HttpRequestException ex)
         {
+            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
+            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "DELETE", path);
+
             return GenericResult.Failure(
                 ClientLog.HttpRequestFailed(Logger, ex, "DELETE", RequestUri(path), ex.Message));
         }

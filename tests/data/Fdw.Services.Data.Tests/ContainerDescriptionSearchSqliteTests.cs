@@ -19,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Tests;
 
@@ -107,7 +108,7 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
             Paging = new PagingExpression { Skip = skip, Take = take },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), NullLogger.Instance, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
 
         await using var command = translated.Value.ShouldNotBeNull();
@@ -123,7 +124,7 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
     private static DescriptionQueries Queries(string reach)
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language()).Returns(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -161,7 +162,7 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

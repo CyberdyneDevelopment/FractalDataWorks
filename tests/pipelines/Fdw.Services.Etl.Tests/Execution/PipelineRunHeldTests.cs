@@ -68,7 +68,7 @@ public sealed class PipelineRunHeldTests
     }
 
     private static PipelineRunClaim Claim(PipelineRunIdentity run, PipelineRunCap cap) =>
-        PipelineRunClaim.Writing(run, [], new PipelineRunLimitValues(8, 8), cap);
+        PipelineRunClaim.Of(run, new PipelineRunLimitValues(8, 8), cap);
 
     private static PipelineRunIdentity Run() => new(Guid.NewGuid(), Guid.NewGuid(), "Orders", null);
 

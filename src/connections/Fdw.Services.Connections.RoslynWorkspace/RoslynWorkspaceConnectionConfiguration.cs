@@ -34,6 +34,9 @@ public partial class RoslynWorkspaceConnectionConfiguration : IConnectionImpleme
     public string? Environment { get; set; }
 
     /// <inheritdoc/>
+    public Guid? SecretReferenceStatedBy { get; set; }
+
+    /// <inheritdoc/>
     public bool HealthCheckEnabled { get; set; }
 
     /// <inheritdoc/>

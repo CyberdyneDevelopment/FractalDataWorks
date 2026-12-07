@@ -9,6 +9,7 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
+using Fdw.Services.Outbound;
 using Fdw.Services.Settings.Commands;
 using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.Configuration;
@@ -153,6 +154,8 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
             builder.Services.TryAddSingleton<IServerSettingConfigurationProvider>(sp => sp.GetRequiredService<ServerSettingConfigurationProvider>());
 
             builder.Services.TryAddSingleton<IEffectiveSettingsProvider, DefaultEffectiveSettingsProvider>();
+            builder.Services.TryAddSingleton<IOutboundAddressPolicy, OutboundAddressPolicy>();
+            builder.Services.TryAddSingleton<IRecipientDomainPolicy, RecipientDomainPolicy>();
             // Decides whether an administrator of one tenant may change another tenant's object (FDW-4459); it reads the settings provider above.
             builder.Services.TryAddSingleton<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy, CrossTenantChangePolicy>();
             // Says whether founding makes a default workspace (FDW-4599); it reads the settings provider above.

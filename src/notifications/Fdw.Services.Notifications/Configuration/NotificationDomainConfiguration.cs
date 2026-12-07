@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Data;
@@ -28,6 +29,9 @@ public partial class NotificationDomainConfiguration : DomainConfiguration
 
     /// <summary>Gets or sets the name of the secret the channel reads from its secret manager, when it has one.</summary>
     public string? SecretKeyName { get; set; }
+
+    /// <summary>Gets or sets the id of the platform administrator who stated the channel's secret reference, or null when none did (FDW-9223).</summary>
+    public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <summary>Gets or sets what the notification is for.</summary>
     // Why [NotStored]: the description is kept in the descriptions table in the language of the caller's tenant (FDW-7203), which the domain table cannot hold, so the

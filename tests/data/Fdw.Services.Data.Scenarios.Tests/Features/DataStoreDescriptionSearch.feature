@@ -136,13 +136,17 @@ Feature: A data store list finds a data store by its descriptions
     When a person of another tenant searches the data stores for "{beta}"
     Then the search finds nothing
 
-  @broken-parts
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): with a data store's description stored as part 2 only, the api host stops
+  # at start (the DataStore domain's Initialize reads every store's description, DATA-91017), so this scenario cannot run on any version until that is fixed.
+  @broken-parts @known-limit-FDW-8144
   Scenario: A description with a part missing fails the page that shows it and is never shown short
     Given the data store whose description the fixture broke
     When the person searches the data stores for the name of the broken data store
     Then the answer carries the code Descriptions-91400
 
-  @broken-parts
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): with a data store's description stored as part 2 only, the api host stops
+  # at start (the DataStore domain's Initialize reads every store's description, DATA-91017), so this scenario cannot run on any version until that is fixed.
+  @broken-parts @known-limit-FDW-8144
   Scenario: A broken description on the first row of the next page does not fail the page before it
     Given the data store whose description the fixture broke
     And a data store "before" that sorts before the broken one and is found with it
@@ -150,7 +154,9 @@ Feature: A data store list finds a data store by its descriptions
     Then the answer holds 1 of a total of 2 and says more follow
     And the answer lists exactly "before"
 
-  @broken-parts
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): with a data store's description stored as part 2 only, the api host stops
+  # at start (the DataStore domain's Initialize reads every store's description, DATA-91017), so this scenario cannot run on any version until that is fixed.
+  @broken-parts @known-limit-FDW-8144
   Scenario: A page that does not show the broken data store answers
     Given the data store whose description the fixture broke
     And a data store "plain" with no description

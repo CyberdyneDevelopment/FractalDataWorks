@@ -151,6 +151,7 @@ internal static class CacheKeyText
         foreach (var join in joins)
         {
             Text(text, "t", join.TargetContainerName);
+            NullableText(text, "tp", join.TargetPathName);
             NullableText(text, "s", join.SourceContainerName);
             Text(text, "k", join.JoinType);
             foreach (var (left, right) in join.JoinConditions)
@@ -184,6 +185,7 @@ internal static class CacheKeyText
         foreach (var branch in unions ?? [])
         {
             Text(text, "u", branch.ContainerName);
+            NullableText(text, "up", branch.PathName);
             foreach (var field in branch.Fields)
             {
                 Text(text, "p", field.PropertyName);
@@ -197,7 +199,8 @@ internal static class CacheKeyText
             .Append(query.ReadsForWrite ? 'W' : 'w')
             .Append(query.IncludeMetadata ? 'M' : 'm')
             .Append(query.IncludeDescriptions ? 'D' : 'd')
-            .Append(query.IncludeKeys ? 'K' : 'k');
+            .Append(query.IncludeKeys ? 'K' : 'k')
+            .Append(query.IncludePrivileged ? 'P' : 'p');
 
     // A connection may read the shape of its request from Metadata (an Http GraphQL query or SOAP action), so every entry but
     // the cache's own is part of the question. Sorted, because the dictionary's order means nothing.

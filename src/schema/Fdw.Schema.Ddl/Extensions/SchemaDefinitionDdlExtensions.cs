@@ -6,6 +6,7 @@ using Fdw.Schema.Ddl.Commands;
 using Fdw.Schema.Ddl.Results;
 using Fdw.Schema.Properties;
 using Fdw.Schema.Schemas;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Schema.Ddl.Extensions;
 
@@ -38,11 +39,13 @@ public static class SchemaDefinitionDdlExtensions
     /// <param name="schema">The schema definition.</param>
     /// <param name="generator">The DDL generator to use.</param>
     /// <param name="options">The generation options; the caller states every one.</param>
+    /// <param name="logger">The logger a failure this method makes writes its line to.</param>
     /// <returns>A result containing the SQL script text, or an error.</returns>
     public static IGenericResult<string> ToSqlScript<TProperty>(
         this ISchemaDefinition<TProperty> schema,
         IDdlGenerator generator,
-        DdlGenerationOptions options)
+        DdlGenerationOptions options,
+        ILogger logger)
         where TProperty : IPropertyDefinition
     {
         var commandsResult = generator.GenerateCommands(schema, options);
@@ -50,12 +53,12 @@ public static class SchemaDefinitionDdlExtensions
         {
             return commandsResult.Messages.Any()
                 ? commandsResult.ToNewResult<string>()
-                : GenericResult<string>.Failure(DdlResultCodes.ByName("CommandGenerationFailed"));
+                : GenericResult<string>.Failure(DdlResultCodes.ByName("CommandGenerationFailed"), logger);
         }
 
         if (commandsResult.Value == null || commandsResult.Value.Count == 0)
         {
-            return GenericResult<string>.Failure(DdlResultCodes.ByName("NoCommandsGenerated"));
+            return GenericResult<string>.Failure(DdlResultCodes.ByName("NoCommandsGenerated"), logger);
         }
 
         return generator.GenerateScript(commandsResult.Value);

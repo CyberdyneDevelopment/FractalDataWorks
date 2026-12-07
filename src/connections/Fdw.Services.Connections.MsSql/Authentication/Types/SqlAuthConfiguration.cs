@@ -1,7 +1,6 @@
 using Fdw.Services.Connections.Abstractions;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
@@ -10,6 +9,8 @@ using Fdw.Services.Connections.MsSql.Results;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.Types;
 
@@ -33,7 +34,7 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values)
+    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var errors = new List<string>();
         values.TryGetValue("Username", out var username);
@@ -44,25 +45,32 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
             errors.Add("SecretKeyName is required for SqlAuth");
 
         return errors.Count == 0
-            ? GenericResult.Success()
+            ? ValidateNames(values, logger)
             : GenericResult.Failure(
-                MsSqlResultCodes.ByName("AuthenticationValidationFailed"),
+                MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    public override IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => ConnectionValueSyntax.RefuseUnlessPlainName(values, "Username", MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
+
+    /// <inheritdoc/>
+    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
-        var validation = Validate(values);
-        if (!validation.IsSuccess)
-            return validation.ToNewResult<string>();
+        // Only the name is checked here: the key that names the password is set by the server after a save, so a connection asked about before then
+        // has none yet, and the factory validates the whole set before it builds.
+        var names = ValidateNames(values, logger);
+        if (!names.IsSuccess)
+            return names;
 
-        values.TryGetValue("Username", out var username);
-        var fragment = string.Format(CultureInfo.InvariantCulture, "User Id={0};", username);
+        // Typed properties: the builder quotes each value, so neither the login nor the password can add a setting.
+        if (values.TryGetValue("Username", out var username) && !string.IsNullOrEmpty(username))
+            builder.UserID = username;
         if (!string.IsNullOrEmpty(resolvedPassword))
-            fragment += string.Format(CultureInfo.InvariantCulture, "Password={0};", resolvedPassword);
+            builder.Password = resolvedPassword;
 
-        return GenericResult<string>.Success(fragment);
+        return GenericResult.Success();
     }
 
     /// <inheritdoc/>
@@ -72,9 +80,9 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
     /// than accepting one is also what makes a silent credential substitution impossible: the
     /// provider reads the store this connection declared and has no way to prefer a different one.
     /// </remarks>
-    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values)
+    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
-        var validation = Validate(values);
+        var validation = Validate(values, logger);
         if (!validation.IsSuccess)
             return validation.ToNewResult<SecretRequirement>();
 
@@ -84,12 +92,12 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
         if (string.IsNullOrEmpty(secretKeyName))
         {
             return GenericResult<SecretRequirement>.Failure(
-                MsSqlResultCodes.ByName("AuthenticationValidationFailed"),
+                MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", "SecretKeyName is required for SqlAuth"));
         }
 
         // A declared key with no store to read it from is a configuration defect, not "no secret".
-        var declared = GetValue(values, "SecretManagerName");
+        var declared = GetValue(values, "SecretManagerName", logger);
         return declared.IsSuccess
             ? GenericResult<SecretRequirement>.Success(new SecretRequirement(declared.Value!, secretKeyName!))
             : declared.ToNewResult<SecretRequirement>();

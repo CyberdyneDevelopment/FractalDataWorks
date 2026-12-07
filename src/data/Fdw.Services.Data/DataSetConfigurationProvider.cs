@@ -29,6 +29,8 @@ public sealed class DataSetConfigurationProvider
       IDataSetConfigurationProvider,
       IDataSetRecordProvider,
       IPlacedConfigurationProvider<IDataSetImplementationConfiguration>,
+      IWorkspaceLinkedConfigurationProvider<IDataSetImplementationConfiguration>,
+      IStatedPlacementConfigurationProvider<IDataSetImplementationConfiguration>,
       IConfigurationWritePreparer<IDataSetImplementationConfiguration>,
       IConfigurationWriteObserver<IDataSetImplementationConfiguration>,
       IConfigurationReadObserver<IDataSetImplementationConfiguration>,
@@ -151,13 +153,36 @@ public sealed class DataSetConfigurationProvider
     /// <inheritdoc />
     public string PlacementKind => "DataSet";
 
+    // A variation is attached to a workspace as a data view (FDW-8740): the kind its links name.
+    private const string DataViewLinkKind = "DataView";
+
+    /// <inheritdoc />
+    /// <remarks>A variation is linked as a <c>DataView</c> and any other data set as a <c>DataSet</c>, so a delete of either takes away the links of the kind it has.</remarks>
+    public IReadOnlyList<string> LinkKinds(string implementation)
+        => string.Equals(implementation, VariationDataSetConfiguration.ImplementationName, StringComparison.Ordinal) ? [DataViewLinkKind] : [PlacementKind];
+
     /// <inheritdoc />
     /// <remarks>
     /// A variation is a data set whose own row names its owner (a workspace for a scoped variation, a user for a data view), and the workspace read
     /// already lists the variations a workspace owns, so a placement row would list it twice or give a data view a workspace it does not have.
-    /// Every other data set is placed.
+    /// Every other data set is placed, except one whose owner is a workspace: it is put in that workspace by <see cref="Written"/> (FDW-8785), so it is never put in the
+    /// creator's default workspace first and taken out again.
     /// </remarks>
-    public bool Needs(IDataSetImplementationConfiguration record) => record is not IDataSetVariationImplementationConfiguration;
+    public bool Needs(IDataSetImplementationConfiguration record)
+        => record is not IDataSetVariationImplementationConfiguration && record.WorkspaceOwnerOrNone() is null;
+
+    /// <inheritdoc />
+    /// <remarks>A variation is owned as a <c>DataView</c>, the kind its links take (FDW-8740); any other data set as a <c>DataSet</c> (FDW-9475).</remarks>
+    public string StatedPlacementKind(IDataSetImplementationConfiguration record)
+        => record is IDataSetVariationImplementationConfiguration ? DataViewLinkKind : PlacementKind;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A data set or a data view whose own row already states a workspace owner says two owners when its write states another workspace, and is refused. A data view a user owns
+    /// is not placed by default (<see cref="Needs"/>), but its create may state the workspace that owns it: its Owns row is written in the unit that makes it, the link the
+    /// resources route would otherwise write in a second call (FDW-9475).
+    /// </remarks>
+    public bool TakesStatedPlace(IDataSetImplementationConfiguration record) => record.WorkspaceOwnerOrNone() is null;
 
     /// <inheritdoc />
     /// <remarks>
@@ -173,7 +198,15 @@ public sealed class DataSetConfigurationProvider
             return GenericResult.Failure(DataSetSourceColumnsLog.NotChecked(_logger, record.Name));
         _checked.Remove(record);
 
-        var language = _descriptions.Language();
+        // A data set whose owner is a workspace lives in it, in the unit that writes the data set (FDW-8785): the workspace's owning link is made to agree with the owner the
+        // write states, and left alone when it already does. An owner that is a user or an organization asks nothing of the placement.
+        if (record is IOwnedDataSetConfiguration && record.WorkspaceOwnerOrNone() is { } workspaceId)
+        {
+            var reowned = await Placement.Reown(new PlacementRequest(PlacementKind, record.Id, record.Name), workspaceId, unit, cancellationToken).ConfigureAwait(false);
+            if (reowned.IsFailure) return reowned;
+        }
+
+        var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag) return language;
 
         var described = await Describe(
@@ -336,7 +369,7 @@ public sealed class DataSetConfigurationProvider
     public async Task<IGenericResult> DescribeSample(
         Guid dataSetId, string dataSetName, Guid sampleId, string sampleName, string? text, Guid? replacedSampleId, CancellationToken cancellationToken = default)
     {
-        var language = _descriptions.Language();
+        var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag) return language;
 
         var begun = await BeginWriteScope(cancellationToken).ConfigureAwait(false);

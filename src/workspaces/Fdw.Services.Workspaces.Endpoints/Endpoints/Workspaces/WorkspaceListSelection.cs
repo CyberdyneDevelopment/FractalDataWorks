@@ -123,7 +123,7 @@ public sealed class WorkspaceListSelection
     // can grant. A decision that could not be made ends the request; it is never answered as a shorter list.
     private async Task<IGenericResult<bool>> ViewedWithoutImplementation(DomainConfiguration row, CancellationToken ct)
     {
-        var views = await _access.MayView(new WorkspaceImplementationConfiguration { Id = row.Id, Name = row.Name }, ct).ConfigureAwait(false);
+        var views = await _access.MayView(new DataWorkspaceConfiguration { Id = row.Id, Name = row.Name }, ct).ConfigureAwait(false);
         return WorkspaceAccessRefusals.IsUndetermined(views)
             ? views.ToNewResult<bool>()
             : GenericResult<bool>.Success(views.IsSuccess);

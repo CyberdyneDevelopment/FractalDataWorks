@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -30,7 +32,7 @@ public sealed class CrossTenantChangePolicy : ICrossTenantChangePolicy
     }
 
     /// <inheritdoc/>
-    public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId)
+    public async Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
     {
         if (actorTenantId is not { } actor)
         {
@@ -43,7 +45,7 @@ public sealed class CrossTenantChangePolicy : ICrossTenantChangePolicy
             return GenericResult.Success();
         }
 
-        var allowed = Resolve(changeName);
+        var allowed = await Resolve(changeName, cancellationToken).ConfigureAwait(false);
         if (allowed.IsFailure)
         {
             return allowed;
@@ -58,9 +60,9 @@ public sealed class CrossTenantChangePolicy : ICrossTenantChangePolicy
         return GenericResult.Success();
     }
 
-    private IGenericResult<bool> Resolve(string changeName)
+    private async Task<IGenericResult<bool>> Resolve(string changeName, CancellationToken cancellationToken)
     {
-        var read = _settings.Read<bool>(changeName);
+        var read = await _settings.Read<bool>(changeName, null, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
         {
             return read.ToNewResult<bool>();

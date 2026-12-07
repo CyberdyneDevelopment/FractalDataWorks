@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Data;
@@ -18,4 +19,8 @@ public partial class ConnectionDomainConfiguration : DomainConfiguration
 {
     /// <summary>Gets or sets the environment the connection belongs to.</summary>
     public string? Environment { get; set; }
+
+    /// <summary>Gets or sets the platform administrator who stated the connection's external credential reference.</summary>
+    /// <remarks>Maps to <c>conn.Connection.SecretReferenceStatedBy</c>, the last column of the row (FDW-9302): the one place the stamp is kept for every connection type, copied onto and from the implementation like the environment.</remarks>
+    public Guid? SecretReferenceStatedBy { get; set; }
 }

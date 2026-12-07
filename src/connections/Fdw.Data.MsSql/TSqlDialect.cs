@@ -81,6 +81,12 @@ public sealed class TSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheringD
 
     /// <inheritdoc/>
     /// <remarks>
+    /// T-SQL: <c>1</c> and <c>0</c>, the form a filtered index <c>WHERE IsCurrent = 1</c> matches.
+    /// </remarks>
+    public string BooleanLiteral(bool value) => value ? "1" : "0";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Emits SQL Server 2012+ syntax: <c>OFFSET n ROWS FETCH NEXT m ROWS ONLY</c>.
     /// </remarks>
     /// <exception cref="ArgumentException">

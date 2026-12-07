@@ -43,7 +43,7 @@ public sealed class DefaultWorkspaceFoundingTests
 
         public Accessor Authentication { get; } = new();
 
-        public WorkspaceImplementationConfiguration? Saved { get; set; }
+        public DataWorkspaceConfiguration? Saved { get; set; }
 
         public Guid? TenantWhenSaved { get; set; }
 
@@ -58,8 +58,8 @@ public sealed class DefaultWorkspaceFoundingTests
         fixture.Authentication.Current = caller.Object;
 
         fixture.Workspaces
-            .Setup(w => w.Save(It.IsAny<WorkspaceImplementationConfiguration>(), "Workspace", "Workspace", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((WorkspaceImplementationConfiguration saved, string domain, string implementation, string name, CancellationToken token) =>
+            .Setup(w => w.Save(It.IsAny<DataWorkspaceConfiguration>(), "Workspace", "DataWorkspace", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((DataWorkspaceConfiguration saved, string domain, string implementation, string name, CancellationToken token) =>
             {
                 fixture.Saved = saved;
                 fixture.TenantWhenSaved = fixture.Authentication.Current?.ActiveTenantId;
@@ -110,7 +110,7 @@ public sealed class DefaultWorkspaceFoundingTests
         fixture.Saved.Visibility.ShouldBe("Private");
         fixture.Saved.JoinPolicy.ShouldBe("Closed");
         fixture.Saved.AutoApproveRole.ShouldBeNull();
-        fixture.Saved.Implementation.ShouldBe("Workspace");
+        fixture.Saved.Implementation.ShouldBe("DataWorkspace");
     }
 
     [Fact]

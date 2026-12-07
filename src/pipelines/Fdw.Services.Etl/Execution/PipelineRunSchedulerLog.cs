@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Execution;
 /// MessageLogging for the pipeline run scheduler (FDW-3085, FDW-1511): runs that wait for their turn, a run handing its place back
 /// while it waits for a pipeline it started, a limit setting that is missing, and a pipeline that states how many of its runs may run at once
 /// (FDW-3117), and a run held until a set time (FDW-3129).
-/// EventId range: 20988-20993, 22110-22115, 22137.
+/// EventId range: 20988-20993, 22110-22115, 22137, 92163.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUN")]
 public static partial class PipelineRunSchedulerLog
@@ -28,10 +28,6 @@ public static partial class PipelineRunSchedulerLog
     /// <summary>Logs a run that got its place.</summary>
     [MessageLogging(EventId = 20993, Level = LogLevel.Debug, Message = "A pipeline run starts: {running} running, {waiting} waiting")]
     public static partial IGenericMessage RunStarts(ILogger logger, int running, int waiting);
-
-    /// <summary>Logs a table or file a pipeline writes that does not resolve to one container, so the run's claim cannot be worked out (FDW-8763).</summary>
-    [MessageLogging(EventId = 22108, Level = LogLevel.Error, Message = "Pipeline '{pipelineName}' writes {kind} '{name}', which does not resolve to one container, so the run's claim cannot be worked out and the run cannot start")]
-    public static partial IGenericMessage WriteTargetUnresolved(ILogger logger, string pipelineName, string kind, string name);
 
     /// <summary>Logs that a limit setting on pipeline runs is missing or not positive.</summary>
     [MessageLogging(EventId = 20988, Level = LogLevel.Error, Message = "The setting '{settingName}' that limits how many pipeline runs are in flight is missing or not positive, so the run cannot start")]
@@ -64,4 +60,8 @@ public static partial class PipelineRunSchedulerLog
     /// <summary>Logs a trigger the full queue refused whose stored request could not be removed, so it was not answered as taken or as plainly full (FDW-4277).</summary>
     [MessageLogging(EventId = 72137, Level = LogLevel.Error, Message = "The trigger of pipeline '{pipelineName}' was refused because the queue is full, but its stored request could not be removed ({reason}), so the run could start at the next host start")]
     public static partial IGenericMessage RefusedRequestNotForgotten(ILogger logger, string pipelineName, string? reason);
+
+    /// <summary>Logs a trigger offered to a queue that has not been opened, because the host has not started the service that reads the setting that bounds it (FDW-9102).</summary>
+    [MessageLogging(EventId = 92163, Level = LogLevel.Error, Message = "The trigger of pipeline '{pipelineName}' was offered to a queue that is not open: the queue takes its size from the setting '{settingName}' when the host starts, and this host has not started it")]
+    public static partial IGenericMessage QueueNotOpen(ILogger logger, string pipelineName, string settingName);
 }

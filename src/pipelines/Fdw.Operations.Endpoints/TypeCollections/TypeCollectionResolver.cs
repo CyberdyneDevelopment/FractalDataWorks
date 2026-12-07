@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
+using Fdw.Services.Workspaces.Abstractions;
 
 namespace Fdw.Operations.Endpoints.TypeCollections;
 
@@ -184,7 +185,7 @@ internal static class TypeCollectionResolver
     /// </summary>
     public static TypeCollectionValueSummaryDto ToSummary(ITypeOption typeOption)
     {
-        return WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
+        return WithWorkspacePromotionShape(typeOption, WithWorkspaceNoteShape(typeOption, WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
         {
             Id = IdOf(typeOption),
             Name = typeOption.Name,
@@ -207,7 +208,35 @@ internal static class TypeCollectionResolver
             HoldsComponents = typeOption is IComponentType holder ? holder.HoldsComponents : null,
             IsDecision = typeOption is IComponentType kind ? kind is IDecisionComponentType : null,
             SummarySeparator = typeOption is IComponentType joined ? joined.SummarySeparator : null
-        });
+        })));
+    }
+
+    // The two facts of a workspace note kind (FDW-9047); an option that is not a note kind states neither, so both stay null.
+    private static TypeCollectionValueSummaryDto WithWorkspaceNoteShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    {
+        if (typeOption is IWorkspaceNoteKind note)
+        {
+            summary.CanBeAnswered = note.CanBeAnswered;
+            summary.NeedsParent = note.NeedsParent;
+        }
+
+        return summary;
+    }
+
+    // The facts a promotion reads (FDW-9069): of a workspace type, whether it holds development work and whether it accepts promotions; of a workspace resource
+    // kind, whether it can be promoted. An option of another collection states none, so all three stay null.
+    private static TypeCollectionValueSummaryDto WithWorkspacePromotionShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    {
+        if (typeOption is IWorkspacePromotionShape workspaceType)
+        {
+            summary.HoldsDevelopmentWork = workspaceType.HoldsDevelopmentWork;
+            summary.AcceptsPromotions = workspaceType.AcceptsPromotions;
+        }
+
+        if (typeOption is IWorkspaceResourceKind resourceKind)
+            summary.CanBePromoted = resourceKind.CanBePromoted;
+
+        return summary;
     }
 
     // The facts of the data set shapes (FDW-8068), set here because the initializer above is at the complexity FDW007 allows.

@@ -79,4 +79,9 @@ public class CreateDataStoreRequest
 
     /// <summary>Gets or sets whether a discovery reads descriptions. Required when <see cref="Discover"/> is set.</summary>
     public bool? DiscoverDescriptions { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new data store (FDW-9475): its Owns row is written there in the same unit as the data store, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before.</summary>
+    public string? OwningWorkspace { get; set; }
 }

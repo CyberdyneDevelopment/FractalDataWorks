@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -24,9 +26,9 @@ public sealed class HttpPagingStyleCreateTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnHttpCreateThatStatesNoPagingStyleIsRefusedNamingIt()
+    public async Task AnHttpCreateThatStatesNoPagingStyleIsRefusedNamingIt()
     {
-        var filled = Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped" }""");
+        var filled = await Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped" }""");
 
         filled.IsFailure.ShouldBeTrue();
         filled.CurrentMessage!.ShouldContain(nameof(HttpConnectionConfigurationBase.PagingStyle));
@@ -34,9 +36,9 @@ public sealed class HttpPagingStyleCreateTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnHttpCreateThatStatesItsPagingStyleIsFilled()
+    public async Task AnHttpCreateThatStatesItsPagingStyleIsFilled()
     {
-        var filled = Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped", "pagingStyle": "OffsetLimit" }""");
+        var filled = await Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped", "pagingStyle": "OffsetLimit" }""");
 
         filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
         filled.Value.GetProperty("pagingStyle").GetString().ShouldBe("OffsetLimit");
@@ -44,9 +46,9 @@ public sealed class HttpPagingStyleCreateTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnHttpCreateThatSendsNullForThePagingStyleIsRefused()
+    public async Task AnHttpCreateThatSendsNullForThePagingStyleIsRefused()
     {
-        var filled = Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped", "pagingStyle": null }""");
+        var filled = await Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped", "pagingStyle": null }""");
 
         filled.IsFailure.ShouldBeTrue();
     }
@@ -109,16 +111,16 @@ public sealed class HttpPagingStyleCreateTests
         merged.IsSuccess.ShouldBeTrue(merged.CurrentMessage);
     }
 
-    private static Fdw.Results.IGenericResult<JsonElement> Fill(string body)
+    private static async Task<Fdw.Results.IGenericResult<JsonElement>> Fill(string body)
     {
         var behavior = new Mock<IConnectionEndpointBehavior>();
         behavior.SetupGet(b => b.ConfigurationType).Returns(typeof(HttpConnectionConfiguration));
         behavior.SetupGet(b => b.Aliases).Returns(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         var option = new Mock<IServiceType>();
         option.SetupGet(o => o.Name).Returns("Http");
-        return ConnectionCreateDefaults.Fill(
+        return await ConnectionCreateDefaults.Fill(
             Json(body), behavior.Object, option.Object, new Lazy<IEffectiveSettingsProvider>(() => new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object),
-            Tenant, "remote", NullLogger.Instance);
+            Tenant, "remote", NullLogger.Instance, TestContext.Current.CancellationToken);
     }
 
     // An authentication method that expects Username and SecretKeyName (a credential), and a second owner (the paging style) that expects

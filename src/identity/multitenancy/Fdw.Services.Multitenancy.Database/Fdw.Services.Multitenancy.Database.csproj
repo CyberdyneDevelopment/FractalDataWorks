@@ -3,13 +3,15 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <PackageId>Fdw.Services.Multitenancy.Database</PackageId>
     <Authors>Fdw</Authors>
-    <Description>The database core of row-level security: the tenant and security schemas, the membership tables the tenancy functions read, and security.fn_TenantFilter and security.fn_TenantWriteFilter</Description>
+    <Description>The database core of row-level security: the tenant and security schemas, the membership tables the tenancy functions read, and security.fn_TenantFilter, security.fn_TenantWriteFilter and security.fn_SharedWriteFilter</Description>
     <PackageTags>multitenancy;database;security;sql;rls</PackageTags>
 
     <!-- A package of database files and MSBuild files only: the files below are the package, there is no assembly to ship. -->
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <NoPackageAnalysis>true</NoPackageAnalysis>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

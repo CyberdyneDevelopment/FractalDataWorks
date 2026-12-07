@@ -310,7 +310,7 @@ public sealed class EscalationAlerts : IEscalationAlerts
     private async Task<IGenericResult> Send(EscalationAlertRow row, IEscalationPolicy policy, EscalationStep step, CancellationToken cancellationToken)
     {
         var level = step.Definition;
-        var priority = _settings.Read<string>(SettingDefinitions.EscalationNotificationPriority, row.TenantId);
+        var priority = await _settings.Read<string>(SettingDefinitions.EscalationNotificationPriority, row.TenantId, null, cancellationToken).ConfigureAwait(false);
         if (priority.IsFailure || priority.Value is not { } priorityStated)
         {
             return priority;

@@ -12,6 +12,7 @@ using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -204,7 +205,16 @@ public sealed class ItemOwnerAnswerReadsTests
     }
 
     private static Action<DefaultHttpContext> Services(IDataStoreItemOwnership ownership) =>
-        context => context.AddTestServices(services => services.AddLogging().AddSingleton(ownership));
+        context => context.AddTestServices(services => services.AddLogging().AddSingleton(ownership).AddSingleton(NeverPromoted()));
+
+    // FDW-8984: a container read asks where the thing came from; nothing here was promoted.
+    private static IPromotionSources NeverPromoted()
+    {
+        var sources = new Mock<IPromotionSources>(MockBehavior.Strict);
+        sources.Setup(s => s.PromotedFrom(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<WorkspacePromotedFrom?>.Success(null));
+        return sources.Object;
+    }
 
     private static Mock<IDataStoreItemOwnership> Ownership()
     {

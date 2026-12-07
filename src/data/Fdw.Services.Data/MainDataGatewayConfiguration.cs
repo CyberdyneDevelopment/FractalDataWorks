@@ -46,4 +46,13 @@ public partial class MainDataGatewayConfiguration : IDataGatewayImplementationCo
     /// because the gateway onto the platform store is the thing being configured and its own
     /// settings cannot live behind it.</remarks>
     public bool EnableCache { get; set; }
+
+    /// <summary>
+    /// Gets or sets the permission a caller must hold to read a container's Privileged columns (the tenant), as <c>{resource}:{action}</c> (FDW-8718).
+    /// </summary>
+    /// <remarks>
+    /// Not stated, no caller but the explicit system context may read a privileged column: a read that asks is refused with
+    /// <c>PrivilegedReadPermissionNotConfigured</c>. There is no default permission.
+    /// </remarks>
+    public string? PrivilegedReadPermission { get; set; }
 }

@@ -42,6 +42,12 @@ public static partial class PipelinesAnswerLog
         ClientMessage = "The request was refused because the names of the persons in the answer could not be read.")]
     public static partial IGenericMessage PersonNamesNotRead(ILogger logger);
 
+    /// <summary>Logs that the run history was refused because the caller reaches no tenant's runs (FDW-9209): a caller with no tenant is refused, never answered every tenant's runs and never an empty list.</summary>
+    [MessageLogging(EventId = 100014, Level = LogLevel.Warning,
+        Message = "The run history is read by a caller that reaches no tenant's runs.",
+        ClientMessage = "The run history is read for the tenant the caller acts in, and this request carries none.")]
+    public static partial IGenericMessage RunHistoryCallerReachesNoTenant(ILogger logger);
+
     /// <summary>Logs that Describing a graph answered a success and no value.</summary>
     [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "Describing a graph answered a success and no value", ClientMessage = "The graph could not be described")]
     public static partial IGenericMessage DescribeGraphDescribeReturnedNothing(ILogger logger);

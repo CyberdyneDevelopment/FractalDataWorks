@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\..\src\notifications\Fdw.Services.Messaging.Abstractions\Fdw.Services.Messaging.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Fdw.Services.Pipelines.csproj" />
+    <ProjectReference Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Fdw.Services.Workspaces.csproj" />
   </ItemGroup>
 
   <ItemGroup>

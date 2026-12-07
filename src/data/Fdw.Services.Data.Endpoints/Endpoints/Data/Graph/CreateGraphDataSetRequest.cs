@@ -32,6 +32,11 @@ public class CreateGraphDataSetRequest
     /// <summary>Gets or sets the name of the category the data set sits under.</summary>
     public string? Category { get; set; }
 
+    /// <summary>
+    /// Gets or sets who owns the new data set (FDW-8785): a kind (User, Workspace or Organization) and an id, checked as an update's owner is. Left out, the caller owns it as a User (FDW-4346).
+    /// </summary>
+    public DataSetOwnerPayload? Owner { get; set; }
+
     /// <summary>Gets or sets the version; left out, the kind's declared one.</summary>
     public string? Version { get; set; }
 
@@ -64,4 +69,9 @@ public class CreateGraphDataSetRequest
 
     /// <summary>Gets or sets the caching.</summary>
     public DataSetCachingPayload? Caching { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new data set (FDW-9475): its Owns row is written there in the same unit as the data set, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before.</summary>
+    public string? OwningWorkspace { get; set; }
 }

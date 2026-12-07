@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Results;
+using Microsoft.Data.SqlClient;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.AzureAd;
 
@@ -13,18 +13,19 @@ public abstract class ServicePrincipalAzureAdModeBase : AzureAdModeBase
     /// <param name="name">The mode's name.</param>
     /// <param name="word">The word that names the mode, in upper case.</param>
     protected ServicePrincipalAzureAdModeBase(string name, string word)
-        : base(name, word, "Authentication=Active Directory Service Principal;")
+        : base(name, word, SqlAuthenticationMethod.ActiveDirectoryServicePrincipal)
     {
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<string> Fragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    public override IGenericResult Apply(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
     {
-        var fragment = "Authentication=Active Directory Service Principal;";
+        // Typed properties: the builder quotes each value, so neither the client id nor the secret can add a setting.
+        var applied = base.Apply(builder, values, resolvedPassword);
         if (values.TryGetValue("ClientId", out var clientId) && !string.IsNullOrEmpty(clientId))
-            fragment += string.Format(CultureInfo.InvariantCulture, "User Id={0};", clientId);
+            builder.UserID = clientId;
         if (!string.IsNullOrEmpty(resolvedPassword))
-            fragment += string.Format(CultureInfo.InvariantCulture, "Password={0};", resolvedPassword);
-        return GenericResult<string>.Success(fragment);
+            builder.Password = resolvedPassword;
+        return applied;
     }
 }

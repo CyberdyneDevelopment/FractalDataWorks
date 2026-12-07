@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Etl.Webhooks;
 using Fdw.Services.Pipelines.Webhooks;
 
@@ -21,8 +22,9 @@ public static class WebhookBodyMapper
     /// <summary>Reads the values.</summary>
     /// <param name="body">The text of the body; empty means the call carried none.</param>
     /// <param name="maps">The trigger's mappings.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The name and text of each value found, in the order of the mappings; or the refusal when the body is not JSON.</returns>
-    public static IGenericResult<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps)
+    public static IGenericResult<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps, ILogger logger)
     {
         var supplied = new List<KeyValuePair<string, string>>();
         using var enumerator = maps.GetEnumerator();
@@ -38,7 +40,7 @@ public static class WebhookBodyMapper
         }
         catch (JsonException ex)
         {
-            return WebhookCallRefusal.Of<IReadOnlyList<KeyValuePair<string, string>>>($"the body is not JSON ({ex.Message})");
+            return WebhookCallRefusal.Of<IReadOnlyList<KeyValuePair<string, string>>>($"the body is not JSON ({ex.Message})", logger);
         }
 
         using (document)

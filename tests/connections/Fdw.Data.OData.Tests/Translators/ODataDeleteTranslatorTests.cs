@@ -10,6 +10,7 @@ using Fdw.Data.OData;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData.Tests.Translators;
 
@@ -31,7 +32,7 @@ public sealed class ODataDeleteTranslatorTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields ?? []);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -74,7 +75,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -86,7 +87,7 @@ public sealed class ODataDeleteTranslatorTests
         var container = CreateContainer();
         var command = CreateCommand();
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -98,7 +99,7 @@ public sealed class ODataDeleteTranslatorTests
         var container = CreateContainer();
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = "not a filter" });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -111,7 +112,7 @@ public sealed class ODataDeleteTranslatorTests
         var filter = new FilterExpression { Root = null };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -127,7 +128,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -143,7 +144,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Method.ShouldBe(HttpMethod.Delete);
@@ -163,7 +164,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldBe("/Customers/99");
@@ -181,7 +182,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldBe("/api/Customers/1");
@@ -207,7 +208,7 @@ public sealed class ODataDeleteTranslatorTests
         };
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldBe("/Customers/7");
@@ -222,7 +223,7 @@ public sealed class ODataDeleteTranslatorTests
         var command = new Mock<IDataCommand>();
         command.Setup(c => c.Metadata).Returns((IReadOnlyDictionary<string, object>?)null!);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 }

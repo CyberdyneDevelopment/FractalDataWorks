@@ -1,4 +1,5 @@
 using System;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Services.Authentication.Abstractions.Security;
 
@@ -67,11 +68,11 @@ public static class AuthConstants
     /// acting tenant with it literally, so code that must give the same answer where no row-level security stands (the operational store, FDW-7989)
     /// compares with the same value, not with whichever tenant row says <c>IsGlobal</c>.
     /// </remarks>
-    public static readonly Guid GlobalTenantId = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+    public static readonly Guid GlobalTenantId = PlatformTenants.GlobalTenant;
 
     /// <summary>
     /// The system tenant: its rows are read only from the system context, whoever acts in the global tenant (<c>security.fn_TenantFilter</c>).
     /// </summary>
     /// <remarks>Here for the reason <see cref="GlobalTenantId"/> is: the database's tenant rule states the value literally, and no tenant row marks it.</remarks>
-    public static readonly Guid SystemTenantId = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
+    public static readonly Guid SystemTenantId = PlatformTenants.SystemTenant;
 }

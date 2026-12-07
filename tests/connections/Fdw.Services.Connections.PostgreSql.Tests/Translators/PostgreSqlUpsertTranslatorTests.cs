@@ -14,6 +14,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -51,7 +52,7 @@ public sealed class PostgreSqlUpsertTranslatorTests
 
     private static Task<IGenericResult<NpgsqlCommand>> Run(UpsertOptions options, int rows = 3)
         => new PostgreSqlBulkUpsertTranslator().Translate(
-            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(rows), options), Container(), TestContext.Current.CancellationToken);
+            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(rows), options), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
     private static int Count(string sql, string word) => Regex.Matches(sql, $@"\b{word}\b", RegexOptions.None, TimeSpan.FromSeconds(1)).Count;
 

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Schema.Ddl.Commands;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Schema.Ddl.MsSql.CommandHandlers;
 
@@ -18,8 +19,8 @@ public sealed class CreateTableDdlCommandHandler : MsSqlDdlCommandHandlerBase<Cr
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(CreateTableCommand command) =>
-        MsSqlDdlGenerator.GenerateCreateTable(command);
+    protected override IGenericResult<string> Write(CreateTableCommand command, ILogger logger) =>
+        MsSqlDdlGenerator.GenerateCreateTable(command, logger);
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(CreateTableCommand command) =>

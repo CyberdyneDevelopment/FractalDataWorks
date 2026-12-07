@@ -1,4 +1,5 @@
 using System;
+using Fdw.Services.Data.Clients.Models;
 using Fdw.Web.Endpoints.Contracts;
 
 namespace Fdw.Services.Data.Endpoints;
@@ -62,6 +63,12 @@ public class DataSetSummaryResponse : ResourceSummary
     /// Gets or sets the logical id of the user who owns the data set: its creator, or the owner of a data view. Null when it has no owner (made before owners existed): the list shows it as Unowned.
     /// </summary>
     public Guid? OwnerUserId { get; set; }
+
+    /// <summary>
+    /// Gets or sets who owns the data set as a kind and an id (FDW-8784): User, Workspace or Organization. Null when it has no owner. <see cref="OwnerUserId"/> and <see cref="OwnerWorkspaceId"/> stay as they are
+    /// and answer the same owner when its kind is User or Workspace.
+    /// </summary>
+    public DataSetOwnerPayload? Owner { get; set; }
 
     /// <summary>Gets or sets a variation's stored filter tree, in the body shape of the data route's filter; null when it has none or is not a variation.</summary>
     public string? VariationFilters { get; set; }

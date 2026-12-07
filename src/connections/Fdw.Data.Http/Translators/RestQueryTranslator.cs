@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Http.Results;
 using Fdw.Results;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 namespace Fdw.Data.Http;
 
 /// <summary>
@@ -54,6 +55,7 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
     public Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -61,7 +63,7 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
             if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
             {
                 return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                    DataHttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    DataHttpResultCodes.ByName("UnsupportedRelatedRead"), logger,
                     ResultDetails.Create("ContainerName", container.Name, "RelatedContainer", other)));
             }
 
@@ -69,7 +71,7 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
             if (container.Path?.PathValue is not { Length: > 0 } path)
             {
                 return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                    DataHttpResultCodes.ByName("ContainerPathMissing"),
+                    DataHttpResultCodes.ByName("ContainerPathMissing"), logger,
                     ResultDetails.Create().With("ContainerName", container.Name)));
             }
 
@@ -83,7 +85,7 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                DataHttpResultCodes.ByName("QueryTranslationFailed"),
+                DataHttpResultCodes.ByName("QueryTranslationFailed"), logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

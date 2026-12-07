@@ -2,10 +2,12 @@ using System;
 using System.Threading;
 using Fdw.Results;
 using Fdw.Services;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Http;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Outbound;
 using Fdw.Web.Http.Authentication;
 using Fdw.Web.Http.Authentication.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,14 +75,19 @@ public static class ApiEndpointRegistration
             // A declared endpoint that could not be filled has been reported where it was read; the client gets no base address.
             if (declared is { IsSuccess: true, Value: { } http })
                 client.BaseAddress = new Uri(http.BaseUrl);
-        }).AddBearerTokenHandler();
+        })
+            // Why the primary handler is the allowed-address handler (FDW-9298): the base address is whatever the stored Http connection row states, and this client attaches
+            // the host's bearer token, so a row stored before FDW-9221's list, or written by a path its gate does not cover, would send the token to any address. The handler
+            // checks every request and every connection against AllowedOutboundAddresses and refuses before a socket is opened; the bearer handler stays in front of it.
+            .ConfigurePrimaryHttpMessageHandler(sp => OutboundAddressHandlers.Create(sp.GetRequiredService<IOutboundAddressPolicy>()))
+            .AddBearerTokenHandler();
 
         return services;
     }
 
     /// <summary>
-    /// Resolves the base address declared for <paramref name="clientName"/> by the HTTP connection of
-    /// that name, or null when none is declared.
+    /// Resolves the base address declared for <paramref name="clientName"/> by the platform's HTTP connection of
+    /// that name (the row a platform tenant owns, never a tenant's), or null when none is declared.
     /// </summary>
     /// <param name="clientName">The API client's name.</param>
     /// <param name="services">The scope resolving this client.</param>
@@ -107,7 +114,9 @@ public static class ApiEndpointRegistration
     // when a declared one cannot be filled.
     private static IGenericResult<HttpConnectionConfigurationBase>? ReadEndpoint(string clientName, IServiceProvider? services)
     {
-        if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IConnectionConfigurationProvider connections)
+        // The connection provider is asked for the platform's own read (FDW-9322): the one object is both the domain provider and an IPlatformOwnedReader, which every provider
+        // of this framework is. A provider that is not one cannot say which row is the platform's, so it declares nothing.
+        if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IPlatformOwnedReader<IConnectionImplementationConfiguration> connections)
             return null;
 
         // Why sync-over-async: this runs inside AddHttpClient's configure delegate, which the factory
@@ -118,9 +127,12 @@ public static class ApiEndpointRegistration
         // whenever a client is created -- while the pipeline is built, with no context at all, or
         // inside a request, as that caller. Neither is the identity to read it as; without elevating it
         // opened as the deny principal and resolved only because the endpoint rows happen to be shared.
+        // Why the platform's own row (FDW-9322): the system context sees every tenant's rows, so a read by name would see a row a tenant created under a client's name beside
+        // the platform's. This host states where it reaches its peers; a tenant does not, and its row of that name is neither read nor counted, so it can neither redirect
+        // the call nor make the name ambiguous for everyone. A client the platform has not declared stays undeclared; no tenant's row stands in for it.
         using var systemScope = new SystemAuthenticationContextScope(services.GetRequiredService<IAuthenticationContextAccessor>());
 #pragma warning disable VSTHRD002
-        var result = connections.Get(clientName, CancellationToken.None).GetAwaiter().GetResult();
+        var result = connections.GetPlatformOwned(clientName, CancellationToken.None).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
 
         // A connection of another kind under this name declares something else, not an endpoint.

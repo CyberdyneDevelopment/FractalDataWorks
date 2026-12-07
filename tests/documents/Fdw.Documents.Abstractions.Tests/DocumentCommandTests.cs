@@ -3,13 +3,14 @@ using Fdw.Documents.Abstractions.Capabilities;
 using Fdw.Documents.Abstractions.Commands;
 using Fdw.Documents.Abstractions.Results;
 using Fdw.Results.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Abstractions.Tests;
 
 /// <summary>Tests for the document command family, the capabilities and the result codes (FDW-1497, FDW-1499, FDW-1500).</summary>
 public sealed class DocumentCommandTests
 {
-    private static DocumentPath Path(string text) => DocumentPath.Parse(text).Value;
+    private static DocumentPath Path(string text) => DocumentPath.Parse(text, NullLogger.Instance).Value;
 
     [Fact]
     [Trait("Priority", "P0")]

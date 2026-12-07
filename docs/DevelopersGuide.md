@@ -331,7 +331,7 @@ Filters use a hierarchical tree structure supporting unlimited nesting. Fluent b
 var command = Query.From<Customer>("AppDb", "dbo", "Customers")
     .Where(c => c.IsActive).Equal(true)
     .Build();
-// SQL: WHERE [IsActive] = @p0
+// SQL: WHERE [IsActive] = 1
 // OData: $filter=IsActive eq true
 ```
 

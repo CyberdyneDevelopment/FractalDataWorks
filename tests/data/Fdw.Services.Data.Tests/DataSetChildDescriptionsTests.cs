@@ -64,7 +64,7 @@ public sealed class DataSetChildDescriptionsTests
         };
 
     private void LanguageIs(string? language)
-        => _writer.Setup(w => w.Language()).Returns(language is null
+        => _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(language is null
             ? GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("language not stated"))
             : GenericResult<string>.Success(language));
 

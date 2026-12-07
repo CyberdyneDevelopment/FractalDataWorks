@@ -35,7 +35,7 @@ public sealed class FieldNode : CalculationNodeBase
     {
         if (node.Name is null || string.IsNullOrWhiteSpace(node.Name))
         {
-            return Invalid(node, "a Field needs the name of the input field");
+            return Invalid(node, scope, "a Field needs the name of the input field");
         }
 
         scope.Reads(node.Name);

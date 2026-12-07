@@ -29,5 +29,5 @@ public sealed class DbKeyDatumType : DatumTypeBase
 
     /// <inheritdoc />
     /// <remarks>Only when the query includes keys, which only server-side reads do; it is still never displayed.</remarks>
-    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys) => includeKeys;
+    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => includeKeys;
 }

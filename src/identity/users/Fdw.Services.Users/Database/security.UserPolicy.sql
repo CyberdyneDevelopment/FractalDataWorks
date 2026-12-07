@@ -1,5 +1,15 @@
 -- Why: row-level security of the tables this package owns, with the predicates ConfigurationDb states for them (FDW-6919).
 CREATE SECURITY POLICY security.UserPolicy
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON usr.UserPreferences,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferences AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferences AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferences BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferences BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON usr.UserPreferencesConfiguration,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferencesConfiguration AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferencesConfiguration AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferencesConfiguration BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UserPreferencesConfiguration BEFORE DELETE,
     ADD FILTER PREDICATE security.fn_UserFilter(Id, TenantId) ON usr.Users,
     ADD BLOCK PREDICATE security.fn_UserWriteFilter(Id, TenantId) ON usr.Users AFTER INSERT,
     ADD BLOCK PREDICATE security.fn_UserWriteFilter(Id, TenantId) ON usr.Users AFTER UPDATE,
@@ -9,6 +19,16 @@ CREATE SECURITY POLICY security.UserPolicy
     ADD BLOCK PREDICATE security.fn_UserConfigurationWriteFilter(UsersRowId, TenantId) ON usr.UsersConfiguration AFTER INSERT,
     ADD BLOCK PREDICATE security.fn_UserConfigurationWriteFilter(UsersRowId, TenantId) ON usr.UsersConfiguration AFTER UPDATE,
     ADD BLOCK PREDICATE security.fn_UserConfigurationWriteFilter(UsersRowId, TenantId) ON usr.UsersConfiguration BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_UserConfigurationWriteFilter(UsersRowId, TenantId) ON usr.UsersConfiguration BEFORE DELETE
+    ADD BLOCK PREDICATE security.fn_UserConfigurationWriteFilter(UsersRowId, TenantId) ON usr.UsersConfiguration BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON usr.UsersService,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersService AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersService AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersService BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersService BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON usr.UsersServiceConfiguration,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersServiceConfiguration AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersServiceConfiguration AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersServiceConfiguration BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON usr.UsersServiceConfiguration BEFORE DELETE
     WITH (STATE = ON);
 GO

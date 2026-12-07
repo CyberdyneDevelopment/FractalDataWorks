@@ -40,8 +40,9 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 /// // Validate trigger (fails when EventName is absent or blank)
 /// var eventTrigger = TriggerTypes.Event;
 /// var validationResult = eventTrigger.ValidateTrigger(trigger);
-/// var nextExecution = eventTrigger.CalculateNextExecution(trigger, null);
-/// // nextExecution is always null for event triggers
+/// var nextRun = eventTrigger.GetNextRunTime(trigger, null);
+/// // nextRun is always a failure for event triggers: they run when their event is raised, so they
+/// // cannot say a next run time (nextRun.IsSuccess is false).
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Event", RestrictToCurrentCompilation = true)]

@@ -13,6 +13,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Logging;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.DataStores;
 
@@ -88,6 +89,14 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
         if (connectionName.IsFailure)
         {
             return connectionName.ToNewResult<DataStoreDetailResponse>();
+        }
+
+        // An absolute address in a path the request states would replace the connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.Admit(
+            _connectionProvider, updated.ConnectionId, updated.Name, (request.Paths ?? []).Select(path => path.PhysicalPath), Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure)
+        {
+            return addressed.ToNewResult<DataStoreDetailResponse>();
         }
 
         ApplyPaths(updated, request);

@@ -12,11 +12,13 @@ using Fdw.Data.Options;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
+using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
@@ -52,8 +54,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     private readonly IAdministrativeAudit _audit;
     private readonly IAuthenticationContextAccessor _authContext;
     private readonly IPermissionHolders _holders;
-    private readonly IWorkspaceConfigurationProvider _workspaces;
-    private readonly IWorkspaceAccessPolicy _workspaceAccess;
+    private readonly DataOwnerChecks _ownerChecks;
     private readonly IDataStoreProvider _stores;
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
@@ -92,8 +93,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         _audit = audit;
         _authContext = authContext;
         _holders = holders;
-        _workspaces = workspaces;
-        _workspaceAccess = workspaceAccess;
+        _ownerChecks = new DataOwnerChecks(_logger, workspaces, workspaceAccess);
         _stores = stores;
         _writer = writer;
         _reader = reader;
@@ -115,7 +115,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         if (query.Removed is not { } removed)
             return GenericResult<DataConfigurationRulesPage>.Failure(DataOptionRulesLog.RemovedMissing(_logger, query.Target.Container));
 
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRulesPage>();
 
@@ -146,7 +146,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRuleLimits>> Limits(CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRuleLimits>();
 
@@ -191,7 +191,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRuleHistoryPage>> History(DataConfigurationRuleHistoryQuery query, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRuleHistoryPage>();
 
@@ -279,7 +279,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRule>> Get(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -293,7 +293,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRule>> Add(NewDataConfigurationRule rule, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -396,7 +396,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRule>> Switch(DataConfigurationRuleKey key, bool active, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -425,7 +425,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRule>> Remove(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -460,7 +460,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <inheritdoc />
     public async Task<IGenericResult<DataConfigurationRule>> Restore(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -559,7 +559,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     public async Task<IGenericResult<DataConfigurationRule>> RemoveValues(
         DataConfigurationRuleKey key, IReadOnlyList<Guid> valueIds, CancellationToken cancellationToken = default)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<DataConfigurationRule>();
 
@@ -637,7 +637,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     // What every write that changes a rule starts with: the tables, who is asking, the rule as stored, that the caller may change it, and that it is not removed.
     private async Task<IGenericResult<Opened>> Open(string operation, DataConfigurationRuleKey key, CancellationToken cancellationToken)
     {
-        var tables = Resolve();
+        var tables = await Resolve(cancellationToken).ConfigureAwait(false);
         if (!tables.IsSuccess || tables.Value is null)
             return tables.ToNewResult<Opened>();
 
@@ -681,26 +681,9 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         return await OwnerRefusals(ownerKind, ownerId, caller, cancellationToken).ConfigureAwait(false);
     }
 
-    // A workspace owner is one the caller may view: it must exist (OwnerNotFound) and the workspace access policy must let the caller view it (OwnerNotVisible). A policy that
-    // cannot tell fails with its own message, never as not visible, which would hide an outage. An organization owner is not checked here: no access policy names who may
-    // view an organization, so the rule layer does not invent one. Null when the owner passes; why not otherwise.
-    private async Task<IReadOnlyList<IGenericMessage>?> OwnerRefusals(string ownerKind, Guid ownerId, Caller caller, CancellationToken cancellationToken)
-    {
-        if (!string.Equals(ownerKind, "Workspace", StringComparison.Ordinal))
-            return null;
-
-        var found = await _workspaces.Get(ownerId, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess || found.Value is null)
-            return [DataOptionRulesLog.OwnerNotFound(_logger, ownerKind, ownerId.ToString("D"))];
-
-        var viewable = await _workspaceAccess.MayView(found.Value, cancellationToken).ConfigureAwait(false);
-        if (viewable.IsSuccess)
-            return null;
-
-        return WorkspaceAccessRefusals.IsUndetermined(viewable)
-            ? viewable.Messages.ToList()
-            : [DataOptionRulesLog.OwnerNotVisible(_logger, caller.UserId.ToString("D"), ownerKind, ownerId.ToString("D"))];
-    }
+    // The owner's checks are the shared ones (FDW-8785): the data set owner is judged by the same piece, so the two cannot drift.
+    private Task<IReadOnlyList<IGenericMessage>?> OwnerRefusals(string ownerKind, Guid ownerId, Caller caller, CancellationToken cancellationToken)
+        => _ownerChecks.Refusals(ownerKind, ownerId, caller.UserId, cancellationToken);
 
     // Why a change is refused before anything is written: a field that cannot be cleared, a path or method the option layer does not know or whose value count the rule's values do not fit, an owner kind that is not one, and a permission the caller does not hold.
     private List<IGenericMessage> ChangeRefusals(DataConfigurationRuleChange change, DataConfigurationRule rule, Caller caller)
@@ -837,7 +820,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     }
 
     // The tables the four rule settings name (never the option row service's), and the configuration gateway of their store; the first setting not set is the refusal, never a default.
-    private IGenericResult<Tables> Resolve()
+    private async Task<IGenericResult<Tables>> Resolve(CancellationToken cancellationToken)
     {
         string[] names =
         [
@@ -849,7 +832,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         var named = new List<string>();
         foreach (var name in names)
         {
-            var read = _settings.Read<string>(name, _tenant.TenantId);
+            var read = await _settings.Read<string>(name, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
             if (read.IsFailure || read.Value is not { } found)
                 return read.ToNewResult<Tables>();
 
@@ -1113,7 +1096,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     // The description of one value of the rule, owned by the rule and named by the value it holds (a literal or a parameter, as the audit names it); the same rule as the rule's.
     private async Task<IGenericResult> DescribeValue(ConfigurationWriteScope unit, DataConfigurationRuleRecord rule, DataConfigurationRuleValueRecord value, CancellationToken cancellationToken)
     {
-        var language = _writer.Language();
+        var language = await _writer.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag)
             return language;
 

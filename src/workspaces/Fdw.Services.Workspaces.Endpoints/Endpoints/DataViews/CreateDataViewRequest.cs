@@ -28,4 +28,9 @@ public class CreateDataViewRequest
 
     /// <summary>Gets or sets the chart kind; given with <see cref="Encoding"/> or not at all, a view with neither draws no chart.</summary>
     public string? ChartType { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new data view (FDW-9475): its Owns row is written there in the same unit as the view, which is otherwise
+    /// a second call to POST /workspaces/{Name}/resources. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never
+    /// places the view anywhere else. <see langword="null"/> makes the view in no workspace, as before.</summary>
+    public string? OwningWorkspace { get; set; }
 }

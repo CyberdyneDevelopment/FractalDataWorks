@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Results;
-using Fdw.Services.Users;
 using Fdw.Services.Users.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -21,16 +19,13 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     private const string VersionReplaced = "42023";
     private const string ChangedWhileRead = "41062";
 
-    private static readonly Guid Larosai = Guid.Parse("81000000-0000-0000-0000-000000000001");
-    private static readonly Guid Cyberdyne = Guid.Parse("81000000-0000-0000-0000-000000000002");
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
     public async Task UpdateWritesTheWholeOfAnOldCopyOverANewerRow()
     {
-        var host = await Host();
-        var user = await Seed(host);
+        var host = await UsersHost.Create(fixture);
+        var user = await host.Seed();
         var read = await host.Users.Get(user, TestContext.Current.CancellationToken);
         ShouldSucceed(read);
         var copy = read.Value.ShouldNotBeNull();
@@ -40,7 +35,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var updated = await host.Users.Update(copy, "Users", "Users", copy.Name, TestContext.Current.CancellationToken);
 
         ShouldSucceed(updated);
-        (await Current(user))["AudienceTenantId"].ShouldBe(Larosai);
+        (await Current(user))["AudienceTenantId"].ShouldBe(UsersHost.Larosai);
         (await Versions(user)).Count.ShouldBe(3);
     }
 
@@ -52,8 +47,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task TheOrdinaryReadFailsOnlyWithoutTheConnectionsSettingAndNeverAtTheServer()
     {
-        var host = await Host();
-        var user = await Seed(host);
+        var host = await UsersHost.Create(fixture);
+        var user = await host.Seed();
 
         host.Gateway.BindsSettings = false;
         var unbound = await host.Users.Get(user, TestContext.Current.CancellationToken);
@@ -65,7 +60,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var bound = await host.Users.Get(user, TestContext.Current.CancellationToken);
 
         ShouldSucceed(bound);
-        bound.Value.ShouldNotBeNull().AudienceTenantId.ShouldBe(Larosai);
+        bound.Value.ShouldNotBeNull().AudienceTenantId.ShouldBe(UsersHost.Larosai);
         unbound.IsFailure.ShouldBeTrue();
         unbound.Messages.ShouldContain(message => message.Message.Contains("MaxParametersBeforeTempTable", StringComparison.Ordinal));
         host.Gateway.Errors.ShouldBeEmpty();
@@ -76,8 +71,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task AChangeWritesOnlyWhatItChangesOnTheStoredUser()
     {
-        var host = await Host();
-        var user = await Seed(host);
+        var host = await UsersHost.Create(fixture);
+        var user = await host.Seed();
         ShouldSucceed(await Audience(host, user, null));
 
         var counted = await Count(host, user);
@@ -108,20 +103,20 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task AChangeWhoseVersionWasReplacedIsAConflictThatInsertsNothing()
     {
-        var first = await Host();
-        var second = await Host();
-        var user = await Seed(first);
+        var first = await UsersHost.Create(fixture);
+        var second = await UsersHost.Create(fixture);
+        var user = await first.Seed();
         List<Dictionary<string, object?>> afterSecond = [];
         first.Gateway.OnRetiring = async () =>
         {
-            ShouldSucceed(await Audience(second, user, Cyberdyne));
+            ShouldSucceed(await Audience(second, user, UsersHost.Cyberdyne));
             afterSecond = await Versions(user);
         };
 
         var refused = await Audience(first, user, null);
 
         await ShouldBeRefusedAndLeave(refused, first, user, afterSecond);
-        (await Current(user))["AudienceTenantId"].ShouldBe(Cyberdyne);
+        (await Current(user))["AudienceTenantId"].ShouldBe(UsersHost.Cyberdyne);
 
         var sentAgain = await Audience(first, user, null);
         ShouldSucceed(sentAgain);
@@ -136,14 +131,14 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task AChangeThatWaitsForAnotherIsAConflictThatInsertsNothing(bool secondReplacesTheDomainRow)
     {
-        var first = await Host();
-        var second = await Host();
-        var user = await Seed(first);
+        var first = await UsersHost.Create(fixture);
+        var second = await UsersHost.Create(fixture);
+        var user = await first.Seed();
         var (holding, release) = HoldsItsCommit(second);
         Task<IGenericResult<IUserImplementationConfiguration>>? secondChange = null;
         first.Gateway.OnRetiring = async () =>
         {
-            secondChange = secondReplacesTheDomainRow ? Email(second, user, "new@example.test") : Audience(second, user, Cyberdyne);
+            secondChange = secondReplacesTheDomainRow ? Email(second, user, "new@example.test") : Audience(second, user, UsersHost.Cyberdyne);
             await holding.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
         };
 
@@ -158,7 +153,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         second.Gateway.Errors.ShouldBeEmpty();
         (await Versions(user)).Count.ShouldBe(2);
         var current = await Current(user);
-        current["AudienceTenantId"].ShouldBe(secondReplacesTheDomainRow ? Larosai : Cyberdyne);
+        current["AudienceTenantId"].ShouldBe(secondReplacesTheDomainRow ? UsersHost.Larosai : UsersHost.Cyberdyne);
         current["Email"].ShouldBe(secondReplacesTheDomainRow ? "new@example.test" : "old@example.test");
     }
 
@@ -169,9 +164,9 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task AChangeThatStartsWhileTheDomainRowIsBeingReplacedNeverSaysThereIsNoSuchUser()
     {
-        var first = await Host();
-        var second = await Host();
-        var user = await Seed(first);
+        var first = await UsersHost.Create(fixture);
+        var second = await UsersHost.Create(fixture);
+        var user = await first.Seed();
         var (holding, release) = HoldsItsCommit(second);
         var secondChange = Email(second, user, "new@example.test");
         await holding.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
@@ -194,7 +189,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
 
         answered.Messages.ShouldContain(m =>
             m.Code!.EndsWith(VersionReplaced, StringComparison.Ordinal) || m.Code.EndsWith(ChangedWhileRead, StringComparison.Ordinal));
-        current["AudienceTenantId"].ShouldBe(Larosai);
+        current["AudienceTenantId"].ShouldBe(UsersHost.Larosai);
     }
 
     [Fact]
@@ -202,8 +197,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     [Trait("Category", "DataIntegrity")]
     public async Task AChangeToNoUserOrADeletedOneIsMissingAndInsertsNothing()
     {
-        var host = await Host();
-        var user = await Seed(host);
+        var host = await UsersHost.Create(fixture);
+        var user = await host.Seed();
         ShouldSucceed(await host.Users.Delete(user, TestContext.Current.CancellationToken));
         var before = await fixture.Rows("SELECT RowId FROM usr.Users UNION ALL SELECT RowId FROM usr.UsersConfiguration");
 
@@ -226,8 +221,6 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     private static void ShouldSucceed(IGenericResult result) => result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
-
-    private sealed record UsersHost(UserConfigurationProvider Users, SqlServerConfigurationGateway Gateway);
 
     private static Task<IGenericResult<IUserImplementationConfiguration>> Audience(UsersHost host, Guid user, Guid? audience)
         => Change(host, user, stored => stored.AudienceTenantId = audience);
@@ -260,47 +253,6 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
             await release.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
         };
         return (holding, release);
-    }
-
-    private async Task<UsersHost> Host()
-    {
-        fixture.RequireDatabase();
-        var gateway = new SqlServerConfigurationGateway(await fixture.Store(), fixture.Open);
-        var users = new UserConfigurationProvider(
-            NullLogger<UserConfigurationProvider>.Instance, gateway, UsersDatabaseFixture.StoreName, UsersDatabaseFixture.Schema, "Users");
-        users.Register("Users", new UserImplementationConfigurationProvider(
-            NullLogger<UserImplementationConfigurationProvider>.Instance,
-            gateway,
-            UsersDatabaseFixture.StoreName,
-            UsersDatabaseFixture.Schema,
-            "UsersConfiguration"));
-        return new UsersHost(users, gateway);
-    }
-
-    private static async Task<Guid> Seed(UsersHost host)
-    {
-        var id = Guid.CreateVersion7();
-        var name = $"dana-{id:N}";
-        var seeded = await host.Users.Create(
-            new UserImplementationConfiguration
-            {
-                Id = id,
-                Username = name,
-                Email = "old@example.test",
-                IsActive = true,
-                IsCurrent = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                TenantId = Cyberdyne,
-                Salt = "first-salt",
-                AlgorithmName = "Pbkdf2",
-                AudienceTenantId = Larosai,
-            },
-            "Users",
-            "Users",
-            name,
-            TestContext.Current.CancellationToken);
-        ShouldSucceed(seeded);
-        return id;
     }
 
     private async Task ShouldBeRefusedAndLeave(

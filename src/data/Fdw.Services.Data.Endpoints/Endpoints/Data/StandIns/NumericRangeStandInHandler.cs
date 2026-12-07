@@ -10,6 +10,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -25,8 +26,8 @@ public sealed class NumericRangeStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request) =>
-        Require(dataSetName, fieldName, "minValue/maxValue", request.MinValue is not null && request.MaxValue is not null);
+    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+        Require(dataSetName, fieldName, "minValue/maxValue", request.MinValue is not null && request.MaxValue is not null, logger);
 
     /// <inheritdoc />
     [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]

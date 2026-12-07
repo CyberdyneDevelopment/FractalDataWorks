@@ -18,7 +18,7 @@ internal static class DataOptionTreeMapping
     {
         Root = new DataOptionTreeNodePayload { Name = nameof(global::Fdw.Data.Options.DataConfigurationRules), Children = Children(global::Fdw.Data.Options.DataConfigurationRules.All().Cast<IRuleLayer>()) },
         ValueKinds = [.. DataOptionValueKinds.All().OrderBy(kind => kind.Name, StringComparer.OrdinalIgnoreCase).Select(kind => new DataOptionValueKindPayload { Name = kind.Name, DisplayName = kind.DisplayName, Member = kind.Member })],
-        OwnerKinds = [.. DataOptionOwnerKinds.All().OrderBy(kind => kind.Name, StringComparer.OrdinalIgnoreCase).Select(kind => new DataOptionNamedPayload { Name = kind.Name, DisplayName = kind.DisplayName })],
+        OwnerKinds = [.. DataOptionOwnerKinds.ForRules().OrderBy(kind => kind.Name, StringComparer.OrdinalIgnoreCase).Select(kind => new DataOptionNamedPayload { Name = kind.Name, DisplayName = kind.DisplayName })],
         CustodianStates = [.. DataOptionCustodianStates.All().OrderBy(state => state.Name, StringComparer.OrdinalIgnoreCase)
             .Select(state => new DataOptionCustodianStatePayload { Name = state.Name, DisplayName = state.DisplayName, NeedsAttention = state.NeedsAttention })],
     };

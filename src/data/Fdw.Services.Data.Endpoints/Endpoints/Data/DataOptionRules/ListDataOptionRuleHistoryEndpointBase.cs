@@ -33,7 +33,7 @@ public abstract class ListDataOptionRuleHistoryEndpointBase : DataOptionRuleServ
     /// <inheritdoc />
     protected override async Task<IGenericResult<PaginatedResponse<DataOptionRuleChangePayload>>> Run(ListDataOptionRuleHistoryRequest request, CancellationToken cancellationToken)
     {
-        var window = Window(request.Page, request.PageSize);
+        var window = await Window(request.Page, request.PageSize, cancellationToken).ConfigureAwait(false);
         if (!window.IsSuccess || window.Value is null)
             return window.ToNewResult<PaginatedResponse<DataOptionRuleChangePayload>>();
 

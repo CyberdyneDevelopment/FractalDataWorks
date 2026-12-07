@@ -34,6 +34,7 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly List<DataStoreTarget> _written = [];
     private readonly List<Func<CancellationToken, Task<IGenericResult>>> _afterCommit = [];
+    private readonly List<IReadOnlyDictionary<string, object?>> _newRows = [];
 
     private ConfigurationWriteScope(IDataGatewayTransaction transaction, IConfigurationGateway gateway, string dataStoreName, ILogger logger)
     {
@@ -48,6 +49,21 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     /// when that provider observes child removals, and put back when the write ends; null otherwise, and nothing is recorded.
     /// </summary>
     internal ConfigurationChildRemovals? Removals { get; set; }
+
+    /// <summary>Records that a domain row was written new in this unit, so no row of its implementation can hang from its keys yet (FDW-9458).</summary>
+    /// <param name="keys">The key values the domain row's write returned.</param>
+    internal void RecordNewRow(IReadOnlyDictionary<string, object?> keys) => _newRows.Add(keys);
+
+    /// <summary>Gets whether a domain row with these key values was written new in this unit.</summary>
+    /// <remarks>
+    /// An implementation row saved under such a row replaces nothing: a read of the current rows under its key finds none, and under the row policy it is a scan
+    /// that asks for a lock on every member's row, after the domain row is already held (FDW-9458).
+    /// </remarks>
+    /// <param name="keys">The key values of the domain row the implementation row hangs from.</param>
+    /// <returns>True when a domain row with exactly these key values was recorded by <see cref="RecordNewRow"/>.</returns>
+    internal bool IsNewRow(IReadOnlyDictionary<string, object?> keys)
+        => _newRows.Exists(recorded => recorded.Count == keys.Count
+            && recorded.All(pair => keys.TryGetValue(pair.Key, out var value) && Equals(pair.Value, value)));
 
     /// <summary>Opens a unit of work over a store.</summary>
     /// <remarks>
@@ -247,6 +263,33 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     /// </remarks>
     /// <param name="work">The work, given the commit's cancellation token.</param>
     public void AfterCommit(Func<CancellationToken, Task<IGenericResult>> work) => _afterCommit.Add(work);
+
+    /// <summary>Runs work in a unit of its own on this unit's store, committing it when the work succeeds and rolling it back when it does not (FDW-8740).</summary>
+    /// <remarks>
+    /// For work that must not run on this unit's session: a unit takes the session of whoever is acting when it begins, so work that needs another one (the platform's, to
+    /// reach rows the caller's tenant cannot see) begins its own unit inside that session's scope, which the caller of this method opens around the call. It is meant for
+    /// <see cref="AfterCommit"/>: the new unit is not atomic with this one.
+    /// </remarks>
+    /// <param name="work">The work, given the new unit.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>Success once the work has committed; otherwise the failure that stopped it, with nothing of it written.</returns>
+    public async Task<IGenericResult> InOwnUnit(Func<ConfigurationWriteScope, Task<IGenericResult>> work, CancellationToken ct)
+    {
+        var begun = await Begin(_gateway, _dataStoreName, _logger, ct).ConfigureAwait(false);
+        if (begun.IsFailure || begun.Value is not { } own) return begun;
+
+        await using (own.ConfigureAwait(false))
+        {
+            var done = await work(own).ConfigureAwait(false);
+            if (done.IsFailure)
+            {
+                await own.Rollback(ct).ConfigureAwait(false);
+                return done;
+            }
+
+            return await own.Commit(ct).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Abandons every write in the unit.</summary>
     /// <remarks>

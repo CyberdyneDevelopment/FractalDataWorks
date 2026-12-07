@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
@@ -17,8 +19,8 @@ namespace Fdw.Services.Etl.Transforms;
 /// </summary>
 internal static class BuiltSetResolver
 {
-    internal static IGenericResult Resolve(
-        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution)
+    internal static async Task<IGenericResult> Resolve(
+        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution, CancellationToken cancellationToken)
     {
         var checkedStage = Check(stageName, stage, built, resolution.Logger);
         if (checkedStage.IsFailure)
@@ -26,19 +28,19 @@ internal static class BuiltSetResolver
             return checkedStage;
         }
 
-        var limits = BuiltCalculationResolver.ReadLimits(stageName, resolution);
+        var limits = await BuiltCalculationResolver.ReadLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits;
         }
 
-        var setLimits = BuiltCalculationResolver.ReadSetLimits(stageName, resolution);
+        var setLimits = await BuiltCalculationResolver.ReadSetLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
         if (setLimits.IsFailure)
         {
             return setLimits;
         }
 
-        var definition = BuiltTransformationSetReader.ToDefinition(built, limits.Value!);
+        var definition = BuiltTransformationSetReader.ToDefinition(built, limits.Value!, resolution.Logger);
         var compiled = definition.IsFailure
             ? definition.ToNewResult<ICompiledCalculationSet>()
             : new CalculationSetCompiler().Compile(definition.Value!, limits.Value!, setLimits.Value!);

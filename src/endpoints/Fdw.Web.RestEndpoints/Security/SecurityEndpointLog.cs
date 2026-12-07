@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Extensions.Logging;
 using Fdw.Messages;
 using Fdw.MessageLogging;
@@ -70,4 +71,38 @@ public static partial class SecurityEndpointLog
     public static partial IGenericMessage DevelopmentModeBypassActive(
         ILogger logger,
         string endpointName);
+
+    /// <summary>
+    /// Logs that a route reads and writes in the platform's scope because its caller is a platform administrator (FDW-9246).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11050,
+        Level = LogLevel.Trace,
+        Message = "Route '{route}' reads and writes in the platform's scope: the caller is a platform administrator, who reads the platform's own rows")]
+    public static partial IGenericMessage PlatformScopeEntered(
+        ILogger logger,
+        string route);
+
+    /// <summary>
+    /// Logs that a route reads and writes in the caller's own session because the caller is not a platform administrator (FDW-9246).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11051,
+        Level = LogLevel.Trace,
+        Message = "Route '{route}' reads and writes in the caller's own session: the caller is not a platform administrator, so the tenant row policy decides what it reads")]
+    public static partial IGenericMessage CallerScopeKept(
+        ILogger logger,
+        string route);
+
+    /// <summary>
+    /// Logs that a platform administrator's write runs in the platform's scope for the tenant that owns the changed row (FDW-9246).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11052,
+        Level = LogLevel.Trace,
+        Message = "Route '{route}' writes in the platform's scope for tenant '{owner}': the changed row belongs to it, so the rows written stay its own")]
+    public static partial IGenericMessage PlatformScopeOwnedBy(
+        ILogger logger,
+        string route,
+        Guid owner);
 }

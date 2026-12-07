@@ -42,18 +42,17 @@ public sealed class CompileDocumentTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            CompileDocumentTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<CompileDocumentData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            CompileDocumentTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CompileDocumentData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var project = document.Project;
@@ -61,9 +60,8 @@ public sealed class CompileDocumentTranslator
 
         if (compilation is null)
         {
-            CompileDocumentTranslatorLog.FailedToGetCompilation(Logger, command.FilePath);
             return GenericResult<QueryResult<CompileDocumentData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);

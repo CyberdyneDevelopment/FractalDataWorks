@@ -81,7 +81,7 @@ public sealed class RunStream : IRunStream
             return GenericResult.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        var kept = _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId);
+        var kept = await _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId, null, cancellationToken).ConfigureAwait(false);
         if (kept.IsFailure || kept.Value is not { } keptStated)
         {
             return kept;
@@ -170,7 +170,7 @@ public sealed class RunStream : IRunStream
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        var sized = _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId);
+        var sized = await _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId, null, cancellationToken).ConfigureAwait(false);
         if (sized.IsFailure || sized.Value is not { } sizedStated)
         {
             return sized.ToNewResult<IReadOnlyList<RunStreamPiece>>();

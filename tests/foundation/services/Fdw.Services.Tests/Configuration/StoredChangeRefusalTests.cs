@@ -247,10 +247,10 @@ public sealed class StoredChangeRefusalTests
             Times.Never);
     }
 
-    private static Dictionary<string, object?> Row(params (string Column, object? Value)[] values)
+    internal static Dictionary<string, object?> Row(params (string Column, object? Value)[] values)
         => values.ToDictionary(value => value.Column, value => value.Value, StringComparer.Ordinal);
 
-    private static IDataStore Store(bool physicalKey, string implementationContainer = "TestRoot")
+    internal static IDataStore Store(bool physicalKey, string implementationContainer = "TestRoot")
     {
         var referenced = Key("Physical", "RowId");
         var owner = Key("Foreign", "TestRootDomainRowId", referenced.KeyFields[0].LocalField);
@@ -314,7 +314,7 @@ public sealed class StoredChangeRefusalTests
     }
 
     /// <summary>A domain provider whose records have no children.</summary>
-    private sealed class DualProvider(IConfigurationGatewayProvider gateways)
+    internal sealed class DualProvider(IConfigurationGatewayProvider gateways)
         : DomainConfigurationProviderBase<ITestDualConfigImplementationConfiguration>(
             NullLogger<DomainConfigurationProviderBase<ITestDualConfigImplementationConfiguration>>.Instance,
             gateways,
@@ -328,10 +328,13 @@ public sealed class StoredChangeRefusalTests
 
         public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
             => GetStored(id, cancellationToken);
+
+        public Task<IGenericResult<Guid?>> PlatformOwnedId(string name, CancellationToken cancellationToken)
+            => PlatformOwnedMemberId(name, cancellationToken);
     }
 
     /// <summary>The implementation provider of those records.</summary>
-    private sealed class DualImplementationProvider(IConfigurationGatewayProvider gateways)
+    internal sealed class DualImplementationProvider(IConfigurationGatewayProvider gateways)
         : ImplementationProviderBase<TestDualConfig, ITestDualConfigImplementationConfiguration>(
             NullLogger<ImplementationProviderBase<TestDualConfig, ITestDualConfigImplementationConfiguration>>.Instance,
             gateways,

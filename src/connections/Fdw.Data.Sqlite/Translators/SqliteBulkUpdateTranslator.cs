@@ -14,6 +14,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite;
 
@@ -40,45 +41,50 @@ public sealed class SqliteBulkUpdateTranslator : SqliteDataCommandTranslatorBase
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "BulkUpdate", ex.Message);
             return Task.FromResult(GenericResult<SqliteCommand>.Failure(
-                SqliteDataResultCodes.ByName("UpdateTranslationFailed"),
+                SqliteDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IBulkUpdateCommand bulk)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger);
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedColumns.Problem(bulk.Options, container);
+        var resolved = SetBasedColumns.Resolved(bulk.Options, container, rows, UpdatableFields.Of, logger);
+        if (resolved.IsFailure)
+            return resolved.ToNewResult<SqliteCommand>();
+
+        var problem = SetBasedColumns.Problem(resolved.Value!, container, logger);
         if (problem is not null)
             return GenericResult<SqliteCommand>.Failure(problem);
 
         RefuseSoftDeleteOnUpdate(command, container);
-        var sample = SetBasedUnmatchedKeys.SampleOf(command);
+        var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
         return sample.IsFailure
             ? sample.ToNewResult<SqliteCommand>()
-            : GenericResult<SqliteCommand>.Success(Statements(bulk.Options, rows, container, path, sample.Value));
+            : GenericResult<SqliteCommand>.Success(Statements(resolved.Value!, rows, container, path, sample.Value));
     }
 
     private static SqliteCommand Statements(BulkUpdateOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, int? sample)
@@ -90,7 +96,7 @@ public sealed class SqliteBulkUpdateTranslator : SqliteDataCommandTranslatorBase
         var batch = SetBasedRows.LastPerKey(rows, keys, out _);
 
         var target = BuildQualifiedTableName(path);
-        var assignments = string.Join(", ", sets.Select(column => $"{dialect.QuoteIdentifier(column)} = s.{dialect.QuoteIdentifier(column)}"));
+        var assignments = string.Join(", ", sets.Select(column => $"{dialect.QuoteIdentifier(column)} = {SetBasedColumns.Assigned(options, $"s.{dialect.QuoteIdentifier(column)}", $"t.{dialect.QuoteIdentifier(column)}")}"));
         var on = string.Join(" AND ", keys.Select(key => $"t.{dialect.QuoteIdentifier(key)} = s.{dialect.QuoteIdentifier(key)}"));
         var command = CreateCommand(string.Empty);
         command.CommandText = sample is { } size

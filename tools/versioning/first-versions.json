@@ -1,3 +1,5 @@
 {
-  "firstVersions": {}
+  "firstVersions": {
+    "Fdw.Analyzers": "1.8.1"
+  }
 }

@@ -39,13 +39,14 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
 
         return Task.FromResult(
-            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType")));
+            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
     /// <summary>
@@ -55,15 +56,16 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
     public Task<IGenericResult<SqliteCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             RefuseSoftDeleteOnUpdate(command, container);
 
@@ -71,39 +73,25 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
             if (dataObj == null)
                 return Task.FromResult(
                     GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("MissingInputData"),
+                        SqliteDataResultCodes.ByName("MissingInputData"), logger,
                         ResultDetails.Create("CommandType", "UpdateCommand")));
 
             // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
             // its default is refused, never sent (FDW-8698).
-            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
             if (choice.Problem is { } problem)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(UpdateScopeLog.Refused(NullLogger<SqliteUpdateTranslator>.Instance, container.Name, problem)));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
 
-            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields));
+            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields, logger));
         }
         catch (Exception ex)
         {
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Update", ex.Message);
             return Task.FromResult(
                 GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("UpdateTranslationFailed"),
+                    SqliteDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
-    }
-
-    // The fields an update may set. The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the
-    // WHERE, and with one a record that carries its key would write that one key value onto every row the filter matches.
-    private static List<IField> UpdatableFields(IStorageContainer container)
-    {
-        var keyColumns = container.PrimaryKeyFieldNames();
-        return container.Schema.Fields
-            .Where(f =>
-                !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
-                && !f.IsIdentity
-                && !f.IsComputed
-                && !f.IsSystemProvided)
-            .ToList();
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 15)]
@@ -113,7 +101,8 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
         object data,
         IFilterExpression? filter,
         IReadOnlyList<string> returned,
-        IReadOnlyList<IField> updateFields)
+        IReadOnlyList<IField> updateFields,
+        ILogger logger)
     {
         var dialect = dbPath.Dialect;
 
@@ -159,12 +148,12 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
                 // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
                 if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
                     return GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("MissingPrimaryKeyValue"),
+                        SqliteDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
                         ResultDetails.Create("Container", container.Name, "PrimaryKeyField", keyField.Name));
 
                 if (keyValue == null)
                     return GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("NullPrimaryKeyValue"),
+                        SqliteDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
                         ResultDetails.Create("PrimaryKeyField", keyField.Name));
 
                 var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";

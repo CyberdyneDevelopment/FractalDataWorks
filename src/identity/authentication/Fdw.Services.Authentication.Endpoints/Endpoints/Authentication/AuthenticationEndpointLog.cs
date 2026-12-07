@@ -376,6 +376,10 @@ public static partial class AuthenticationEndpointLog
     [MessageLogging(EventId = 100001, Level = LogLevel.Warning, Message = "The request to authentication flow change was refused: the caller is not allowed", ClientMessage = "You are not allowed to authentication flow change")]
     public static partial IGenericMessage AuthenticationFlowChangeForbidden(ILogger logger);
 
+    /// <summary>Logs that the request to change a sign-in flow was refused: the caller does not administer the platform.</summary>
+    [MessageLogging(EventId = 100240, Level = LogLevel.Warning, Message = "The request to change a sign-in flow was refused: the caller is not the platform administrator", ClientMessage = "Changing a sign-in flow requires the platform administrator")]
+    public static partial IGenericMessage AuthenticationFlowChangePlatformAdministratorRequired(ILogger logger);
+
     /// <summary>Logs that The request to change password was refused: the caller is not signed in.</summary>
     [MessageLogging(EventId = 51006, Level = LogLevel.Warning, Message = "The request to change password was refused: the caller is not signed in", ClientMessage = "You must be signed in to change password")]
     public static partial IGenericMessage ChangePasswordNotSignedIn(ILogger logger);

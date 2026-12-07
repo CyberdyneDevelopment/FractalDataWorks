@@ -19,6 +19,16 @@ public interface IJoinExpression
     string TargetContainerName { get; }
 
     /// <summary>
+    /// Gets the name of the path the target container is in, or <see langword="null"/> when the join states the container's name only (FDW-8945).
+    /// </summary>
+    /// <remarks>
+    /// A container is identified in a store by its path and its name; the data makes a name unique within a path, not within the store (FDW-8880). A join that
+    /// states no path reads the one container the name finds, and is refused, with the paths that hold it, when more than one does. A connection that cannot read
+    /// a container in the path stated refuses the join; it never reads another.
+    /// </remarks>
+    string? TargetPathName { get; }
+
+    /// <summary>
     /// Gets the join type (INNER, LEFT, RIGHT, FULL).
     /// </summary>
     /// <value>The join type as a string.</value>

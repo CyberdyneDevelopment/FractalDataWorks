@@ -128,8 +128,13 @@ public sealed class RoslynWorkspaceConnectionType
 
     /// <inheritdoc/>
     /// <remarks>A workspace connection opens a solution from the host's disk with the host process's own file-system access, so every such connection acts as the host.</remarks>
-    protected override IGenericResult<bool> DecideHostIdentity(RoslynWorkspaceConnectionConfiguration configuration)
+    protected override IGenericResult<bool> DecideHostIdentity(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult<bool>.Success(true);
+
+    /// <inheritdoc/>
+    /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
+    protected override IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -139,24 +144,28 @@ public sealed class RoslynWorkspaceConnectionType
     protected override IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
         IRoslynWorkspaceConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory)
         => GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Success(
-            new RoslynWorkspaceConnectionProvider(factory, new RoslynWorkspaceFactory(loggerFactory?.CreateLogger<RoslynWorkspaceFactory>())));
+            new RoslynWorkspaceConnectionProvider(
+                factory,
+                new RoslynWorkspaceFactory(loggerFactory?.CreateLogger<RoslynWorkspaceFactory>()),
+                loggerFactory?.CreateLogger<RoslynWorkspaceConnectionProvider>()));
 
     /// <inheritdoc/>
     /// <remarks>A workspace connection opens files with the host process's own access; it carries no stored credential.</remarks>
-    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(RoslynWorkspaceConnectionConfiguration configuration)
+    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
     /// <remarks>A workspace connection carries no stored credential, so it reads no secret.</remarks>
-    protected override IGenericResult<bool> DecideReadsStoredSecret(RoslynWorkspaceConnectionConfiguration configuration)
+    protected override IGenericResult<bool> DecideReadsStoredSecret(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult<bool>.Success(false);
 
     /// <inheritdoc/>
     protected override IGenericResult BindCredentialReferences(
         RoslynWorkspaceConnectionConfiguration configuration,
         string secretManagerName,
-        IReadOnlyDictionary<string, string> secretKeyByField)
+        IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
         => GenericResult.Failure(
             ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+            logger,
             ResultDetails.Create("name", configuration.Name, "reason", "this kind of connection carries no stored credential"));
 }

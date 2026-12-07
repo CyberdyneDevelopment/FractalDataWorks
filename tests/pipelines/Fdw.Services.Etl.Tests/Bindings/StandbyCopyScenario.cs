@@ -41,6 +41,11 @@ internal sealed class StandbyCopyScenario
 
     public IReadOnlyList<PipelineExecutionRequest> TakenUp { get; private set; } = [];
 
+    /// <summary>What the start work gave back (FDW-8827): success when the service started, else the messages the host's refused start carries (FDW-9078).</summary>
+    public IGenericResult? Started { get; private set; }
+
+    private bool _claimsFail;
+
     public int StoreReads => _store.Invocations.Count(i => string.Equals(i.Method.Name, nameof(IPipelineRunRequestStore.Recover), StringComparison.Ordinal));
 
     public int Sweeps => _claims.Invocations.Count(i => string.Equals(i.Method.Name, nameof(IPipelineRunClaimService.Renew), StringComparison.Ordinal));
@@ -64,20 +69,84 @@ internal sealed class StandbyCopyScenario
             .ReturnsAsync(GenericResult<PipelineRunRecovery>.Success(new PipelineRunRecovery([request], [], [], 0)));
     }
 
+    /// <summary>The store cannot read the stored runs: it answers a failure of its own, as an unreachable store does.</summary>
+    public void StoreCannotBeRead() => _store.Setup(s => s.Recover(It.IsAny<CancellationToken>()))
+        .ReturnsAsync(GenericResult<PipelineRunRecovery>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+
+    /// <summary>The claim procedure cannot be asked: it answers a failure of its own.</summary>
+    public void ClaimsCannotBeAsked()
+    {
+        _claimsFail = true;
+        _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<PipelineRunRenewed>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+    }
+
+    /// <summary>
+    /// The claim procedure answers the first sweep and fails every one after it. A first sweep that fails refuses the host's start (FDW-8827), so a scenario about a
+    /// later sweep lets the first one work.
+    /// </summary>
+    public void ClaimsCanBeAskedAtTheFirstSweepOnly()
+    {
+        _claimsFail = true;
+        var asked = 0;
+        _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Interlocked.Increment(ref asked) == 1
+                ? GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], []))
+                : GenericResult<PipelineRunRenewed>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+    }
+
     /// <summary>Does what the run executor does first when it starts: takes up the stored runs, if this copy may.</summary>
     public async Task StartExecutor()
     {
         var steps = new StoredRunsAtStart(
             _store.Object, Mock.Of<IPipelineRunHolds>(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), RoleStated(), _logger);
-        TakenUp = await steps.TakeUp(TestContext.Current.CancellationToken);
+        var taken = await steps.TakeUp(TestContext.Current.CancellationToken);
+        Started = taken;
+        TakenUp = taken.IsSuccess && taken.Value is { } runs ? runs : [];
+    }
+
+    /// <summary>Does the first sweep as the host's start work, which the platform's Initialize phase asks for before the host listens (FDW-8827).</summary>
+    public async Task StartSweepWork()
+    {
+        var host = new Mock<IHostEnvironment>();
+        host.SetupGet(h => h.ApplicationName).Returns("reference-etl");
+        var role = RoleStated();
+        if (!_claimsFail)
+        {
+            _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
+        }
+
+        var services = new ServiceCollection().AddSingleton(_claims.Object).AddSingleton(host.Object).AddSingleton<ISlotRole>(role).BuildServiceProvider();
+        using var sweep = new PipelineAtOnceRecoveryService(
+            new PipelineAtOnceRecovery(new NoRecords(), new NoPipelines(), NullLogger<PipelineAtOnceRecovery>.Instance),
+            services.GetRequiredService<IServiceScopeFactory>(), PipelineRunClaimSettingsHolder.Of(new PipelineRunClaimSettings(60, 1, 1, 1000)), role, _logger);
+        try
+        {
+            await sweep.StartAsync(TestContext.Current.CancellationToken);
+            Started = GenericResult.Success();
+        }
+        catch (PipelineStartRefusedException refused)
+        {
+            // The host's start is refused by this exception (FDW-9078): the failure the steps read is the messages it carries.
+            Started = GenericResult.Failure(refused.Messages);
+        }
+        finally
+        {
+            await sweep.StopAsync(TestContext.Current.CancellationToken);
+        }
     }
 
     /// <summary>Runs the sweep until its role has been asked a third time, which is after the first two sweeps have ended.</summary>
     public async Task RunSweepTwice()
     {
         var role = RoleStated();
-        _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
+        if (!_claimsFail)
+        {
+            _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
+        }
+
         var host = new Mock<IHostEnvironment>();
         host.SetupGet(h => h.ApplicationName).Returns("reference-etl");
         var services = new ServiceCollection()
@@ -88,7 +157,7 @@ internal sealed class StandbyCopyScenario
         // The shortest renewal there is, one second: the role script, not time, decides which sweeps run.
         using var sweep = new PipelineAtOnceRecoveryService(
             new PipelineAtOnceRecovery(new NoRecords(), new NoPipelines(), NullLogger<PipelineAtOnceRecovery>.Instance),
-            services.GetRequiredService<IServiceScopeFactory>(), new PipelineRunClaimSettings(60, 1, 1, 1000), role, _logger);
+            services.GetRequiredService<IServiceScopeFactory>(), PipelineRunClaimSettingsHolder.Of(new PipelineRunClaimSettings(60, 1, 1, 1000)), role, _logger);
         await sweep.StartAsync(TestContext.Current.CancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));

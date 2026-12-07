@@ -56,7 +56,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     public PipelineRunStarterTests()
     {
         PipelineTypes.OperationalConnection = "OpsDb";
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
 
         var itemType = new Mock<IExecutionItemType>();
         itemType.SetupGet(t => t.Name).Returns("Job");
@@ -332,7 +332,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     {
         _pipelines
             .Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
 
         var result = await Sut().Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
 
@@ -342,6 +342,47 @@ public sealed class PipelineRunStarterTests : IDisposable
             It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()), Times.Never);
         _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task APipelineWhoseReadFailsIsRefusedWithTheReadsOwnCodeBeforeAnythingIsWritten()
+    {
+        _pipelines
+            .Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await Sut().Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        result.CurrentMessage.ShouldBe("the store refused the query");
+        _tracker.Verify(t => t.CreateItem(
+            It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
+            It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACheckOfAPipelineThatIsNotThereRefusesItAndACheckWhoseReadFailsPassesTheReadsOwnCodeUp()
+    {
+        _pipelines
+            .Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
+        var absent = await Sut().Check("Gone", [], TestContext.Current.CancellationToken);
+
+        _pipelines
+            .Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var failed = await Sut().Check("Gone", [], TestContext.Current.CancellationToken);
+
+        absent.IsFailure.ShouldBeTrue();
+        absent.CurrentMessage.ShouldNotBeNull().ShouldContain("Gone");
+        failed.IsFailure.ShouldBeTrue();
+        failed.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
     }
 
     [Fact]
@@ -590,8 +631,8 @@ public sealed class PipelineRunStarterTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task ARunThatWaitsForTheRunItStartedHandsItsPlaceBackAndTakesItAgain()
     {
-        // Both runs write the same table and the limits allow four, so only the hand-back lets the child in.
-        var claim = PipelineRunClaim.Writing(new PipelineRunIdentity(Guid.NewGuid(), Guid.NewGuid(), "Consolidate", null), ["store//Sales"], new PipelineRunLimitValues(4, 4), null);
+        // Both runs are of one pipeline whose cap is one and the limits allow four, so only the hand-back lets the child in.
+        var claim = PipelineRunClaim.Of(new PipelineRunIdentity(Guid.NewGuid(), Guid.NewGuid(), "Consolidate", null), new PipelineRunLimitValues(4, 4), new PipelineRunCap("pipeline/consolidate", 1, false));
         var place = await _scheduler.Enter(claim, TestContext.Current.CancellationToken);
         _scheduler.Hold(place);
         var childRanWhileWaiting = false;
@@ -625,7 +666,7 @@ public sealed class PipelineRunStarterTests : IDisposable
     }
 
     private void ChainLimit(int maximum) =>
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
 
     private void Above(Guid id, Guid? parent, string pipeline) =>
         _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(ItemOf(id, parent, pipeline)));

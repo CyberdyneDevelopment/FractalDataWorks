@@ -46,6 +46,7 @@ public sealed class HttpTranslatorNotFound : IDataCommandTranslator<HttpRequestM
     public Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
         => Task.FromResult(GenericResult<HttpRequestMessage>.Failure(ConnectionLogger.TranslatorNotFound(_logger, command.CommandType)));
 }

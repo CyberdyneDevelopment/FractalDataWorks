@@ -1,4 +1,8 @@
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Data.Abstractions;
+using Fdw.Results;
 using Fdw.Services.Identity.Abstractions;
 using Fdw.Web.RestEndpoints.Query;
 using Microsoft.Extensions.Logging;
@@ -26,4 +30,15 @@ public abstract class QueryIdentitiesEndpointBase : QueryDomainEndpointBase<Doma
 
     /// <summary>Gets the resource name used for the route and the default policy: <c>/identities/query</c>, <c>identities:read</c>.</summary>
     protected override string ResourceName => "identities";
+
+    /// <summary>Holds every query to the identities of the tenants the caller reaches (FDW-9266).</summary>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The tenant term of the caller's reach, no term for a caller who reaches every tenant, or the refusal of a caller who reaches none.</returns>
+    protected override async Task<IGenericResult<IFilterExpression?>> ScopeFilterForCaller(CancellationToken ct)
+    {
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+        return reach.IsFailure
+            ? reach.ToNewResult<IFilterExpression?>()
+            : GenericResult<IFilterExpression?>.Success(reach.Value!.Reached((IFilterExpression?)null));
+    }
 }

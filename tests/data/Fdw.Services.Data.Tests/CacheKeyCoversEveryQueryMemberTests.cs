@@ -78,6 +78,7 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         [nameof(IQueryCommand.IncludeMetadata)] = query => query with { IncludeMetadata = true },
         [nameof(IQueryCommand.IncludeDescriptions)] = query => query with { IncludeDescriptions = true },
         [nameof(IQueryCommand.IncludeKeys)] = query => query with { IncludeKeys = true },
+        [nameof(IQueryCommand.IncludePrivileged)] = query => query with { IncludePrivileged = true },
     };
 
     // The members that identify one command instance and not the question it asks: keying them would make every read miss.
@@ -190,6 +191,21 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
             .ShouldNotBe(Key(Base() with { Filter = RelatedDescriptions("en-US", negated: true) }));
     }
 
+    // Two reads that differ only in the path of the container a join or a union reads are two answers (FDW-8945): the containers of one name in two paths hold different rows.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AJoinOrAUnionThatDiffersOnlyInThePathItStatesGetsAnotherKey()
+    {
+        static JoinExpression Join(string? path) => new() { TargetContainerName = "Users", TargetPathName = path, JoinType = "Inner", JoinConditions = [("UsersRowId", "RowId")] };
+        static UnionBranch Branch(string? path) => new() { ContainerName = "FormerUsers", PathName = path, Fields = [new ProjectionField { PropertyName = "Name", Alias = "Name" }] };
+
+        Key(Base() with { Joins = [Join("usr")] }).ShouldNotBe(Key(Base() with { Joins = [Join("tmp")] }));
+        Key(Base() with { Joins = [Join("usr")] }).ShouldNotBe(Key(Base() with { Joins = [Join(null)] }));
+        Key(Base() with { Unions = [Branch("usr")] }).ShouldNotBe(Key(Base() with { Unions = [Branch("tmp")] }));
+        Key(Base() with { Unions = [Branch("usr")] }).ShouldNotBe(Key(Base() with { Unions = [Branch(null)] }));
+    }
+
     private static JoinExpression GatheredDescriptions(string language) => new()
     {
         TargetContainerName = "Description",
@@ -248,5 +264,7 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         public bool IncludeDescriptions { get; init; }
 
         public bool IncludeKeys { get; init; }
+
+        public bool IncludePrivileged { get; init; }
     }
 }

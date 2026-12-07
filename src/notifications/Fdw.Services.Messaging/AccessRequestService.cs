@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Operations.Execution;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Messaging.Abstractions;
 using Fdw.Services.Messaging.Logging;
@@ -34,6 +36,8 @@ public sealed class AccessRequestService : IAccessRequestService
     private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
     private readonly IMessagingConfigurationProvider _messaging;
     private readonly IMessageService _messageService;
+    private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AccessRequestService"/> class.
@@ -42,16 +46,100 @@ public sealed class AccessRequestService : IAccessRequestService
     /// <param name="dataGateways">The data gateway for access request data access.</param>
     /// <param name="messaging">Resolves where this deployment keeps its messaging data.</param>
     /// <param name="messageService">The message service for creating associated messages.</param>
+    /// <param name="authContext">Supplies the caller, whose tenants a request is listed or decided in.</param>
+    /// <param name="scopes">Says which tenants the caller reaches, so an access request is answered only in a tenant they reach.</param>
     public AccessRequestService(
         ILogger<AccessRequestService> logger,
         IDataGatewayProvider dataGateways,
         IMessagingConfigurationProvider messaging,
-        IMessageService messageService)
+        IMessageService messageService,
+        IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes)
     {
         _logger = logger ?? NullLogger<AccessRequestService>.Instance;
         _dataGateways = dataGateways;
         _messaging = messaging;
         _messageService = messageService;
+        _authContext = authContext;
+        _scopes = scopes;
+    }
+
+    // The tenants the caller reaches, the way every operations read takes them (IExecutionTenantScopes.ToReachRows). A caller with no signed-in person or no tenant is refused with a
+    // coded failure: there is no tenant to answer for, and an answer without one would be every tenant's.
+    private async Task<IGenericResult<ExecutionTenantScope>> CallerScope(string operation, CancellationToken cancellationToken)
+    {
+        if (_authContext.Current is not { IsAuthenticated: true } context || context.ActiveTenantId is null)
+            return GenericResult<ExecutionTenantScope>.Failure(MessagingLog.AccessRequestCallerRequired(_logger, operation));
+
+        return await _scopes.ToReachRows(context, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The identifiers, among those asked, of the messages the caller reaches (and, when one tenant is asked for, that are in it). An access request has no tenant of its own: its tenant
+    // is its message's, so this is the one place a request's tenant is read.
+    private async Task<IGenericResult<HashSet<Guid>>> MessagesReached(
+        IReadOnlyCollection<Guid> messageIds, ExecutionTenantScope scope, Guid? tenantId, CancellationToken cancellationToken)
+    {
+        if (messageIds.Count == 0 || scope.ReachesNothing)
+            return GenericResult<HashSet<Guid>>.Success([]);
+
+        var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
+        if (!location.IsSuccess)
+            return location.ToNewResult<HashSet<Guid>>();
+
+        var builder = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+            .Where(m => m.Id).In(messageIds);
+
+        if (tenantId is { } tenant)
+            builder = builder.Where(m => m.TenantId).Equal(tenant);
+
+        if (scope.TenantTerm() is { } reached)
+            builder = builder.Where(reached.PropertyName, reached.Operator, reached.Value);
+
+        var result = await Gateway.Execute<IEnumerable<MessagePayload>>(builder.Build(), cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return result.Messages.Any()
+                ? result.ToNewResult<HashSet<Guid>>()
+                : GenericResult<HashSet<Guid>>.Failure(MessagingLog.AccessRequestFailed(_logger, "message-query", "Query command failed"));
+        }
+
+        return GenericResult<HashSet<Guid>>.Success([.. (result.Value ?? []).Select(m => m.Id)]);
+    }
+
+    // The request, when its message is in a tenant the caller reaches; a request that does not exist, or is in a tenant the caller does not reach, answers the same not found.
+    private async Task<IGenericResult> RequestReached(Guid requestId, string operation, CancellationToken cancellationToken)
+    {
+        var requestIdStr = requestId.ToString("D");
+        var scope = await CallerScope(operation, cancellationToken).ConfigureAwait(false);
+        if (!scope.IsSuccess)
+            return scope;
+
+        var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
+        if (!location.IsSuccess)
+            return location;
+
+        var command = Query.From<AccessRequestPayload>(location.Value.DataStoreName, location.Value.PathName, AccessRequestContainer)
+            .Where(r => r.Id).Equal(requestId)
+            .Build();
+
+        var found = await Gateway.Execute<IEnumerable<AccessRequestPayload>>(command, cancellationToken).ConfigureAwait(false);
+        if (!found.IsSuccess)
+        {
+            return found.Messages.Any()
+                ? (IGenericResult)found
+                : GenericResult.Failure(MessagingLog.AccessRequestFailed(_logger, requestIdStr, "Query command failed"));
+        }
+
+        if (found.Value?.FirstOrDefault() is not { } request)
+            return GenericResult.Failure(MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
+
+        var reached = await MessagesReached([request.MessageId], scope.Value!, null, cancellationToken).ConfigureAwait(false);
+        if (!reached.IsSuccess)
+            return reached;
+
+        return reached.Value!.Contains(request.MessageId)
+            ? GenericResult.Success()
+            : GenericResult.Failure(MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
     }
 
     /// <summary>Resolves the store and path this deployment keeps its messaging data in.</summary>
@@ -186,6 +274,10 @@ public sealed class AccessRequestService : IAccessRequestService
             var reviewerIdStr = reviewerUserId.ToString("D");
             var now = DateTime.UtcNow;
 
+            var reached = await RequestReached(requestId, "approve", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return reached;
+
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
             if (!location.IsSuccess)
                 return (IGenericResult)location;
@@ -243,6 +335,10 @@ public sealed class AccessRequestService : IAccessRequestService
             var reviewerIdStr = reviewerUserId.ToString("D");
             var now = DateTime.UtcNow;
 
+            var reached = await RequestReached(requestId, "deny", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return reached;
+
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
             if (!location.IsSuccess)
                 return (IGenericResult)location;
@@ -294,6 +390,18 @@ public sealed class AccessRequestService : IAccessRequestService
 
         try
         {
+            // A request with no tenant named is refused, never answered for every tenant.
+            if (tenantId is not { } tenant)
+                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(MessagingLog.AccessRequestCallerRequired(_logger, "list the pending requests of a tenant"));
+
+            var scope = await CallerScope("list the pending requests of a tenant", cancellationToken).ConfigureAwait(false);
+            if (!scope.IsSuccess)
+                return scope.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+
+            // A tenant the caller does not reach has none to the caller, as a tenant with none.
+            if (!scope.Value!.Reaches(tenant))
+                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success([]);
+
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
             if (!location.IsSuccess)
                 return location.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
@@ -321,7 +429,11 @@ public sealed class AccessRequestService : IAccessRequestService
                     MessagingLog.AccessRequestFailed(_logger, "query", "Query returned null value"));
             }
 
-            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success(requests);
+            var reached = await MessagesReached([.. requests.Select(r => r.MessageId).Distinct()], scope.Value!, tenant, cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return reached.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+
+            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success([.. requests.Where(r => reached.Value!.Contains(r.MessageId))]);
         }
         catch (Exception ex)
         {

@@ -59,21 +59,27 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         if (result.Value is null) return GenericResult<WorkspaceDetailResponse?>.Success(null);
 
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
-        return ownership.IsFailure
-            ? ownership.ToNewResult<WorkspaceDetailResponse?>()
-            : GenericResult<WorkspaceDetailResponse?>.Success(WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!));
+        if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
+
+        var existing = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, Logger);
+        return existing.IsFailure
+            ? existing.ToNewResult<WorkspaceDetailResponse?>()
+            : GenericResult<WorkspaceDetailResponse?>.Success(existing.Value);
     }
 
     /// <summary>
-    /// Rejects a supplied Status, Visibility or JoinPolicy that is not a registered option.
+    /// Rejects a supplied Implementation, Status, Visibility or JoinPolicy that is not a registered option.
     /// </summary>
     /// <remarks>
     /// Only what was supplied is checked. A null field means "leave it alone", so validating it
-    /// would reject every PATCH that does not restate all three.
+    /// would reject every PATCH that does not restate all four.
     /// </remarks>
     /// <param name="request">The update request.</param>
     protected virtual IGenericResult ValidateLifecycle(UpdateWorkspaceRequest request)
     {
+        var implementation = WorkspaceLifecycleValidator.ValidateImplementation(request.Name, request.Implementation, Logger);
+        if (implementation.IsFailure) return implementation;
+
         var status = WorkspaceLifecycleValidator.ValidateStatus(request.Name, request.Status, Logger);
         if (status.IsFailure) return status;
 
@@ -108,6 +114,14 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var permitted = await _access.MayWrite(config, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceDetailResponse>();
 
+        // After the access decision (a caller who may not write is refused as such, never told about the row's type) and before ApplyFields and any save: a row whose
+        // implementation is no registered type ends the update here, never after a save the caller is then told failed (FDW-9443).
+        var storedType = WorkspaceTypeReader.Read(config, Logger);
+        if (storedType.IsFailure) return storedType.ToNewResult<WorkspaceDetailResponse>();
+
+        var typeUnchanged = WorkspaceLifecycleValidator.ValidateImplementationUnchanged(request.Name, request.Implementation, storedType.Value!, Logger);
+        if (typeUnchanged.IsFailure) return typeUnchanged.ToNewResult<WorkspaceDetailResponse>();
+
         var classification = DataClassificationValidator.Validate(request.ClassificationId, Logger);
         if (classification.IsFailure) return classification.ToNewResult<WorkspaceDetailResponse>();
 
@@ -125,7 +139,10 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), config, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse>();
 
-        var detail = WorkspaceResponseMapper.ToDetail(config, ownership.Value!);
+        var mapped = WorkspaceResponseMapper.ToDetail(config, ownership.Value!, Logger);
+        if (mapped.IsFailure) return mapped;
+
+        var detail = mapped.Value!;
         detail.Released = [.. changed.Value.Select(resource => new WorkspaceResourceDto
         {
             Id = resource.Id,

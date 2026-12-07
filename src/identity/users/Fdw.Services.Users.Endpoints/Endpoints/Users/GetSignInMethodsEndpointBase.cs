@@ -71,7 +71,7 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         // Row-level security hides accounts outside the caller's tenant, so "not found" also covers
         // "not yours to see".

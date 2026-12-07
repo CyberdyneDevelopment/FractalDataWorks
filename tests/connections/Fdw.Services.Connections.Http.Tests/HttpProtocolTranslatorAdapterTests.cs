@@ -10,6 +10,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Tests;
 
@@ -42,10 +43,30 @@ public sealed class HttpProtocolTranslatorAdapterTests
     {
         var (adapter, protocol) = Adapter();
 
-        var result = await adapter.Translate(new DeleteCommand(), Container(), TestContext.Current.CancellationToken);
+        var result = await adapter.Translate(new DeleteCommand(), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("AllRows()");
+        protocol.Verify(
+            p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnUpdateThatStatesAFieldSelectionIsRefusedBeforeTheProtocolBuildsARequest()
+    {
+        // FDW-8719: a protocol sends the whole record, so a selection of fields cannot be kept and is refused, never ignored.
+        var (adapter, protocol) = Adapter();
+        var update = new Mock<IStatedFieldsCommand>();
+        update.Setup(c => c.CommandType).Returns("Update");
+        update.Setup(c => c.Selection).Returns(UpdateFieldSelection.OfAll(UpdateNullHandlings.ByName("Write")));
+
+        var result = await adapter.Translate(update.Object, Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("whole record");
         protocol.Verify(
             p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -58,7 +79,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
     {
         var (adapter, protocol) = Adapter();
 
-        var result = await adapter.Translate(new DeleteCommand { AllRows = true }, Container(), TestContext.Current.CancellationToken);
+        var result = await adapter.Translate(new DeleteCommand { AllRows = true }, Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         protocol.Verify(
@@ -73,7 +94,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
     {
         var (adapter, protocol) = Adapter();
 
-        var result = await adapter.Translate(new QueryCommand<object>(), Container(), TestContext.Current.CancellationToken);
+        var result = await adapter.Translate(new QueryCommand<object>(), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         protocol.Verify(

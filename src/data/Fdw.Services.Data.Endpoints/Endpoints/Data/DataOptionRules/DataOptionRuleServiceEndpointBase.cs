@@ -41,11 +41,12 @@ public abstract class DataOptionRuleServiceEndpointBase<TRequest, TResponse> : D
     /// </summary>
     /// <param name="page">The page the request asks for, counted from one.</param>
     /// <param name="pageSize">The page size the request asks for.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The window; or why the request cannot have one.</returns>
-    protected IGenericResult<DataOptionRulePageWindow> Window(int? page, int? pageSize)
+    protected async Task<IGenericResult<DataOptionRulePageWindow>> Window(int? page, int? pageSize, CancellationToken cancellationToken = default)
     {
         var asked = page is { } number ? number : FirstPage;
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, asked, pageSize);
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, asked, pageSize, cancellationToken).ConfigureAwait(false);
         return paging.IsSuccess && paging.Value is { } resolved
             ? GenericResult<DataOptionRulePageWindow>.Success(new DataOptionRulePageWindow(resolved.Skip, resolved.Take, asked))
             : paging.ToNewResult<DataOptionRulePageWindow>();

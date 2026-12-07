@@ -34,7 +34,7 @@ public sealed class ConstantNode : CalculationNodeBase
     public override IGenericResult Check(CalculationNode node, ICalculationScope scope) =>
         node.Value.HasValue != node.Flag.HasValue
             ? GenericResult.Success()
-            : Invalid(node, "a Constant needs exactly one of a number or a flag");
+            : Invalid(node, scope, "a Constant needs exactly one of a number or a flag");
 
     /// <inheritdoc />
     public override Expression Emit(NodeEmission emission)

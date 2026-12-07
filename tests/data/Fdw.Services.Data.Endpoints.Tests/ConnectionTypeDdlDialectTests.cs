@@ -1,6 +1,7 @@
 using Fdw.Services.Connections.TestDouble;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -16,7 +17,7 @@ public class ConnectionTypeDdlDialectTests
     [Trait("Category", "Api")]
     public void AConnectionTypeThatStatesNoDialectIsRefusedWith400()
     {
-        var dialect = new MockConnectionType().DdlGenerator();
+        var dialect = new MockConnectionType().DdlGenerator(NullLogger.Instance);
 
         dialect.IsFailure.ShouldBeTrue();
         ResultHttpStatusMapper.Map(dialect, new DefaultHttpContext()).StatusCode.ShouldBe(400);

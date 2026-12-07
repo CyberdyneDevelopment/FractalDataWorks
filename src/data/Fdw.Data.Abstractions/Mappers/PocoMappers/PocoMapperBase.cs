@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions.Logging;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
@@ -33,10 +34,10 @@ public abstract class PocoMapperBase : TypeOptionBase<string, PocoMapperBase>, I
     public Type TargetType { get; }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container);
+    public abstract IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data);
+    public abstract IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
 
     /// <inheritdoc/>
     public abstract IReadOnlyList<string> GetPropertyNames();

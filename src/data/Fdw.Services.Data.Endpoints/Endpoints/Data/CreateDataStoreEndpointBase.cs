@@ -9,12 +9,15 @@ using Fdw.Services.Connections.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Http;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -78,6 +81,12 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         if (reached.IsFailure) return reached.ToNewResult<DataStoreDetailResponse>();
 
         var (storeTypeName, connection) = reached.Value;
+
+        // An absolute address in a path, container name or write endpoint would replace the connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.Admit(
+            _connectionProvider, connection?.Id, request.Name, StatedBy(request), Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure) return addressed.ToNewResult<DataStoreDetailResponse>();
+
         var config = CreateConfiguration(request, connection?.Id);
         config.ClassificationId = request.ClassificationId;
         config.CreatedAt = DateTimeOffset.UtcNow;
@@ -99,6 +108,8 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             return discovered.ToNewResult<DataStoreDetailResponse>();
         }
 
+        // A workspace the request states owns the store instead of the default one, in the unit that makes it (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataStore");
         var saveResult = await _dataStoreProvider.Save(config, "DataStore", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
@@ -120,6 +131,10 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         return GenericResult<DataStoreDetailResponse>.Success(detail);
     }
 
+    // Every path, container name and write endpoint the request states, which a caller may state as an address.
+    private static IEnumerable<string?> StatedBy(CreateDataStoreRequest request)
+        => (request.Paths ?? []).SelectMany(path => path.Containers.SelectMany(container => new[] { container.Name, container.WriteEndpoint }).Prepend(path.PhysicalPath));
+
     /// <summary>Builds a concrete data store configuration from the create request. Override for type-specific fields.</summary>
     /// <param name="request">The create request.</param>
     /// <param name="connectionId">The connection the store is reached through; null for an abstract data store, which has none yet (FDW-8723).</param>
@@ -138,17 +153,20 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
                     DataStoreEndpointLog.AbstractStoreGivenConnection(Logger, request.Name, request.ConnectionName));
         }
 
-        var connectionResult = await _connectionProvider.Get(request.ConnectionName, ct).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionNotFound (FDW-8952).
+        var connectionResult = (await _connectionProvider.Get(request.ConnectionName, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name)));
+        if (connectionResult.IsFailure)
         {
-            return GenericResult<(string, IConnectionImplementationConfiguration?)>.Failure(
-                DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name));
+            return connectionResult.ToNewResult<(string, IConnectionImplementationConfiguration?)>();
         }
 
-        var storeType = DataStoreTypeSelection.Select(request.Name, request.StoreType, connectionResult.Value.Implementation, Logger);
+        var connection = connectionResult.Value!;
+        var storeType = DataStoreTypeSelection.Select(request.Name, request.StoreType, connection.Implementation, Logger);
         return storeType.IsFailure
             ? storeType.ToNewResult<(string, IConnectionImplementationConfiguration?)>()
-            : GenericResult<(string, IConnectionImplementationConfiguration?)>.Success((storeType.Value!, connectionResult.Value));
+            : GenericResult<(string, IConnectionImplementationConfiguration?)>.Success((storeType.Value!, connection));
     }
 
     /// <summary>Puts the requested tree - paths, their containers, and each container's fields and keys - on the configuration before it is saved.</summary>

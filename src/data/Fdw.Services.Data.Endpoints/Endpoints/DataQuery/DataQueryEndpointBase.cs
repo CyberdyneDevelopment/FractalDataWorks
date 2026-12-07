@@ -162,10 +162,10 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         var dataSet = await ResolveDataSet(req, ct).ConfigureAwait(false);
         if (dataSet.IsFailure) return dataSet.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
-        var paging = PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take);
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take, ct).ConfigureAwait(false);
         if (paging.IsFailure) return paging.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
         if (rowCap.IsFailure) return rowCap.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
         return GenericResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>.Success(
@@ -199,7 +199,7 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <summary>Answers a caller no page limit applies to by writing every row as it is read.</summary>
     private async Task Stream(TRequest req, IDataSetImplementationConfiguration dataSet, int rowCap, CancellationToken ct)
     {
-        var batchSize = PaginationQuery.ResolveBatchSize(HttpContext, Logger);
+        var batchSize = await PaginationQuery.ResolveBatchSize(HttpContext, Logger, ct).ConfigureAwait(false);
         if (batchSize.IsFailure)
         {
             await SendFailure(batchSize).ConfigureAwait(false);

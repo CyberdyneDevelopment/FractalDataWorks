@@ -42,7 +42,8 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
     private readonly IAuthenticationContextAccessor _authenticationContextAccessor;
     private readonly ICacheInvalidator? _invalidator;
     private readonly DataStoreTarget _target;
-    private readonly TimeSpan? _interval;
+    private readonly Func<CancellationToken, Task<IGenericResult<TimeSpan>>>? _intervalRead;
+    private TimeSpan? _interval;
     private readonly ILogger<CacheChangePoller> _logger;
 
     // One look at a time: the timer's and a caller's look share the map of the tokens last seen.
@@ -80,19 +81,36 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
         _logger = logger ?? NullLogger<CacheChangePoller>.Instance;
     }
 
-    /// <summary>Gets how often the published changes are looked at, or null when the host keeps no cache.</summary>
+    // A poller whose interval is read from the settings as the host starts (StartAsync), where the read can be awaited.
+    private CacheChangePoller(
+        Func<IGenericResult<IConfigurationGateway>> gateway,
+        IAuthenticationContextAccessor authenticationContextAccessor,
+        ICacheInvalidator invalidator,
+        DataStoreTarget target,
+        ILogger<CacheChangePoller> logger,
+        Func<CancellationToken, Task<IGenericResult<TimeSpan>>> intervalRead)
+    {
+        _gateway = gateway;
+        _authenticationContextAccessor = authenticationContextAccessor;
+        _target = target;
+        _invalidator = invalidator;
+        _logger = logger;
+        _intervalRead = intervalRead;
+    }
+
+    /// <summary>Gets how often the published changes are looked at, or null when the host keeps no cache; a poller that reads it from the settings has it once it has started.</summary>
     public TimeSpan? Interval => _interval;
 
     /// <summary>
     /// Builds the poller the host starts with. A host that keeps no result cache (no cache registered, or
     /// <see cref="MainDataGatewayConfiguration.EnableCache"/> off) gets one that looks at nothing. A host that keeps one looks
     /// as often as the setting <see cref="SettingDefinitions.CacheChangePollIntervalSeconds"/> states, read once under the
-    /// system context since no request is in flight when the host starts, or as
+    /// system context as the poller starts (<see cref="StartAsync"/>) since no request is in flight when the host starts, or as
     /// <see cref="ConfigurationGatewayTypes.CacheChangePollInterval"/> declares when it states nothing.
     /// </summary>
     /// <param name="services">The host's services.</param>
     /// <returns>The poller.</returns>
-    /// <exception cref="InvalidOperationException">The setting states a number that is not positive; the host does not start.</exception>
+    /// <exception cref="InvalidOperationException">Thrown by <see cref="StartAsync"/> when the setting states a number that is not positive; the host does not start.</exception>
     public static CacheChangePoller Create(IServiceProvider services)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<CacheChangePoller>();
@@ -110,13 +128,26 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
         if (invalidator is null || services.GetService<MainDataGatewayConfiguration>() is not { EnableCache: true })
             return new CacheChangePoller(Gateway, accessor, null, CacheChangeTokens.Target, null, logger);
 
-        using var scope = services.CreateScope();
-        using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
-        var interval = CacheChangePollInterval.Read(
-            services.GetService<IEffectiveSettingsProvider>(), ConfigurationGatewayTypes.CacheChangePollInterval, logger);
-        return interval.IsSuccess
-            ? new CacheChangePoller(Gateway, accessor, invalidator, CacheChangeTokens.Target, interval.Value, logger)
-            : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+        return new CacheChangePoller(Gateway, accessor, invalidator, CacheChangeTokens.Target, logger, async cancellationToken =>
+        {
+            using var scope = services.CreateScope();
+            using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
+            return await CacheChangePollInterval.Read(
+                services.GetService<IEffectiveSettingsProvider>(), ConfigurationGatewayTypes.CacheChangePollInterval, logger, cancellationToken).ConfigureAwait(false);
+        });
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The interval setting states a number that is not positive; the host does not start.</exception>
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (_intervalRead is { } read)
+        {
+            var interval = await read(cancellationToken).ConfigureAwait(false);
+            _interval = interval.IsSuccess ? interval.Value : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+        }
+
+        await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

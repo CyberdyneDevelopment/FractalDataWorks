@@ -69,16 +69,16 @@ public static class ConnectionDetailMapper
             CreatedAt = connection.CreateDate,
             UpdatedAt = connection.ModifyDate,
             Configuration = shown,
-            Credentials = CredentialStatus(connectionType, connection),
+            Credentials = CredentialStatus(connectionType, connection, logger),
         });
     }
 
     // Which credential fields have a stored credential; never a value. Undetermined (null) when the configuration does
     // not say which authentication method it uses.
     private static List<ConnectionCredentialStatus>? CredentialStatus(
-        IConnectionType connectionType, IConnectionImplementationConfiguration connection)
+        IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
     {
-        var slots = connectionType.CredentialSlots(connection);
+        var slots = connectionType.CredentialSlots(connection, logger);
         if (slots.IsFailure)
             return null;
 

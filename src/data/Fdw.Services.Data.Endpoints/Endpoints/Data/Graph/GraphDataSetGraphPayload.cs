@@ -32,6 +32,9 @@ public sealed class GraphDataSetGraphPayload
     /// <summary>Gets or sets the name of the category the data set sits under; null when it sits under none.</summary>
     public string? Category { get; set; }
 
+    /// <summary>Gets or sets who owns the data set as a kind and an id (FDW-8784); null when it has no owner. Answered to every caller, as the header members are.</summary>
+    public DataSetOwnerPayload? Owner { get; set; }
+
     /// <summary>Gets or sets the version.</summary>
     public string? Version { get; set; }
 

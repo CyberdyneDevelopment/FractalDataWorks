@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions.DataOptionRows;
 using Fdw.Services.Data.Clients.Models;
+using Fdw.Services.Data.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -46,9 +47,14 @@ public abstract class ChangeDataOptionRowEndpointBase : CrudUpdateEndpointBase<C
     protected override async Task<IGenericResult<DataOptionRowPayload?>> FindForUpdate(ChangeDataOptionRowRequest request, CancellationToken ct)
     {
         var found = await _rows.Get(Key(request), ct).ConfigureAwait(false);
-        return found.IsFailure
-            ? found.ToNewResult<DataOptionRowPayload?>()
-            : GenericResult<DataOptionRowPayload?>.Success(found.Value is { } row ? DataOptionRowMapping.ToPayload(row) : null);
+        if (found.IsFailure)
+            return found.ToNewResult<DataOptionRowPayload?>();
+
+        // A row the container does not hold is the service's own refusal (DATA-31671), never the route's plain "not found": a row of another container is not this
+        // container's row, and the caller is told which (FDW-9464).
+        return found.Value is { } row
+            ? GenericResult<DataOptionRowPayload?>.Success(DataOptionRowMapping.ToPayload(row))
+            : GenericResult<DataOptionRowPayload?>.Failure(DataOptionRowsLog.RowNotFound(Logger, request.Id, request.ContainerName));
     }
 
     /// <inheritdoc />

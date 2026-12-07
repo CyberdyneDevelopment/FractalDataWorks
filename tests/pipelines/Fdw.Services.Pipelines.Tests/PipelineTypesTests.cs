@@ -40,7 +40,9 @@ public sealed class PipelineTypesTests
         PipelineTypes.Configure(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
         PipelineTypes.Register(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
         var afterFirst = echo.RegistrationRuns;
-        PipelineTypes.Register(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
+        // The second Register is not forced: a forced collection phase runs its options again (FDW-9201), and what is proven here is that a domain registered again
+        // without force does not run an option's Registration a second time.
+        PipelineTypes.Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
 
         // Read against the first Register, not a fixed count: other tests in this process force Echo's Register for hosts of their own (FDW-6270).
         afterFirst.ShouldBeGreaterThan(0);

@@ -1,4 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
+using Fdw.Services.Outbound;
+using Microsoft.Extensions.Logging;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Operations.Abstractions.TypeCollections.Escalation;
@@ -17,4 +22,9 @@ public sealed class EmailEscalationRecipientType : EscalationRecipientTypeBase
         : base(name: "Email", description: "The recipient is an email address")
     {
     }
+
+    /// <inheritdoc/>
+    /// <remarks>The recipient's domain must be one the platform administrator lists in <c>AllowedRecipientDomains</c>.</remarks>
+    public override Task<IGenericResult> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
+        => domains.Check(recipient, cancellationToken);
 }

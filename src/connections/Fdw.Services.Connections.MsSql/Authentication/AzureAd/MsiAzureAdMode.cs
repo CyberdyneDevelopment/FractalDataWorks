@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Microsoft.Data.SqlClient;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.AzureAd;
 
@@ -10,7 +11,7 @@ public sealed class MsiAzureAdMode : AzureAdModeBase
 {
     /// <summary>Initializes a new instance of the <see cref="MsiAzureAdMode"/> class.</summary>
     public MsiAzureAdMode()
-        : base("Msi", "MSI", "Authentication=Active Directory Managed Identity;")
+        : base("Msi", "MSI", SqlAuthenticationMethod.ActiveDirectoryManagedIdentity)
     {
     }
 }

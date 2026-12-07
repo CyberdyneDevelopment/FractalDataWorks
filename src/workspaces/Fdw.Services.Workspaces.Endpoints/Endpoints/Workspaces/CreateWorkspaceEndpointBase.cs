@@ -47,17 +47,20 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
     }
 
     /// <summary>
-    /// Rejects a Status, Visibility or JoinPolicy that is not a registered option, and an AutoApproveRole
+    /// Rejects an Implementation, Status, Visibility or JoinPolicy that is not a registered option, and an AutoApproveRole
     /// that does not fit the join policy.
     /// </summary>
     /// <remarks>
-    /// All three are required on create, and an empty string is not a registered option, so the
+    /// All four are required on create, and an empty string is not a registered option, so the
     /// same check that rejects a typo also rejects an omission. Nothing is substituted: a project
     /// silently created Private and Closed, or silently Open, is a decision the caller did not make.
     /// </remarks>
     /// <param name="request">The create request.</param>
     protected virtual IGenericResult ValidateLifecycle(CreateWorkspaceRequest request)
     {
+        var implementation = WorkspaceLifecycleValidator.ValidateImplementationRequired(request.Name, request.Implementation, Logger);
+        if (implementation.IsFailure) return implementation;
+
         var status = WorkspaceLifecycleValidator.ValidateStatus(request.Name, request.Status, Logger);
         if (status.IsFailure) return status;
 
@@ -105,30 +108,29 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         var organization = await ResolveOrganization(request, caller.ActiveTenantId, ct).ConfigureAwait(false);
         if (organization.IsFailure) return organization.ToNewResult<WorkspaceDetailResponse>();
 
-        var config = new WorkspaceImplementationConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            // The implementation the domain provider is registered under. A new record names it or the
-            // save refuses it: Save looks the name up before writing, and '' is registered for nothing.
-            Implementation = "Workspace",
-            // Why stamped here rather than left to the column DEFAULT: MsSqlInsertTranslator writes
-            // every mapped column explicitly, including ones nobody set, so the unset CLR default
-            // (0001-01-01) overwrites DEFAULT (sysdatetimeoffset()) rather than deferring to it. Same
-            // reason CreateWorkspaceNoteEndpointBase already stamps its own CreateDate. (FDW-793)
-            CreateDate = DateTimeOffset.UtcNow,
-            OwnerUserId = ownerUserId,
-            Name = request.Name,
-            DisplayName = request.DisplayName,
-            Description = request.Description,
-            ClassificationId = request.ClassificationId,
-            Purpose = request.Purpose,
-            Status = request.Status,
-            Visibility = request.Visibility,
-            JoinPolicy = request.JoinPolicy,
-            AutoApproveRole = request.AutoApproveRole,
-            StandInSeed = request.StandInSeed,
-            OrganizationId = organization.Value,
-        };
+        // The type the request states makes its own record: validated above, so the name is one of WorkspaceTypes' options, and no type is assumed for a request that states none.
+        var type = WorkspaceTypes.ByName(request.Implementation);
+        var config = type.NewConfiguration();
+        config.Id = Guid.CreateVersion7();
+        // The implementation the domain provider is registered under. A new record names it or the save refuses it: Save looks the name up before writing, and '' is registered for nothing.
+        config.Implementation = type.Name;
+        // Why stamped here rather than left to the column DEFAULT: MsSqlInsertTranslator writes
+        // every mapped column explicitly, including ones nobody set, so the unset CLR default
+        // (0001-01-01) overwrites DEFAULT (sysdatetimeoffset()) rather than deferring to it. Same
+        // reason CreateWorkspaceNoteEndpointBase already stamps its own CreateDate. (FDW-793)
+        config.CreateDate = DateTimeOffset.UtcNow;
+        config.OwnerUserId = ownerUserId;
+        config.Name = request.Name;
+        config.DisplayName = request.DisplayName;
+        config.Description = request.Description;
+        config.ClassificationId = request.ClassificationId;
+        config.Purpose = request.Purpose;
+        config.Status = request.Status;
+        config.Visibility = request.Visibility;
+        config.JoinPolicy = request.JoinPolicy;
+        config.AutoApproveRole = request.AutoApproveRole;
+        config.StandInSeed = request.StandInSeed;
+        config.OrganizationId = organization.Value;
 
         // Resolved before anything is written, so a host that has not registered it refuses cleanly
         // instead of saving a workspace it then cannot give permissions (FDW-937).
@@ -159,7 +161,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), stored.Value, Logger, ct).ConfigureAwait(false);
         return ownership.IsFailure
             ? ownership.ToNewResult<WorkspaceDetailResponse>()
-            : GenericResult<WorkspaceDetailResponse>.Success(WorkspaceResponseMapper.ToDetail(stored.Value, ownership.Value!));
+            : WorkspaceResponseMapper.ToDetail(stored.Value, ownership.Value!, Logger);
     }
 
     // The organization the workspace goes in (FDW-3668). The workspace is written in the caller's active tenant, so that is the tenant a named

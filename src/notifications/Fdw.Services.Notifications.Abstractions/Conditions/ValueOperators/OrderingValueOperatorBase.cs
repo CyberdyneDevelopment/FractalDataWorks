@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -20,7 +21,7 @@ public abstract class OrderingValueOperatorBase : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public sealed override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue)
+    public sealed override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger)
     {
         var actualIsNumber = double.TryParse(actualValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var actualNumber);
         var comparisonIsNumber = double.TryParse(comparisonValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var comparisonNumber);
@@ -29,6 +30,7 @@ public abstract class OrderingValueOperatorBase : NotificationValueOperatorBase
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionValueTypesDiffer"),
+                logger,
                 ResultDetails.Create("Rule", ruleName, "Operator", Name)
                     .With("Number", actualIsNumber ? "actual value" : "comparison value")
                     .With("Text", actualIsNumber ? "comparison value" : "actual value"));

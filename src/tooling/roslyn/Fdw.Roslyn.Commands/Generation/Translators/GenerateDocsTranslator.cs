@@ -42,18 +42,17 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GenerateDocsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GenerateDocsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +60,8 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GenerateDocsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var nodesToDocument = new List<SyntaxNode>();
@@ -129,9 +127,8 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
 
         if (documentedCount == 0)
         {
-            GenerateDocsTranslatorLog.NoUndocumentedMembersFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoUndocumentedMembersFound"));
+                RoslynResultCodes.ByName("NoUndocumentedMembersFound"), Logger);
         }
 
         var newRoot = syntaxRoot.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);

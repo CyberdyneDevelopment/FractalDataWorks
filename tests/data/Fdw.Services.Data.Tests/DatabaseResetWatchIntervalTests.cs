@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -41,7 +43,7 @@ public sealed class DatabaseResetWatchIntervalTests
     private static Mock<IEffectiveSettingsProvider> Settings(int seconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
         return settings;
     }
 
@@ -59,9 +61,9 @@ public sealed class DatabaseResetWatchIntervalTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void TheIntervalIsTheSettingInSeconds()
+    public async Task TheIntervalIsTheSettingInSeconds()
     {
-        var read = DatabaseResetWatchInterval.Read(Settings(30).Object, NullLogger.Instance);
+        var read = await DatabaseResetWatchInterval.Read(Settings(30).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value.ShouldBe(TimeSpan.FromSeconds(30));
@@ -72,9 +74,9 @@ public sealed class DatabaseResetWatchIntervalTests
     [Trait("Category", "CoreFramework")]
     [InlineData(0)]
     [InlineData(-3)]
-    public void AnIntervalThatIsNotPositiveFailsNamingTheSetting(int seconds)
+    public async Task AnIntervalThatIsNotPositiveFailsNamingTheSetting(int seconds)
     {
-        var read = DatabaseResetWatchInterval.Read(Settings(seconds).Object, NullLogger.Instance);
+        var read = await DatabaseResetWatchInterval.Read(Settings(seconds).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         string.Concat(read.CurrentMessage).ShouldContain("ResetWatchIntervalSeconds");
@@ -83,21 +85,31 @@ public sealed class DatabaseResetWatchIntervalTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void TheWatcherAHostStartsWithLooksAtTheIntervalTheSettingGives()
+    public async Task TheWatcherAHostStartsWithLooksAtTheIntervalTheSettingGives()
     {
         using var services = Host(withCache: true).AddSingleton(Settings(45).Object).BuildServiceProvider();
+        using var watcher = DatabaseResetWatcher.Create(services);
 
-        DatabaseResetWatcher.Create(services).Interval.ShouldBe(TimeSpan.FromSeconds(45));
+        await watcher.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            watcher.Interval.ShouldBe(TimeSpan.FromSeconds(45));
+        }
+        finally
+        {
+            await watcher.StopAsync(TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void AHostWhoseSettingIsNotPositiveDoesNotGetAWatcherAndNamesTheSetting()
+    public async Task AHostWhoseSettingIsNotPositiveDoesNotStartTheWatcherAndNamesTheSetting()
     {
         using var services = Host(withCache: true).AddSingleton(Settings(0).Object).BuildServiceProvider();
+        using var watcher = DatabaseResetWatcher.Create(services);
 
-        var failure = Should.Throw<InvalidOperationException>(() => DatabaseResetWatcher.Create(services));
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => watcher.StartAsync(TestContext.Current.CancellationToken));
 
         failure.Message.ShouldContain("ResetWatchIntervalSeconds");
     }
@@ -121,6 +133,6 @@ public sealed class DatabaseResetWatchIntervalTests
         using var services = Host(withCache: false).AddSingleton(settings.Object).BuildServiceProvider();
 
         DatabaseResetWatcher.Create(services).Interval.ShouldBeNull();
-        settings.Verify(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
+        settings.Verify(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

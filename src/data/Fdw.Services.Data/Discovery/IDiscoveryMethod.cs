@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Discovery;
 
@@ -56,7 +57,9 @@ public interface IDiscoveryMethod : ITypeOption<int, DiscoveryMethodBase>
     /// Validates that all required properties are populated.
     /// Called on a bound instance (not the prototype).
     /// </summary>
-    IGenericResult Validate();
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or the refusal that names what is missing.</returns>
+    IGenericResult Validate(ILogger logger);
 
     /// <summary>
     /// Whether this is the Empty/NotFound sentinel returned by failed lookups.

@@ -39,6 +39,8 @@ internal sealed class FakeDialect : ISqlDialect, IKeyListSpillDialect
 
     public string AlwaysFalsePredicate => "FALSE";
 
+    public string BooleanLiteral(bool value) => value ? "TRUE" : "FALSE";
+
     public KeyListSpillForm KeyListSpill(string uniqueId, string sourceTable, string columnName, string jsonParameter)
         => new($"PREPARE {uniqueId} FROM {sourceTable} USING {jsonParameter}; ", $"SELECT v FROM keys_{uniqueId}", $" CLEAN {uniqueId};");
 

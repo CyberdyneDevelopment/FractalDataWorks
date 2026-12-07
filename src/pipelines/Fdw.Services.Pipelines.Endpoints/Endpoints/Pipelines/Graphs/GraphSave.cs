@@ -147,7 +147,7 @@ public static class GraphSave
         var problems = await judge(graph, ct).ConfigureAwait(false);
         if (problems.Count > 0)
         {
-            return GraphRefusal.Of<GraphPayload>(string.Join("; ", problems.Select(problem => problem.Reason)));
+            return GraphRefusal.Of<GraphPayload>(string.Join("; ", problems.Select(problem => problem.Reason)), logger);
         }
 
         var saved = mayCreate
@@ -158,6 +158,6 @@ public static class GraphSave
             return saved.ToNewResult<GraphPayload>();
         }
 
-        return await GraphRead.Read(provider, graph.Name, ct).ConfigureAwait(false);
+        return await GraphRead.Read(provider, graph.Name, logger, ct).ConfigureAwait(false);
     }
 }

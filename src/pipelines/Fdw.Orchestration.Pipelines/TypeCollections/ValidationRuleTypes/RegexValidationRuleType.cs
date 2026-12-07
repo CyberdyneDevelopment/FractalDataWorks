@@ -7,6 +7,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Orchestration.Pipelines.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using ValidationRuleTypesCollection = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleTypes;
 
 namespace Fdw.Orchestration.Pipelines.TypeCollections.ValidationRuleTypes;
@@ -37,6 +38,7 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -44,7 +46,7 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
         if (!parameters.TryGetValue("Pattern", out var patternObj) || patternObj is not string pattern)
         {
             return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("RegexPatternRequired")));
+                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("RegexPatternRequired"), logger));
         }
 
         Regex regex;
@@ -57,6 +59,7 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
             return Task.FromResult<IGenericResult<ValidationRuleResult>>(
                 GenericResult<ValidationRuleResult>.Failure(
                     PipelineResultCodes.ByName("InvalidRegexPattern"),
+                    logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
 

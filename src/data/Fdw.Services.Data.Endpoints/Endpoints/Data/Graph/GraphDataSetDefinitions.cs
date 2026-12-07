@@ -88,9 +88,9 @@ internal static class GraphDataSetDefinitions
         }
 
         var problems = new List<GraphProblem>();
-        var read = GraphPayloadReader.ReadDraft(new GraphPayload { Name = graph.Name, Components = components, Links = links }, Guid.CreateVersion7(), problems);
+        var read = GraphPayloadReader.ReadDraft(new GraphPayload { Name = graph.Name, Components = components, Links = links }, Guid.CreateVersion7(), problems, logger);
         if (read.IsFailure || read.Value is null) return read;
-        if (problems.Count > 0) return GraphRefusal.Of<bool>(problems[0].Reason);
+        if (problems.Count > 0) return GraphRefusal.Of<bool>(problems[0].Reason, logger);
 
         graph.Components = [.. read.Value.Components.Select(GraphDataSetComponents.Read)];
         graph.Links = [.. read.Value.Links.Select(link => new GraphDataSetLinkConfiguration

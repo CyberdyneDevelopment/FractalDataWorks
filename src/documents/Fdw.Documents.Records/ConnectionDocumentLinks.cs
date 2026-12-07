@@ -47,7 +47,7 @@ internal sealed class ConnectionDocumentLinks : IDocumentLinks
             return linkKinds.ToNewResult<long>();
         }
 
-        var checkedLink = await DocumentLinkRule.Check(link, _runner.TenantId, rows, _targets, cancellationToken).ConfigureAwait(false);
+        var checkedLink = await DocumentLinkRule.Check(link, _runner.TenantId, rows, _targets, _runner.Logger, cancellationToken).ConfigureAwait(false);
         return checkedLink.IsFailure
             ? checkedLink.ToNewResult<long>()
             : await _runner.Run(organizationId, new AddDocumentLinkCommand(organizationId, link, expectedRevision), cancellationToken).ConfigureAwait(false);

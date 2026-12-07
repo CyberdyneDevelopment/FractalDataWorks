@@ -55,7 +55,7 @@ public abstract class GetTransformationEndpointBase : CrudGetEndpointBase<Transf
         if (found.Value is null)
             return GenericResult<TransformationPayload?>.Success(null);
 
-        var detail = TransformationEndpointSupport.ToDetail(found.Value, _context);
+        var detail = await TransformationEndpointSupport.ToDetail(found.Value, _context, ct).ConfigureAwait(false);
         return detail.IsFailure
             ? detail.ToNewResult<TransformationPayload?>()
             : GenericResult<TransformationPayload?>.Success(detail.Value);

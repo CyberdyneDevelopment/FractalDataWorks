@@ -81,8 +81,15 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
             return;
         }
 
-        // The run history's gateway onto the operational store, asked per request as the history route asks it.
-        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), EndpointLogger, ct).ConfigureAwait(false);
+        // The run history's gateway onto the operational store, asked per request as the history route asks it, over the runs of the tenants the caller reaches.
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (reach.IsFailure || reach.Value is not { } scope)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), EndpointLogger, scope, ct).ConfigureAwait(false);
         if (running.IsFailure || running.Value is not { } names)
         {
             OnPipelineFetchFailed("etl.PipelineExecution", running.CurrentMessage ?? string.Empty);

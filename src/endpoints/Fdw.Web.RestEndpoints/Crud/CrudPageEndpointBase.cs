@@ -145,7 +145,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     {
         try
         {
-            var paging = PaginationQuery.Parse(HttpContext, Logger);
+            var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);

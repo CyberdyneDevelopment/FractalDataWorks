@@ -9,6 +9,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -24,8 +25,8 @@ public sealed class FixedValueStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request) =>
-        Require(dataSetName, fieldName, "fixedValue", request.FixedValue is not null);
+    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+        Require(dataSetName, fieldName, "fixedValue", request.FixedValue is not null, logger);
 
     /// <inheritdoc />
     public override string? Generate(SetDataSetFieldStandInRequest request, Random random, int ordinal, IReadOnlyList<string>? drawFromDataSetCandidates)

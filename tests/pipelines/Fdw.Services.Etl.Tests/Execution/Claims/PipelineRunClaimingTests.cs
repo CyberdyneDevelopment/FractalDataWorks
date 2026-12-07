@@ -19,7 +19,7 @@ namespace Fdw.Services.Etl.Tests.Execution.Claims;
 
 /// <summary>
 /// FDW-6939 (slice 3 of FDW-6141): what the run code does before a run starts, for a queued run and a run carried out at once alike. It reads the pipeline in the run's own scope, works out what
-/// the run claims (the tables it writes, the one Exclusive key of a run whose writes cannot be told, the cap, the stated key), states the host and slot that claim it, and holds the claim
+/// the run claims (the cap and the stated key; what the run writes is no part of it, FDW-9066), states the host and slot that claim it, and holds the claim
 /// through <see cref="PipelineRunClaimHold"/>. A claim that cannot be made refuses the run.
 /// </summary>
 public sealed class PipelineRunClaimingTests
@@ -54,7 +54,7 @@ public sealed class PipelineRunClaimingTests
 
     public PipelineRunClaimingTests()
     {
-        _settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(4)));
+        _settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(4)));
         _environment.SetupGet(e => e.ApplicationName).Returns("Reference.Etl.Server");
         _slot.SetupGet(s => s.SlotName).Returns("b");
     }
@@ -92,7 +92,7 @@ public sealed class PipelineRunClaimingTests
         await acquired.Value.ShouldNotBeNull().DisposeAsync();
 
         // Why a request with no keys and not no request: the claim is always asked for, and the real service answers a request with no keys at once without
-        // touching the operational database (PipelineRunClaimService.Claim), so what must hold is that it carries no key, and so no Exclusive key.
+        // touching the operational database (PipelineRunClaimService.Claim), so what must hold is that it carries no key.
         acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
         _claims.Claimed.ShouldHaveSingleItem().Keys.ShouldBeEmpty();
     }
@@ -113,6 +113,23 @@ public sealed class PipelineRunClaimingTests
         keys.Select(key => key.Type.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["PipelineCap", "StatedKey"]);
         keys.Single(key => key.Type.Name == "StatedKey").ClaimKey.ShouldBe($"{Tenant:D}:c-9");
         keys.Single(key => key.Type.Name == "PipelineCap").Cap.ShouldBe(3);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGraphWhoseDestinationResolvesToNoRecordedContainerIsClaimedByItsCapAloneAndStarts()
+    {
+        // FDW-9066: a table the run makes itself is not recorded, and nothing a run writes is looked up for its claim, so the run is not refused.
+        var graph = new GraphPipelineConfiguration { Name = "Chat", MaxParallelRuns = 3, OverflowBehavior = "Queue" };
+        graph.Components.Add(new PipelineComponentConfiguration { Name = "orders", ComponentType = "ContainerDestination", DataStoreName = "Warehouse", PathName = "dbo", ContainerName = "Orders" });
+        PipelineIs(graph);
+
+        var acquired = await Sut().Acquire(Request(), TestContext.Current.CancellationToken);
+        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+
+        acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
+        _claims.Claimed.ShouldHaveSingleItem().Keys.ShouldHaveSingleItem().Type.Name.ShouldBe("PipelineCap");
     }
 
     [Fact]

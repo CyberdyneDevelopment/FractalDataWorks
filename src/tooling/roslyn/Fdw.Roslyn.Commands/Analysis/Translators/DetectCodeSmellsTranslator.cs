@@ -47,26 +47,24 @@ public sealed class DetectCodeSmellsTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            DetectCodeSmellsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<CodeSmellsData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            DetectCodeSmellsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CodeSmellsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            DetectCodeSmellsTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
             return GenericResult<QueryResult<CodeSmellsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var smells = new List<CodeSmell>();

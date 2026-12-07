@@ -1,5 +1,6 @@
 using System.Linq;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,29 +23,36 @@ public sealed class PipelineExecutionRegistrationHostedServicesTests : IDisposab
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void AHostThatNamesNoOperationalStoreRegistersNoHostedServiceThatRunsPipelines()
+    public void AHostThatNamesNoOperationalStoreRegistersNoHostedServiceThatRunsPipelinesOnlyTheHolderOfTheClaimSettingsAndTheStopGrace()
     {
         PipelineTypes.OperationalConnection = null;
         var services = new ServiceCollection();
 
         PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services);
 
-        services.Count(descriptor => descriptor.ServiceType == typeof(IHostedService)).ShouldBe(0);
+        // The two hosted services every host has read a setting when the host starts: the holder of the claim settings (FDW-9102), which the key hold routes of a host that runs no
+        // pipelines read too, and the stop grace (FDW-9091).
+        services.Count(descriptor => descriptor.ServiceType == typeof(IHostedService)).ShouldBe(2);
+        services.Any(descriptor => descriptor.ServiceType == typeof(PipelineStopGrace)).ShouldBeTrue();
         services.Any(descriptor => descriptor.ServiceType == typeof(WaitEvaluationMonitor)).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void AHostThatNamesItsOperationalStoreRegistersTheSixHostedServices()
+    public void AHostThatNamesItsOperationalStoreRegistersTheEightHostedServicesAndTheHolderOfTheClaimSettingsStartsFirst()
     {
         PipelineTypes.OperationalConnection = "OpsDb";
         var services = new ServiceCollection();
 
         PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services);
 
-        // Six since FDW-6986: the sixth is the recovery of at-once runs that lost their claim (PipelineAtOnceRecoveryService), beside the five this test was written for.
-        services.Count(descriptor => descriptor.ServiceType == typeof(IHostedService)).ShouldBe(6);
+        // Six since FDW-6986: the sixth is the recovery of at-once runs that lost their claim (PipelineAtOnceRecoveryService), beside the five this test was written for. Seven since FDW-9102: the
+        // holder of the claim settings, which is registered first so it starts before the services that claim. Eight since FDW-9091: the stop grace, read as the host starts.
+        var hosted = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)).ToList();
+        hosted.Count.ShouldBe(8);
+        hosted[0].ImplementationFactory.ShouldNotBeNull();
+        services.Any(descriptor => descriptor.ServiceType == typeof(PipelineRunClaimSettingsHolder)).ShouldBeTrue();
     }
 
     [Fact]

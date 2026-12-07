@@ -105,7 +105,7 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
     private async Task<IGenericResult<T>> RunNative<T>(
         IDataCommandTranslator<SqlCommand> translator, IDataCommand command, IDataContainer container, CancellationToken cancellationToken)
     {
-        var translated = await translator.Translate(command, container, cancellationToken);
+        var translated = await translator.Translate(command, container, NullLogger.Instance, cancellationToken);
         if (translated.IsFailure)
             return translated.ToNewResult<T>();
 

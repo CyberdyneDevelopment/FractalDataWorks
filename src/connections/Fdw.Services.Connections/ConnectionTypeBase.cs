@@ -134,10 +134,12 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     public IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
         IConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory)
     {
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(GetType().Name);
         if (ReferenceEquals(this, ConnectionTypes.NotFound))
         {
             return GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
                 Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"),
+                logger,
                 ResultDetails.Create("connectionType", Name));
         }
 
@@ -145,6 +147,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
         {
             return GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
                 Results.ConnectionsResultCodes.ByName("ConnectionFactoryOfAnotherKind"),
+                logger,
                 ResultDetails.Create(
                     "connectionType", Name,
                     "expectedFactory", typeof(TFactory).Name,
@@ -171,9 +174,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <c>DdlDialectNotOffered</c> naming the kind, not another engine's text (FDW-5959). A kind that has a generator for its
     /// engine overrides this and returns it, so the engine's text stays in the connection implementation.
     /// </remarks>
-    public virtual IGenericResult<IDdlGenerator> DdlGenerator() =>
+    public virtual IGenericResult<IDdlGenerator> DdlGenerator(ILogger logger) =>
         GenericResult<IDdlGenerator>.Failure(
             Results.ConnectionsResultCodes.ByName("DdlDialectNotOffered"),
+            logger,
             ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
@@ -181,42 +185,74 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="DecideHostIdentity"/>. A configuration of
     /// another kind cannot be answered for, so it is refused rather than read as "no".
     /// </remarks>
-    public IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration)
+    public IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
-            return DecideHostIdentity(typed);
+            return DecideHostIdentity(typed, logger);
 
         return GenericResult<bool>.Failure(
             Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
+            logger,
+            ResultDetails.Create(
+                "name", configuration.Name,
+                "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Narrows to this kind's own configuration and asks <see cref="DecideAddressesCalled"/>. A configuration of
+    /// another kind cannot be answered for, so it is refused rather than read as "calls nothing".
+    /// </remarks>
+    public IGenericResult<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger)
+    {
+        if (configuration is TConfiguration typed)
+            return DecideAddressesCalled(typed, logger);
+
+        return GenericResult<IReadOnlyList<Uri>>.Failure(
+            Results.ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
+            logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
     }
 
     /// <summary>
+    /// Decides which addresses a connection of this kind, configured as <paramref name="configuration"/>, would call.
+    /// </summary>
+    /// <param name="configuration">The connection's configuration, already this kind's own.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>The addresses, or a <c>CalledAddressesUndetermined</c> failure naming why they cannot be given.</returns>
+    /// <remarks>
+    /// Abstract so every kind states it; a kind that calls no http or https address says so with an empty list (FDW-9221).
+    /// </remarks>
+    protected abstract IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
+
+    /// <summary>
     /// Decides whether a connection of this kind, configured as <paramref name="configuration"/>, presents the
     /// host's own identity.
     /// </summary>
     /// <param name="configuration">The connection's configuration, already this kind's own.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The answer, or a <c>HostIdentityUndetermined</c> failure naming why it cannot be given.</returns>
     /// <remarks>
     /// Abstract so every kind states it; there is no answer a kind inherits by saying nothing. A kind with
     /// authentication methods asks the method its configuration names; a kind with none states the fact itself.
     /// </remarks>
-    protected abstract IGenericResult<bool> DecideHostIdentity(TConfiguration configuration);
+    protected abstract IGenericResult<bool> DecideHostIdentity(TConfiguration configuration, ILogger logger);
 
     /// <inheritdoc/>
     /// <remarks>
     /// Narrows to this kind's own configuration and asks <see cref="DescribeCredentials"/>. A configuration of another
     /// kind cannot be answered for, so it is refused rather than read as "no credentials".
     /// </remarks>
-    public IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration)
+    public IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
-            return DescribeCredentials(typed);
+            return DescribeCredentials(typed, logger);
 
         return GenericResult<ConnectionCredentialSlots>.Failure(
             Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+            logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -227,13 +263,14 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="DecideReadsStoredSecret"/>. A configuration of another kind cannot be
     /// answered for, so it is refused rather than read as "reads none".
     /// </remarks>
-    public IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration)
+    public IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
-            return DecideReadsStoredSecret(typed);
+            return DecideReadsStoredSecret(typed, logger);
 
         return GenericResult<bool>.Failure(
             Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+            logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -247,13 +284,15 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     public IGenericResult BindCredentials(
         IConnectionImplementationConfiguration configuration,
         string secretManagerName,
-        IReadOnlyDictionary<string, string> secretKeyByField)
+        IReadOnlyDictionary<string, string> secretKeyByField,
+        ILogger logger)
     {
         if (configuration is TConfiguration typed)
-            return BindCredentialReferences(typed, secretManagerName, secretKeyByField);
+            return BindCredentialReferences(typed, secretManagerName, secretKeyByField, logger);
 
         return GenericResult.Failure(
             Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+            logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -264,17 +303,19 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// and which of them it has.
     /// </summary>
     /// <param name="configuration">The connection's configuration, already this kind's own.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The slots, or a <c>CredentialsUndetermined</c> failure naming why they cannot be read.</returns>
     /// <remarks>
     /// Abstract so every kind states it. A kind with authentication methods asks the method its configuration names
     /// for its <c>CredentialFields</c>; a kind with none answers <see cref="ConnectionCredentialSlots.None"/>.
     /// </remarks>
-    protected abstract IGenericResult<ConnectionCredentialSlots> DescribeCredentials(TConfiguration configuration);
+    protected abstract IGenericResult<ConnectionCredentialSlots> DescribeCredentials(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Says whether a connection of this kind, configured as <paramref name="configuration"/>, reads a stored secret.
     /// </summary>
     /// <param name="configuration">The connection's configuration, already this kind's own.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// Whether the authentication method it names has a secret credential. A connection that names no method answers
     /// <see langword="false"/> here and is still refused by <see cref="DescribeCredentials"/>; a method the kind does not know is a
@@ -284,7 +325,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Abstract so every kind states it, as it states <see cref="DecideHostIdentity"/>: a kind with no authentication methods answers
     /// <see langword="false"/>, and a kind with some asks the method its configuration names (FDW-6387).
     /// </remarks>
-    protected abstract IGenericResult<bool> DecideReadsStoredSecret(TConfiguration configuration);
+    protected abstract IGenericResult<bool> DecideReadsStoredSecret(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Points a connection of this kind at the secrets the server stored for its credential fields.
@@ -292,11 +333,13 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <param name="configuration">The connection's configuration, already this kind's own; changed in place.</param>
     /// <param name="secretManagerName">The secret manager the credentials were stored in.</param>
     /// <param name="secretKeyByField">The secret stored for each credential field.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or a <c>CredentialsUndetermined</c> failure when this kind cannot take them.</returns>
     protected abstract IGenericResult BindCredentialReferences(
         TConfiguration configuration,
         string secretManagerName,
-        IReadOnlyDictionary<string, string> secretKeyByField);
+        IReadOnlyDictionary<string, string> secretKeyByField,
+        ILogger logger);
 
     /// <summary>
     /// Gets the command capabilities this connection supports.
@@ -421,7 +464,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Applies the declared scheme's own selection to <see cref="SessionContextTypes"/> and returns
     /// the governing option's token. Nothing here knows which scheme that is — it reads only the
     /// members the kind declared, so a kind that overrides <see cref="SessionContextTypes"/> gets a
-    /// correct partition with no further work, and a kind that does not gets the constant token
+    /// correct partition with no further work, and a kind that does not gets the per-tenant token
     /// <c>NoSessionContextTypes</c>'s sole member returns.
     /// </para>
     /// <para>

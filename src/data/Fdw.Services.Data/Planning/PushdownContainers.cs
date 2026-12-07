@@ -27,7 +27,7 @@ public static class PushdownContainers
         dataStoreId,
         connection.JoinsInStore,
         container.Path is IDatabasePath path && string.Equals(path.ObjectName, container.Name, StringComparison.Ordinal),
-        [.. container.Schema.GetReturnedFields(false, false, false).Select(field => new PushdownField(field.Name, field.ExplicitType?.ClrType))],
+        [.. container.Schema.GetReturnedFields(false, false, false, false).Select(field => new PushdownField(field.Name, field.ExplicitType?.ClrType))],
         container.Keys.FirstOrDefault(key => key.KeyType.IsPrimaryKey && key.KeyFields.Count > 0) is { } primary
             ? [.. primary.KeyFields.Select(field => field.LocalField.Name)]
             : []);

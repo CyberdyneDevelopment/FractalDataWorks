@@ -132,6 +132,17 @@ public sealed class UpdateScopeTests
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ASelectionWhoseNullHandlingIsNoneThePlatformHasIsRefusedNotWrittenWithAChoiceNobodyMade()
+    {
+        var choice = UpdateScope.Chosen(UpdateFieldSelection.OfAll(UpdateNullHandlings.ByName("NoSuchHandling")), new StateOnly(), All, Updatable);
+
+        choice.Problem.ShouldNotBeNull().ShouldContain("null handling");
+        choice.Fields.ShouldBeEmpty();
+    }
+
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
     public void AConnectionThatWritesWholeRecordsRefusesAnUpdateThatStatesFieldsAndTakesOneThatStatesNone()

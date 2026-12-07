@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Logging;
 /// <summary>
 /// MessageLogging for the durable claim of a pipeline run (FDW-6629): the keys a run claims, the lease its holder fences itself with, the four settings and the answers of the claim procedures.
 /// Every refusal is logged and returned in the failure result, and none is completed with a guess.
-/// EventId range: 60860-60882; the refusals a caller meets through the hold routes carry the number of the category whose HTTP status fits them (the number divided by 10000 picks the status): 20876, 20879, 20880 and 20881 answer 400, 30875 answers 404, 40874 answers 409, 50878 answers 401.
+/// EventId range: 60860-60882, 60891; the refusals a caller meets through the hold routes carry the number of the category whose HTTP status fits them (the number divided by 10000 picks the status): 20876, 20879, 20880 and 20881 answer 400, 30875 answers 404, 40874 answers 409, 50878 answers 401.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUNCLAIM")]
 public static partial class PipelineRunClaimLog
@@ -25,10 +25,6 @@ public static partial class PipelineRunClaimLog
     /// <summary>Logs a stated key built for no tenant.</summary>
     [MessageLogging(EventId = 60862, Level = LogLevel.Error, Message = "A stated claim key is built for no tenant: a stated key always begins with the tenant's id, so it cannot be built without one")]
     public static partial IGenericMessage TenantMissing(ILogger logger);
-
-    /// <summary>Logs a write key with a part missing.</summary>
-    [MessageLogging(EventId = 60863, Level = LogLevel.Error, Message = "A write claim key has no {part}: the connection, the path and the container are each needed to name what the run writes")]
-    public static partial IGenericMessage WriteKeyPartMissing(ILogger logger, string part);
 
     /// <summary>Logs a cap below one.</summary>
     [MessageLogging(EventId = 60864, Level = LogLevel.Error, Message = "The cap of a pipeline is {cap}: it is at least 1, or no run of the pipeline could be claimed")]
@@ -56,9 +52,13 @@ public static partial class PipelineRunClaimLog
     [MessageLogging(EventId = 60869, Level = LogLevel.Error, Message = "{procedure} answered a row whose column {column} cannot be read: {reason}")]
     public static partial IGenericMessage AnswerNotReadable(ILogger logger, string procedure, string column, string reason);
 
-    /// <summary>A host that runs pipelines registers no settings service, so the four settings of the durable claim cannot be read when it starts (FDW-6939).</summary>
-    [MessageLogging(EventId = 60870, Level = LogLevel.Error, Message = "The host runs pipelines and registers no settings service, so the settings of the durable claim of runs cannot be read and the host does not start")]
+    /// <summary>A host registers no settings service, so the four settings of the durable claim cannot be read when it starts (FDW-6939, FDW-9102).</summary>
+    [MessageLogging(EventId = 60870, Level = LogLevel.Error, Message = "The host registers no settings service, so the settings of the durable claim of runs cannot be read and the host does not start")]
     public static partial IGenericMessage SettingsNotRegistered(ILogger logger);
+
+    /// <summary>The numbers of the durable claim are asked for before the host has started and read them (FDW-9102).</summary>
+    [MessageLogging(EventId = 60891, Level = LogLevel.Error, Message = "The settings of the durable claim of runs are asked for before the host has started, and they are read when it starts, so no number is assumed")]
+    public static partial IGenericMessage SettingsNotRead(ILogger logger);
 
     /// <summary>A run with no tenant cannot be claimed: the claim rows state the tenant, and none is assumed for it (FDW-6939).</summary>
     [MessageLogging(EventId = 60871, Level = LogLevel.Error, Message = "Run {executionId} states no tenant, so its claim cannot be made and none is assumed for it")]

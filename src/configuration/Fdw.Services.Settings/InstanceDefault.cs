@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Settings.Logging;
 using Microsoft.Extensions.Logging;
@@ -17,6 +19,16 @@ namespace Fdw.Services.Settings;
 /// </remarks>
 public static class InstanceDefault
 {
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>Resolve</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<T> Resolve<T>(T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger) where T : struct
+        => Resolve<T>(stated, settings, setting, tenantId, ownerKind, ownerName, field, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Resolves a value type.</summary>
     /// <typeparam name="T">The value's type, as the setting's value reads.</typeparam>
     /// <param name="stated">The value the caller states, or <see langword="null"/> when it states none.</param>
@@ -27,11 +39,23 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a failure naming the owner, the field and the setting when neither is there.</returns>
-    public static IGenericResult<T> Resolve<T>(
-        T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
+    public static Task<IGenericResult<T>> Resolve<T>(
+        T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger,
+        CancellationToken cancellationToken = default)
         where T : struct
-        => ResolveForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger);
+        => ResolveForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger, cancellationToken);
+
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolveForType</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<T> ResolveForType<T>(T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger) where T : struct
+        => ResolveForType<T>(stated, settings, setting, typeName, tenantId, ownerKind, ownerName, field, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 
     /// <summary>
     /// Resolves a value type whose default is layered by type (FDW-3823): the stated value, else the type's setting
@@ -47,14 +71,15 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a failure naming the owner, the field and the server-wide setting when none is there.</returns>
     /// <remarks>
     /// Mike, 2026-11-04: "clearly you should have a default server value ... connection type should override those for each connection type or
     /// maybe service type". A type that needs its own value gets a row named <c>{setting}.{typeName}</c>; every other type reads the server's.
     /// </remarks>
-    public static IGenericResult<T> ResolveForType<T>(
+    public static async Task<IGenericResult<T>> ResolveForType<T>(
         T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName, string field,
-        ILogger logger)
+        ILogger logger, CancellationToken cancellationToken = default)
         where T : struct
     {
         if (stated is { } own)
@@ -72,7 +97,7 @@ public static class InstanceDefault
         {
             if (!string.IsNullOrWhiteSpace(typeName))
             {
-                var typed = read.Read<T>(ForType(setting, typeName), tenantId);
+                var typed = await read.Read<T>(ForType(setting, typeName), tenantId, null, cancellationToken).ConfigureAwait(false);
                 if (typed.IsFailure || typed.Value is not { } ofType)
                 {
                     return typed.ToNewResult<T>();
@@ -84,7 +109,7 @@ public static class InstanceDefault
                 }
             }
 
-            var ofServer = read.Read<T>(setting, tenantId);
+            var ofServer = await read.Read<T>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
             if (ofServer.IsFailure || ofServer.Value is not { } server)
             {
                 return ofServer.ToNewResult<T>();
@@ -99,6 +124,16 @@ public static class InstanceDefault
         return GenericResult<T>.Failure(InstanceDefaultLog.NotStated(logger, ownerKind, ownerName, field, setting));
     }
 
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolveText</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<string> ResolveText(string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
+        => ResolveText(stated, settings, setting, tenantId, ownerKind, ownerName, field, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Resolves text: an empty or blank value counts as not stated.</summary>
     /// <param name="stated">The text the caller states, or <see langword="null"/> or blank when it states none.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers no settings.</param>
@@ -108,10 +143,22 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The text, not blank; a failure naming the owner, the field and the setting when neither is there.</returns>
-    public static IGenericResult<string> ResolveText(
-        string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
-        => ResolveTextForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger);
+    public static Task<IGenericResult<string>> ResolveText(
+        string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger,
+        CancellationToken cancellationToken = default)
+        => ResolveTextForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger, cancellationToken);
+
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>ResolveTextForType</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<string> ResolveTextForType(string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
+        => ResolveTextForType(stated, settings, setting, typeName, tenantId, ownerKind, ownerName, field, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 
     /// <summary>Resolves text whose default is layered by type (FDW-3823): an empty or blank value counts as not stated.</summary>
     /// <param name="stated">The text the caller states, or <see langword="null"/> or blank when it states none.</param>
@@ -123,10 +170,11 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The text, not blank; a failure naming the owner, the field and the server-wide setting when none is there.</returns>
-    public static IGenericResult<string> ResolveTextForType(
+    public static async Task<IGenericResult<string>> ResolveTextForType(
         string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName,
-        string field, ILogger logger)
+        string field, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrWhiteSpace(stated))
         {
@@ -143,7 +191,7 @@ public static class InstanceDefault
         {
             if (!string.IsNullOrWhiteSpace(typeName))
             {
-                var typed = read.Read<string>(ForType(setting, typeName), tenantId);
+                var typed = await read.Read<string>(ForType(setting, typeName), tenantId, null, cancellationToken).ConfigureAwait(false);
                 if (typed.IsFailure || typed.Value is not { } ofType)
                 {
                     return typed.ToNewResult<string>();
@@ -155,7 +203,7 @@ public static class InstanceDefault
                 }
             }
 
-            var ofServer = read.Read<string>(setting, tenantId);
+            var ofServer = await read.Read<string>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
             if (ofServer.IsFailure || ofServer.Value is not { } server)
             {
                 return ofServer.ToNewResult<string>();

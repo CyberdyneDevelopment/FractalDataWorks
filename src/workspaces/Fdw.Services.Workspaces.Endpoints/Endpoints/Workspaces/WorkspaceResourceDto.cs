@@ -1,4 +1,5 @@
 using System;
+using Fdw.Services.Workspaces;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
@@ -21,4 +22,7 @@ public class WorkspaceResourceDto
 
     /// <summary>Gets or sets how the workspace relates to it: Owns, Uses or Produces.</summary>
     public string Relationship { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets where this resource came from when it was promoted into its workspace, or null when it never was (FDW-8984).</summary>
+    public WorkspacePromotedFrom? PromotedFrom { get; set; }
 }

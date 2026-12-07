@@ -38,10 +38,15 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 ///     { "TimeZoneId", "America/New_York" }
 /// };
 /// 
-/// // Validate and calculate next execution
+/// // Validate, then ask for the next run time; 'trigger' is an IGenericTrigger whose
+/// // Configuration holds cronConfig. A failure means the trigger cannot say, and carries its own code.
 /// var cronTrigger = TriggerTypes.Cron;
 /// var validationResult = cronTrigger.ValidateTrigger(trigger);
-/// var nextExecution = cronTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
+/// var nextRun = cronTrigger.GetNextRunTime(trigger, DateTime.UtcNow);
+/// if (nextRun.IsSuccess)
+/// {
+///     DateTimeOffset nextRunUtc = nextRun.Value;
+/// }
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Cron", RestrictToCurrentCompilation = true)]
@@ -233,7 +238,7 @@ public sealed class Cron : TriggerTypeBase
         }
         catch (TimeZoneNotFoundException ex)
         {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidTimezoneIdentifier(_logger, ex.Message));
+            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidTimezoneIdentifierWithException(_logger, ex, timeZone.Id, ex.Message));
         }
         catch (ArgumentException ex)
         {

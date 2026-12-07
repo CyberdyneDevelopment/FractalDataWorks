@@ -34,7 +34,7 @@ namespace Fdw.Services.Configuration;
 internal sealed class ChildSetLoader
 {
     private readonly IConfigurationGatewayProvider _gateways;
-    private readonly string _dataStoreName;
+    private readonly Func<string> _dataStoreName;
     private readonly ILogger _logger;
     private readonly Func<string, IGenericResult<IDataContainer>> _lookupContainer;
     private readonly Func<string, string, IGenericResult<(string ChildColumn, string OwnerColumn)>> _foreignKeyToOwner;
@@ -42,14 +42,14 @@ internal sealed class ChildSetLoader
 
     /// <summary>Initializes a new instance of the <see cref="ChildSetLoader"/> class.</summary>
     /// <param name="gateways">Supplies the gateway onto the configuration store.</param>
-    /// <param name="dataStoreName">The configuration connection the rows live on.</param>
+    /// <param name="dataStoreName">Reads the configuration connection the rows live on, when a child is read.</param>
     /// <param name="logger">The logger a read is traced through.</param>
     /// <param name="lookupContainer">Finds a container by name in the data store's configuration.</param>
     /// <param name="foreignKeyToOwner">Finds the Foreign key a child container declares to its owner container.</param>
     /// <param name="childContainer">Finds the container a child collection's rows live in.</param>
     internal ChildSetLoader(
         IConfigurationGatewayProvider gateways,
-        string dataStoreName,
+        Func<string> dataStoreName,
         ILogger logger,
         Func<string, IGenericResult<IDataContainer>> lookupContainer,
         Func<string, string, IGenericResult<(string ChildColumn, string OwnerColumn)>> foreignKeyToOwner,
@@ -104,7 +104,7 @@ internal sealed class ChildSetLoader
         using var reader = new RecordDictionaryReader(rows.Select(row => row.Columns).ToList());
         while (reader.Read())
         {
-            var built = mapper.MapFromReader(reader, container);
+            var built = mapper.MapFromReader(reader, container, _logger);
             if (built.IsFailure)
                 return built.ToNewResult<List<object>>();
 
@@ -213,7 +213,7 @@ internal sealed class ChildSetLoader
             return GenericResult<List<ConfigurationRow>>.Failure(
                 DefaultConfigurationProviderLog.KeyChunkSizeNotStated(_logger, plan.ChildName, _gateways.KeyChunkSize));
 
-        var reader = new ConfigurationRowReader(_gateways, _dataStoreName, plan.Child.Parent.Name, plan.Child.Name, _logger);
+        var reader = new ConfigurationRowReader(_gateways, _dataStoreName(), plan.Child.Parent.Name, plan.Child.Name, _logger);
         var rows = new List<ConfigurationRow>();
         foreach (var chunk in keyed.Values.Select(entry => entry.Value).Chunk(_gateways.KeyChunkSize))
         {

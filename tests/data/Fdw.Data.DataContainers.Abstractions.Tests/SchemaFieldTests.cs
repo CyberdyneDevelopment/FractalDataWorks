@@ -1,6 +1,7 @@
 using Fdw.Data.DataContainers.Abstractions.Results;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.DataContainers.Abstractions.Tests;
 
@@ -63,7 +64,7 @@ public class SchemaFieldTests
         };
 
         // Act
-        var result = field.ValidateValue("test");
+        var result = field.ValidateValue("test", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -81,7 +82,7 @@ public class SchemaFieldTests
         };
 
         // Act
-        var result = field.ValidateValue(null);
+        var result = field.ValidateValue(null, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -101,7 +102,7 @@ public class SchemaFieldTests
         };
 
         // Act
-        var result = field.ValidateValue(null);
+        var result = field.ValidateValue(null, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -116,7 +117,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(int), 0);
 
         // Act
-        var result = field.ValidateValue("not an int");
+        var result = field.ValidateValue("not an int", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -133,7 +134,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(int), 0);
 
         // Act
-        var result = field.ValidateValue(42);
+        var result = field.ValidateValue(42, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -148,7 +149,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(int), 0);
 
         // Act
-        var result = field.ConvertValue(42);
+        var result = field.ConvertValue(42, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -164,7 +165,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(int), 0);
 
         // Act
-        var result = field.ConvertValue("42");
+        var result = field.ConvertValue("42", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -180,7 +181,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(int), 0);
 
         // Act
-        var result = field.ConvertValue("not a number");
+        var result = field.ConvertValue("not a number", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -200,7 +201,7 @@ public class SchemaFieldTests
         };
 
         // Act
-        var result = field.ConvertValue(null);
+        var result = field.ConvertValue(null, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -219,7 +220,7 @@ public class SchemaFieldTests
         };
 
         // Act
-        var result = field.ConvertValue(null);
+        var result = field.ConvertValue(null, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -236,7 +237,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(decimal), 0);
 
         // Act
-        var result = field.ConvertValue(42.5);
+        var result = field.ConvertValue(42.5, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -252,7 +253,7 @@ public class SchemaFieldTests
         var field = new SchemaField("TestField", typeof(string), 0);
 
         // Act
-        var result = field.ConvertValue(true);
+        var result = field.ConvertValue(true, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();

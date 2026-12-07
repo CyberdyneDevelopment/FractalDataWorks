@@ -10,6 +10,7 @@ using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Data.MsSql.Translators;
 using Fdw.Results;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -33,7 +34,7 @@ public sealed class MsSqlBulkUpdateTranslatorTests
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns(columns.Length == 0 ? ["Code", "Name", "Status"] : columns));
         var command = new BulkUpdateCommand<Dictionary<string, object?>>(rows, options) { SoftDelete = soft };
-        return await _sut.Translate(command, container.Object, TestContext.Current.CancellationToken);
+        return await _sut.Translate(command, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
     }
 
     private static int Count(string sql, string pattern) => Regex.Matches(sql, pattern, RegexOptions.None, TimeSpan.FromSeconds(1)).Count;

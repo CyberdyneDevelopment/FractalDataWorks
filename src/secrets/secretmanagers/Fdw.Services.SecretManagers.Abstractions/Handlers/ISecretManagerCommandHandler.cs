@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.SecretManagers.Abstractions.Handlers;
 
@@ -39,8 +40,9 @@ public interface ISecretManagerCommandHandler : ITypeOption<int, ISecretManagerC
     /// Validates the command before execution.
     /// </summary>
     /// <param name="command">The command to validate.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Validation result.</returns>
-    IGenericResult Validate(ISecretManagerCommand command);
+    IGenericResult Validate(ISecretManagerCommand command, ILogger logger);
 
     /// <summary>
     /// Gets the execution delegate for this handler.

@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Logging;
@@ -46,30 +48,31 @@ internal sealed class StoredRunsAtStart
 
     /// <summary>
     /// The runs the host accepted before it last stopped and did not start, oldest first, each held run with the time it was held until (FDW-3216); none on a
-    /// copy that is not live. A host that cannot read them starts without them and says so: their records stay as they are, and the next start reads them again.
+    /// copy that is not live. A live copy that cannot read them fails with the store's own messages after its own, and the host does not start (FDW-8827): their records stay
+    /// as they are, and the next start reads them again.
     /// </summary>
     /// <param name="stoppingToken">The host's stopping token.</param>
-    /// <returns>The runs to start, the ones that were cut off first.</returns>
-    public async Task<IReadOnlyList<PipelineExecutionRequest>> TakeUp(CancellationToken stoppingToken = default)
+    /// <returns>The runs to start, the ones that were cut off first; or the failure of reading them.</returns>
+    public async Task<IGenericResult<IReadOnlyList<PipelineExecutionRequest>>> TakeUp(CancellationToken stoppingToken = default)
     {
         var mayRun = _role.BackgroundWorkMayRun();
         if (mayRun.IsFailure)
         {
             PipelineRunRecoveryLog.RoleUnknownTakesUpNoStoredRun(_logger);
-            return [];
+            return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([]);
         }
 
         if (mayRun.Value is not true)
         {
             PipelineRunRecoveryLog.StandbyTakesUpNoStoredRun(_logger);
-            return [];
+            return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([]);
         }
 
         var recovery = await _requests.Recover(stoppingToken).ConfigureAwait(false);
         if (recovery.IsFailure || recovery.Value is null)
         {
-            PipelineRunRecoveryLog.RecoveryFailed(_logger, recovery.CurrentMessage);
-            return [];
+            return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Failure(
+                [PipelineRunRecoveryLog.RecoveryFailed(_logger, recovery.CurrentMessage), .. recovery.Messages]);
         }
 
         PipelineRunRecoveryLog.RunsRecovered(
@@ -95,6 +98,6 @@ internal sealed class StoredRunsAtStart
         }
 
         var again = await new PipelineCutOffRuns(_requests, _scopes, _logger).StartAgain(recovery.Value.Interrupted, stoppingToken).ConfigureAwait(false);
-        return [.. again, .. recovery.Value.Requests];
+        return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([.. again, .. recovery.Value.Requests]);
     }
 }

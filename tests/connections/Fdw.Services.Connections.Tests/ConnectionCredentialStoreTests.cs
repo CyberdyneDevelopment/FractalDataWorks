@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints;
@@ -15,6 +16,7 @@ using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Tests;
 
@@ -41,10 +43,10 @@ public class ConnectionCredentialStoreTests
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("MsSql");
-        type.Setup(t => t.CredentialSlots(connection.Object))
+        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
             .Returns(() => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.From("SqlAuth", [Password], values)));
-        type.Setup(t => t.BindCredentials(connection.Object, It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>()))
-            .Returns((IConnectionImplementationConfiguration _, string manager, IReadOnlyDictionary<string, string> keys) =>
+        type.Setup(t => t.BindCredentials(connection.Object, It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<ILogger>()))
+            .Returns((IConnectionImplementationConfiguration _, string manager, IReadOnlyDictionary<string, string> keys, ILogger _) =>
             {
                 ConnectionCredentialSlots.Bind(values, manager, keys);
                 return GenericResult.Success();
@@ -67,10 +69,10 @@ public class ConnectionCredentialStoreTests
         };
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("Http");
-        type.Setup(t => t.CredentialSlots(connection.Object))
+        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
             .Returns(() => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.From("Basic", fields, values)));
-        type.Setup(t => t.BindCredentials(connection.Object, It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>()))
-            .Returns((IConnectionImplementationConfiguration _, string manager, IReadOnlyDictionary<string, string> keys) =>
+        type.Setup(t => t.BindCredentials(connection.Object, It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<ILogger>()))
+            .Returns((IConnectionImplementationConfiguration _, string manager, IReadOnlyDictionary<string, string> keys, ILogger _) =>
             {
                 ConnectionCredentialSlots.Bind(values, manager, keys);
                 return GenericResult.Success();
@@ -81,8 +83,8 @@ public class ConnectionCredentialStoreTests
     private static (IServiceProvider Services, Mock<ISecretManager> Manager) Services(string? credentialStore, bool setSucceeds = true)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null))
-            .Returns(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(credentialStore!)));
+        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(credentialStore!)));
 
         var manager = new Mock<ISecretManager>();
         manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
@@ -101,16 +103,19 @@ public class ConnectionCredentialStoreTests
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(IEffectiveSettingsProvider))).Returns(settings.Object);
         services.Setup(s => s.GetService(typeof(ISecretManagerProvider))).Returns(secrets.Object);
+        services.Setup(s => s.GetService(typeof(IAuthenticationContextAccessor))).Returns(new AuthenticationContextAccessor());
         return (services.Object, manager);
     }
 
     // The platform's credential store (Store) and a second secret manager an administrator names. The external one is
     // registered only when asked, and reads succeed or fail as asked.
     private static (IServiceProvider Services, Mock<ISecretManager> Store, Mock<ISecretManager> External) ExternalServices(
-        bool registered = true, bool readable = true)
+        bool registered = true, bool readable = true, AuthenticationContextAccessor? accessor = null, Action<string, bool>? onLookup = null)
     {
+        accessor ??= new AuthenticationContextAccessor();
+
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null)).Returns(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(Store)));
+        settings.Setup(s => s.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(Store)));
 
         var store = new Mock<ISecretManager>();
         store.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
@@ -127,8 +132,12 @@ public class ConnectionCredentialStoreTests
                     ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", "Warehouse")));
 
         var secrets = new Mock<ISecretManagerProvider>();
-        secrets.Setup(p => p.Get(Store, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ISecretManager>.Success(store.Object));
-        secrets.Setup(p => p.Get(ExternalManager, It.IsAny<CancellationToken>())).ReturnsAsync(
+        secrets.Setup(p => p.Get(Store, It.IsAny<CancellationToken>()))
+            .Callback(() => onLookup?.Invoke(Store, accessor.Current?.IsSystemContext ?? false))
+            .ReturnsAsync(GenericResult<ISecretManager>.Success(store.Object));
+        secrets.Setup(p => p.Get(ExternalManager, It.IsAny<CancellationToken>()))
+            .Callback(() => onLookup?.Invoke(ExternalManager, accessor.Current?.IsSystemContext ?? false))
+            .ReturnsAsync(
             registered
                 ? GenericResult<ISecretManager>.Success(external.Object)
                 : GenericResult<ISecretManager>.Failure(ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", ExternalManager)));
@@ -136,6 +145,7 @@ public class ConnectionCredentialStoreTests
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(IEffectiveSettingsProvider))).Returns(settings.Object);
         services.Setup(s => s.GetService(typeof(ISecretManagerProvider))).Returns(secrets.Object);
+        services.Setup(s => s.GetService(typeof(IAuthenticationContextAccessor))).Returns(accessor);
         return (services.Object, store, external);
     }
 
@@ -288,7 +298,7 @@ public class ConnectionCredentialStoreTests
         result.IsFailure.ShouldBeTrue();
         values.ContainsKey(Field).ShouldBeFalse();
         type.Verify(t => t.BindCredentials(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<string>(),
-            It.IsAny<IReadOnlyDictionary<string, string>>()), Times.Never);
+            It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<ILogger>()), Times.Never);
     }
 
     [Fact]
@@ -488,6 +498,32 @@ public class ConnectionCredentialStoreTests
         external.Verify(
             m => m.Execute(It.Is<ISecretManagerCommand<SecretValue>>(c => c.SecretKey == ExternalName), It.IsAny<CancellationToken>()), Times.Once);
         store.Verify(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task TheManagerAnAdministratorNamesIsLookedUpInTheCallersSessionAndTheServerSettingsInThePlatformsScope()
+    {
+        var accessor = new AuthenticationContextAccessor();
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.IsSystemContext).Returns(false);
+        accessor.Current = caller.Object;
+        var elevated = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var (type, connection) = SqlAuthConnection(Kept());
+        var (services, _, _) = ExternalServices(accessor: accessor, onLookup: (name, system) => elevated[name] = system);
+
+        var checkedExternal = await ConnectionCredentialStore.Prepare(
+            type.Object, before: null, connection, credentials: null, callerIsPlatformAdmin: true,
+            services, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var (storedType, storedConnection) = SqlAuthConnection(new Dictionary<string, string?> { ["Username"] = "app" });
+        var written = await ConnectionCredentialStore.Store(
+            storedType.Object, storedConnection, new Dictionary<string, string> { [Field] = "s3cret" },
+            services, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        checkedExternal.IsSuccess.ShouldBeTrue();
+        written.IsSuccess.ShouldBeTrue();
+        elevated[ExternalManager].ShouldBeFalse("a manager an administrator names for one connection is the caller's to reach, not the platform's");
+        elevated[Store].ShouldBeTrue("the manager the server setting names is the platform's own");
+        accessor.Current.ShouldBeSameAs(caller.Object);
     }
 
     [Fact]

@@ -11,6 +11,7 @@ using Fdw.Schema;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -51,7 +52,7 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         ];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("ExecutionItem");
         container.Setup(c => c.Path).Returns(new DatabasePath("", "ops", "ExecutionItem"));
@@ -74,7 +75,7 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         var item = new ExecutionItemRead();
         var command = new UpdateCommand<ExecutionItemRead>(item) { Filter = ById(item.Id), Sets = ["State"] };
 
-        var result = await _sut.Translate(command, ExecutionItem(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, ExecutionItem(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldContain("[State] = @set_State");
@@ -90,7 +91,7 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         var item = new ExecutionItemRead();
         var command = new UpdateCommand<ExecutionItemRead>(item) { Filter = ById(item.Id) };
 
-        var result = await _sut.Translate(command, ExecutionItem(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, ExecutionItem(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("UPDATESCOPE-20101");

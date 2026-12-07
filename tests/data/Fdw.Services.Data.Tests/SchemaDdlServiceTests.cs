@@ -50,11 +50,28 @@ public sealed class SchemaDdlServiceTests
     {
         _configurations
             .Setup(p => p.Get("Missing", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired")));
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(null!));
 
         var result = await Service().Execute("Missing", _commands, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Missing");
+        _connections.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AConnectionWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndNothingRuns()
+    {
+        _configurations
+            .Setup(p => p.Get("Main", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired")));
+
+        var result = await Service().Execute("Main", _commands, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldBe(DataServiceResultCodes.ByName("DataStoreNameRequired"));
         _connections.VerifyNoOtherCalls();
     }
 

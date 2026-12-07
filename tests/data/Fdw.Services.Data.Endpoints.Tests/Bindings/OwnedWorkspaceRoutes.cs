@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Endpoints;
+using Fdw.Web.RestEndpoints.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -32,6 +34,12 @@ public sealed class OwnedWorkspaceRoutes(
 
     public UpdateRoute Updating() =>
         Factory.Create<UpdateRoute>(context, NullLogger<UpdateWorkspaceEndpointBase>.Instance, workspaces, access);
+
+    public CreateRoute Creating() =>
+        Factory.Create<CreateRoute>(context, NullLogger<CreateWorkspaceEndpointBase>.Instance, workspaces, accessor);
+
+    public ListRoute Listing() =>
+        Factory.Create<ListRoute>(context, NullLogger<ListWorkspacesEndpointBase>.Instance, workspaces, access);
 
     public DeleteRoute Deleting()
     {
@@ -68,7 +76,43 @@ public sealed class OwnedWorkspaceRoutes(
         Microsoft.Extensions.Logging.ILogger<UpdateWorkspaceEndpointBase> logger, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
         : UpdateWorkspaceEndpointBase(logger, workspaces, access)
     {
-        public Task Change(UpdateWorkspaceRequest request, CancellationToken ct) => Update(request, null!, ct);
+        // The route finds the workspace first and changes it second, as its base does: a row that records no registered kind ends it before anything is saved.
+        public async Task<IGenericResult<WorkspaceDetailResponse>> Change(UpdateWorkspaceRequest request, CancellationToken ct)
+        {
+            var found = await FindForUpdate(request, ct);
+            return found.IsFailure ? found.ToNewResult<WorkspaceDetailResponse>() : await Update(request, found.Value!, ct);
+        }
+    }
+
+    public sealed class CreateRoute(
+        Microsoft.Extensions.Logging.ILogger<CreateWorkspaceEndpointBase> logger, IWorkspaceConfigurationProvider workspaces,
+        IAuthenticationContextAccessor accessor)
+        : CreateWorkspaceEndpointBase(logger, workspaces, accessor)
+    {
+        // The step the route makes once the name is known to be free: the lifecycle is judged, the workspace saved and read back.
+        public Task<IGenericResult<WorkspaceDetailResponse>> Make(CreateWorkspaceRequest request, CancellationToken ct) => Create(request, ct);
+    }
+
+    public sealed class ListRoute(
+        Microsoft.Extensions.Logging.ILogger<ListWorkspacesEndpointBase> logger, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
+        : ListWorkspacesEndpointBase(logger, workspaces, access)
+    {
+        // The page the route loads, and the workspaces of it the route admits: a name that is not a kind ends it before any page is read.
+        public async Task<IGenericResult<IReadOnlyList<string>>> Names(CancellationToken ct)
+        {
+            var page = await LoadPage(new PaginatedListRequest { Skip = 0, Take = 50 }, ct);
+            if (page.IsFailure) return page.ToNewResult<IReadOnlyList<string>>();
+
+            List<string> names = [];
+            await foreach (var item in page.Value!.Items.WithCancellation(ct))
+            {
+                var admitted = await Admits(item, ct);
+                if (admitted.IsFailure) return admitted.ToNewResult<IReadOnlyList<string>>();
+                if (admitted.Value) names.Add(item.Name);
+            }
+
+            return GenericResult<IReadOnlyList<string>>.Success(names);
+        }
     }
 
     public sealed class DeleteRoute(

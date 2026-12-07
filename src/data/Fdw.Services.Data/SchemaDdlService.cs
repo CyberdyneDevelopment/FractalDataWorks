@@ -50,9 +50,13 @@ public sealed class SchemaDdlService : ISchemaDdlService
         IReadOnlyList<IDdlCommand> commands,
         CancellationToken cancellationToken = default)
     {
-        var configured = await _configProvider.Get(connectionName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!configured.IsSuccess || configured.Value is not { } connection)
-            return GenericResult.Failure(SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName));
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
+        var configured = (await _configProvider.Get(connectionName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+            .WhenAbsent(() => GenericResult<IConnectionImplementationConfiguration>.Failure(SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName)));
+        if (configured.IsFailure)
+            return configured;
+
+        var connection = configured.Value!;
 
         var connectionType = ConnectionTypes.ByName(connection.Implementation);
         if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
@@ -62,6 +66,7 @@ public sealed class SchemaDdlService : ISchemaDdlService
         {
             return GenericResult.Failure(
                 ConnectionsResultCodes.ByName("DdlExecutionNotOffered"),
+                _logger,
                 ResultDetails.Create("connectionType", connection.Implementation));
         }
 

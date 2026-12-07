@@ -45,7 +45,7 @@ public sealed class DocumentRecordStoresTests
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
                         ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(new GenericMessage("not found"))));
+                        : GenericResult<IConnectionGrantImplementationConfiguration>.Success(null!)));
             Connection.Setup(c => c.RecordCapabilities).Returns(atomic ? [DocumentRecordCapabilities.ByName("AtomicRevisionWrites")] : []);
             Connections.Setup(c => c.Get("rayburn-records", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IDocumentRecordConnection>.Success(Connection.Object));
@@ -67,7 +67,7 @@ public sealed class DocumentRecordStoresTests
         }
 
         public DocumentRecordStores Stores() =>
-            new(Assignments.Object, Grants.Object, Connections.Object, null, NullLogger<DocumentRecordStores>.Instance);
+            new(Assignments.Object, Grants.Object, Connections.Object, [], NullLoggerFactory.Instance, NullLogger<DocumentRecordStores>.Instance);
     }
 
     [Fact]
@@ -87,6 +87,21 @@ public sealed class DocumentRecordStoresTests
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
         revision.IsSuccess.ShouldBeTrue(revision.CurrentMessage);
         sent.ShouldNotBeNull().OrganizationId.ShouldBe(Finance);
+    }
+
+    // The FDW 1.8.0 constructor, which takes no link target sources, builds the same store (FDW-8979): the store answers the kinds its connection does.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheFdw180ConstructorWithNoLinkTargetSourcesFindsTheSameStore()
+    {
+        var rig = new Rig().Grant().Assign(Finance);
+        var stores = new DocumentRecordStores(rig.Assignments.Object, rig.Grants.Object, rig.Connections.Object, NullLoggerFactory.Instance, NullLogger<DocumentRecordStores>.Instance);
+
+        var store = await stores.For(Finance, TestContext.Current.CancellationToken);
+
+        store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
+        store.Value.ShouldNotBeNull("the store was not found");
     }
 
     [Fact]

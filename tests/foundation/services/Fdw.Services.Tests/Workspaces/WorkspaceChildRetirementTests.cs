@@ -150,7 +150,7 @@ public sealed class WorkspaceChildRetirementTests
         State = "Active",
     };
 
-    private static WorkspaceImplementationConfiguration Workspace(params WorkspaceMemberConfiguration[] members) => new()
+    private static DataWorkspaceConfiguration Workspace(params WorkspaceMemberConfiguration[] members) => new()
     {
         Id = Guid.CreateVersion7(),
         Name = "VendorTeam",

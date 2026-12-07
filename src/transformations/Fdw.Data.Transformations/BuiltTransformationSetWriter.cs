@@ -3,6 +3,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Transformations;
 
@@ -20,14 +21,15 @@ public static class BuiltTransformationSetWriter
     /// <summary>Adds the rows of a set to a Built transformation, after the rows it already has.</summary>
     /// <param name="built">The Built transformation to fill.</param>
     /// <param name="definition">The set.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal naming the literal that cannot be stored.</returns>
-    public static IGenericResult Apply(BuiltTransformationConfiguration built, CalculationSetDefinition definition)
+    public static IGenericResult Apply(BuiltTransformationConfiguration built, CalculationSetDefinition definition, ILogger logger)
     {
         WriteTables(built, definition);
         WriteDerived(built, definition);
         for (var order = 0; order < definition.Outputs.Count; order++)
         {
-            var written = WriteOutput(built, definition.Outputs[order], order, definition.Name);
+            var written = WriteOutput(built, definition.Outputs[order], order, definition.Name, logger);
             if (written.IsFailure)
             {
                 return written;
@@ -74,7 +76,7 @@ public static class BuiltTransformationSetWriter
         }
     }
 
-    private static IGenericResult WriteOutput(BuiltTransformationConfiguration built, TableOutputDefinition output, int order, string set)
+    private static IGenericResult WriteOutput(BuiltTransformationConfiguration built, TableOutputDefinition output, int order, string set, ILogger logger)
     {
         built.TableOutputs.Add(new BuiltTransformationTableOutputConfiguration
         {
@@ -96,15 +98,15 @@ public static class BuiltTransformationSetWriter
 
         WriteFormula(built, output.Name, null, WhereRole, output.Rows.Condition);
         WriteFormula(built, output.Name, null, CountRole, output.Rows.CountFormula);
-        return WriteColumns(built, output, set);
+        return WriteColumns(built, output, set, logger);
     }
 
-    private static IGenericResult WriteColumns(BuiltTransformationConfiguration built, TableOutputDefinition output, string set)
+    private static IGenericResult WriteColumns(BuiltTransformationConfiguration built, TableOutputDefinition output, string set, ILogger logger)
     {
         for (var position = 0; position < output.Columns.Count; position++)
         {
             var column = output.Columns[position];
-            var literal = Literal(set, output.Name, column);
+            var literal = Literal(set, output.Name, column, logger);
             if (literal.IsFailure)
             {
                 return literal;
@@ -142,7 +144,7 @@ public static class BuiltTransformationSetWriter
     }
 
     // A literal column's stated value is stored as text with its type; every other column kind has none.
-    private static IGenericResult<(string? Text, string? Type)> Literal(string set, string output, OutputColumnDefinition column)
+    private static IGenericResult<(string? Text, string? Type)> Literal(string set, string output, OutputColumnDefinition column, ILogger logger)
     {
         var stated = column.Literal;
         if (!string.Equals(column.Kind, "Literal", StringComparison.Ordinal) || stated is null)
@@ -153,7 +155,7 @@ public static class BuiltTransformationSetWriter
         var literalType = LiteralTypes.OfValue(stated);
         return ReferenceEquals(literalType, LiteralTypes.NotFound)
             ? SetFailure.Of<(string? Text, string? Type)>(
-                "SetDefinitionInvalid", set, $"column '{column.Name}' of output '{output}' states a {stated.GetType().Name}; only text, a number or a flag can be stored")
+                "SetDefinitionInvalid", logger, set, $"column '{column.Name}' of output '{output}' states a {stated.GetType().Name}; only text, a number or a flag can be stored")
             : GenericResult<(string? Text, string? Type)>.Success((literalType.Write(stated), literalType.Name));
     }
 }

@@ -614,7 +614,7 @@ public sealed class DataStoreOwnerOverrideTests
             stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("tenants"))
                 .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
-            stores.Setup(s => s.PermitWriteOf(TenantId)).Returns(GenericResult.Success());
+            stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
             var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
             workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
@@ -700,7 +700,7 @@ public sealed class DataStoreOwnerOverrideTests
 
         public List<AdministrativeChangeEntry> Recorded { get; } = [];
 
-        private static WorkspaceImplementationConfiguration Workspace(Guid id, string name, List<WorkspaceMemberConfiguration> members) => new()
+        private static DataWorkspaceConfiguration Workspace(Guid id, string name, List<WorkspaceMemberConfiguration> members) => new()
         {
             Id = id, Name = name, OwnerUserId = Guid.CreateVersion7(), TenantId = TenantId, OrganizationId = Guid.CreateVersion7(),
             Status = "Active", Visibility = "Private", Members = members,

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -16,11 +17,11 @@ public sealed class DisablePipelineResultPolicy : ResultPolicyBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (EscalationServices.Find<IPipelineDisabler>(services) is not { } disabler)
         {
-            return EscalationFailures.ServiceMissing(firing, Name, nameof(IPipelineDisabler));
+            return EscalationFailures.ServiceMissing(firing, Name, nameof(IPipelineDisabler), logger);
         }
 
         return await disabler.Disable(firing, cancellationToken).ConfigureAwait(false);

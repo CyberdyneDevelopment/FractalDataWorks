@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using Fdw.Abstractions;
 using Fdw.ServiceTypes;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -52,4 +54,21 @@ public interface INotificationType : IServiceType
     /// </summary>
     /// <returns>A new configuration, not yet saved.</returns>
     INotificationImplementationConfiguration NewConfiguration();
+
+    /// <summary>
+    /// Reads the addresses a channel of this type, configured as <paramref name="configuration"/>, would call: the http or https addresses a
+    /// caller stated (Teams, webhook) and the <c>smtp://host:port</c> address of an e-mail server, which the host calls from its own network
+    /// position (FDW-9245).
+    /// </summary>
+    /// <param name="configuration">The channel's configuration.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
+    /// <returns>
+    /// The addresses, none for a type that calls no address a caller states, or a <c>NotificationAddressUndetermined</c> failure when the
+    /// configuration does not say enough to decide: an address that is not absolute, or a configuration of another type.
+    /// </returns>
+    /// <remarks>
+    /// The notification endpoints ask the platform administrator's list of allowed addresses about each one before they save a channel, and the
+    /// client or connection the channel makes asks again where it connects. Each type states its answer; there is none it inherits by saying nothing.
+    /// </remarks>
+    IGenericResult<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger);
 }

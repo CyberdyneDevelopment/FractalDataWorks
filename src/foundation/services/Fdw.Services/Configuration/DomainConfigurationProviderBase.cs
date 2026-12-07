@@ -82,6 +82,7 @@ public abstract class DomainConfigurationProviderBase<TImplementationConfigurati
 public abstract partial class DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>
     : IDomainConfigurationProvider,
       IDomainConfigurationProvider<TImplementationConfiguration>,
+      IPlatformOwnedReader<TImplementationConfiguration>,
       IDomainRecordProvider<TDomain>
     where TImplementationConfiguration : IImplementationConfiguration
     where TDomain : DomainConfiguration, new()
@@ -113,12 +114,25 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
     // The action a write reports when it made the member's domain row: the only time a member is new and so the only time it is placed.
     private const string MintedAction = "minted";
+    private const string RenamedAction = "renamed";
+    private const string ReusedAction = "reused";
+
+    // Whether the domain row a write ended on kept its keys: only then can rows of the implementation already hang from them. A row written new in the unit
+    // (minted, re-versioned, moved) has a key nothing hangs from, so its implementation row is only inserted (FDW-9458).
+    private static bool KeepsKeys(string action)
+        => string.Equals(action, ReusedAction, StringComparison.Ordinal) || string.Equals(action, RenamedAction, StringComparison.Ordinal);
+
+    // The place of the rows: stated at construction, or read the first time a row is asked for from a place the store states (FDW-9172). A read that fails is not kept.
+    private readonly Func<ConfigurationPlace> _place;
+    private ConfigurationPlace? _placed;
 
     /// <summary>Gets the configuration connection this domain's rows live on.</summary>
-    public string DataStoreName { get; private set; }
+    public string DataStoreName => Place.DataStoreName;
 
     /// <summary>Gets the schema this domain's rows live in.</summary>
-    public string PathName { get; private set; }
+    public string PathName => Place.PathName;
+
+    private ConfigurationPlace Place => _placed ??= _place();
 
     /// <summary>Initializes the provider.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -132,11 +146,24 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         string dataStoreName,
         string pathName,
         string tableName)
+        : this(logger, gatewayProvider, () => new ConfigurationPlace(dataStoreName, pathName), tableName)
+    {
+    }
+
+    /// <summary>Initializes the provider over a place the store states, read the first time a row is asked for (FDW-9172).</summary>
+    /// <param name="logger">Logger for this provider instance.</param>
+    /// <param name="gatewayProvider">Supplies the gateway onto the place's connection.</param>
+    /// <param name="place">Reads the place; it throws when the store does not state it, and that is not kept.</param>
+    /// <param name="tableName">The domain table.</param>
+    protected DomainConfigurationProviderBase(
+        ILogger<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>? logger,
+        IConfigurationGatewayProvider gatewayProvider,
+        Func<ConfigurationPlace> place,
+        string tableName)
     {
         _logger = logger ?? NullLogger<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.Instance;
         _gatewayProvider = gatewayProvider;
-        DataStoreName = dataStoreName;
-        PathName = pathName;
+        _place = place;
         _commands = new DomainConfigurationCommand<TDomain>(tableName);
     }
 
@@ -289,6 +316,109 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         return GenericResult<ICitedState>.Success(versions.Value is not null && versions.Value.Any() ? CitedStates.Retired : CitedStates.Absent);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One read of the domain table's own tenant column, by the generic row reader (as <c>PipelineTenants</c> reads a pipeline's), through the caller's view of the
+    /// configuration store: a member the caller cannot see is one that is not there. Virtual so a domain that already reads its owner's tenant answers with that read.
+    /// </remarks>
+    public virtual async Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default)
+    {
+        var asked = await new ConfigurationRowReader(_gatewayProvider, DataStoreName, PathName, _commands.TableName, _logger).Page(
+            new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = id }, ["RowId"], 0, 1, true, cancellationToken).ConfigureAwait(false);
+        if (asked.IsFailure || asked.Value is not { } rows)
+        {
+            return asked.ToNewResult<Guid>();
+        }
+
+        if (rows.SingleOrDefault() is not { } row)
+        {
+            return GenericResult<Guid>.Failure(
+                ServicesResultCodes.ByName("CitedMemberTenantNotStated"), _logger, ResultDetails.Create("id", id, "container", Container, "reason", "no current row has the id"));
+        }
+
+        return RowIdentifier(row, "TenantId", id, "the row states no tenant");
+    }
+
+    // The identifier a row's column states; a failure, with a fixed text, when it states none or states something that is not an identifier.
+    private IGenericResult<Guid> RowIdentifier(ConfigurationRow row, string column, Guid id, string noneReason)
+    {
+        try
+        {
+            return row.Identifier(column) is { } stated ? GenericResult<Guid>.Success(stated) : TenantUnavailable(id, noneReason);
+        }
+        catch (InvalidOperationException problem)
+        {
+            // The exception text of an open reader can carry the stored value, so the refusal says a fixed thing and the exception goes to the log.
+            DefaultConfigurationProviderLog.DomainTenantNotAnIdentifier(_logger, problem, Container, id);
+            return TenantUnavailable(id, $"the row's {column} is not an identifier");
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One read of the current rows of the name through the generic row reader, which sees what the caller's session sees (the system context sees every tenant's), then the
+    /// member of the one row a platform tenant owns, read as <see cref="Get(Guid, CancellationToken)"/> reads it. A row of any other tenant is never counted: a tenant that
+    /// states a member of this name changes nothing for a caller that asks for the platform's. No row is chosen when none is the platform's: none is a success with no value.
+    /// </remarks>
+    public async Task<IGenericResult<TImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default)
+    {
+        var owned = await PlatformOwnedMemberId(name, ct).ConfigureAwait(false);
+        if (owned.IsFailure)
+            return owned.ToNewResult<TImplementationConfiguration>();
+
+        return owned.Value is { } member
+            ? await Get(member, ct).ConfigureAwait(false)
+            : GenericResult<TImplementationConfiguration>.Success(default!);
+    }
+
+    /// <summary>
+    /// Selects the platform's own member of a name: the durable id of the one current row of the name that a platform tenant owns (FDW-9322).
+    /// </summary>
+    /// <remarks>
+    /// The selection of <see cref="GetPlatformOwned"/>, apart from the read of the member it selects, so the choice of row can be proved on its own. A row of any other tenant is
+    /// never counted. A success with no value when no row is the platform's; a failure when the read failed, a row states no usable tenant, or more than one platform tenant owns a row.
+    /// </remarks>
+    /// <param name="name">The member's name.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The member's id, none, or the refusal.</returns>
+    protected async Task<IGenericResult<Guid?>> PlatformOwnedMemberId(string name, CancellationToken ct)
+    {
+        var named = await new ConfigurationRowReader(_gatewayProvider, DataStoreName, PathName, _commands.TableName, _logger).All(
+            new FilterCondition { PropertyName = _commands.NameColumnName, Operator = FilterOperators.ByName("Equal"), Value = name }, ct).ConfigureAwait(false);
+        if (named.IsFailure || named.Value is not { } rows)
+            return named.ToNewResult<Guid?>();
+
+        var platform = new List<Guid>();
+        foreach (var row in rows)
+        {
+            var member = RowIdentifier(row, _commands.IdColumnName, Guid.Empty, "the row states no id");
+            if (member.IsFailure)
+                return member.ToNewResult<Guid?>();
+
+            var owner = RowIdentifier(row, "TenantId", member.Value, "the row states no tenant");
+            if (owner.IsFailure)
+                return owner.ToNewResult<Guid?>();
+
+            if (PlatformTenants.Owns(owner.Value))
+                platform.Add(member.Value);
+        }
+
+        if (platform.Count == 0)
+            return GenericResult<Guid?>.Success(null);
+
+        if (platform.Count > 1)
+            return GenericResult<Guid?>.Failure(
+                ServicesResultCodes.ByName("ConfigurationNameAmbiguous"), _logger,
+                ResultDetails.Create("type", typeof(TImplementationConfiguration).Name, "name", name, "count", platform.Count)
+                    .With("ids", string.Join(", ", platform.Take(MaxAmbiguousIds).Select(id => id.ToString("D", CultureInfo.InvariantCulture)))));
+
+        return GenericResult<Guid?>.Success(platform[0]);
+    }
+
+    private IGenericResult<Guid> TenantUnavailable(Guid id, string reason) =>
+        GenericResult<Guid>.Failure(
+            ServicesResultCodes.ByName("CitedMemberTenantUnavailable"), _logger, ResultDetails.Create("id", id, "container", Container, "reason", reason));
 
     /// <inheritdoc/>
     public Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, CancellationToken ct = default)
@@ -741,7 +871,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     {
         if (joinsText && this is IConfigurationListSearch declared)
         {
-            var join = declared.Descriptions.OwnText(declared.DescriptionType, nameof(DomainConfiguration.Id));
+            var join = await declared.Descriptions.OwnText(declared.DescriptionType, nameof(DomainConfiguration.Id), ct).ConfigureAwait(false);
             return join.IsFailure || join.Value is not { } ownText
                 ? join.ToNewResult<ConfigurationRowsWithText<TDomain>>()
                 : await ConfigurationOwnTextRows.Read<TDomain>(gateway, _commands.Joined(command, ownText), Target, declared, ownText, pageSize, _logger, ct).ConfigureAwait(false);
@@ -1226,8 +1356,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.Admits(implementationConfiguration) : GenericResult.Success();
 
     // Whether the provider's gate lets the caller remove this member (FDW-8232); a provider that declares no gate admits every removal.
-    private IGenericResult AdmittedRemoval(Guid id)
-        => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.AdmitsRemoval(id) : GenericResult.Success();
+    // Asked of the stored row's name: an id names no setting, so a rule keyed by name is never judged on the id's text (FDW-9293).
+    private IGenericResult AdmittedRemoval(Guid id, string name)
+        => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.AdmitsRemoval(id, name) : GenericResult.Success();
 
     // The write of a unit the caller opened: refused first when the record was read without the members another domain supplies.
     private Task<IGenericResult> WriteWhole<T>(
@@ -1267,6 +1398,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             var prepared = await preparer.Prepare(implementationConfiguration, ct).ConfigureAwait(false);
             if (prepared.IsFailure) return prepared;
         }
+
+        // A place the write states is read and judged here too (FDW-9475), for the same reason.
+        var resolved = await ResolveStatedPlace(implementationConfiguration, ct).ConfigureAwait(false);
+        if (resolved.IsFailure) return resolved;
 
         var unit = await BeginWriteScope(ct).ConfigureAwait(false);
         if (unit.IsFailure) return unit;
@@ -1345,6 +1480,20 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             () => WriteMemberRows(implementationConfiguration, domain, implementationName, name, mayCreate, mayReplace, unit, ct),
             ct);
 
+    // The order a member's rows are written in (FDW-9273), by write:
+    //   - a save that re-versions or moves the domain row (CurrentDomainRow) and a delete (DeleteRows): the implementation's rows first (the children, deepest first),
+    //     then the domain row they hang from;
+    //   - a save that renames the member (RenameDomainRow): the implementation's rows first, then the domain row's name, in place (a rename leaves the keys as they are);
+    //   - a mint (MintDomainRow): the domain row first, then the implementation. A mint writes rows no other write holds, so no write of another member waits on it;
+    //   - a save that changes no list field and no name (the reused domain row): the implementation's rows only.
+    // So every write of an existing member locks the implementation's rows before the domain row (FDW-9382), and a rename, a re-version and a delete of one member
+    // cannot wait on each other in opposite order.
+    // What a write keeps in other tables comes after the member's own rows in every write, in one order: its placement (PlaceMinted, UnplaceDeleted), then what
+    // other domains keep about it (a save's Written, a delete's RemoveReferences: its descriptions, a role's grants). In run scn5 a delete that retired a
+    // permission's description first and a create of another permission that wrote its description last each held the table the other read next, and the
+    // server ended one as a deadlock victim. What stops two writes of different members waiting on each other is the read of the current row by its key
+    // (the boolean literal of the shared WHERE translation, FDW-9273).
+    //
     // The write Save, Update and Create make. Only a Save or a Create (mayCreate) may mint a member; an Update whose record identifies
     // none fails, so a read that outlived its row cannot bring the member back or overwrite one made since under its name.
     // Only a Save or an Update (mayReplace) may write over a member; a Create whose name or Id is taken fails, so a create cannot
@@ -1395,10 +1544,33 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         // The implementation fills the Foreign key its container declares to this domain container
         // from the domain row's key values; this provider passes them and names no column.
+        if (!KeepsKeys(domainRow.Value.Action))
+            unit.RecordNewRow(domainRow.Value.Keys);
+
         var saved = await writable.Value!.Save(implementationConfiguration, domainContainer.Value!, domainRow.Value.Keys, unit, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved;
 
-        var placed = await PlaceMinted(implementationConfiguration, domainRow.Value.Action, unit, ct).ConfigureAwait(false);
+        var after = await AfterImplementationSaved(implementationConfiguration, name, domainId, domainRow.Value.Action, unit, ct).ConfigureAwait(false);
+        if (after.IsFailure) return after;
+
+        DefaultConfigurationProviderLog.DomainRowSaved(
+            _logger, typeof(TImplementationConfiguration).Name, name, domainId, domainRow.Value.Action);
+        return saved;
+    }
+
+    // What follows a member's implementation in its write, in this order (r910: moved out of WriteMemberRows whole, unchanged).
+    private async Task<IGenericResult> AfterImplementationSaved<T>(
+        T implementationConfiguration, string name, Guid domainId, string action, ConfigurationWriteScope unit, CancellationToken ct)
+        where T : TImplementationConfiguration
+    {
+        // A renamed member's name is written after its implementation, the order every write of an existing member locks in (FDW-9382).
+        if (string.Equals(action, RenamedAction, StringComparison.Ordinal))
+        {
+            var renamed = await RenameDomainRow(domainId, name, unit, ct).ConfigureAwait(false);
+            if (renamed.IsFailure) return renamed;
+        }
+
+        var placed = await PlaceMinted(implementationConfiguration, action, unit, ct).ConfigureAwait(false);
         if (placed.IsFailure) return placed;
 
         // What a provider that declares it writes more in the unit of every write of a member writes now, on every outcome of the domain row (FDW-6121):
@@ -1409,20 +1581,68 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             if (observed.IsFailure) return observed;
         }
 
-        DefaultConfigurationProviderLog.DomainRowSaved(
-            _logger, typeof(TImplementationConfiguration).Name, name, domainId, domainRow.Value.Action);
-        return saved;
+        return GenericResult.Success();
     }
+
+    // The place a write states for the member it makes, read and judged before its unit opens (FDW-9475): the placement reads the workspace and asks who may add to it on
+    // connections of its own, which must not run while the unit holds locks. Nothing to do for a provider that places nothing or a write that states no place of its kind.
+    private async Task<IGenericResult> ResolveStatedPlace(TImplementationConfiguration record, CancellationToken ct)
+    {
+        if (this is not IPlacedConfigurationProvider<TImplementationConfiguration> placing)
+            return GenericResult.Success();
+
+        var statedKind = StatedKind(placing, record);
+        if (StatedPlacement.Pending(statedKind) is not { } stated)
+            return GenericResult.Success();
+
+        if (!TakesStatedPlace(placing, record))
+            return GenericResult.Failure(DefaultConfigurationProviderLog.PlacementStatedTwice(_logger, statedKind, record.Name, stated.Place));
+
+        var workspace = await placing.Placement.ResolvePlace(new PlacementRequest(statedKind, record.Id, record.Name), stated.Place, ct).ConfigureAwait(false);
+        if (workspace.IsFailure) return workspace;
+
+        stated.Resolved(workspace.Value);
+        return GenericResult.Success();
+    }
+
+    // The kind a member is placed as when its write states a place: the provider's own per member when it declares one, else its one placement kind.
+    private string StatedKind(IPlacedConfigurationProvider<TImplementationConfiguration> placing, TImplementationConfiguration record)
+        => this is IStatedPlacementConfigurationProvider<TImplementationConfiguration> declaring ? declaring.StatedPlacementKind(record) : placing.PlacementKind;
+
+    // Whether a member may be placed in a place its write states: the provider's own judgement when it declares one, else whether it needs placing at all.
+    private bool TakesStatedPlace(IPlacedConfigurationProvider<TImplementationConfiguration> placing, TImplementationConfiguration record)
+        => this is IStatedPlacementConfigurationProvider<TImplementationConfiguration> taking ? taking.TakesStatedPlace(record) : placing.Needs(record);
 
     // A member that was just made is placed in the unit that made it, when this provider declares its members are placed and this member still
     // needs it (FDW-3692). A placement that fails fails the write, so the unit rolls back and nothing is made unplaced. A provider that does not
-    // declare it, a member that was only changed, and a member that has an owner already are not placed.
+    // declare it, a member that was only changed, and a member that has an owner already are not placed. A member whose write states its place
+    // (StatedPlacement, FDW-9475) is placed there instead, and the placement of an unstated member does not run. The kind it is placed as, and whether
+    // it may be, are the provider's own when it states them (IStatedPlacementConfigurationProvider: a data view saved through the data set provider).
     private async Task<IGenericResult> PlaceMinted<T>(T record, string action, ConfigurationWriteScope unit, CancellationToken ct)
         where T : TImplementationConfiguration
     {
         if (this is not IPlacedConfigurationProvider<TImplementationConfiguration> placing
-            || !string.Equals(action, MintedAction, StringComparison.Ordinal)
-            || !placing.Needs(record))
+            || !string.Equals(action, MintedAction, StringComparison.Ordinal))
+            return GenericResult.Success();
+
+        var statedKind = StatedKind(placing, record);
+        if (StatedPlacement.Take(statedKind) is { } stated)
+        {
+            // A member that states an owner of its own and a place besides says two things: refused, so neither is chosen for the caller.
+            if (!TakesStatedPlace(placing, record))
+                return GenericResult.Failure(DefaultConfigurationProviderLog.PlacementStatedTwice(_logger, statedKind, record.Name, stated.Place));
+
+            // The place was read before the unit opened; a write that reached the unit without that read (one into a unit its caller opened) is refused, never read here.
+            if (stated.WorkspaceId is not { } workspaceId)
+                return GenericResult.Failure(DefaultConfigurationProviderLog.StatedPlaceNotResolved(_logger, statedKind, record.Name, stated.Place));
+
+            var placedIn = await placing.Placement.PlaceIn(new PlacementRequest(statedKind, record.Id, record.Name), workspaceId, unit, ct).ConfigureAwait(false);
+            if (placedIn.IsSuccess)
+                DefaultConfigurationProviderLog.MemberPlacedAsStated(_logger, typeof(TImplementationConfiguration).Name, record.Name, statedKind, stated.Place);
+            return placedIn;
+        }
+
+        if (!placing.Needs(record))
             return GenericResult.Success();
 
         var placed = await placing.Placement.Place(new PlacementRequest(placing.PlacementKind, record.Id, record.Name), unit, ct).ConfigureAwait(false);
@@ -1433,15 +1653,22 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
     // The pair of PlaceMinted: a member that is deleted is unplaced in the unit that deletes it, whether or not it was ever placed by this host's
     // setting, so no placement outlives the member (FDW-8470). A placement that fails fails the delete, so the unit rolls back and nothing is half deleted.
-    private async Task<IGenericResult> UnplaceDeleted(TDomain row, ConfigurationWriteScope unit, CancellationToken ct)
+    private async Task<IGenericResult> UnplaceDeleted(TDomain row, string implementation, ConfigurationWriteScope unit, CancellationToken ct)
     {
         if (this is not IPlacedConfigurationProvider<TImplementationConfiguration> placing)
             return GenericResult.Success();
 
-        var unplaced = await placing.Placement.Unplace(new PlacementRequest(placing.PlacementKind, row.Id, row.Name), unit, ct).ConfigureAwait(false);
-        if (unplaced.IsSuccess)
-            DefaultConfigurationProviderLog.MemberUnplaced(_logger, typeof(TImplementationConfiguration).Name, row.Name, placing.PlacementKind);
-        return unplaced;
+        // A provider that states the kinds its implementations are linked as (FDW-8740) is unplaced from each; any other, from the kind it places.
+        IReadOnlyList<string> kinds = this is IWorkspaceLinkedConfigurationProvider<TImplementationConfiguration> linked ? linked.LinkKinds(implementation) : [placing.PlacementKind];
+        foreach (var kind in kinds)
+        {
+            var unplaced = await placing.Placement.Unplace(new PlacementRequest(kind, row.Id, row.Name), unit, ct).ConfigureAwait(false);
+            if (unplaced.IsFailure) return unplaced;
+
+            DefaultConfigurationProviderLog.MemberUnplaced(_logger, typeof(TImplementationConfiguration).Name, row.Name, kind);
+        }
+
+        return GenericResult.Success();
     }
 
     // The provider that writes an implementation, which has to join the caller's unit of work.
@@ -1560,7 +1787,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         if (listed.IsFailure) return listed.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
 
         if (!moves && listed.Value!.All(field => Equals(held[field], carried[field])))
-            return GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Success((current.Id, stored.Value.Keys, "reused"));
+            return GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Success((current.Id, stored.Value.Keys, ReusedAction));
 
         var leaving = Superseding(current, writable, moves);
         if (leaving.IsFailure) return leaving.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
@@ -1643,40 +1870,42 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             _commands.Get(DataStoreName, PathName, implementation.Id), Target, ct).ConfigureAwait(false);
         if (!named.IsSuccess) return named.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
 
-        return named.Value?.FirstOrDefault() is { } renamed
-            ? await RenameDomainRow(renamed, name, unit, ct).ConfigureAwait(false)
-            : await MintDomainRow(name, domain, implementationName, implementation, unit, ct).ConfigureAwait(false);
+        if (named.Value?.FirstOrDefault() is not { } renamed)
+            return await MintDomainRow(name, domain, implementationName, implementation, unit, ct).ConfigureAwait(false);
+
+        // The name is written after the implementation (see RenameDomainRow): only the row's keys are read here.
+        var stored = await ExistingDomainRow(renamed, unit, ct).ConfigureAwait(false);
+        return stored.IsSuccess
+            ? GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Success((renamed.Id, stored.Value.Keys, RenamedAction))
+            : stored.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
     }
 
-    /// <summary>Gives a member's domain row its new name, in place.</summary>
+    /// <summary>Gives a member's domain row its new name, in place, after the implementation's rows are saved.</summary>
     /// <remarks>
     /// Why in place and not a new version of the row: a rename changes no list field, so there is nothing to version, and a domain table that declares
     /// its unique index on Id without a version filter cannot hold a second row under the Id (FDW-3082). A domain that lists fields (data sets, data
     /// stores, glossary terms, categories) declares the index filtered on IsCurrent, so a change to one of those fields is a new version under the same
     /// Id (see <c>CurrentDomainRow</c>); other tables cite that Id and the owning domain checks the citation (<c>ICitedConfigurations</c>, FDW-6221).
-    /// The implementation is saved against the same row's keys afterwards, as for any update.
+    /// The implementation is saved against the same row's keys first and the name is written last: a rename leaves the keys as they are, and a
+    /// delete and a re-version of the member write the implementation's rows before the domain row, so every write of an existing member takes
+    /// the implementation first (FDW-9382).
     /// </remarks>
-    private async Task<IGenericResult<(Guid Id, IReadOnlyDictionary<string, object?> Keys, string Action)>> RenameDomainRow(
-        TDomain row, string name, ConfigurationWriteScope unit, CancellationToken ct)
+    private async Task<IGenericResult> RenameDomainRow(Guid id, string name, ConfigurationWriteScope unit, CancellationToken ct)
     {
         var update = CmdBuilders.Update.In<DomainRowRename>(_commands.TableName)
             .DataStore(DataStoreName)
             .Path(PathName)
-            .Where("Id", row.Id)
+            .Where("Id", id)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
             .Value(new DomainRowRename { Name = name });
         // Through the scope's write path, so the domain row's cached reads are dropped after the commit (FDW-4782).
         var renamed = await unit.Execute<int>(update.Command, update.Target, ct).ConfigureAwait(false);
-        if (!renamed.IsSuccess) return renamed.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
-        if (renamed.Value != 1)
-            return GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Failure(
-                DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, row.Id.ToString()));
+        if (!renamed.IsSuccess) return renamed;
 
-        var stored = await ExistingDomainRow(row, unit, ct).ConfigureAwait(false);
-        return stored.IsSuccess
-            ? GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Success((row.Id, stored.Value.Keys, "renamed"))
-            : stored.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
+        return renamed.Value != 1
+            ? GenericResult.Failure(DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, id.ToString()))
+            : GenericResult.Success();
     }
 
     // The columns the row holds that the record does not map, as the store returned them.
@@ -1758,10 +1987,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// <inheritdoc/>
     public async Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
     {
-        // Asked before a unit is opened, as a write's gate is (FDW-8232); the unit overload asks again for a caller that opened its own.
-        var admitted = AdmittedRemoval(id);
-        if (admitted.IsFailure) return admitted;
-
+        // The gate is asked in the unit overload, once the row the id names has been read: a removal is judged by the stored name (FDW-9293).
         var scope = await BeginWriteScope(ct).ConfigureAwait(false);
         if (scope.IsFailure) return scope;
 
@@ -1783,8 +2009,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// </remarks>
     public Task<IGenericResult> Delete(Guid id, ConfigurationWriteScope unit, CancellationToken ct = default)
     {
-        var admitted = AdmittedRemoval(id);
-        return admitted.IsFailure ? Task.FromResult(admitted) : ObservingRemovals(unit, () => DeleteRows(id, unit, ct), ct);
+        return ObservingRemovals(unit, () => DeleteRows(id, unit, ct), ct);
     }
 
     private async Task<IGenericResult> DeleteRows(Guid id, ConfigurationWriteScope unit, CancellationToken ct)
@@ -1795,12 +2020,16 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return GenericResult.Failure(
                 DefaultConfigurationProviderLog.DeleteTargetNotFound(_logger, typeof(TImplementationConfiguration).Name, id.ToString()));
 
+        // Asked of the name the id's row stores, before anything is written (FDW-8232, FDW-9293): an id that is no row was refused above, never judged as a name.
+        var admitted = AdmittedRemoval(id, row.Name);
+        if (admitted.IsFailure) return admitted;
+
         if (row.Implementation is not { } implementation || !_implementations.TryGetValue(implementation, out var provider))
             return Unattached(row.Name, row.Implementation);
 
         // The implementation goes first: a domain row whose implementation outlived it is a row
         // that names something no longer there. Both retire in one unit, so neither can outlive the
-        // other however the other fails.
+        // other however the other fails. It is also the order every other write of an existing member locks them in (see the comment above WriteMemberRows).
         if (provider is not IConfigurationWriteParticipant<TImplementationConfiguration> writable)
             return GenericResult.Failure(
                 DefaultConfigurationProviderLog.ProviderCannotJoinWrite(_logger, row.Name, provider.GetType().ToString()));
@@ -1811,24 +2040,24 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var domainRow = await ExistingDomainRow(row, unit, ct).ConfigureAwait(false);
         if (domainRow.IsFailure) return domainRow;
 
-        // A member that is placed is unplaced in this unit (FDW-8470): its placement names it, so it goes before the member does.
-        var unplaced = await UnplaceDeleted(row, unit, ct).ConfigureAwait(false);
-        if (unplaced.IsFailure) return unplaced;
-
-        // What other domains hold that names this member goes first, in this unit (FDW-5222): a member removed while
-        // something still names it leaves that reference pointing at nothing, and the next read that follows it fails.
-        if (this is IReferencedConfigurationProvider<TImplementationConfiguration> referenced)
-        {
-            var released = await referenced.RemoveReferences(row.Id, unit, ct).ConfigureAwait(false);
-            if (released.IsFailure) return released;
-        }
-
         IGenericResult removed = await writable.Delete(domainContainer.Value!, domainRow.Value.Keys, unit, ct).ConfigureAwait(false);
         if (removed.IsFailure) return removed;
 
         removed = await unit.Write(
             _commands.Delete(DataStoreName, PathName, row.Id), Target, ct).ConfigureAwait(false);
         if (removed.IsFailure) return removed;
+
+        // A member that is placed is unplaced in this unit (FDW-8470), and what other domains hold about it is removed in this unit (FDW-5222): a member
+        // removed while something still refers to it leaves that reference pointing at nothing, and the next read that follows it fails. Both come after
+        // the member's own rows, the order a save writes them in (see the comment above WriteMemberRows); the unit commits all of it or none.
+        var unplaced = await UnplaceDeleted(row, implementation, unit, ct).ConfigureAwait(false);
+        if (unplaced.IsFailure) return unplaced;
+
+        if (this is IReferencedConfigurationProvider<TImplementationConfiguration> referenced)
+        {
+            var released = await referenced.RemoveReferences(row.Id, unit, ct).ConfigureAwait(false);
+            if (released.IsFailure) return released;
+        }
 
         DefaultConfigurationProviderLog.DomainRowDeleted(_logger, typeof(TImplementationConfiguration).Name, row.Id);
         return removed;

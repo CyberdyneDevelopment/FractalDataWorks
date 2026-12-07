@@ -86,7 +86,7 @@ internal sealed class PipelineRunOpening
 
             // Why the length of the chain is judged here (FDW-6135): every run started under another one is opened by this code, the queued runner's and the at-once runner's alike, and the walk
             // above already counts the pipeline runs the start sits under. The limit is a setting and none is assumed.
-            var chain = JudgeChain(start, pipeline.Name, ancestors.Value);
+            var chain = await JudgeChain(start, pipeline.Name, ancestors.Value, ct).ConfigureAwait(false);
             if (chain.IsFailure)
                 return chain.ToNewResult<PlannedPipelineRun>();
         }
@@ -150,9 +150,9 @@ internal sealed class PipelineRunOpening
     }
 
     // The run the start would open is the runs above it and itself: the most is the setting's, and a setting that is not set to a positive number refuses the start.
-    private IGenericResult JudgeChain(PipelineStart start, string pipelineName, int runsAbove)
+    private async Task<IGenericResult> JudgeChain(PipelineStart start, string pipelineName, int runsAbove, CancellationToken ct)
     {
-        var read = _settings.Read<int>(SettingDefinitions.MaxPipelineChainDepth, start.TenantId);
+        var read = await _settings.Read<int>(SettingDefinitions.MaxPipelineChainDepth, start.TenantId, null, ct).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read;
 

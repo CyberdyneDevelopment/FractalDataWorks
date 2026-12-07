@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -17,7 +18,7 @@ public sealed class MsSqlSoftDeleteTranslatorTests
     private async Task<Fdw.Results.IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
     {
         var container = TestContainers.Table("Customers", Columns);
-        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, TestContext.Current.CancellationToken);
+        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -128,8 +129,8 @@ public sealed class MsSqlSoftDeleteTranslatorTests
     {
         var container = TestContainers.Table("Customers", Columns);
 
-        var refused = await _sut.Translate(new DeleteCommand(), container.Object, TestContext.Current.CancellationToken);
-        var result = await _sut.Translate(new DeleteCommand { AllRows = true }, container.Object, TestContext.Current.CancellationToken);
+        var refused = await _sut.Translate(new DeleteCommand(), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(new DeleteCommand { AllRows = true }, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         refused.IsSuccess.ShouldBeFalse();
         result.IsSuccess.ShouldBeTrue();
@@ -144,7 +145,7 @@ public sealed class MsSqlSoftDeleteTranslatorTests
         var container = TestContainers.Table("Customers", Columns);
         var command = new DeleteCommand { SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true } };
 
-        var result = await _sut.Translate(command, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.CurrentMessage?.ShouldNotContain("AllRows()");
     }

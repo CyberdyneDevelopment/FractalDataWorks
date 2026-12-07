@@ -64,7 +64,7 @@ public abstract class ValidateGraphEndpointBase : Endpoint<GraphPayload, GraphVa
     {
         var unread = new System.Collections.Generic.List<GraphProblem>();
         var notes = new System.Collections.Generic.List<Fdw.Messages.IGenericMessage>();
-        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false));
+        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false), _logger);
         var answer = graph.IsFailure || graph.Value is null
             ? new GraphValidationPayload
             {

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Messaging.Logging;
 using Fdw.Services.Settings;
@@ -38,10 +40,11 @@ internal sealed class UiFeedbackAnswerers
     /// <summary>Finds the permission that answers for a route.</summary>
     /// <param name="route">The route pattern of the screen the question was asked on.</param>
     /// <param name="tenantId">The tenant of the question, whose value of the setting applies.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The permission, <see langword="null"/> when no prefix matches or there is no setting, or the failure to read the setting.</returns>
-    public IGenericResult<string?> PermissionFor(string route, Guid tenantId)
+    public async Task<IGenericResult<string?>> PermissionFor(string route, Guid tenantId, CancellationToken cancellationToken = default)
     {
-        var routes = Routes(route, tenantId);
+        var routes = await Routes(route, tenantId, cancellationToken).ConfigureAwait(false);
         if (!routes.IsSuccess)
             return routes.ToNewResult<string?>();
 
@@ -64,17 +67,17 @@ internal sealed class UiFeedbackAnswerers
     // Why: "/documents/" and "/documents" are the same prefix; "/" alone stays "/" and answers for every screen.
     private static string Trimmed(string prefix) => prefix.Length > 1 ? prefix.TrimEnd('/') : prefix;
 
-    private IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>> Routes(string route, Guid tenantId)
+    private async Task<IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>> Routes(string route, Guid tenantId, CancellationToken cancellationToken)
     {
         if (_read.TryGetValue(tenantId, out var known))
             return known;
 
-        var read = Read(route, tenantId);
+        var read = await Read(route, tenantId, cancellationToken).ConfigureAwait(false);
         _read[tenantId] = read;
         return read;
     }
 
-    private IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>> Read(string route, Guid tenantId)
+    private async Task<IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>> Read(string route, Guid tenantId, CancellationToken cancellationToken)
     {
         const string setting = SettingDefinitions.UiFeedbackQuestionAnswerers;
         if (_settings is null)
@@ -84,7 +87,7 @@ internal sealed class UiFeedbackAnswerers
         string? value;
         try
         {
-            var stated = _settings.Value.Read<string>(setting, tenantId);
+            var stated = await _settings.Value.Read<string>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
             if (stated.IsFailure || stated.Value is not { } found)
                 return stated.ToNewResult<IReadOnlyList<UiFeedbackAnswererRoute>>();
 

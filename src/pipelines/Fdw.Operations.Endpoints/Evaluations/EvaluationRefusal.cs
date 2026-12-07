@@ -1,5 +1,6 @@
 using Fdw.Operations.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
@@ -10,9 +11,11 @@ public static class EvaluationRefusal
     /// <typeparam name="TValue">The type the request answers.</typeparam>
     /// <param name="evaluation">The evaluation's name.</param>
     /// <param name="reason">What is wrong with the request, naming the member.</param>
+    /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string evaluation, string reason) =>
+    public static IGenericResult<TValue> Of<TValue>(string evaluation, string reason, ILogger logger) =>
         GenericResult.Failure(
             OperationsResultCodes.ByName("EvaluationInvalid"),
+            logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Reason", reason)).ToNewResult<TValue>();
 }

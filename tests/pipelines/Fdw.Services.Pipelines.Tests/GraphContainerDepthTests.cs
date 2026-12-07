@@ -1,4 +1,6 @@
+using System.Threading.Tasks;
 using System;
+using System.Threading;
 using Fdw.Results;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Endpoints;
@@ -31,7 +33,7 @@ public sealed class GraphContainerDepthTests
     private static Mock<IEffectiveSettingsProvider> Setting(int maximum)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxContainerDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxContainerDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
         return settings;
     }
 
@@ -56,18 +58,18 @@ public sealed class GraphContainerDepthTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AGraphThatNestsNothingIsNotJudgedAndNeedsNoSetting()
+    public async Task AGraphThatNestsNothingIsNotJudgedAndNeedsNoSetting()
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
 
-        GraphContainerDepthJudgment.Judge(Graph(("a", "SetVariable", null)), settings.Object, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        (await GraphContainerDepthJudgment.Judge(Graph(("a", "SetVariable", null)), settings.Object, null, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AGraphThatNestsWhenTheSettingIsNotSetIsRefusedNamingTheSetting()
+    public async Task AGraphThatNestsWhenTheSettingIsNotSetIsRefusedNamingTheSetting()
     {
-        var judged = GraphContainerDepthJudgment.Judge(Graph(("box", "Container", null)), Setting(0).Object, null, NullLogger.Instance);
+        var judged = await GraphContainerDepthJudgment.Judge(Graph(("box", "Container", null)), Setting(0).Object, null, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         judged.IsFailure.ShouldBeTrue();
         judged.CurrentMessage.ShouldNotBeNull().ShouldContain(SettingDefinitions.MaxContainerDepth);
@@ -75,11 +77,11 @@ public sealed class GraphContainerDepthTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AGraphNestedDeeperThanTheSettingIsRefusedNamingTheComponentTheDepthAndTheMost()
+    public async Task AGraphNestedDeeperThanTheSettingIsRefusedNamingTheComponentTheDepthAndTheMost()
     {
         var graph = Graph(("outer", "Container", null), ("inner", "Container", "outer"), ("deepest", "Container", "inner"));
 
-        var judged = GraphContainerDepthJudgment.Judge(graph, Setting(2).Object, null, NullLogger.Instance);
+        var judged = await GraphContainerDepthJudgment.Judge(graph, Setting(2).Object, null, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         judged.IsFailure.ShouldBeTrue();
         judged.CurrentMessage.ShouldNotBeNull().ShouldContain("deepest");
@@ -89,7 +91,7 @@ public sealed class GraphContainerDepthTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AGraphNestedExactlyAsDeepAsTheSettingSaysIsAccepted() =>
-        GraphContainerDepthJudgment.Judge(Graph(("outer", "Container", null), ("inner", "Container", "outer")), Setting(2).Object, null, NullLogger.Instance)
+    public async Task AGraphNestedExactlyAsDeepAsTheSettingSaysIsAccepted() =>
+        (await GraphContainerDepthJudgment.Judge(Graph(("outer", "Container", null), ("inner", "Container", "outer")), Setting(2).Object, null, NullLogger.Instance, TestContext.Current.CancellationToken))
             .IsSuccess.ShouldBeTrue();
 }

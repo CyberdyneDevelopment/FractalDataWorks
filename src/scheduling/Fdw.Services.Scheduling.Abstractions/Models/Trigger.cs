@@ -812,8 +812,9 @@ public sealed class Trigger : IGenericTrigger
         return ReferenceEquals(check, StoredTriggerChecks.NotFound)
             ? GenericResult.Failure(
                 SchedulingResultCodes.ByName("UnknownTriggerType"),
+                _logger,
                 ResultDetails.Create("TriggerType", TriggerType))
-            : check.Check(Configuration);
+            : check.Check(Configuration, _logger);
     }
 
     #endregion

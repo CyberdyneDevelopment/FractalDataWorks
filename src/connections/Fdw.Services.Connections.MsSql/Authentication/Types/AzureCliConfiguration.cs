@@ -3,6 +3,8 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.Types;
 
@@ -24,11 +26,11 @@ public sealed class AzureCliConfiguration : MsSqlAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values) => GenericResult.Success();
+    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
-        => GenericResult<string>.Success(string.Empty);
+    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+        => GenericResult.Success();
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

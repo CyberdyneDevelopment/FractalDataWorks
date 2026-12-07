@@ -2,11 +2,13 @@ using System;
 using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Services.RateLimiting.Abstractions;
 using Fdw.Services.RateLimiting.Extensions;
 using Fdw.Services.Settings;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
@@ -58,96 +60,111 @@ public sealed class RateLimitPartitionForTests
         Connection = { RemoteIpAddress = IPAddress.Parse(address) },
     };
 
-    private static bool Acquired(PartitionedRateLimiter<HttpContext> limiter, HttpContext context)
+    // The step that reads the request's allowance runs before the limiter, as it does in the pipeline.
+    private static async Task<HttpContext> Ready(string policyName, DefaultHttpContext context)
     {
-        using var lease = limiter.AttemptAcquire(context);
-        return lease.IsAcquired;
+        context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new EnableRateLimitingAttribute(policyName)), "test"));
+        await new RateLimitAllowanceMiddleware(_ => Task.CompletedTask).Invoke(context);
+        return context;
     }
 
-    // Uses up a caller's whole allowance, and says whether the next request was refused.
-    private static bool RefusedAfterTheAllowance(PartitionedRateLimiter<HttpContext> limiter, Func<HttpContext> request, int allowance)
+    private sealed class PolicyLimiter(IRateLimitPolicy policy) : IDisposable
     {
-        for (var used = 0; used < allowance; used++)
+        private readonly PartitionedRateLimiter<HttpContext> _limiter =
+            PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitingServiceExtensions.PartitionFor(policy, context));
+
+        public async Task<bool> Acquired(DefaultHttpContext context)
         {
-            Acquired(limiter, request()).ShouldBeTrue();
+            using var lease = _limiter.AttemptAcquire(await Ready(policy.Name, context));
+            return lease.IsAcquired;
         }
 
-        return !Acquired(limiter, request());
+        // Uses up a caller's whole allowance, and says whether the next request was refused.
+        public async Task<bool> RefusedAfter(Func<DefaultHttpContext> request, int allowance)
+        {
+            for (var used = 0; used < allowance; used++)
+            {
+                (await Acquired(request())).ShouldBeTrue();
+            }
+
+            return !await Acquired(request());
+        }
+
+        public void Dispose() => _limiter.Dispose();
     }
 
-    private static PartitionedRateLimiter<HttpContext> LimiterFor(IRateLimitPolicy policy) =>
-        PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitingServiceExtensions.PartitionFor(policy, context));
+    private static PolicyLimiter LimiterFor(IRateLimitPolicy policy) => new(policy);
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ACallerThatUsesItsAllowanceDoesNotRefuseAnotherCaller()
+    public async Task ACallerThatUsesItsAllowanceDoesNotRefuseAnotherCaller()
     {
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
 
-        RefusedAfterTheAllowance(limiter, () => CallerAt("busy", "10.0.0.1"), 5).ShouldBeTrue();
-        Acquired(limiter, CallerAt("quiet", "10.0.0.1")).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerAt("busy", "10.0.0.1"), 5)).ShouldBeTrue();
+        (await limiter.Acquired(CallerAt("quiet", "10.0.0.1"))).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void AnAddressThatUsesItsAllowanceDoesNotRefuseAnotherAddress()
+    public async Task AnAddressThatUsesItsAllowanceDoesNotRefuseAnotherAddress()
     {
         using var limiter = LimiterFor(RateLimitPolicies.Standard);
 
-        RefusedAfterTheAllowance(limiter, () => At("10.0.0.1"), 3).ShouldBeTrue();
-        Acquired(limiter, At("10.0.0.2")).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => At("10.0.0.1"), 3)).ShouldBeTrue();
+        (await limiter.Acquired(At("10.0.0.2"))).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ASettingChangedHoldsFromTheNextRequest()
+    public async Task ASettingChangedHoldsFromTheNextRequest()
     {
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
-        RefusedAfterTheAllowance(limiter, () => CallerAt("busy", "10.0.0.1"), 5).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerAt("busy", "10.0.0.1"), 5)).ShouldBeTrue();
 
         TodaysRateLimitSettings.Set(_settings, "Authenticated", RateLimitAllowanceFields.RequestsPerWindow, "8");
 
         // The caller was refused under 5; under 8 it has its whole new allowance, and is refused after that.
-        RefusedAfterTheAllowance(limiter, () => CallerAt("busy", "10.0.0.1"), 8).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerAt("busy", "10.0.0.1"), 8)).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void TheWayOfCountingCallersFollowsItsSetting()
+    public async Task TheWayOfCountingCallersFollowsItsSetting()
     {
         TodaysRateLimitSettings.Set(_settings, "Standard", RateLimitAllowanceFields.Partitioning, "Shared");
         using var limiter = LimiterFor(RateLimitPolicies.Standard);
 
-        RefusedAfterTheAllowance(limiter, () => At("10.0.0.1"), 3).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => At("10.0.0.1"), 3)).ShouldBeTrue();
 
         // Counted as one for everyone, another address is refused too.
-        Acquired(limiter, At("10.0.0.2")).ShouldBeFalse();
+        (await limiter.Acquired(At("10.0.0.2"))).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ARequestWithNoCallerUnderAPerCallerPolicyIsAFaultNotASharedBucket()
+    public async Task ARequestWithNoCallerUnderAPerCallerPolicyIsAFaultNotASharedBucket()
     {
-        Should.Throw<InvalidOperationException>(
-            () => RateLimitingServiceExtensions.PartitionFor(
-                RateLimitPolicies.Authenticated,
-                new DefaultHttpContext { RequestServices = _services }));
+        var context = await Ready(RateLimitPolicies.Authenticated.Name, new DefaultHttpContext { RequestServices = _services });
+
+        Should.Throw<InvalidOperationException>(() => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, context));
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ASettingThatIsNotSetIsAFaultNamingItNotAMadeUpAllowance()
+    public async Task ASettingThatIsNotSetIsAFaultNamingItNotAMadeUpAllowance()
     {
         _settings.Remove(RateLimitAllowanceFields.SettingName("Authenticated", RateLimitAllowanceFields.WindowSeconds));
 
-        var fault = Should.Throw<InvalidOperationException>(
-            () => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, CallerAt("any", "10.0.0.1")));
+        var context = await Ready(RateLimitPolicies.Authenticated.Name, CallerAt("any", "10.0.0.1"));
+
+        var fault = Should.Throw<InvalidOperationException>(() => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, context));
 
         fault.Message.ShouldContain("RateLimit.Authenticated.WindowSeconds");
     }
@@ -162,59 +179,59 @@ public sealed class RateLimitPartitionForTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ACompanysCallersAreHeldToItsOwnAllowanceAndAnotherCompanysAreNot()
+    public async Task ACompanysCallersAreHeldToItsOwnAllowanceAndAnotherCompanysAreNot()
     {
         _settings.SetForCompany(CompanyA, Requests, "3");
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
 
-        RefusedAfterTheAllowance(limiter, () => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 3).ShouldBeTrue();
-        RefusedAfterTheAllowance(limiter, () => CallerOfCompany(CompanyB, "b1", "10.0.0.1"), 5).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 3)).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerOfCompany(CompanyB, "b1", "10.0.0.1"), 5)).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ALockedServerNumberHoldsForACompanysCallers()
+    public async Task ALockedServerNumberHoldsForACompanysCallers()
     {
         _settings.SetForCompany(CompanyA, Requests, "3").Lock(Requests);
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
 
-        RefusedAfterTheAllowance(limiter, () => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 5).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 5)).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void TwoCompaniesHeldToDifferentNumbersDoNotShareASharedBucket()
+    public async Task TwoCompaniesHeldToDifferentNumbersDoNotShareASharedBucket()
     {
         TodaysRateLimitSettings.Set(_settings, "Authenticated", RateLimitAllowanceFields.Partitioning, "Shared");
         _settings.SetForCompany(CompanyA, Requests, "2");
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
 
-        RefusedAfterTheAllowance(limiter, () => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 2).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 2)).ShouldBeTrue();
 
         // Company B is held to the server's 5, in a bucket of its own: company A using up its 2 did not touch it.
-        Acquired(limiter, CallerOfCompany(CompanyB, "b1", "10.0.0.2")).ShouldBeTrue();
+        (await limiter.Acquired(CallerOfCompany(CompanyB, "b1", "10.0.0.2"))).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void TwoCompaniesHeldToTheSameNumbersShareASharedBucketAsTheWayOfCountingSays()
+    public async Task TwoCompaniesHeldToTheSameNumbersShareASharedBucketAsTheWayOfCountingSays()
     {
         TodaysRateLimitSettings.Set(_settings, "Authenticated", RateLimitAllowanceFields.Partitioning, "Shared");
         using var limiter = LimiterFor(RateLimitPolicies.Authenticated);
 
-        RefusedAfterTheAllowance(limiter, () => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 5).ShouldBeTrue();
+        (await limiter.RefusedAfter(() => CallerOfCompany(CompanyA, "a1", "10.0.0.1"), 5)).ShouldBeTrue();
 
         // Counted as one for everyone and both held to 5, company B's caller meets the bucket company A used up.
-        Acquired(limiter, CallerOfCompany(CompanyB, "b1", "10.0.0.2")).ShouldBeFalse();
+        (await limiter.Acquired(CallerOfCompany(CompanyB, "b1", "10.0.0.2"))).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ACompanyClaimThatIsNotACompanyIdIsAFaultNotTheServersAllowance()
+    public async Task ACompanyClaimThatIsNotACompanyIdIsAFaultNotTheServersAllowance()
     {
         var context = new DefaultHttpContext
         {
@@ -228,8 +245,7 @@ public sealed class RateLimitPartitionForTests
                 "test")),
         };
 
-        var fault = Should.Throw<InvalidOperationException>(
-            () => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, context));
+        var fault = await Should.ThrowAsync<InvalidOperationException>(() => Ready(RateLimitPolicies.Authenticated.Name, context));
 
         fault.Message.ShouldContain(ClaimDefinitions.tenantId.Name);
     }

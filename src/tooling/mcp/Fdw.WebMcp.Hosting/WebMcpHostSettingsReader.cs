@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
@@ -26,6 +27,7 @@ public sealed class WebMcpHostSettingsReader
 {
     private readonly IWebMcpConfigurationProvider _configurations;
     private readonly ISecretManagerProvider _secretManagers;
+    private readonly IAuthenticationContextAccessor _authenticationContext;
     private readonly IEffectiveSettingsProvider _settingsProvider;
     private readonly ILogger<WebMcpHostSettingsReader> _logger;
     private WebMcpHostSettings? _settings;
@@ -33,16 +35,19 @@ public sealed class WebMcpHostSettingsReader
     /// <summary>Initializes the reader.</summary>
     /// <param name="configurations">The WebMcp domain's configuration provider.</param>
     /// <param name="secretManagers">Resolves the secret manager a row names.</param>
+    /// <param name="authenticationContext">The ambient caller, set to the platform's scope for the lookup of the manager the row names (FDW-9246).</param>
     /// <param name="settingsProvider">Resolves the server settings, here the depth a tool's request may nest.</param>
     /// <param name="logger">The logger.</param>
     public WebMcpHostSettingsReader(
         IWebMcpConfigurationProvider configurations,
         ISecretManagerProvider secretManagers,
+        IAuthenticationContextAccessor authenticationContext,
         IEffectiveSettingsProvider settingsProvider,
         ILogger<WebMcpHostSettingsReader>? logger = null)
     {
         _configurations = configurations;
         _secretManagers = secretManagers;
+        _authenticationContext = authenticationContext;
         _settingsProvider = settingsProvider;
         _logger = logger ?? NullLogger<WebMcpHostSettingsReader>.Instance;
     }
@@ -103,7 +108,7 @@ public sealed class WebMcpHostSettingsReader
             return selfAddress.ToNewResult<WebMcpHostSettings>();
         }
 
-        var depth = SchemaMaxDepth();
+        var depth = await SchemaMaxDepth(cancellationToken).ConfigureAwait(false);
         if (depth.IsFailure)
         {
             return depth.ToNewResult<WebMcpHostSettings>();
@@ -119,9 +124,9 @@ public sealed class WebMcpHostSettingsReader
     /// <remarks>
     /// A setting that is absent or not positive is refused, naming it; one that cannot be read is answered with the read's own failure (FDW-8119).
     /// </remarks>
-    private IGenericResult<int> SchemaMaxDepth()
+    private async Task<IGenericResult<int>> SchemaMaxDepth(CancellationToken cancellationToken)
     {
-        var read = _settingsProvider.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth);
+        var read = await _settingsProvider.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 
@@ -159,14 +164,15 @@ public sealed class WebMcpHostSettingsReader
         string keyName,
         CancellationToken cancellationToken)
     {
-        var manager = await _secretManagers.Get(managerName, cancellationToken).ConfigureAwait(false);
+        // The manager is the one the host's own configuration row names, a stored reference, so it is resolved, and the key it names read, in the platform's scope (FDW-9246).
+        var manager = await _secretManagers.Resolve(_authenticationContext, managerName, cancellationToken).ConfigureAwait(false);
         if (manager.IsFailure || manager.Value is not { } secretManager)
         {
             return manager.ToNewResult<string?>();
         }
 
         var secret = await secretManager
-            .Execute(GetSecretManagerCommand.Latest(container: null, secretKey: keyName), cancellationToken)
+            .ExecuteInPlatformScope(_authenticationContext, GetSecretManagerCommand.Latest(container: null, secretKey: keyName), cancellationToken)
             .ConfigureAwait(false);
         if (secret.IsFailure || secret.Value is not { } value)
         {

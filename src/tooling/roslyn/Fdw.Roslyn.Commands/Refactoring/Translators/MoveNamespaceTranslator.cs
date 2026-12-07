@@ -41,33 +41,31 @@ public sealed class MoveNamespaceTranslator
     {
         if (command is null)
         {
-            MoveNamespaceTranslatorLog.CommandCannotBeNull(Logger);
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
         }
 
         if (string.IsNullOrWhiteSpace(command.OldNamespace) || string.IsNullOrWhiteSpace(command.NewNamespace))
         {
-            MoveNamespaceTranslatorLog.NamespaceRequired(Logger);
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"));
+                RoslynResultCodes.ByName("NamespaceRequired"), Logger);
         }
 
         MoveNamespaceTranslatorLog.Moving(Logger, command.OldNamespace, command.NewNamespace, command.DryRun);
 
         if (string.Equals(command.OldNamespace, command.NewNamespace, StringComparison.Ordinal))
         {
-            MoveNamespaceTranslatorLog.TargetSameAsCurrent(Logger, command.OldNamespace);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("TargetSameAsCurrent"),
+                Logger,
                 ResultDetails.Create().With("Namespace", command.OldNamespace));
         }
 
         if (!solution.Projects.Any(p => TestProjectDetector.IsTestProject(p.Name)))
         {
-            MoveNamespaceTranslatorLog.TestProjectsNotLoaded(Logger);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("TestProjectsNotLoaded"),
+                Logger,
                 ResultDetails.Create().With("ExcludedCount", "all"));
         }
 
@@ -75,9 +73,9 @@ public sealed class MoveNamespaceTranslator
 
         if (rewrite.ChangedFiles.Count == 0)
         {
-            MoveNamespaceTranslatorLog.NoTypesMatchedSelector(Logger, command.OldNamespace);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("NoTypesMatchedSelector"),
+                Logger,
                 ResultDetails.Create().With("Selector", command.OldNamespace));
         }
 
@@ -94,9 +92,9 @@ public sealed class MoveNamespaceTranslator
         var unverifiable = probed.Where(b => string.Equals(b.Kind, "ProbeUnavailable", StringComparison.Ordinal)).ToList();
         if (!command.DryRun && !command.AcceptUnverified && unverifiable.Count > 0)
         {
-            MoveNamespaceTranslatorLog.ChangeCannotBeVerified(Logger, command.NewNamespace, unverifiable.Count);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("ChangeCannotBeVerified"),
+                Logger,
                 ResultDetails.Create()
                     .With("ProjectCount", unverifiable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("Detail", unverifiable[0].Detail));
@@ -107,9 +105,9 @@ public sealed class MoveNamespaceTranslator
 
         if (!command.DryRun && !command.AcceptUnverified && probed.Count > 0)
         {
-            MoveNamespaceTranslatorLog.ChangeWouldNotCompile(Logger, command.NewNamespace, collisions, unresolved);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("ChangeWouldNotCompile"),
+                Logger,
                 ResultDetails.Create()
                     .With("CollisionCount", collisions.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("UnresolvedCount", unresolved.ToString(System.Globalization.CultureInfo.InvariantCulture))

@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -12,6 +14,7 @@ using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Conventions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -34,8 +37,8 @@ public sealed class BuiltTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<ITransformationImplementationConfiguration> Prepare(
-        CreateTransformationRequest request, TransformationKindContext context)
+    public override async Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(
+        CreateTransformationRequest request, TransformationKindContext context, CancellationToken cancellationToken = default)
     {
         var refusal = FieldMemberRefusal(request.TransformationType, request.Parameters, context);
         if (refusal is not null)
@@ -50,7 +53,7 @@ public sealed class BuiltTransformationKind : TransformationKindBase
 
         if (request.TableOutputs is { Count: > 0 })
         {
-            return BuiltSet(request.Name, request.Description, request.Inputs, request.Results, request.TableInputs ?? [], request.Derived ?? [], request.TableOutputs, context);
+            return await BuiltSet(request.Name, request.Description, request.Inputs, request.Results, request.TableInputs ?? [], request.Derived ?? [], request.TableOutputs, context, cancellationToken).ConfigureAwait(false);
         }
 
         if (request.Results is null)
@@ -59,12 +62,12 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         }
 
         var tableMember = TableMemberRefusal(request.Name, request.TableInputs, request.Derived, context);
-        return tableMember is not null ? Refused(tableMember) : Built(request.Name, request.Description, request.Inputs, request.Results, context);
+        return tableMember is not null ? Refused(tableMember) : await Built(request.Name, request.Description, request.Inputs, request.Results, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public override IGenericResult<ITransformationImplementationConfiguration> PrepareUpdate(
-        UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context)
+    public override async Task<IGenericResult<ITransformationImplementationConfiguration>> PrepareUpdate(
+        UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context, CancellationToken cancellationToken = default)
     {
         var refusal = FieldMemberRefusal(request.TransformationType, request.Parameters, context);
         if (refusal is not null)
@@ -78,8 +81,8 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         }
 
         var prepared = request.TableOutputs is { Count: > 0 } || (request.Results is null && stored.TableOutputs.Count > 0)
-            ? UpdateSet(request, stored, context)
-            : UpdateRecord(request, stored, context);
+            ? await UpdateSet(request, stored, context, cancellationToken).ConfigureAwait(false)
+            : await UpdateRecord(request, stored, context, cancellationToken).ConfigureAwait(false);
         if (prepared.IsSuccess)
         {
             // The new definition takes the stored one's Id, so the same transformation is replaced and not added.
@@ -107,15 +110,15 @@ public sealed class BuiltTransformationKind : TransformationKindBase
     /// leaves its results untyped and is logged, so one bad definition does not fail a list of many. A set's outputs are tables and
     /// have no value type.
     /// </remarks>
-    public override void AddValueTypes(
-        ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context)
+    public override async Task AddValueTypes(
+        ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context, CancellationToken cancellationToken = default)
     {
         if (transformation is not BuiltTransformationConfiguration { TableOutputs.Count: 0 } built)
         {
             return;
         }
 
-        var kinds = StoredResultKinds(built, context);
+        var kinds = await StoredResultKinds(built, context, cancellationToken).ConfigureAwait(false);
         if (kinds.IsFailure)
         {
             BuiltTransformationEndpointLog.ValueTypesUnknown(context.Logger, built.Name);
@@ -133,11 +136,11 @@ public sealed class BuiltTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Detail(
-        ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context)
+    public override async Task<IGenericResult> Detail(
+        ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context, CancellationToken cancellationToken = default)
     {
         Describe(transformation, payload);
-        AddValueTypes(transformation, payload, context);
+        await AddValueTypes(transformation, payload, context, cancellationToken).ConfigureAwait(false);
         if (transformation is not BuiltTransformationConfiguration built)
         {
             return GenericResult.Failure(BuiltTransformationEndpointLog.NotBuilt(context.Logger, transformation.Name, transformation.Implementation));
@@ -145,10 +148,10 @@ public sealed class BuiltTransformationKind : TransformationKindBase
 
         if (built.TableOutputs.Count > 0)
         {
-            return DetailSet(built, payload, context);
+            return await DetailSet(built, payload, context, cancellationToken).ConfigureAwait(false);
         }
 
-        var results = StoredResults(built, context);
+        var results = await StoredResults(built, context, cancellationToken).ConfigureAwait(false);
         if (results.IsFailure)
         {
             return results;
@@ -158,9 +161,10 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         return GenericResult.Success();
     }
 
-    private static IGenericResult DetailSet(BuiltTransformationConfiguration built, TransformationPayload payload, TransformationKindContext context)
+    private static async Task<IGenericResult> DetailSet(
+        BuiltTransformationConfiguration built, TransformationPayload payload, TransformationKindContext context, CancellationToken cancellationToken)
     {
-        var set = StoredSet(built, context);
+        var set = await StoredSet(built, context, cancellationToken).ConfigureAwait(false);
         if (set.IsFailure)
         {
             return set;
@@ -173,8 +177,8 @@ public sealed class BuiltTransformationKind : TransformationKindBase
     }
 
     [ApprovedFallback("an update that omits a field keeps the stored value")]
-    private static IGenericResult<ITransformationImplementationConfiguration> UpdateRecord(
-        UpdateTransformationRequest request, BuiltTransformationConfiguration stored, TransformationKindContext context)
+    private static async Task<IGenericResult<ITransformationImplementationConfiguration>> UpdateRecord(
+        UpdateTransformationRequest request, BuiltTransformationConfiguration stored, TransformationKindContext context, CancellationToken cancellationToken)
     {
         var tableMember = TableMemberRefusal(stored.Name, request.TableInputs, request.Derived, context);
         if (tableMember is not null)
@@ -182,22 +186,22 @@ public sealed class BuiltTransformationKind : TransformationKindBase
             return Refused(tableMember);
         }
 
-        var results = request.Results is not null ? GenericResult<IList<BuiltResultPayload>>.Success(request.Results) : StoredResults(stored, context);
+        var results = request.Results is not null ? GenericResult<IList<BuiltResultPayload>>.Success(request.Results) : await StoredResults(stored, context, cancellationToken).ConfigureAwait(false);
         return results.IsFailure
             ? results.ToNewResult<ITransformationImplementationConfiguration>()
-            : Built(stored.Name, request.Description ?? stored.Description, request.Inputs ?? StoredInputs(stored), results.Value!, context);
+            : await Built(stored.Name, request.Description ?? stored.Description, request.Inputs ?? StoredInputs(stored), results.Value!, context, cancellationToken).ConfigureAwait(false);
     }
 
     [ApprovedFallback("an update that omits a field keeps the stored value")]
-    private static IGenericResult<ITransformationImplementationConfiguration> UpdateSet(
-        UpdateTransformationRequest request, BuiltTransformationConfiguration stored, TransformationKindContext context)
+    private static async Task<IGenericResult<ITransformationImplementationConfiguration>> UpdateSet(
+        UpdateTransformationRequest request, BuiltTransformationConfiguration stored, TransformationKindContext context, CancellationToken cancellationToken)
     {
         if (request.Results is { Count: > 0 })
         {
             return Refused(BuiltTransformationEndpointLog.ResultsAndTableOutputs(context.Logger, stored.Name));
         }
 
-        var current = StoredSet(stored, context);
+        var current = await StoredSet(stored, context, cancellationToken).ConfigureAwait(false);
         if (current.IsFailure)
         {
             return current.ToNewResult<ITransformationImplementationConfiguration>();
@@ -207,10 +211,10 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         var tables = request.TableInputs ?? [.. set.TableInputs.Select(item => BuiltSetPayloads.Of(item))];
         var derived = request.Derived ?? [.. set.Derived.Select(item => BuiltSetPayloads.Of(item))];
         var outputs = request.TableOutputs ?? [.. set.Outputs.Select(item => BuiltSetPayloads.Of(item))];
-        return BuiltSet(stored.Name, request.Description ?? stored.Description, request.Inputs ?? StoredInputs(stored), null, tables, derived, outputs, context);
+        return await BuiltSet(stored.Name, request.Description ?? stored.Description, request.Inputs ?? StoredInputs(stored), null, tables, derived, outputs, context, cancellationToken).ConfigureAwait(false);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> BuiltSet(
+    private static async Task<IGenericResult<ITransformationImplementationConfiguration>> BuiltSet(
         string name,
         string? description,
         IList<TransformationInputPayload> inputs,
@@ -218,14 +222,15 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         IList<TableInputPayload> tables,
         IList<DerivedValuePayload> derived,
         IList<TableOutputPayload> outputs,
-        TransformationKindContext context)
+        TransformationKindContext context,
+        CancellationToken cancellationToken)
     {
         if (results is { Count: > 0 })
         {
             return Refused(BuiltTransformationEndpointLog.ResultsAndTableOutputs(context.Logger, name));
         }
 
-        var prepared = BuiltSetSupport.Prepare(context.Settings, name, description, inputs, tables, derived, outputs, context.Logger);
+        var prepared = await BuiltSetSupport.Prepare(context.Settings, name, description, inputs, tables, derived, outputs, context.Logger, cancellationToken).ConfigureAwait(false);
         return prepared.IsFailure
             ? prepared.ToNewResult<ITransformationImplementationConfiguration>()
             : GenericResult<ITransformationImplementationConfiguration>.Success(prepared.Value!);
@@ -256,10 +261,11 @@ public sealed class BuiltTransformationKind : TransformationKindBase
             : null;
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Built(
-        string name, string? description, IList<TransformationInputPayload> inputs, IList<BuiltResultPayload> results, TransformationKindContext context)
+    private static async Task<IGenericResult<ITransformationImplementationConfiguration>> Built(
+        string name, string? description, IList<TransformationInputPayload> inputs, IList<BuiltResultPayload> results, TransformationKindContext context,
+        CancellationToken cancellationToken)
     {
-        var prepared = BuiltTransformationSupport.Prepare(context.Settings, name, description, inputs, results, context.Logger);
+        var prepared = await BuiltTransformationSupport.Prepare(context.Settings, name, description, inputs, results, context.Logger, cancellationToken).ConfigureAwait(false);
         return prepared.IsFailure
             ? prepared.ToNewResult<ITransformationImplementationConfiguration>()
             : GenericResult<ITransformationImplementationConfiguration>.Success(prepared.Value!);
@@ -269,44 +275,45 @@ public sealed class BuiltTransformationKind : TransformationKindBase
         [.. stored.Inputs.OrderBy(i => i.ExecutionOrder).Select(i => new TransformationInputPayload { Name = i.Name, ValueType = i.ValueType })];
 
     // The stored set is read from its rows, which are refused when they do not form a set; they are never repaired.
-    private static IGenericResult<Fdw.Services.Calculations.Abstractions.Sets.CalculationSetDefinition> StoredSet(
-        BuiltTransformationConfiguration stored, TransformationKindContext context)
+    private static async Task<IGenericResult<Fdw.Services.Calculations.Abstractions.Sets.CalculationSetDefinition>> StoredSet(
+        BuiltTransformationConfiguration stored, TransformationKindContext context, CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(context.Settings, context.Logger);
+        var limits = await CalculationLimitSettings.Read(context.Settings, context.Logger, cancellationToken).ConfigureAwait(false);
         return limits.IsFailure
             ? limits.ToNewResult<Fdw.Services.Calculations.Abstractions.Sets.CalculationSetDefinition>()
-            : BuiltTransformationSetReader.ToDefinition(stored, limits.Value!);
+            : BuiltTransformationSetReader.ToDefinition(stored, limits.Value!, context.Logger);
     }
 
     // The stored formulas are read from their rows by the converter, which refuses rows that do not form one tree per result.
-    private static IGenericResult<IList<BuiltResultPayload>> StoredResults(BuiltTransformationConfiguration stored, TransformationKindContext context)
+    private static async Task<IGenericResult<IList<BuiltResultPayload>>> StoredResults(
+        BuiltTransformationConfiguration stored, TransformationKindContext context, CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(context.Settings, context.Logger);
+        var limits = await CalculationLimitSettings.Read(context.Settings, context.Logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<IList<BuiltResultPayload>>();
         }
 
-        var array = BuiltTransformationConverter.ToArray(stored, limits.Value!);
+        var array = BuiltTransformationConverter.ToArray(stored, limits.Value!, context.Logger);
         return array.IsFailure
             ? array.ToNewResult<IList<BuiltResultPayload>>()
             : GenericResult<IList<BuiltResultPayload>>.Success(
                 [.. array.Value!.Results.Select(result => new BuiltResultPayload { Name = result.Name, IsKept = result.Emit, Formula = BuiltFormulaReader.ToPayload(result.Expression) })]);
     }
 
-    private static IGenericResult<IReadOnlyDictionary<string, ICalculationValueKind>> StoredResultKinds(
-        BuiltTransformationConfiguration stored, TransformationKindContext context)
+    private static async Task<IGenericResult<IReadOnlyDictionary<string, ICalculationValueKind>>> StoredResultKinds(
+        BuiltTransformationConfiguration stored, TransformationKindContext context, CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(context.Settings, context.Logger);
+        var limits = await CalculationLimitSettings.Read(context.Settings, context.Logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<IReadOnlyDictionary<string, ICalculationValueKind>>();
         }
 
-        var array = BuiltTransformationConverter.ToArray(stored, limits.Value!);
+        var array = BuiltTransformationConverter.ToArray(stored, limits.Value!, context.Logger);
         return array.IsFailure
             ? array.ToNewResult<IReadOnlyDictionary<string, ICalculationValueKind>>()
-            : CalculationArrayValidator.ResultKinds(array.Value!, limits.Value!);
+            : CalculationArrayValidator.ResultKinds(array.Value!, limits.Value!, context.Logger);
     }
 
     private static IGenericResult<ITransformationImplementationConfiguration> Refused(IGenericMessage message) =>

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -16,8 +17,9 @@ public static class SetNumbers
     /// <param name="output">The output the read belongs to, for a refusal.</param>
     /// <param name="column">The column the value came from, for a refusal.</param>
     /// <param name="raw">The value.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The number, null when the value is empty, or the refusal.</returns>
-    public static IGenericResult<decimal?> Read(string output, string column, object? raw)
+    public static IGenericResult<decimal?> Read(string output, string column, object? raw, ILogger logger)
     {
         if (raw is null || raw is DBNull)
         {
@@ -31,6 +33,6 @@ public static class SetNumbers
 
         return Array.IndexOf(IntegerTypes, raw.GetType()) >= 0
             ? GenericResult<decimal?>.Success(Convert.ToDecimal(raw, CultureInfo.InvariantCulture))
-            : SetFailure.Of<decimal?>("SetValueNotNumeric", output, $"column '{column}' holds a {raw.GetType().Name}; only decimal and whole-number values are exact");
+            : SetFailure.Of<decimal?>("SetValueNotNumeric", logger, output, $"column '{column}' holds a {raw.GetType().Name}; only decimal and whole-number values are exact");
     }
 }

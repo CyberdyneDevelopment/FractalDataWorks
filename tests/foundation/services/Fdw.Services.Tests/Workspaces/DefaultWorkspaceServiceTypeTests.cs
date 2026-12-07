@@ -39,6 +39,8 @@ public sealed class DefaultWorkspaceServiceTypeTests
         if (stubFirst) builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
 
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         if (!stubFirst) builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
         using var provider = builder.Services.BuildServiceProvider();
@@ -54,10 +56,10 @@ public sealed class DefaultWorkspaceServiceTypeTests
         // The host holds the Users stub and the workspaces package's service type and nothing of the endpoint group; what founding resolves is what a tenant founding gets.
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         var permissions = new Mock<IWorkspacePermissions>();
-        WorkspaceImplementationConfiguration? saved = null;
+        DataWorkspaceConfiguration? saved = null;
         workspaces
-            .Setup(w => w.Save(It.IsAny<WorkspaceImplementationConfiguration>(), "Workspace", "Workspace", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((WorkspaceImplementationConfiguration workspace, string _, string _, string _, CancellationToken _) =>
+            .Setup(w => w.Save(It.IsAny<DataWorkspaceConfiguration>(), "Workspace", "DataWorkspace", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((DataWorkspaceConfiguration workspace, string _, string _, string _, CancellationToken _) =>
             {
                 saved = workspace;
                 return Task.FromResult(GenericResult.Success());
@@ -69,6 +71,8 @@ public sealed class DefaultWorkspaceServiceTypeTests
         builder.Services.AddScoped(_ => permissions.Object);
         builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
         var request = new NewDefaultWorkspace(WorkspaceId: Guid.NewGuid(), TenantId: Guid.NewGuid(), OwnerName: "Beta", OrganizationId: Guid.NewGuid(), OwnerUserId: Guid.NewGuid());
 
         using var provider = builder.Services.BuildServiceProvider();
@@ -93,6 +97,10 @@ public sealed class DefaultWorkspaceServiceTypeTests
         option.Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         option.Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
 
+        // The workspace domain provider and the provider of each type are the WorkspaceTypes collection's to register (FDW-9443), also once however often it runs.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IWorkspaceConfigurationProvider>()
@@ -112,6 +120,8 @@ public sealed class DefaultWorkspaceServiceTypeTests
         builder.Services.AddSingleton(Mock.Of<IDataSetConfigurationProvider>());
 
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         var descriptor = builder.Services.Single(d => d.ServiceType == typeof(IWorkspaceAccessPolicy));
         descriptor.Lifetime.ShouldBe(ServiceLifetime.Scoped);
@@ -119,6 +129,53 @@ public sealed class DefaultWorkspaceServiceTypeTests
         using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         using var scope = provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IWorkspaceAccessPolicy>().ShouldBeOfType<WorkspaceAccessPolicy>();
+    }
+
+    // FDW-9122: the open-question and discussion services and the note providers they read through, and the workspace read service, were registered only by the reference
+    // workspace endpoints. A host that registers the workspaces package and serves none of them resolves each from the service type alone.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public void AHostWithThePackageAndNoWorkspaceEndpointResolvesTheNoteProvidersAndTheServicesThatReadThroughThem()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        Doubles(builder.Services);
+        builder.Services.AddSingleton(Mock.Of<IRoleConfigurationProvider>());
+        builder.Services.AddSingleton(Mock.Of<IDataSetConfigurationProvider>());
+        builder.Services.AddSingleton(Mock.Of<IDataSetVariationConfigurationProvider>());
+        builder.Services.AddScoped(_ => Mock.Of<IWorkspaceAccessPolicy>());
+
+        new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+
+        using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<INoteConfigurationProvider>().ShouldBeSameAs(scope.ServiceProvider.GetRequiredService<NoteConfigurationProvider>());
+        scope.ServiceProvider.GetRequiredService<INoteImplementationConfigurationProvider>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<IWorkspaceOpenQuestions>().ShouldBeOfType<WorkspaceOpenQuestions>();
+        scope.ServiceProvider.GetRequiredService<IWorkspaceReadService>().ShouldBeOfType<WorkspaceReadService>();
+        builder.Services.Single(d => d.ServiceType == typeof(IWorkspaceOpenQuestions)).Lifetime.ShouldBe(ServiceLifetime.Scoped);
+        builder.Services.Single(d => d.ServiceType == typeof(IWorkspaceDiscussionReader)).Lifetime.ShouldBe(ServiceLifetime.Scoped);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public void ARegistrationThatTheHostMadeBeforeTheServiceTypeIsKept()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        Doubles(builder.Services);
+        var hosts = Mock.Of<IWorkspaceOpenQuestions>();
+        builder.Services.AddScoped(_ => hosts);
+
+        new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
+        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+
+        using var provider = builder.Services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IWorkspaceOpenQuestions>().ShouldBeSameAs(hosts);
     }
 
     [Fact]

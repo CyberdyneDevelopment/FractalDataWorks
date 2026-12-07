@@ -57,6 +57,7 @@ public class AuditApiClient : ApiClientBase
             path += $"&to={filter.To.Value:O}";
         }
 
-        return GetList<AuditRecordPayload>(path, ct);
+        // The caller states the page (skip and take), so that one page is read and no other.
+        return GetPage<AuditRecordPayload>(path, ct);
     }
 }

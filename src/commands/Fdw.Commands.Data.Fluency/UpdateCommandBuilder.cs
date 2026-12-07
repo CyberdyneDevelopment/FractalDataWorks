@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fdw.Collections;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Timeouts;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -21,6 +22,7 @@ public class UpdateCommandBuilder<T>
     private string? _pathName;
     private string[]? _returnColumns;
     private string[]? _sets;
+    private UpdateFieldSelection? _selection;
     private readonly Stack<FilterGroupBuilder> _groupStack = new();
     private FilterGroupBuilder? _rootGroup;
     private readonly Dictionary<string, object> _metadata = new(StringComparer.OrdinalIgnoreCase);
@@ -190,6 +192,18 @@ public class UpdateCommandBuilder<T>
     }
 
     /// <summary>
+    /// Selects the fields the update writes by column list, datum type list or all, and says what it does with a null value (FDW-8719). Not stated together
+    /// with <see cref="Sets"/>.
+    /// </summary>
+    /// <param name="selection">The selection; its null handling has no default.</param>
+    /// <returns>This builder.</returns>
+    public UpdateCommandBuilder<T> Selecting(UpdateFieldSelection selection)
+    {
+        _selection = selection;
+        return this;
+    }
+
+    /// <summary>
     /// Builds and returns a <see cref="DataGatewayCall"/> containing the update command
     /// and its <see cref="DataStoreTarget"/> address.
     /// </summary>
@@ -231,7 +245,7 @@ public class UpdateCommandBuilder<T>
             }
         }
 
-        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
+        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Selection = _selection, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
         return new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName));
     }
 

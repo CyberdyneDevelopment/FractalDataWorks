@@ -45,7 +45,12 @@ public sealed class GraphPipelineProvider
     /// Initializes a new instance of the <see cref="GraphPipelineProvider"/> class.
     /// </summary>
     /// <param name="factory">Builds the service.</param>
-    public GraphPipelineProvider(IGraphPipelineFactory factory) => _factory = factory;
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    public GraphPipelineProvider(IGraphPipelineFactory factory, ILogger<GraphPipelineProvider>? logger = null)
+        : base(logger)
+    {
+        _factory = factory;
+    }
 
     /// <inheritdoc />
     public override Task<IGenericResult<IEtlPipeline>> Create(

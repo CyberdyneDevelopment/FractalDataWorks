@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,11 +20,11 @@ public sealed class WorkspaceFoundingPolicyTests
     [Trait("Category", "Configuration")]
     [InlineData(true)]
     [InlineData(false)]
-    public void ASettingRowStatesTheValueAndWinsOverTheDeclaredDefault(bool stated)
+    public async Task ASettingRowStatesTheValueAndWinsOverTheDeclaredDefault(bool stated)
     {
         var policy = new WorkspaceFoundingPolicy(new SettingsDouble { Stated = stated }, NullLogger<WorkspaceFoundingPolicy>.Instance);
 
-        var result = policy.FoundingMakesDefaultWorkspace();
+        var result = await policy.FoundingMakesDefaultWorkspace(TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldBe(stated);
@@ -31,11 +33,11 @@ public sealed class WorkspaceFoundingPolicyTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void WithoutARowTheDeclaredDefaultAppliesAndItIsThatFoundingMakesOne()
+    public async Task WithoutARowTheDeclaredDefaultAppliesAndItIsThatFoundingMakesOne()
     {
         var policy = new WorkspaceFoundingPolicy(new SettingsDouble(), NullLogger<WorkspaceFoundingPolicy>.Instance);
 
-        var result = policy.FoundingMakesDefaultWorkspace();
+        var result = await policy.FoundingMakesDefaultWorkspace(TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldBeTrue();
@@ -57,6 +59,9 @@ public sealed class WorkspaceFoundingPolicyTests
     {
         public bool? Stated { get; set; }
 
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

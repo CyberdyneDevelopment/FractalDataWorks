@@ -37,7 +37,7 @@ namespace Fdw.Services.Identity.JwtAssertion;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Identity", ServiceType = "JwtAssertion")]
-public partial class JwtAssertionConfiguration : IIdentityServiceImplementationConfiguration, ISlotPlaceholderConfiguration
+public partial class JwtAssertionConfiguration : IIdentityServiceImplementationConfiguration, IIdentityTokenAddress, ISlotPlaceholderConfiguration
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>

@@ -4,12 +4,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Outbound;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Endpoints.Logging;
+using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Endpoints;
@@ -75,20 +78,25 @@ public abstract class UpdateConnectionEndpointBase : CrudUpdateEndpointBase<Upda
         var unsettable = UpdateConnectionChanges.CheckUnchangeable(request, Logger);
         if (unsettable.IsFailure) return unsettable.ToNewResult<ConnectionDetailDto>();
 
-        var connectionResult = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionNotFound (FDW-8952).
+        var connectionResult = (await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                ConnectionEndpointLog.ConnectionNotFound(Logger, request.Name)));
+        if (connectionResult.IsFailure)
         {
-            return GenericResult<ConnectionDetailDto>.Failure(
-                ConnectionEndpointLog.ConnectionNotFound(Logger, request.Name));
+            return connectionResult.ToNewResult<ConnectionDetailDto>();
         }
 
-        var existingConnection = connectionResult.Value;
+        var existingConnection = connectionResult.Value!;
         var connectionType = ConnectionTypes.ByName(existingConnection.Implementation);
 
         // What the connection names for its credentials before the request touches it: a merge may change the instance
         // in place, so this snapshot is what the request's own references are compared against (FDW-1086).
-        var before = connectionType.CredentialSlots(existingConnection);
+        var before = connectionType.CredentialSlots(existingConnection, Logger);
         if (before.IsFailure) return before.ToNewResult<ConnectionDetailDto>();
+
+        // Read before the merge, which may change the instance: the stamp is the stored one, never what the request body carries (FDW-9302).
+        var storedStatedBy = existingConnection.SecretReferenceStatedBy;
 
         var merged = connectionType.EndpointBehavior.Merge(ConnectionRequestBody.ForUpdate(request), existingConnection, Logger);
         if (merged.IsFailure) return merged.ToNewResult<ConnectionDetailDto>();
@@ -97,6 +105,11 @@ public abstract class UpdateConnectionEndpointBase : CrudUpdateEndpointBase<Upda
 
         var admitted = AdmitChange(connectionType, existingConnection, updatedConnection);
         if (admitted.IsFailure) return admitted.ToNewResult<ConnectionDetailDto>();
+
+        // Only what the connection would call after the change is asked: turning a connection that called an unlisted address into one that
+        // calls a listed one is allowed (FDW-9221).
+        var reachable = await OutboundAddressGate.Admit(connectionType, updatedConnection, Resolve<IOutboundAddressPolicy>(), Logger, ct).ConfigureAwait(false);
+        if (reachable.IsFailure) return reachable.ToNewResult<ConnectionDetailDto>();
 
         // Identity is restamped here, not left to the behaviour. An update changes fields; it never renames a
         // connection, gives it another Id or moves it to another implementation, so these four are the caller's to preserve --
@@ -123,6 +136,18 @@ public abstract class UpdateConnectionEndpointBase : CrudUpdateEndpointBase<Upda
             connectionType, before.Value, updatedConnection, request.Credentials, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User),
             HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
         if (credentials.IsFailure) return credentials.ToNewResult<ConnectionDetailDto>();
+
+        // Whoever stated an external credential reference is kept with the connection (FDW-9302): an administrator who changes it, or names it again in this
+        // request, is recorded; any other update keeps the stored stamp, whatever the request body carried.
+        var stamped = ConnectionCredentialStore.Stamp(
+            request.Name, connectionType, before.Value, storedStatedBy, updatedConnection,
+            ConnectionRequestBody.Names(ConnectionRequestBody.ForUpdate(request), [.. before.Value!.Fields, ConnectionCredentialProperties.SecretManager]),
+            Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), SecretReferenceRoute.CallerId(User), Logger);
+        if (stamped.IsFailure)
+        {
+            await ConnectionCredentialStore.Retire(credentials.Value!.Written, request.Name, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+            return stamped.ToNewResult<ConnectionDetailDto>();
+        }
 
         // One save, one record: the provider versions the implementation row and writes everything under
         // it. The name identifies the member, so the existing domain row is the one this hangs from.

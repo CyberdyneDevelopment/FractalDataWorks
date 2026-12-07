@@ -40,18 +40,17 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetNamespaceTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<NamespaceInfo>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetNamespaceTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -59,9 +58,8 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
 
         if (syntaxRoot is null)
         {
-            GetNamespaceTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
             return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -114,9 +112,8 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
 
         if (namespaceInfo is null)
         {
-            GetNamespaceTranslatorLog.NoNamespaceFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("NoNamespaceFoundAtPosition"));
+                RoslynResultCodes.ByName("NoNamespaceFoundAtPosition"), Logger);
         }
 
         var result = new QueryResult<NamespaceInfo>(

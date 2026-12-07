@@ -54,8 +54,7 @@ public sealed class ComponentSettingValue
             return GenericResult<object>.Failure(GraphLog.ComponentSettingVariableMissing(logger, exception, component, name, text, exception.Message));
         }
 
-        var read = type.Convert(value);
-        return read.IsSuccess && read.Value is { } converted
+        return type.Reads(value, out var converted)
             ? GenericResult<object>.Success(converted)
             : GenericResult<object>.Failure(GraphLog.ComponentSettingRenderedUnreadable(logger, component, name, text, type.Name));
     }

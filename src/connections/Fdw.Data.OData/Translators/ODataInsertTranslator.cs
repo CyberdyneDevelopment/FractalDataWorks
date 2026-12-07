@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -46,33 +47,34 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
     /// </summary>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
     public override Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                ODataInsertTranslatorLog.ContainerNull(NullLogger<ODataInsertTranslator>.Instance);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull")));
+                        ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataInsertTranslatorLog.Translating(NullLogger<ODataInsertTranslator>.Instance, container.Name);
+            ODataInsertTranslatorLog.Translating(logger, container.Name);
 
             // Get entity data from metadata
             if (command.Metadata == null || !command.Metadata.TryGetValue("Data", out var dataObj) || dataObj == null)
             {
                 ODataInsertTranslatorLog.InsertDataRequired(
-                    NullLogger<ODataInsertTranslator>.Instance, container.Name);
+                    logger, container.Name);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("InsertDataRequired")));
+                        ODataResultCodes.ByName("InsertDataRequired"), logger));
             }
 
             // Build relative path from container name
@@ -89,7 +91,7 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
                 Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
             };
 
-            ODataInsertTranslatorLog.Translated(NullLogger<ODataInsertTranslator>.Instance, container.Name);
+            ODataInsertTranslatorLog.Translated(logger, container.Name);
 
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Success(request));
@@ -97,10 +99,10 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
         catch (Exception ex)
         {
             ODataInsertTranslatorLog.InsertTranslationFailed(
-                NullLogger<ODataInsertTranslator>.Instance, ex, container.Name, ex.Message);
+                logger, ex, container.Name, ex.Message);
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("InsertTranslationFailed"),
+                    ODataResultCodes.ByName("InsertTranslationFailed"), logger,
                     ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

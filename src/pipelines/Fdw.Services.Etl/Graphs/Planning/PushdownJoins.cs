@@ -75,6 +75,7 @@ public static class PushdownJoins
         new JoinExpression
         {
             TargetContainerName = right.Primary.Container,
+            TargetPathName = right.Primary.Path,
             // The join continues from the container its left columns belong to; the primary needs no name, as the translators read it.
             SourceContainerName = string.Equals(leftContainer, left.Primary.Container, StringComparison.OrdinalIgnoreCase) ? null : leftContainer,
             JoinType = type.Name,

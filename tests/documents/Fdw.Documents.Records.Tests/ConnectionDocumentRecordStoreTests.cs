@@ -60,7 +60,7 @@ public sealed class ConnectionDocumentRecordStoreTests
             .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([LinkTargetKinds.Document]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<bool>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<bool>.Success(true));
-        return (new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, NullLogger<ConnectionDocumentRecordStore>.Instance), connection);
+        return (new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, [], NullLogger<ConnectionDocumentRecordStore>.Instance), connection);
     }
 
     [Fact]
@@ -139,6 +139,21 @@ public sealed class ConnectionDocumentRecordStoreTests
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("DocumentDefinitionNotConfigured"));
         connection.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<long>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // The FDW 1.8.0 constructor, which takes no link target sources, answers the kinds the connection answers (FDW-8979).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Validation")]
+    public async Task TheFdw180ConstructorWithNoLinkTargetSourcesStillSendsALinkThatPassesTheRule()
+    {
+        var (_, connection) = Store();
+        var store = new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, NullLogger<ConnectionDocumentRecordStore>.Instance);
+
+        var result = await store.Links.Add(Finance, new Link(Guid.CreateVersion7(), "Replaces"), 7, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        connection.Verify(c => c.Execute(It.IsAny<AddDocumentLinkCommand>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

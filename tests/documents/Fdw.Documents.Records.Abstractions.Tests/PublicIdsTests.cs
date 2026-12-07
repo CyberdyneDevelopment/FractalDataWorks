@@ -1,5 +1,6 @@
 using Fdw.Documents.Records.Abstractions;
 using Fdw.Documents.Records.Abstractions.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Records.Abstractions.Tests;
 
@@ -16,7 +17,7 @@ public sealed class PublicIdsTests
     {
         var id = Guid.CreateVersion7();
 
-        var result = PublicIds.Check(id, "Document");
+        var result = PublicIds.Check(id, "Document", NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value.ShouldBe(id);
@@ -30,7 +31,7 @@ public sealed class PublicIdsTests
     [InlineData("0190a1b2-c3d4-7e5f-c000-000000000001")]
     public void AnEmptyIdAnotherVersionOrAnotherVariantIsRefusedAndNothingIsGenerated(string text)
     {
-        var result = PublicIds.Check(Guid.Parse(text), "StoredMedia");
+        var result = PublicIds.Check(Guid.Parse(text), "StoredMedia", NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("PublicIdInvalid"));
@@ -43,7 +44,7 @@ public sealed class PublicIdsTests
     {
         var id = Guid.Parse("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
 
-        var result = PublicIds.Check(id, "RecordNode");
+        var result = PublicIds.Check(id, "RecordNode", NullLogger.Instance);
 
         var shown = result.Code.ShouldNotBeNull().FormatMessage(result.Details);
         shown.ShouldContain("RecordNode");

@@ -42,7 +42,7 @@ public sealed class LookupValue : DerivedValueDefinition
     {
         if (!driver.Values.TryGetValue(_matchField, out var key))
         {
-            return SetFailure.Of<object?>("SetColumnMissing", output, $"the row has no value '{_matchField}' to look up in '{Table}'");
+            return SetFailure.Of<object?>("SetColumnMissing", scope.Logger, output, $"the row has no value '{_matchField}' to look up in '{Table}'");
         }
 
         var index = scope.Index(output, Table, _keyColumn);
@@ -53,11 +53,11 @@ public sealed class LookupValue : DerivedValueDefinition
 
         if (!index.Value!.TryGetValue(SetRunScope.KeyText(key), out var found))
         {
-            return SetFailure.Of<object?>("SetLookupKeyNotFound", output, $"'{Table}' has no row with {_keyColumn} '{SetRunScope.KeyText(key)}'");
+            return SetFailure.Of<object?>("SetLookupKeyNotFound", scope.Logger, output, $"'{Table}' has no row with {_keyColumn} '{SetRunScope.KeyText(key)}'");
         }
 
         return found.TryGetValue(ValueColumn, out var value)
             ? GenericResult<object?>.Success(value)
-            : SetFailure.Of<object?>("SetColumnMissing", output, $"'{Table}' has a row without column '{ValueColumn}'");
+            : SetFailure.Of<object?>("SetColumnMissing", scope.Logger, output, $"'{Table}' has a row without column '{ValueColumn}'");
     }
 }

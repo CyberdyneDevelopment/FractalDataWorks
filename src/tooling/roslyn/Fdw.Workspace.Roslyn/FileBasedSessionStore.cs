@@ -111,7 +111,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
+                WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger,
                 ResultDetails.Create().With("SessionId", session.Id.ToString()).With("ErrorMessage", ex.Message));
         }
     }
@@ -126,7 +126,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         if (!File.Exists(path))
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("PersistedSessionNotFound"),
+                WorkspaceResultCodes.ByName("PersistedSessionNotFound"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
@@ -138,7 +138,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionDeleteFailed"),
+                WorkspaceResultCodes.ByName("SessionDeleteFailed"), _logger,
                 ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
@@ -205,7 +205,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("StoreDirectoryCreationFailed"),
+                WorkspaceResultCodes.ByName("StoreDirectoryCreationFailed"), _logger,
                 ResultDetails.Create().With("Path", sessionsDir).With("ErrorMessage", ex.Message));
         }
     }
@@ -260,7 +260,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"),
+                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"), _logger,
                 ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
         }
 
@@ -276,7 +276,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"),
+                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"), _logger,
                 ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
         }
     }

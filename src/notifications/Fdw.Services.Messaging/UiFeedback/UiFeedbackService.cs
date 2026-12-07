@@ -613,7 +613,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
     private async Task TellAnswerers(UiFeedbackRow comment, Guid? organizationId, HashSet<Guid> readers, List<IGenericMessage> untold, CancellationToken cancellationToken)
     {
         var feedbackId = comment.Id.ToString("D");
-        var permission = _answerers.PermissionFor(comment.Route, comment.TenantId);
+        var permission = await _answerers.PermissionFor(comment.Route, comment.TenantId, cancellationToken).ConfigureAwait(false);
         if (!permission.IsSuccess)
         {
             untold.AddRange(permission.Messages);
@@ -772,16 +772,16 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
     private async Task<IGenericResult<bool>> Sees(UiFeedbackCaller caller, UiFeedbackRow row, CancellationToken cancellationToken)
     {
         if (!caller.Scope.Reaches(row.TenantId) || caller.SeesAll || row.AuthorUserId == caller.UserId)
-            return MaySee(caller, row, []);
+            return await MaySee(caller, row, [], cancellationToken).ConfigureAwait(false);
 
         var tags = await _store.FindTags([row.Id], cancellationToken).ConfigureAwait(false);
-        return tags.IsSuccess ? MaySee(caller, row, tags.Value![row.Id]) : tags.ToNewResult<bool>();
+        return tags.IsSuccess ? await MaySee(caller, row, tags.Value![row.Id], cancellationToken).ConfigureAwait(false) : tags.ToNewResult<bool>();
     }
 
     // Whether the caller may see a comment: it is in their company's reach, and they hold the read right, wrote it, hold the write right and it is not a
     // security issue, or it is a question put to them. A security issue is an urgency whose collection entry needs acknowledging, never one picked out by its
     // name (FDW-2246).
-    private IGenericResult<bool> MaySee(UiFeedbackCaller caller, UiFeedbackRow row, IEnumerable<string> tags)
+    private async Task<IGenericResult<bool>> MaySee(UiFeedbackCaller caller, UiFeedbackRow row, IEnumerable<string> tags, CancellationToken cancellationToken)
     {
         if (!caller.Scope.Reaches(row.TenantId))
             return GenericResult<bool>.Success(false);
@@ -800,17 +800,17 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
                 return GenericResult<bool>.Success(true);
         }
 
-        return AskedOf(caller, row, tags);
+        return await AskedOf(caller, row, tags, cancellationToken).ConfigureAwait(false);
     }
 
     // Whether a comment is a question put to the caller: a tag of it asks for an answer, and the caller's session holds the permission the setting maps its
     // route to. The session's permissions are the roles the person holds in the tenant they act in and what the organization they act in grants them.
-    private IGenericResult<bool> AskedOf(UiFeedbackCaller caller, UiFeedbackRow row, IEnumerable<string> tags)
+    private async Task<IGenericResult<bool>> AskedOf(UiFeedbackCaller caller, UiFeedbackRow row, IEnumerable<string> tags, CancellationToken cancellationToken)
     {
         if (!IsQuestion(tags))
             return GenericResult<bool>.Success(false);
 
-        var permission = _answerers.PermissionFor(row.Route, row.TenantId);
+        var permission = await _answerers.PermissionFor(row.Route, row.TenantId, cancellationToken).ConfigureAwait(false);
         if (!permission.IsSuccess)
             return permission.ToNewResult<bool>();
 
@@ -827,7 +827,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         if (!IsQuestion(tags.Value![row.Id]))
             return GenericResult<bool>.Success(false);
 
-        return row.AuthorUserId == caller.UserId ? GenericResult<bool>.Success(true) : AskedOf(caller, row, tags.Value![row.Id]);
+        return row.AuthorUserId == caller.UserId ? GenericResult<bool>.Success(true) : await AskedOf(caller, row, tags.Value![row.Id], cancellationToken).ConfigureAwait(false);
     }
 
     // The comments of a list the caller may see, with their tags, and whether the list pages over a window rather than the store's own paging.
@@ -850,7 +850,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         if (!tags.IsSuccess)
             return tags.ToNewResult<(IReadOnlyList<UiFeedbackRow>, ILookup<Guid, string>, bool)>();
 
-        var rows = asked ? PutToCaller(caller, read.Value!, tags.Value!, query.AskedOfMe) : GenericResult<IReadOnlyList<UiFeedbackRow>>.Success(read.Value!);
+        var rows = asked ? await PutToCaller(caller, read.Value!, tags.Value!, query.AskedOfMe, cancellationToken).ConfigureAwait(false) : GenericResult<IReadOnlyList<UiFeedbackRow>>.Success(read.Value!);
         if (!rows.IsSuccess)
             return rows.ToNewResult<(IReadOnlyList<UiFeedbackRow>, ILookup<Guid, string>, bool)>();
 
@@ -858,7 +858,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
         // rule the single read applies (Reachable) is applied to every row of the page, and a row the caller may not see fails the list loudly.
         foreach (var row in rows.Value!)
         {
-            var seen = MaySee(caller, row, tags.Value![row.Id]);
+            var seen = await MaySee(caller, row, tags.Value![row.Id], cancellationToken).ConfigureAwait(false);
             if (!seen.IsSuccess)
                 return seen.ToNewResult<(IReadOnlyList<UiFeedbackRow>, ILookup<Guid, string>, bool)>();
 
@@ -872,7 +872,8 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
 
     // The comments of a read a caller is shown when only the questions put to them are listed, or when they hold neither right to see comments (then their
     // own as well).
-    private IGenericResult<IReadOnlyList<UiFeedbackRow>> PutToCaller(UiFeedbackCaller caller, IReadOnlyList<UiFeedbackRow> rows, ILookup<Guid, string> tags, bool onlyAsked)
+    private async Task<IGenericResult<IReadOnlyList<UiFeedbackRow>>> PutToCaller(
+        UiFeedbackCaller caller, IReadOnlyList<UiFeedbackRow> rows, ILookup<Guid, string> tags, bool onlyAsked, CancellationToken cancellationToken)
     {
         var kept = new List<UiFeedbackRow>();
         foreach (var row in rows)
@@ -884,7 +885,7 @@ public sealed class UiFeedbackService : IUiFeedbackService, IAlertSource
                 continue;
             }
 
-            var asked = AskedOf(caller, row, tags[row.Id]);
+            var asked = await AskedOf(caller, row, tags[row.Id], cancellationToken).ConfigureAwait(false);
             if (!asked.IsSuccess)
                 return asked.ToNewResult<IReadOnlyList<UiFeedbackRow>>();
 

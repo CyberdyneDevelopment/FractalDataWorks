@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Logging;
@@ -59,18 +60,19 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         // Runtime dispatch to typed overload
         if (command is IQueryCommand queryCommand)
         {
-            return Translate(queryCommand, container, cancellationToken);
+            return Translate(queryCommand, container, logger, cancellationToken);
         }
 
         return Task.FromResult(
             GenericResult<SqlCommand>.Failure(
                 MsSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<MsSqlQueryTranslator>.Instance,
+                    logger,
                     "MsSqlQueryTranslator",
                     "IQueryCommand",
                     command.GetType().Name)));
@@ -85,6 +87,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     public Task<IGenericResult<SqlCommand>> Translate(
         IQueryCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -93,7 +96,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             {
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
-                        MsSqlTranslatorLog.QueryContainerNull(NullLogger<MsSqlQueryTranslator>.Instance)));
+                        MsSqlTranslatorLog.QueryContainerNull(logger)));
             }
 
             // Validate container path is a database path
@@ -102,15 +105,15 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
                         MsSqlTranslatorLog.QueryPathNotDatabase(
-                            NullLogger<MsSqlQueryTranslator>.Instance, container.Name, container.Path.GetType().Name)));
+                            logger, container.Name, container.Path.GetType().Name)));
             }
 
             if (container is not IDataContainer dataContainer)
                 return Task.FromResult(GenericResult<SqlCommand>.Failure(
-                    MsSqlTranslatorLog.ContainerNotDataContainer(NullLogger<MsSqlQueryTranslator>.Instance, container.Name)));
+                    MsSqlTranslatorLog.ContainerNotDataContainer(logger, container.Name)));
 
             // A filter value a date column cannot be compared with is refused here, with its own code, not sent to SQL Server as a parameter (FDW-4726).
-            var refused = MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter);
+            var refused = MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
             if (refused is not null)
                 return Task.FromResult(refused.ToNewResult<SqlCommand>());
 
@@ -125,26 +128,26 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
                         MsSqlTranslatorLog.NoFieldsToProject(
-                            NullLogger<MsSqlQueryTranslator>.Instance,
+                            logger,
                             container.Name)));
             }
 
             var dialect = dbPath.Dialect;
 
             MsSqlTranslatorLog.TranslatingQuery(
-                NullLogger<MsSqlQueryTranslator>.Instance,
+                logger,
                 container.Name,
                 command.Aggregation is not null ? "aggregate" : command.Joins is { Count: > 0 } ? "joined" : "single-table",
                 command.Joins.Count);
 
-            return Task.FromResult(BuildStatement(command, dataContainer, dbPath, dialect, returnedFieldNames));
+            return Task.FromResult(BuildStatement(command, dataContainer, dbPath, dialect, returnedFieldNames, logger));
         }
         catch (Exception ex)
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
                     MsSqlTranslatorLog.QueryTranslationThrew(
-                        NullLogger<MsSqlQueryTranslator>.Instance, ex, container.Name, ex.Message)));
+                        logger, ex, container.Name, ex.Message)));
         }
     }
 
@@ -157,10 +160,11 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
-        List<string>? returnedFieldNames)
+        List<string>? returnedFieldNames,
+        ILogger logger)
     {
         if (command.Unions is { Count: > 0 })
-            return UnionStatement(command, container, dialect);
+            return UnionStatement(command, container, dialect, logger);
 
         SqlCommand sqlCommand;
         if (command.Aggregation is not null)
@@ -169,7 +173,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             {
                 return GenericResult<SqlCommand>.Failure(
                     MsSqlTranslatorLog.AggregationWithJoins(
-                        NullLogger<MsSqlQueryTranslator>.Instance, container.Name, command.Joins.Count));
+                        logger, container.Name, command.Joins.Count));
             }
 
             sqlCommand = BuildAggregateSelectStatement(
@@ -178,7 +182,8 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         else if (command.Joins is { Count: > 0 })
         {
             return BuildJoinedSelectStatement(
-                container, dbPath, dialect, command, returnedFieldNames);
+                container, dbPath, dialect, command, returnedFieldNames,
+                logger);
         }
         else
         {
@@ -191,7 +196,8 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
                 command.Projection,
                 command.Ordering,
                 command.Paging,
-                returnedFieldNames);
+                returnedFieldNames,
+                logger);
         }
 
         return GenericResult<SqlCommand>.Success(sqlCommand);
@@ -207,7 +213,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             return null;
 
         return container.Schema
-            .GetReturnedFields(command.IncludeMetadata, command.IncludeDescriptions, command.IncludeKeys)
+            .GetReturnedFields(command.IncludeMetadata, command.IncludeDescriptions, command.IncludeKeys, command.IncludePrivileged)
             .Select(f => f.Name)
             .ToList();
     }
@@ -224,7 +230,8 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         IProjectionExpression? projection,
         IOrderingExpression? ordering,
         IPagingExpression? paging,
-        List<string>? returnedFieldNames)
+        List<string>? returnedFieldNames,
+        ILogger logger)
     {
         var selectClause = BuildSelectClause(container, projection, returnedFieldNames, null, dialect);
         var fromClause = $"FROM {BuildQualifiedTableName(dbPath)}";
@@ -257,7 +264,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             if (declaredOrder.Count == 0)
             {
                 return GenericResult<SqlCommand>.Failure(
-                    MsSqlTranslatorLog.PagedQueryHasNoOrder(NullLogger<MsSqlQueryTranslator>.Instance, container.Name));
+                    MsSqlTranslatorLog.PagedQueryHasNoOrder(logger, container.Name));
             }
 
             command.CommandText += $" ORDER BY {string.Join(", ", declaredOrder.Select(name => dialect.QuoteIdentifier(name)))}";
@@ -272,28 +279,32 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         return GenericResult<SqlCommand>.Success(command);
     }
 
-    /// <summary>The database path of a JOIN target, found by name among the containers of the primary container's data store.</summary>
+    /// <summary>The database path of a JOIN target, found among the containers of the primary container's data store, in the path the join states when it states one.</summary>
     /// <remarks>
-    /// A container name is unique within its path, not within the store (FDW-8880): none, or more than one, refuses the join, and the refusal lists the paths that
-    /// hold the name. A join states its target by name only, so a name two paths hold is not answered with one of them.
+    /// A container name is unique within its path, not within the store (FDW-8880): a join that states a path (FDW-8945) reads the container of that path, and one that
+    /// holds none there is refused with the paths that hold the name; a join that states the name only is refused, listing the paths, when none or more than one holds it,
+    /// and is not answered with one of them.
     /// </remarks>
-    private static IGenericResult<IDatabasePath> JoinTargetPath(IDataContainer primary, string targetContainerName)
+    private static IGenericResult<IDatabasePath> JoinTargetPath(IDataContainer primary, IJoinExpression join, ILogger logger)
     {
-        var store = primary.Parent.Store;
-        var matches = store.Paths
-            .SelectMany(p => p.Containers)
-            .Where(c => string.Equals(c.Name, targetContainerName, StringComparison.Ordinal))
-            .ToList();
+        var targetContainerName = join.TargetContainerName;
+        var matches = StoreContainers.Held(primary, targetContainerName, join.TargetPathName);
+        if (matches.Count == 0 && join.TargetPathName is { } stated)
+        {
+            return GenericResult<IDatabasePath>.Failure(QueryCommandLog.JoinTargetNotInPath(
+                logger, primary.Name, targetContainerName, stated, StoreContainers.PathsHolding(primary, targetContainerName)));
+        }
+
         if (matches.Count != 1)
         {
             return GenericResult<IDatabasePath>.Failure(MsSqlTranslatorLog.JoinTargetNotDeclaredOnce(
-                NullLogger<MsSqlQueryTranslator>.Instance, primary.Name, targetContainerName, store.Name, string.Join(", ", matches.Select(c => c.Parent.Name))));
+                logger, primary.Name, targetContainerName, primary.Parent.Store.Name, string.Join(", ", matches.Select(c => c.Parent.Name))));
         }
 
         return matches[0].Path is IDatabasePath path
             ? GenericResult<IDatabasePath>.Success(path)
             : GenericResult<IDatabasePath>.Failure(MsSqlTranslatorLog.JoinTargetNotDatabasePath(
-                NullLogger<MsSqlQueryTranslator>.Instance, primary.Name, targetContainerName));
+                logger, primary.Name, targetContainerName));
     }
 
     /// <summary>
@@ -312,7 +323,8 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IQueryCommand query,
-        List<string>? returnedFieldNames)
+        List<string>? returnedFieldNames,
+        ILogger logger)
     {
         var joins = query.Joins;
         var filter = query.Filter;
@@ -322,14 +334,14 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         // is not a plain name is a coded refusal of the query, never a throw (FDW-4991).
         if (InvalidJoinIdentifier(joins) is { } invalid)
             return GenericResult<SqlCommand>.Failure(
-                MsSqlTranslatorLog.JoinIdentifierInvalid(NullLogger<MsSqlQueryTranslator>.Instance, container.Name, invalid));
+                MsSqlTranslatorLog.JoinIdentifierInvalid(logger, container.Name, invalid));
 
         // Each join is stated by its join type's own SQL keyword, never by the text it carries; one the statement cannot state is a coded
         // refusal of the query (FDW-5099).
-        if (JoinRefusal(joins, container.Name) is { } joinRefusal)
+        if (JoinRefusal(joins, container.Name, logger) is { } joinRefusal)
             return GenericResult<SqlCommand>.Failure(joinRefusal);
 
-        if (GatheredRefusal(joins, dialect, container.Name) is { } gatheredRefusal)
+        if (GatheredRefusal(joins, dialect, container.Name, logger) is { } gatheredRefusal)
             return GenericResult<SqlCommand>.Failure(gatheredRefusal);
 
         var related = new SqlRelatedTables(container, dbPath);
@@ -352,7 +364,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             // The join target is qualified with its own path's schema: a child and its owner can be
             // declared in different paths (transform.FieldMappingTransformation hangs from
             // data.DataSetFieldMapping), so the primary path's schema is not the target's.
-            var targetResult = JoinTargetPath(container, join.TargetContainerName);
+            var targetResult = JoinTargetPath(container, join, logger);
             if (!targetResult.IsSuccess || targetResult.Value is not { } targetPath)
                 return targetResult.ToNewResult<SqlCommand>();
 
@@ -378,7 +390,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         var (refused, orderAndPaging) = BuildJoinedOrderAndPaging(query.Ordering, query.Paging, dialect, primaryTable);
         if (refused)
             return GenericResult<SqlCommand>.Failure(
-                MsSqlTranslatorLog.PagedQueryHasNoOrder(NullLogger<MsSqlQueryTranslator>.Instance, container.Name));
+                MsSqlTranslatorLog.PagedQueryHasNoOrder(logger, container.Name));
 
         command.CommandText += orderAndPaging;
         return GenericResult<SqlCommand>.Success(command);
@@ -628,10 +640,10 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     }
 
     // A query that stacks containers' rows: one UNION ALL statement, written by the shared builder (FDW-6946).
-    private static IGenericResult<SqlCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect)
+    private static IGenericResult<SqlCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect, ILogger logger)
     {
         var command = CreateCommand(string.Empty);
-        var (refusal, sql) = BuildUnionStatement(query, container, dialect, (n, v) => AddFilterParameter(command, n, v));
+        var (refusal, sql) = BuildUnionStatement(query, container, dialect, (n, v) => AddFilterParameter(command, n, v), logger);
         if (refusal is not null)
             return GenericResult<SqlCommand>.Failure(refusal);
 

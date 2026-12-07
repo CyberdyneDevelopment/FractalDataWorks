@@ -12,7 +12,10 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Http;
+using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -89,6 +92,11 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
             .ConfigureAwait(false);
         if (kind.IsFailure) return kind.ToNewResult<DataSetDetailResponse>();
 
+        // An absolute address in a source's path, container name or endpoint would replace its connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.AdmitSources(
+            _dataStores, Resolve<IConnectionConfigurationProvider>, request.Sources, Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure) return addressed.ToNewResult<DataSetDetailResponse>();
+
         var federationValidation = DataSetQueryHelper.ValidateFederationStrategy(
             kind.Value!, request.FederationStrategy, request.Name, Logger);
         if (federationValidation.IsFailure) return federationValidation.ToNewResult<DataSetDetailResponse>();
@@ -131,11 +139,19 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
                 ResultDetails.Create("name", request.Name, "reason", "UserId is not a Guid"));
         }
 
+        // An owner the request states is judged before anything is written; one it leaves out is the caller (FDW-8785).
+        var owner = await DataSetOwnerRequests.OfCreate(request.Owner, request.Name, ownerUserId, HttpContext, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
+
         // A value the caller chooses is refused when left out, never assumed (FDW-3931).
-        var built = DataSetConfigurationFactory.Create(request, kind.Value!, category.Value.Id, ownerUserId, new DataSetRequestValues(request.Name, Logger), Logger);
+        var built = DataSetConfigurationFactory.Create(
+            request, kind.Value!, category.Value.Id, owner.Value!, new DataSetRequestValues(request.Name, Logger), Logger);
         if (built.IsFailure) return built.ToNewResult<DataSetDetailResponse>();
 
         var config = built.Value!;
+
+        // A workspace the request states owns the data set instead of the default one, in the unit that makes it (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataSet");
         var saveResult = await _dataSetProvider.Save(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {

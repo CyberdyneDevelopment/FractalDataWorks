@@ -60,6 +60,40 @@ internal sealed class AbstractDataStoreSteps
         _state.Answered.Status.ShouldBe(200, _state.Answered.Body);
     }
 
+    [When("the person deletes the data store")]
+    public async Task Delete() =>
+        _state.Last = await AbstractDataStoreCalls.Delete(_state, _store.Made, CancellationToken.None).ConfigureAwait(false);
+
+    [When("the person saves the data store with the path {word} in place of its planned path")]
+    public async Task SaveOtherPath(string pathName) =>
+        _state.Last = await AbstractDataStoreCalls.SavePaths(_state, _store.Made, [pathName], CancellationToken.None).ConfigureAwait(false);
+
+    [When("the person saves the data store keeping its planned path")]
+    public async Task SaveSamePath() =>
+        _state.Last = await AbstractDataStoreCalls.SavePaths(_state, _store.Made, [AbstractDataStoreCalls.PlannedPath], CancellationToken.None).ConfigureAwait(false);
+
+    [Then("the answer is a removal")]
+    public void IsRemoval() => _state.Answered.Status.ShouldBeOneOf([200, 204], _state.Answered.Body);
+
+    [Then("the answer does not carry the code {word}")]
+    public void DoesNotCarryCode(string code) => _state.Answered.Body.ShouldNotContain(code, Case.Sensitive, _state.Answered.Body);
+
+    [Then("the data store is no longer there")]
+    public async Task IsGone()
+    {
+        var answer = await _state.SendAsAsync(
+            Permission.Write, System.Net.Http.HttpMethod.Post, "/api/v1/datastores/get", JsonSerializer.Serialize(new { name = _store.Made }), CancellationToken.None).ConfigureAwait(false);
+        answer.Status.ShouldBe(404, answer.Body);
+    }
+
+    [Then("the data store holds the path {word} and not its planned path")]
+    public async Task HoldsOnly(string pathName)
+    {
+        using var store = await AbstractDataStoreCalls.Read(_state, _store.Made, CancellationToken.None).ConfigureAwait(false);
+        AbstractDataStoreCalls.HoldsPathNamed(store, pathName).ShouldBeTrue(store.RootElement.GetRawText());
+        AbstractDataStoreCalls.HoldsPath(store).ShouldBeFalse(store.RootElement.GetRawText());
+    }
+
     [Then("the data store is abstract and shows no connection")]
     public async Task IsAbstract()
     {

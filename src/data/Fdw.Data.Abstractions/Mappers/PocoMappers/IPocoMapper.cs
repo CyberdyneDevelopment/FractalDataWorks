@@ -5,6 +5,7 @@ using System.Data.Common;
 using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
 
@@ -25,16 +26,18 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// </summary>
     /// <param name="reader">The data reader positioned at the row to map.</param>
     /// <param name="container">Container metadata with schema information.</param>
+    /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container);
+    IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
 
     /// <summary>
     /// Maps a dictionary to a POCO instance.
     /// Used for calculated field execution.
     /// </summary>
     /// <param name="data">Dictionary of field values.</param>
+    /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data);
+    IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
 
     /// <summary>
     /// Gets the names of all mapped properties (columns) for this type.

@@ -19,8 +19,10 @@ public sealed class PipelineRunQueueSnapshotTests
         public void Step(TimeSpan by) => _now += by;
     }
 
-    private static PipelineRunClaim Claim(PipelineRunIdentity run, string[] tables, int server = 8, int tenant = 8, PipelineRunCap? cap = null) =>
-        PipelineRunClaim.Writing(run, tables, new PipelineRunLimitValues(server, tenant), cap);
+    private static PipelineRunClaim Claim(PipelineRunIdentity run, int server = 8, int tenant = 8, PipelineRunCap? cap = null) =>
+        PipelineRunClaim.Of(run, new PipelineRunLimitValues(server, tenant), cap);
+
+    private static PipelineRunCap Cap(string pipeline, int limit) => new(string.Concat("pipeline/", pipeline), limit, false);
 
     private static PipelineRunIdentity Run(string pipeline, Guid? tenantId = null) => new(Guid.NewGuid(), Guid.NewGuid(), pipeline, tenantId);
 
@@ -32,10 +34,10 @@ public sealed class PipelineRunQueueSnapshotTests
         var time = new SteppedTime();
         var scheduler = new PipelineRunScheduler(time);
         var first = Run("Orders");
-        await scheduler.Enter(Claim(first, ["store//Sales"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(first, server: 1), TestContext.Current.CancellationToken);
         time.Step(TimeSpan.FromMinutes(5));
         var second = Run("Refunds");
-        scheduler.Queue(Claim(second, ["STORE//sales"]));
+        scheduler.Queue(Claim(second, server: 1));
 
         var snapshot = scheduler.Snapshot();
 
@@ -49,9 +51,10 @@ public sealed class PipelineRunQueueSnapshotTests
         waiting.QueuedAt.ShouldBe(new DateTimeOffset(2026, 10, 29, 9, 5, 0, TimeSpan.Zero));
         waiting.StartedAt.ShouldBeNull();
         var block = waiting.Waiting.ShouldNotBeNull();
-        block.Reason.Name.ShouldBe("SharedTable");
-        block.BlockedByExecutionId.ShouldBe(first.ExecutionId);
-        block.Table.ShouldBe("store//Sales");
+        block.Reason.Name.ShouldBe("ServerLimit");
+        block.Limit.ShouldBe(1);
+        block.BlockedByExecutionId.ShouldBeNull();
+        block.Table.ShouldBeNull();
     }
 
     [Fact]
@@ -60,11 +63,11 @@ public sealed class PipelineRunQueueSnapshotTests
     public async Task WaitingRunsAreListedInTheOrderTheyArrived()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Claim(Run("A"), ["t"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(Run("A"), cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         var b = Run("B");
         var c = Run("C");
-        scheduler.Queue(Claim(b, ["t"]));
-        scheduler.Queue(Claim(c, ["t"]));
+        scheduler.Queue(Claim(b, cap: Cap("t", 1)));
+        scheduler.Queue(Claim(c, cap: Cap("t", 1)));
 
         var waiting = scheduler.Snapshot().Waiting;
 
@@ -79,8 +82,8 @@ public sealed class PipelineRunQueueSnapshotTests
     public async Task TheServerLimitIsTheReasonAndNamesTheLimit()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Claim(Run("A"), ["a"], server: 1), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(Run("B"), ["b"], server: 1));
+        await scheduler.Enter(Claim(Run("A"), server: 1), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(Run("B"), server: 1));
 
         var block = scheduler.Snapshot().Waiting.ShouldHaveSingleItem().Waiting.ShouldNotBeNull();
 
@@ -96,9 +99,9 @@ public sealed class PipelineRunQueueSnapshotTests
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var tenant = Guid.NewGuid();
-        await scheduler.Enter(Claim(Run("A", tenant), ["a"], tenant: 1), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(Run("B", tenant), ["b"], tenant: 1));
-        scheduler.Queue(Claim(Run("C", Guid.NewGuid()), ["c"], tenant: 1));
+        await scheduler.Enter(Claim(Run("A", tenant), tenant: 1), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(Run("B", tenant), tenant: 1));
+        scheduler.Queue(Claim(Run("C", Guid.NewGuid()), tenant: 1));
 
         var snapshot = scheduler.Snapshot();
 
@@ -115,8 +118,8 @@ public sealed class PipelineRunQueueSnapshotTests
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var cap = new PipelineRunCap("pipeline/orders", 1, false);
-        await scheduler.Enter(Claim(Run("Orders"), [], cap: cap), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(Run("Orders"), [], cap: cap));
+        await scheduler.Enter(Claim(Run("Orders"), cap: cap), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(Run("Orders"), cap: cap));
 
         var block = scheduler.Snapshot().Waiting.ShouldHaveSingleItem().Waiting.ShouldNotBeNull();
 
@@ -130,14 +133,15 @@ public sealed class PipelineRunQueueSnapshotTests
     public async Task ARunThatOnlyWaitsForAnEarlierWaitingRunIsBehindIt()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Claim(Run("A"), ["x"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(Run("A"), cap: Cap("x", 1)), TestContext.Current.CancellationToken);
         var b = Run("B");
-        scheduler.Queue(Claim(b, ["x", "y"]));
-        scheduler.Queue(Claim(Run("C"), ["y"]));
+        scheduler.Queue(Claim(b, cap: Cap("x", 1)));
+        // Its claim states a higher limit, so only the earlier run of its pipeline that waits holds it back.
+        scheduler.Queue(Claim(Run("C"), cap: Cap("x", 5)));
 
         var waiting = scheduler.Snapshot().Waiting;
 
-        waiting[0].Waiting.ShouldNotBeNull().Reason.Name.ShouldBe("SharedTable");
+        waiting[0].Waiting.ShouldNotBeNull().Reason.Name.ShouldBe("PipelineLimit");
         var behind = waiting[1].Waiting.ShouldNotBeNull();
         behind.Reason.Name.ShouldBe("BehindEarlierRun");
         behind.BlockedByExecutionId.ShouldBe(b.ExecutionId);
@@ -149,8 +153,8 @@ public sealed class PipelineRunQueueSnapshotTests
     public async Task ASnapshotIsACopyAndTheListEmptiesWhenTheRunsEnd()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Claim(Run("A"), ["t"]), TestContext.Current.CancellationToken);
-        var second = scheduler.Queue(Claim(Run("B"), ["t"]));
+        var first = await scheduler.Enter(Claim(Run("A"), cap: Cap("t", 1)), TestContext.Current.CancellationToken);
+        var second = scheduler.Queue(Claim(Run("B"), cap: Cap("t", 1)));
         var before = scheduler.Snapshot();
 
         scheduler.Release(first);

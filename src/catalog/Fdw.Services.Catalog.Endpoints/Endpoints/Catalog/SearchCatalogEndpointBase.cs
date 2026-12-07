@@ -98,7 +98,7 @@ public abstract class SearchCatalogEndpointBase : Endpoint<CatalogSearchRequest,
         }
 
         // The one reader every list endpoint pages by: ?skip and ?take, sized by the paging settings, a failure when one is missing.
-        var paging = PaginationQuery.Parse(HttpContext, Logger);
+        var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);

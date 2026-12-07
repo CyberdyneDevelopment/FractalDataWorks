@@ -40,18 +40,17 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetContainingTypeTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetContainingTypeTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -60,9 +59,8 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetContainingTypeTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -106,9 +104,8 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
 
         if (containingTypes.Count == 0)
         {
-            GetContainingTypeTranslatorLog.NoContainingTypeFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("NoContainingTypeFoundAtPosition"));
+                RoslynResultCodes.ByName("NoContainingTypeFoundAtPosition"), Logger);
         }
 
         var primaryType = containingTypes[0].Name;

@@ -232,7 +232,7 @@ public sealed class FlowAskTests
     [Trait("Priority", "P0")]
     public async Task AContinuationThatIsNoPipelineIsThePipelineAskingOrDoesNotDeclareAParameterIsRefusedAndNothingIsKept()
     {
-        _pipelines.Setup(p => p.Get("Missing",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("no such pipeline")));
+        _pipelines.Setup(p => p.Get("Missing",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
         _pipelines.Setup(p => p.Get("Chat",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(Pipeline("Chat", Guid.NewGuid(), "order", "reply")));
 
         (await Step(continuation: "Missing").Run(Context(), TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("could not be found");

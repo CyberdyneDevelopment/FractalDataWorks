@@ -39,6 +39,9 @@ internal sealed class DocumentRecordCommandRunner
     /// <summary>Gets the organization's tenant.</summary>
     public Guid TenantId { get; }
 
+    /// <summary>Gets the logger the runner writes to, for the refusals of the rules it runs a store through.</summary>
+    internal ILogger Logger => _logger;
+
     /// <summary>Sends a command for an organization, after checking it is the store's and the command has no problem.</summary>
     /// <typeparam name="T">What the command answers with.</typeparam>
     /// <param name="organizationId">The organization the caller named.</param>
@@ -80,11 +83,16 @@ internal sealed class DocumentRecordCommandRunner
         return await _connection.Execute(command, cancellationToken).ConfigureAwait(false);
     }
 
-    private IGenericResult<T> Refused<T>(string command, string reason)
+    /// <summary>Refuses a command with a reason, logged and coded <c>DocumentRecordCommandRefused</c>.</summary>
+    /// <typeparam name="T">What the command answers with.</typeparam>
+    /// <param name="command">The command's name.</param>
+    /// <param name="reason">Why it is refused.</param>
+    /// <returns>The refusal.</returns>
+    public IGenericResult<T> Refused<T>(string command, string reason)
     {
-        DocumentRecordStoreLog.CommandRefused(_logger, command, OrganizationId, reason);
         return GenericResult<T>.Failure(
             DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"),
-            ResultDetails.Create("Command", command, "Reason", reason));
+            _logger,
+            ResultDetails.Create("Command", command, "Reason", reason, "OrganizationId", OrganizationId));
     }
 }

@@ -143,7 +143,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
             new DataStoreOwnerFacts(
                 token => _access.StandsAsMember(workspace, token),
                 token => HoldsOverride(caller, token),
-                _ => Task.FromResult(_stores.PermitWriteOf(tenantId)),
+                token => _stores.PermitWriteOf(tenantId, token),
                 _ => Task.FromResult(GenericResult.Success()),
                 token => _nonMembers.For(tenantId, token)),
             cancellationToken).ConfigureAwait(false);
@@ -251,6 +251,17 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
 
         DataStoreItemOwnershipLog.OwnerReleased(_logger, item.ToString(), owner.WorkspaceName);
         return GenericResult.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult> RecordLend(
+        Guid storeId, DataStoreItemAddress item, DataPathConfiguration path, DataContainerConfiguration? container,
+        IWorkspaceImplementationConfiguration workspace, DataStoreWritePermit permit, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<DataStoreRecordedWrite> records = permit.Recorded is { } bypass
+            ? [DataStoreRecordedWrite.OfAssign(permit.UserId, bypass, storeId, item, new DataStoreItemTarget(path, container), workspace)]
+            : [];
+        return await _recorded.Record(records, cancellationToken).ConfigureAwait(false);
     }
 
     // The one decision of a write, whoever asks it and however its questions are answered.
@@ -495,7 +506,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
             (owner, _) => Task.FromResult(GenericResult<bool>.Success(standings.TryGetValue(owner.WorkspaceId, out var held) && held.AsMember)),
             _ => Task.FromResult(GenericResult<bool>.Success(permissions.Override)),
             _ => Task.FromResult(GenericResult<bool>.Success(permissions.StoreWrite)),
-            _ => Task.FromResult(_stores.PermitWriteOf(item.TenantId)),
+            token => _stores.PermitWriteOf(item.TenantId, token),
             (owner, _) => Task.FromResult(standings.TryGetValue(owner.WorkspaceId, out var held) && held.ByRule
                 ? GenericResult.Success()
                 : GenericResult.Failure(DataStoreItemOwnershipLog.OwnerRuleRefused(_logger, item.Reference.Address.ToString(), owner.WorkspaceName))),

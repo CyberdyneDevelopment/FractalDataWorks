@@ -73,6 +73,10 @@ public sealed class QueryCommand<T> : DataCommandBase<IEnumerable<T>>, IQueryCom
     /// <remarks>Applies only when <see cref="Projection"/> names no columns; an explicit projection wins.</remarks>
     public bool IncludeKeys { get; init; }
 
+    /// <inheritdoc />
+    /// <remarks>Applies only when <see cref="Projection"/> names no columns; an explicit projection wins.</remarks>
+    public bool IncludePrivileged { get; init; }
+
     /// <summary>
     /// Gets or sets the ordering expression (ORDER BY clause).
     /// </summary>

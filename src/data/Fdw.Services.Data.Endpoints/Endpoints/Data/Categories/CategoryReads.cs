@@ -28,7 +28,7 @@ public static class CategoryReads
 
         if (tree.Value.IsAmbiguous(name))
         {
-            return CategoryRefusal.Of<CategoryPayload?>($"'{name}' is a category of more than one tenant or organisation, so the name alone does not say which");
+            return CategoryRefusal.Of<CategoryPayload?>($"'{name}' is a category of more than one tenant or organisation, so the name alone does not say which", logger);
         }
 
         return tree.Value.FindByName(name) is { } node

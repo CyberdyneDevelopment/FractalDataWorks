@@ -23,7 +23,7 @@ namespace Fdw.Services.Connections.Tests;
 /// </summary>
 public sealed class NarrowedDocumentStoreTests
 {
-    private static DocumentPath Path(string text) => DocumentPath.Parse(text).Value;
+    private static DocumentPath Path(string text) => DocumentPath.Parse(text, NullLogger.Instance).Value;
 
     private static readonly DocumentPath Folder = Path("rayburn/finance");
 
@@ -68,7 +68,7 @@ public sealed class NarrowedDocumentStoreTests
     [Trait("Category", "Security")]
     public void APathThatClimbsOutOfTheFolderCannotEvenBeNamed(string text)
     {
-        DocumentPath.Parse(text).IsFailure.ShouldBeTrue();
+        DocumentPath.Parse(text, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]

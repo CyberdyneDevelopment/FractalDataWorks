@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Services.Connections;
 using Fdw.Services.Workspaces.Abstractions;
 
 namespace Fdw.Services.Data;
@@ -9,7 +10,7 @@ namespace Fdw.Services.Data;
 /// </summary>
 /// <remarks>
 /// Declared here, beside <see cref="DataStoreResourceKind"/>, because this package owns the data store and its paths.
-/// The store stays the platform's (<see cref="DataStoreResourceKind"/> cannot be owned); a workspace owns one path of
+/// The store is owned as a whole by the workspace that holds its own link (<see cref="DataStoreResourceKind"/>, FDW-8980); another workspace owns one path of
 /// it, and owning it takes nothing from the store's other users. The owner is one <c>Owns</c> row of
 /// <c>workspace.WorkspaceResource</c> naming the path's Id, as for every other thing a workspace owns.
 /// </remarks>
@@ -26,7 +27,9 @@ public sealed class DataPathResourceKind : WorkspaceResourceKindBase
     /// the scope its writes are decided at, so archiving the workspace gives the path back to the store (FDW-6967).
     /// </remarks>
     public DataPathResourceKind()
-        : base(KindName, canBeOwned: true, releasedOnArchive: true, releaseIsDecided: true)
+        : base(
+            KindName, canBeOwned: true, releasedOnArchive: true, releaseIsDecided: true, canBePromoted: true,
+            heldBy: new WorkspaceLinkHolder(DataStoreResourceKind.KindName, typeof(DataPathConfiguration)))
     {
     }
 }

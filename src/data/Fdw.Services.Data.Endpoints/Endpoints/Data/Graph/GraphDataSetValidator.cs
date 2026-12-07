@@ -151,7 +151,7 @@ internal static class GraphDataSetValidator
             request.Components.Where(component => GraphDataSetRefusals.FamilyOf(component.Kind) is not null).Select(component => component.Name),
             StringComparer.OrdinalIgnoreCase);
         var unread = new List<GraphProblem>();
-        var read = GraphPayloadReader.ReadDraft(new GraphPayload { Name = request.Name, Components = request.Components, Links = request.Links }, Guid.CreateVersion7(), unread);
+        var read = GraphPayloadReader.ReadDraft(new GraphPayload { Name = request.Name, Components = request.Components, Links = request.Links }, Guid.CreateVersion7(), unread, logger);
         var found = unread.Where(problem => !GraphDataSetSoundness.ConcernsComponent(problem, refused)).Select(problem => GraphDataSetSoundness.Invalid(request.Name, problem, logger)).ToList();
         if (read.IsFailure || read.Value is null)
         {

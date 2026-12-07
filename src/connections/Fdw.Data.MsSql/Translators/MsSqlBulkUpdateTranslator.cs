@@ -13,6 +13,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -43,15 +44,15 @@ public sealed class MsSqlBulkUpdateTranslator : MsSqlDataCommandTranslatorBase, 
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var logger = NullLogger<MsSqlBulkUpdateTranslator>.Instance;
         if (container is null)
             return Task.FromResult(GenericResult<SqlCommand>.Failure(MsSqlUpsertTranslatorLog.ContainerNull(logger, nameof(MsSqlBulkUpdateTranslator))));
 
         try
         {
-            return Task.FromResult(Inline(Batch(command, container), container));
+            return Task.FromResult(Inline(Batch(command, container, logger), container, logger));
         }
         catch (Exception ex)
         {
@@ -62,34 +63,33 @@ public sealed class MsSqlBulkUpdateTranslator : MsSqlDataCommandTranslatorBase, 
 
     /// <inheritdoc/>
     /// <remarks>The same write as the inline translation, with the rows bulk copied into the temporary table instead of sent as JSON (FDW-4958).</remarks>
-    public IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container)
+    public IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         try
         {
-            var batch = Batch(command, container);
-            return batch.IsFailure ? batch.ToNewResult<MsSqlStagedWrite>() : batch.Value!.AsStaged(container);
+            var batch = Batch(command, container, logger);
+            return batch.IsFailure ? batch.ToNewResult<MsSqlStagedWrite>() : batch.Value!.AsStaged(container, logger);
         }
         catch (Exception ex)
         {
             return GenericResult<MsSqlStagedWrite>.Failure(
-                MsSqlBulkUpdateTranslatorLog.TranslationFailed(NullLogger<MsSqlBulkUpdateTranslator>.Instance, ex, container.Name, ex.Message));
+                MsSqlBulkUpdateTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message));
         }
     }
 
-    private static IGenericResult<SqlCommand> Inline(IGenericResult<MsSqlSetBasedBatch> batch, IStorageContainer container)
+    private static IGenericResult<SqlCommand> Inline(IGenericResult<MsSqlSetBasedBatch> batch, IStorageContainer container, ILogger logger)
     {
         if (batch.IsFailure)
             return batch.ToNewResult<SqlCommand>();
 
         var command = batch.Value!.Inline(out var problem);
         return command is null
-            ? GenericResult<SqlCommand>.Failure(MsSqlBulkUpdateTranslatorLog.Refused(NullLogger<MsSqlBulkUpdateTranslator>.Instance, container.Name, problem ?? string.Empty))
+            ? GenericResult<SqlCommand>.Failure(MsSqlBulkUpdateTranslatorLog.Refused(logger, container.Name, problem ?? string.Empty))
             : GenericResult<SqlCommand>.Success(command);
     }
 
-    private static IGenericResult<MsSqlSetBasedBatch> Batch(IDataCommand command, IStorageContainer container)
+    private static IGenericResult<MsSqlSetBasedBatch> Batch(IDataCommand command, IStorageContainer container, ILogger logger)
     {
-        var logger = NullLogger<MsSqlBulkUpdateTranslator>.Instance;
         if (container.Path is not IDatabasePath path)
             return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlUpsertTranslatorLog.InvalidContainerPath(logger, nameof(MsSqlBulkUpdateTranslator), container.Name));
 
@@ -104,26 +104,30 @@ public sealed class MsSqlBulkUpdateTranslator : MsSqlDataCommandTranslatorBase, 
             return GenericResult<MsSqlSetBasedBatch>.Failure(
                 MsSqlUpsertTranslatorLog.InvalidDataType(logger, nameof(MsSqlBulkUpdateTranslator), container.Name, data.GetType().Name));
 
-        var problem = SetBasedColumns.Problem(bulk.Options, container);
+        var resolved = SetBasedColumns.Resolved(bulk.Options, container, rows, UpdatableFields.Of, logger);
+        if (resolved.IsFailure)
+            return resolved.ToNewResult<MsSqlSetBasedBatch>();
+
+        var problem = SetBasedColumns.Problem(resolved.Value!, container, logger);
         if (problem is not null)
             return GenericResult<MsSqlSetBasedBatch>.Failure(problem);
 
-        var unsafeName = MsSqlLoadColumns.UnknownOrUnsafe(container, bulk.Options.StagedColumns);
+        var unsafeName = MsSqlLoadColumns.UnknownOrUnsafe(container, resolved.Value!.StagedColumns);
         if (unsafeName is not null)
             return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlBulkUpdateTranslatorLog.Refused(logger, container.Name, unsafeName));
 
-        var soft = MsSqlSoftDeleteSql.For(command, container, path.Dialect, allowAbsentSet: false);
+        var soft = MsSqlSoftDeleteSql.For(command, container, path.Dialect, allowAbsentSet: false, logger);
         if (soft.Problem is not null)
-            return MsSqlSoftDeleteSql.Refusal(soft).ToNewResult<MsSqlSetBasedBatch>();
+            return MsSqlSoftDeleteSql.Refusal(soft, logger).ToNewResult<MsSqlSetBasedBatch>();
 
-        var sample = SetBasedUnmatchedKeys.SampleOf(command);
-        return sample.IsFailure ? sample.ToNewResult<MsSqlSetBasedBatch>() : Statement(bulk.Options, rows, container, path, soft, sample.Value);
+        var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
+        return sample.IsFailure ? sample.ToNewResult<MsSqlSetBasedBatch>() : Statement(resolved.Value!, rows, container, path, soft, sample.Value, logger);
     }
 
     private static IGenericResult<MsSqlSetBasedBatch> Statement(
-        BulkUpdateOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, MsSqlSoftDeleteFragments soft, int? sample)
+        BulkUpdateOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, MsSqlSoftDeleteFragments soft, int? sample,
+        ILogger logger)
     {
-        var logger = NullLogger<MsSqlBulkUpdateTranslator>.Instance;
         var keys = SetBasedColumns.Declared(container, options.KeyColumns);
         var sets = SetBasedColumns.Declared(container, options.SetColumns).Where(column => !MsSqlModifyAuditColumns.Is(column)).ToList();
         var staged = SetBasedColumns.Declared(container, options.StagedColumns);
@@ -132,14 +136,14 @@ public sealed class MsSqlBulkUpdateTranslator : MsSqlDataCommandTranslatorBase, 
         MsSqlBulkUpdateTranslatorLog.Translating(logger, container.Name, batch.Count);
 
         // A value a date column cannot take is refused here, with its own code, not left for SQL Server converting the staged rows (FDW-4726).
-        var refused = MsSqlDateValues.Refusal(container, staged, batch);
+        var refused = MsSqlDateValues.Refusal(container, staged, batch, logger);
         if (refused is not null)
             return refused.ToNewResult<MsSqlSetBasedBatch>();
 
         var dialect = path.Dialect;
         var target = BuildQualifiedTableName(path);
         var temp = MsSqlRowStaging.NewTempTableName();
-        var assignments = sets.Select(column => $"t.{dialect.QuoteIdentifier(column)} = s.{dialect.QuoteIdentifier(column)}")
+        var assignments = sets.Select(column => $"t.{dialect.QuoteIdentifier(column)} = {SetBasedColumns.Assigned(options, $"s.{dialect.QuoteIdentifier(column)}", $"t.{dialect.QuoteIdentifier(column)}")}")
             .Concat(MsSqlModifyAuditColumns.Declared(container).Select(audit => $"t.{dialect.QuoteIdentifier(audit.Column)} = {audit.Expression}"))
             .Concat(soft.SetClauses("t", onlyWhenMarked: true));
         var on = string.Join(" AND ", keys.Select(key => $"t.{dialect.QuoteIdentifier(key)} = s.{dialect.QuoteIdentifier(key)}"));

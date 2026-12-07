@@ -75,4 +75,11 @@ public interface IQueryCommand : IDataCommand
     /// re-versions a row needs its physical key; no response ever shows one (FDW-988).
     /// </summary>
     bool IncludeKeys { get; }
+
+    /// <summary>
+    /// Gets whether a query that names no columns also returns the container's Privileged columns (the tenant). Asking for metadata never
+    /// returns them. The data gateway admits a query that states it only for a caller that holds the permission its PrivilegedReadPermission
+    /// option names, and refuses it otherwise (FDW-8718).
+    /// </summary>
+    bool IncludePrivileged { get; }
 }

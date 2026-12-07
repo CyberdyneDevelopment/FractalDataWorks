@@ -154,8 +154,7 @@ public static class ComponentSettings
             return GenericResult<ComponentSettingValue>.Success(new ComponentSettingValue(component.Name, setting.Name, type, text));
         }
 
-        var read = type.Convert(text);
-        return read.IsSuccess && read.Value is { } value
+        return type.Reads(text, out var value)
             ? GenericResult<ComponentSettingValue>.Success(new ComponentSettingValue(setting.Name, value))
             : GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingValueUnreadable(logger, component.Name, kind.Name, setting.Name, text, type.Name));
     }

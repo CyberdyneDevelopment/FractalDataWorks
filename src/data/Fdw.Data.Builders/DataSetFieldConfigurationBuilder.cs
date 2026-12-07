@@ -4,6 +4,8 @@ using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Data.Builders.Results;
 
 namespace Fdw.Data.Builders;
@@ -29,6 +31,16 @@ public sealed class DataSetFieldConfigurationBuilder
     private string? _defaultValue;
     // What a call was given that it cannot use; Build refuses with the first (FDW-7938).
     private readonly List<BuilderProblem> _problems = new();
+    private readonly ILogger _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DataSetFieldConfigurationBuilder"/> class.
+    /// </summary>
+    /// <param name="logger">The logger the refusals of <see cref="Build"/> are written to.</param>
+    public DataSetFieldConfigurationBuilder(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
 
     /// <summary>
     /// Sets the field name.
@@ -209,23 +221,24 @@ public sealed class DataSetFieldConfigurationBuilder
     {
         if (_problems.Count > 0)
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(_problems[0].Code, _problems[0].Details);
+            return GenericResult<DataSetFieldConfiguration>.Failure(_problems[0].Code, _logger, _problems[0].Details);
         }
 
         if (string.IsNullOrWhiteSpace(_name))
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldNameRequired"));
+            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldNameRequired"), _logger);
         }
 
         if (string.IsNullOrWhiteSpace(_typeName))
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldTypeRequired"));
+            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldTypeRequired"), _logger);
         }
 
         if (ReferenceEquals(DataTypes.ByName(_typeName), DataTypes.NotFound))
         {
             return GenericResult<DataSetFieldConfiguration>.Failure(
                 BuilderResultCodes.ByName("FieldTypeUnknown"),
+                _logger,
                 ResultDetails.Create().With("FieldName", _name).With("DataType", _typeName));
         }
 
@@ -233,6 +246,7 @@ public sealed class DataSetFieldConfigurationBuilder
         {
             return GenericResult<DataSetFieldConfiguration>.Failure(
                 BuilderResultCodes.ByName("FieldInvalidMaxLength"),
+                _logger,
                 ResultDetails.Create().With("FieldName", _name));
         }
 
@@ -240,6 +254,7 @@ public sealed class DataSetFieldConfigurationBuilder
         {
             return GenericResult<DataSetFieldConfiguration>.Failure(
                 BuilderResultCodes.ByName("FieldNullabilityRequired"),
+                _logger,
                 ResultDetails.Create().With("FieldName", _name));
         }
 

@@ -49,7 +49,7 @@ public sealed class TenantFoundingTests
                 .ReturnsAsync(GenericResult.Success());
             Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
             Tenants.Setup(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(true));
+            Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
             Organizations.Setup(o => o.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
                 .Callback<NewOrganization, CancellationToken>((made, _) => OrganizationMade = made)
                 .ReturnsAsync(GenericResult<Guid>.Success(DefaultOrganizationId));
@@ -112,7 +112,7 @@ public sealed class TenantFoundingTests
     public async Task WithTheSettingOffATenantIsMadeWithAnOrganizationNamingNoWorkspaceAndNoWorkspaceIsMade()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(false));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 
@@ -127,7 +127,7 @@ public sealed class TenantFoundingTests
     public async Task WithTheSettingOffALaterFailureRemovesTheTenantAndRemovesNoWorkspace()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(false));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
         rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
@@ -142,7 +142,7 @@ public sealed class TenantFoundingTests
     public async Task ASettingThatCannotBeReadMakesNothing()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Failure(new GenericMessage("no setting")));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("no setting")));
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 

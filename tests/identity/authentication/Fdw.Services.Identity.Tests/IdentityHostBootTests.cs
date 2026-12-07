@@ -157,6 +157,9 @@ public sealed class IdentityHostBootTests
         IdentityServiceTypes.Configure(builder, NullLoggerFactory.Instance, Force);
         IdentityServiceTypes.Register(builder, NullLoggerFactory.Instance, Force);
 
+        // The client is built on the platform administrator's list of reachable addresses (FDW-9226); the host's settings service type registers it.
+        builder.Services.AddSingleton(Mock.Of<Fdw.Services.Outbound.IOutboundAddressPolicy>());
+
         using var host = builder.Build();
 
         host.Services.GetRequiredService<IHttpClientFactory>()

@@ -93,6 +93,9 @@ public class ConnectionProviderTests
 
         public string? Environment { get; set; }
 
+        /// <inheritdoc/>
+        public Guid? SecretReferenceStatedBy { get; set; }
+
         public bool HealthCheckEnabled { get; set; }
 
         public bool HealthCheckOnStartup { get; set; }

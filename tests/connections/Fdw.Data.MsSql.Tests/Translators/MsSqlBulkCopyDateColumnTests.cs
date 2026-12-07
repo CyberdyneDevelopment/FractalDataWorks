@@ -9,6 +9,7 @@ using Fdw.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -40,7 +41,7 @@ public sealed class MsSqlBulkCopyDateColumnTests
         var path = new DatabasePath("", "dbo", "Events");
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new IField[] { field });
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new IField[] { field });
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new IField[] { field });
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Events");
         container.Setup(c => c.Path).Returns(path);
@@ -49,7 +50,7 @@ public sealed class MsSqlBulkCopyDateColumnTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(new List<object> { entity });
 
-        return MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        return MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
     }
 
     private static System.Data.DataTable Plan(IField field, object entity)

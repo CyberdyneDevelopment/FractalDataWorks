@@ -6,6 +6,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Transformations;
 
@@ -23,24 +24,26 @@ internal static class BuiltFormulaTrees
     /// <param name="label">Which formula it is, for a refusal.</param>
     /// <param name="rows">Exactly the pieces of this one formula.</param>
     /// <param name="maxDepth">The depth limit that bounds how far a stored tree is followed.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The tree, or the coded refusal.</returns>
-    internal static IGenericResult<CalculationNode> Read(string owner, string label, IReadOnlyList<IBuiltFormulaNodeRow> rows, int maxDepth)
+    internal static IGenericResult<CalculationNode> Read(string owner, string label, IReadOnlyList<IBuiltFormulaNodeRow> rows, int maxDepth, ILogger logger)
     {
         var refusal = FindShapeProblem(rows);
         if (refusal is not null)
         {
-            return Refuse(owner, label, refusal);
+            return Refuse(owner, label, refusal, logger);
         }
 
         var reading = new BuiltTransformationTreeReading(
             owner,
             label,
             maxDepth,
-            rows.Where(row => row.ParentNodeNumber is not null).ToLookup(row => row.ParentNodeNumber!.Value));
+            rows.Where(row => row.ParentNodeNumber is not null).ToLookup(row => row.ParentNodeNumber!.Value),
+            logger);
         var tree = Build(rows.Single(row => row.ParentNodeNumber is null), reading, 1);
         if (tree.IsSuccess && reading.PiecesUsed != rows.Count)
         {
-            return Refuse(owner, label, string.Create(CultureInfo.InvariantCulture, $"{rows.Count - reading.PiecesUsed} of its pieces are not reachable from the root"));
+            return Refuse(owner, label, string.Create(CultureInfo.InvariantCulture, $"{rows.Count - reading.PiecesUsed} of its pieces are not reachable from the root"), logger);
         }
 
         return tree;
@@ -101,7 +104,7 @@ internal static class BuiltFormulaTrees
     {
         if (depth > reading.MaxDepth)
         {
-            return Refuse(reading.Owner, reading.Output, string.Create(CultureInfo.InvariantCulture, $"its formula is deeper than the limit of {reading.MaxDepth}"));
+            return Refuse(reading.Owner, reading.Output, string.Create(CultureInfo.InvariantCulture, $"its formula is deeper than the limit of {reading.MaxDepth}"), reading.Logger);
         }
 
         reading.PiecesUsed++;
@@ -121,8 +124,9 @@ internal static class BuiltFormulaTrees
             new CalculationNode(row.Operator, row.NodeName, row.NumberValue, row.FlagValue, row.Places, row.Mode, operands));
     }
 
-    private static IGenericResult<CalculationNode> Refuse(string owner, string label, string reason) =>
+    private static IGenericResult<CalculationNode> Refuse(string owner, string label, string reason, ILogger logger) =>
         GenericResult<CalculationNode>.Failure(
             CalculationTreeResultCodes.ByName("StoredFormulaInvalid"),
+            logger,
             ResultDetails.Create("node", owner + "/" + label, "reason", reason));
 }

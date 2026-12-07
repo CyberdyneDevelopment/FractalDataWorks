@@ -11,6 +11,7 @@ using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.DataStores;
 
@@ -86,6 +87,12 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         if (path.Containers.Any(c => string.Equals(c.Name, container.Name, StringComparison.OrdinalIgnoreCase)))
             return GenericResult<DataStoreContainerResponse>.Failure(
                 DataStoreEndpointLog.ContainerAlreadyExists(Logger, container.Name, request.PathName, request.Name));
+
+        // An absolute address in the container's name or write endpoint would replace the connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.Admit(
+            _connectionProvider, store.ConnectionId, store.Name, [request.ContainerName, request.WriteEndpoint], Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure)
+            return addressed.ToNewResult<DataStoreContainerResponse>();
 
         var named = DataStoreContainerBuilder.NameRefusal(
             container.Name, container.Format, DataStoreTypes.ByName(store.Implementation).AddressesContainersAsFiles, Logger);

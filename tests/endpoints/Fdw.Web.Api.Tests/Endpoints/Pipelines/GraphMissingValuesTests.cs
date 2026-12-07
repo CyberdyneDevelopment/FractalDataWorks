@@ -1,5 +1,6 @@
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
@@ -26,7 +27,7 @@ public sealed class GraphMissingValuesTests
     [Trait("Category", "DataIntegrity")]
     public void AGraphThatStatesNoneOfTheRequiredValuesIsRefusedNamingEveryOne()
     {
-        var read = GraphPayloadReader.Read(new GraphPayload(), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(new GraphPayload(), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var message = read.CurrentMessage.ShouldNotBeNull();
@@ -43,7 +44,7 @@ public sealed class GraphMissingValuesTests
         graph.LinkCapacity = null;
         graph.OverflowBehavior = " ";
 
-        var message = GraphPayloadReader.Read(graph, System.Guid.NewGuid()).CurrentMessage.ShouldNotBeNull();
+        var message = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), NullLogger.Instance).CurrentMessage.ShouldNotBeNull();
 
         message.ShouldContain("linkCapacity");
         message.ShouldContain("overflowBehavior");
@@ -56,6 +57,6 @@ public sealed class GraphMissingValuesTests
     [Trait("Category", "DataIntegrity")]
     public void AGraphThatStatesEveryRequiredValueIsRead()
     {
-        GraphPayloadReader.Read(Complete(), System.Guid.NewGuid()).IsSuccess.ShouldBeTrue();
+        GraphPayloadReader.Read(Complete(), System.Guid.NewGuid(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 }

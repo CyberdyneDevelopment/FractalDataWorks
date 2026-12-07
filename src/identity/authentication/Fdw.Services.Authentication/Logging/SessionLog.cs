@@ -130,6 +130,20 @@ public static partial class SessionLog
     public static partial IGenericMessage CsrfRefused(
         ILogger logger, string protection, string method, string path, string serviceName, string reason);
 
+    /// <summary>A cookie-authenticated write sends an Origin the Session service's AllowedOrigins does not list.</summary>
+    [MessageLogging(EventId = 101505, Level = LogLevel.Warning,
+        Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': Origin '{origin}' is not listed in its AllowedOrigins",
+        ClientMessage = "Origin '{origin}' is not listed in the AllowedOrigins of Session service '{serviceName}'. Add it to AllowedOrigins to allow {method} requests from it.")]
+    public static partial IGenericMessage OriginNotListed(
+        ILogger logger, string protection, string method, string path, string serviceName, string origin);
+
+    /// <summary>A cookie-authenticated write sends no Origin, which the Session service's OriginCheck refuses.</summary>
+    [MessageLogging(EventId = 101506, Level = LogLevel.Warning,
+        Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': the request sends no Origin",
+        ClientMessage = "A {method} request must send an Origin header for Session service '{serviceName}', and this one sends none.")]
+    public static partial IGenericMessage OriginMissing(
+        ILogger logger, string protection, string method, string path, string serviceName);
+
     /// <summary>A server setting a session needs is missing, inactive, or not a positive whole number.</summary>
     [MessageLogging(EventId = 61501, Level = LogLevel.Error,
         Message = "Server setting '{settingName}' cannot size a session: {reason}. It must be an active Int setting greater than zero; there is no default")]

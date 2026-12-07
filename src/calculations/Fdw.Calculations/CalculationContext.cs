@@ -88,12 +88,12 @@ public sealed class CalculationContext : ICalculationContext
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(connectionName))
-            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ConnectionNameRequired()));
+            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ConnectionNameRequired(), Logger));
 
         if (string.IsNullOrWhiteSpace(containerName))
-            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ContainerNameRequired()));
+            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ContainerNameRequired(), Logger));
 
-        return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.UseDataCommandOverload()));
+        return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.UseDataCommandOverload(), Logger));
     }
 
     /// <inheritdoc/>
@@ -103,7 +103,7 @@ public sealed class CalculationContext : ICalculationContext
         CancellationToken cancellationToken = default)
     {
         if (command == null)
-            return GenericResult<TData>.Failure(CalculationResultCodes.CommandRequired());
+            return GenericResult<TData>.Failure(CalculationResultCodes.CommandRequired(), Logger);
 
         return await DataGateway.Execute<TData>(command, target, cancellationToken).ConfigureAwait(false);
     }

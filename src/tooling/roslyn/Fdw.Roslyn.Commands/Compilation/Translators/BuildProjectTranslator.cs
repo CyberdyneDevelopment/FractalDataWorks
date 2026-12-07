@@ -44,18 +44,17 @@ public sealed class BuildProjectTranslator
 
         if (project is null)
         {
-            BuildProjectTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return GenericResult<QueryResult<BuildProjectData>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            BuildProjectTranslatorLog.FailedToGetCompilation(Logger, command.ProjectName);
             return GenericResult<QueryResult<BuildProjectData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);

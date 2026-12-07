@@ -89,6 +89,13 @@ public abstract class QueryDomainEndpointBase<TDomain>
     /// </remarks>
     protected virtual IFilterExpression? ScopeFilter => null;
 
+    /// <summary>Gets the predicate every query of this resource is held to, when it depends on who is asking (FDW-9266).</summary>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The predicate, which can only narrow the caller's query; no predicate when the resource is not narrowed for the caller; or the failure that refuses the query.</returns>
+    /// <remarks>By default it is <see cref="ScopeFilter"/>. A resource whose rows are held to the tenants the caller reaches overrides this one and answers its reach.</remarks>
+    protected virtual Task<IGenericResult<IFilterExpression?>> ScopeFilterForCaller(CancellationToken ct)
+        => Task.FromResult(GenericResult<IFilterExpression?>.Success(ScopeFilter));
+
     /// <summary>Gets the read policy for this endpoint. Defaults to "{ResourceName}:read", the list's own.</summary>
     protected virtual string ReadPolicy => $"{ResourceName}:read";
 
@@ -182,13 +189,16 @@ public abstract class QueryDomainEndpointBase<TDomain>
         var selected = Selected(req.Fields, declared, refusals);
         if (selected.IsFailure) return selected.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var paging = PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take);
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take, ct).ConfigureAwait(false);
         if (paging.IsFailure) return paging.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
         var query = translator.Value!.ToDomainQuery(req, paging.Value!.Take);
         if (query.IsFailure) return query.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var page = await _records.Get(Scoped(query.Value!), ct).ConfigureAwait(false);
+        var scope = await ScopeFilterForCaller(ct).ConfigureAwait(false);
+        if (scope.IsFailure) return scope.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+
+        var page = await _records.Get(Scoped(query.Value!, scope.Value), ct).ConfigureAwait(false);
         return page.IsFailure
             ? page.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>()
             : GenericResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>.Success(
@@ -196,9 +206,9 @@ public abstract class QueryDomainEndpointBase<TDomain>
     }
 
     // The caller's query held to the resource's own predicate: AND-ed, so the scope can only narrow.
-    private DomainQuery Scoped(DomainQuery query)
+    private static DomainQuery Scoped(DomainQuery query, IFilterExpression? held)
     {
-        if (ScopeFilter?.Root is not { } scope) return query;
+        if (held?.Root is not { } scope) return query;
 
         IFilterNode root = query.Filter?.Root is { } asked
             ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [asked, scope] }

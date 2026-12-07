@@ -73,6 +73,12 @@ public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect, IGatherin
 
     /// <inheritdoc/>
     /// <remarks>
+    /// SQLite: <c>TRUE</c> and <c>FALSE</c>, as <see cref="AlwaysFalsePredicate"/> writes it.
+    /// </remarks>
+    public string BooleanLiteral(bool value) => value ? "TRUE" : "FALSE";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Emits SQLite syntax: <c>LIMIT m OFFSET n</c>.
     /// </remarks>
     /// <exception cref="ArgumentException">

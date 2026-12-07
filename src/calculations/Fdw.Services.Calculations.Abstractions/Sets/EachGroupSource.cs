@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Runtime;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -42,7 +43,7 @@ public sealed class EachGroupSource : RowSourceDefinition
         var order = new List<string>();
         foreach (var row in rows.Value!)
         {
-            var key = KeyOf(output, row);
+            var key = KeyOf(output, row, scope.Logger);
             if (key.IsFailure)
             {
                 return key.ToNewResult<IReadOnlyList<DriverRow>>();
@@ -61,14 +62,14 @@ public sealed class EachGroupSource : RowSourceDefinition
         return Build(output, scope, groups, order);
     }
 
-    private IGenericResult<string> KeyOf(string output, IReadOnlyDictionary<string, object?> row)
+    private IGenericResult<string> KeyOf(string output, IReadOnlyDictionary<string, object?> row, ILogger logger)
     {
         var parts = new List<string>(_by.Count);
         foreach (var column in _by)
         {
             if (!row.TryGetValue(column, out var value))
             {
-                return SetFailure.Of<string>("SetColumnMissing", output, $"table '{_table}' has a row without group column '{column}'");
+                return SetFailure.Of<string>("SetColumnMissing", logger, output, $"table '{_table}' has a row without group column '{column}'");
             }
 
             parts.Add(SetRunScope.KeyText(value));

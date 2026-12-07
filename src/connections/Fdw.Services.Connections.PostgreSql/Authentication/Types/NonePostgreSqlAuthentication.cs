@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Fdw.Services.Connections.PostgreSql.Authentication.Types;
 
@@ -23,11 +25,11 @@ public sealed class NonePostgreSqlAuthentication : PostgreSqlAuthenticationConfi
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values) => GenericResult.Success();
+    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
-        => GenericResult<string>.Success(string.Empty);
+    public override IGenericResult ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+        => GenericResult.Success();
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

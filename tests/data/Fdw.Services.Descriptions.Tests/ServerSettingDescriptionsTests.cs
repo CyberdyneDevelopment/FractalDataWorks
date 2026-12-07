@@ -35,7 +35,7 @@ public sealed class ServerSettingDescriptionsTests
         => new() { Id = ThingId, Name = "MaxRows", Description = text };
 
     private void TheLanguageIs(string language)
-        => _writer.Setup(w => w.Language()).Returns(GenericResult<string>.Success(language));
+        => _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(language));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -83,13 +83,13 @@ public sealed class ServerSettingDescriptionsTests
         var record = Record("A new text");
 
         var prepared = await provider.Prepare(record, TestContext.Current.CancellationToken);
-        _writer.Verify(w => w.Language(), Times.Once);
+        _writer.Verify(w => w.Language(It.IsAny<CancellationToken>()), Times.Once);
         var written = await provider.Written(record, null!, TestContext.Current.CancellationToken);
 
         prepared.IsSuccess.ShouldBeTrue();
         written.IsSuccess.ShouldBeTrue();
         // Inside the unit the language is not read again, and the writer's own Describe (which reads it) is never called.
-        _writer.Verify(w => w.Language(), Times.Once);
+        _writer.Verify(w => w.Language(It.IsAny<CancellationToken>()), Times.Once);
         _writer.Verify(w => w.Describe(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Never);
         _writer.VerifyAll();
     }
@@ -109,7 +109,7 @@ public sealed class ServerSettingDescriptionsTests
         var written = await provider.Written(record, null!, TestContext.Current.CancellationToken);
 
         written.IsSuccess.ShouldBeTrue();
-        _writer.Verify(w => w.Language(), Times.Once);
+        _writer.Verify(w => w.Language(It.IsAny<CancellationToken>()), Times.Once);
         _writer.VerifyAll();
     }
 
@@ -117,14 +117,14 @@ public sealed class ServerSettingDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task ALanguageThatIsNotStatedFailsTheSaveBeforeAnyUnitOpensAndWritesNothing()
     {
-        _writer.Setup(w => w.Language()).Returns(GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+        _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
         var provider = Provider();
 
         var prepared = await provider.Prepare(Record("A text"), TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
-        _writer.Verify(w => w.Language(), Times.Once);
+        _writer.Verify(w => w.Language(It.IsAny<CancellationToken>()), Times.Once);
         _writer.VerifyNoOtherCalls();
     }
 

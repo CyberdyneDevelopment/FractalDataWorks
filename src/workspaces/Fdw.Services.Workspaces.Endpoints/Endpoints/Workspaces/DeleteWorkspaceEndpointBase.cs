@@ -1,5 +1,4 @@
 ﻿using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -116,7 +115,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
         return GenericResult.Failure(
             WorkspacesResultCodes.ByName("WorkspacePermissionsNotRemoved"), Logger,
             ResultDetails.Create("name", workspace.Name, "id", workspace.Id.ToString("D", CultureInfo.InvariantCulture),
-                "reason", string.Join(" <- ", removed.CodeChain.Select(code => code.Name))));
+                "reason", removed.FailureReason().Message));
     }
 
     /// <summary>Retires every variation the workspace owns; the first that will not go fails the delete, naming it.</summary>
@@ -133,7 +132,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
             return GenericResult.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceVariationsNotRemoved"), Logger,
                 ResultDetails.Create("name", workspace.Name, "variation", variation.Name,
-                    "reason", string.Join(" <- ", retired.CodeChain.Select(code => code.Name))));
+                    "reason", retired.FailureReason().Message));
         }
 
         return GenericResult.Success();

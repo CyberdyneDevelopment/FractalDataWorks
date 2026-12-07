@@ -6,8 +6,7 @@ using Fdw.Services.Etl.Execution;
 namespace Fdw.Services.Etl.Tests.Execution;
 
 /// <summary>
-/// Tests for the pipeline run scheduler (FDW-3085): runs that write different tables overlap, runs that write the same table take
-/// turns, the server and tenant limits cap how many are in flight, a run that waits for the pipeline
+/// Tests for the pipeline run scheduler (FDW-3085): nothing a run writes holds it (FDW-9066), the server and tenant limits cap how many are in flight, a run that waits for the pipeline
 /// it started hands its place back (FDW-1511). A pipeline's cap (FDW-3117) caps how many of its runs are in flight, and a pipeline that refuses
 /// refuses a run past it.
 /// </summary>
@@ -21,8 +20,8 @@ public sealed class PipelineRunSchedulerTests
 
     private static PipelineRunIdentity Run(Guid? tenantId = null, string pipeline = "Pipeline") => new(Guid.NewGuid(), Guid.NewGuid(), pipeline, tenantId);
 
-    private static PipelineRunClaim Writing(string[] tables, int server = 8, int tenant = 8, Guid? tenantId = null, PipelineRunCap? cap = null) =>
-        PipelineRunClaim.Writing(Run(tenantId), tables, new PipelineRunLimitValues(server, tenant), cap);
+    private static PipelineRunClaim Claim(int server = 8, int tenant = 8, Guid? tenantId = null, PipelineRunCap? cap = null) =>
+        PipelineRunClaim.Of(Run(tenantId), new PipelineRunLimitValues(server, tenant), cap);
 
     private static PipelineRunCap Cap(string pipeline, int limit, bool refuses = false) => new(string.Concat("pipeline/", pipeline), limit, refuses);
 
@@ -41,12 +40,12 @@ public sealed class PipelineRunSchedulerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task RunsThatClaimNoTableRunAtTheSameTime()
+    public async Task RunsThatStateNoCapRunAtTheSameTime()
     {
-        // FDW-8763: a run with an Execute SQL step claims no table and nothing makes it take the whole host, so two of them are in flight together.
+        // FDW-8763: nothing makes a run take the whole host, so two of them are in flight together.
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = scheduler.Enter(Writing([]), TestContext.Current.CancellationToken);
-        var second = scheduler.Enter(Writing([]), TestContext.Current.CancellationToken);
+        var first = scheduler.Enter(Claim(), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(), TestContext.Current.CancellationToken);
 
         (await Started(first)).ShouldBeTrue();
         (await Started(second)).ShouldBeTrue();
@@ -56,12 +55,13 @@ public sealed class PipelineRunSchedulerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task RunsThatWriteDifferentTablesRunAtTheSameTime()
+    public async Task RunsThatWriteTheSameTableRunAtTheSameTimeBecauseAClaimStatesNoTable()
     {
+        // FDW-9066: a claim carries no table, so what two runs write cannot hold either of them; only a limit, a cap or a stated key does.
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["store//Customers"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(cap: Cap("loadOrders", 2)), TestContext.Current.CancellationToken);
 
-        var second = scheduler.Enter(Writing(["store//Orders"]), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(cap: Cap("loadOrdersAgain", 2)), TestContext.Current.CancellationToken);
 
         (await Started(second)).ShouldBeTrue();
         scheduler.Running.ShouldBe(2);
@@ -70,40 +70,12 @@ public sealed class PipelineRunSchedulerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task RunsThatWriteTheSameTableTakeTurnsWithoutRegardToCase()
-    {
-        var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing(["store//Customers"]), TestContext.Current.CancellationToken);
-
-        var second = scheduler.Enter(Writing(["STORE//customers"]), TestContext.Current.CancellationToken);
-
-        (await StillWaiting(second)).ShouldBeTrue();
-        scheduler.Release(first);
-        (await Started(second)).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
-    public async Task ARunThatWritesNothingNeverWaitsForATable()
-    {
-        var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["store//Customers"]), TestContext.Current.CancellationToken);
-
-        var reader = scheduler.Enter(Writing([]), TestContext.Current.CancellationToken);
-
-        (await Started(reader)).ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
     public async Task TheServerLimitCapsHowManyRunsAreInFlight()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing(["a"], server: 1), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(server: 1), TestContext.Current.CancellationToken);
 
-        var second = scheduler.Enter(Writing(["b"], server: 1), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(server: 1), TestContext.Current.CancellationToken);
 
         (await StillWaiting(second)).ShouldBeTrue();
         scheduler.Release(first);
@@ -117,10 +89,10 @@ public sealed class PipelineRunSchedulerTests
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var tenant = Guid.NewGuid();
-        await scheduler.Enter(Writing(["a"], tenant: 1, tenantId: tenant), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(tenant: 1, tenantId: tenant), TestContext.Current.CancellationToken);
 
-        var sameTenant = scheduler.Enter(Writing(["b"], tenant: 1, tenantId: tenant), TestContext.Current.CancellationToken);
-        var otherTenant = scheduler.Enter(Writing(["c"], tenant: 1, tenantId: Guid.NewGuid()), TestContext.Current.CancellationToken);
+        var sameTenant = scheduler.Enter(Claim(tenant: 1, tenantId: tenant), TestContext.Current.CancellationToken);
+        var otherTenant = scheduler.Enter(Claim(tenant: 1, tenantId: Guid.NewGuid()), TestContext.Current.CancellationToken);
 
         (await StillWaiting(sameTenant)).ShouldBeTrue();
         (await Started(otherTenant)).ShouldBeTrue();
@@ -132,9 +104,9 @@ public sealed class PipelineRunSchedulerTests
     public async Task WaitingRunsStartInTheOrderTheyArrived()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
-        var second = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
-        var third = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
+        var third = scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
 
         scheduler.Release(first);
 
@@ -145,31 +117,32 @@ public sealed class PipelineRunSchedulerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ALaterRunPassesAnEarlierOneThatWaitsOnATableItDoesNotWrite()
+    public async Task ALaterRunPassesAnEarlierOneThatWaitsOnAPipelineItIsNotOf()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["x"]), TestContext.Current.CancellationToken);
-        var waitsOnX = scheduler.Enter(Writing(["x"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(cap: Cap("x", 1)), TestContext.Current.CancellationToken);
+        var waitsOnX = scheduler.Enter(Claim(cap: Cap("x", 1)), TestContext.Current.CancellationToken);
 
-        var needsOnlyY = scheduler.Enter(Writing(["y"]), TestContext.Current.CancellationToken);
+        var ofAnotherPipeline = scheduler.Enter(Claim(cap: Cap("y", 1)), TestContext.Current.CancellationToken);
 
         (await StillWaiting(waitsOnX)).ShouldBeTrue();
-        (await Started(needsOnlyY)).ShouldBeTrue();
+        (await Started(ofAnotherPipeline)).ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ALaterRunDoesNotPassAnEarlierOneThatWaitsOnATableItWrites()
+    public async Task ALaterRunDoesNotPassAnEarlierRunOfItsPipelineThatWaits()
     {
+        // The later run's claim states a higher limit (the setting changed while runs waited), so its cap alone would let it start; the earlier run of its pipeline goes first.
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["x"]), TestContext.Current.CancellationToken);
-        var waitsOnX = scheduler.Enter(Writing(["x", "y"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(cap: Cap("x", 1)), TestContext.Current.CancellationToken);
+        var waitsOnX = scheduler.Enter(Claim(cap: Cap("x", 1)), TestContext.Current.CancellationToken);
 
-        var needsY = scheduler.Enter(Writing(["y"]), TestContext.Current.CancellationToken);
+        var later = scheduler.Enter(Claim(cap: Cap("x", 5)), TestContext.Current.CancellationToken);
 
         (await StillWaiting(waitsOnX)).ShouldBeTrue();
-        (await StillWaiting(needsY)).ShouldBeTrue();
+        (await StillWaiting(later)).ShouldBeTrue();
     }
 
     [Fact]
@@ -178,9 +151,9 @@ public sealed class PipelineRunSchedulerTests
     public async Task ARunThatWaitsForThePipelineItStartedHandsItsPlaceBackAndTakesItAgain()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var parent = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         scheduler.Hold(parent);
-        var child = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var child = scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         (await StillWaiting(child)).ShouldBeTrue();
 
         var handedBack = scheduler.Yield(cancellationToken: TestContext.Current.CancellationToken);
@@ -198,11 +171,11 @@ public sealed class PipelineRunSchedulerTests
     {
         // FDW-7431: a run that yielded its place and waits to take it back is cancelled, and does not wait for the runs ahead of it only to end.
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var parent = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         scheduler.Hold(parent);
         using var cancel = new CancellationTokenSource();
         var handedBack = scheduler.Yield(cancel.Token);
-        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var other = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         var takingAgain = handedBack.DisposeAsync().AsTask();
         scheduler.Waiting.ShouldBe(1);
 
@@ -221,12 +194,12 @@ public sealed class PipelineRunSchedulerTests
         // The invariant the old "not cancellable" comment protected: a run releases only a place it holds. A withdrawn place is in neither list, so releasing it
         // changes nothing and does not start the run behind another one that is still running.
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var parent = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         scheduler.Hold(parent);
         using var cancel = new CancellationTokenSource();
         var handedBack = scheduler.Yield(cancel.Token);
-        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
-        var behind = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var other = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
+        var behind = scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         var takingAgain = handedBack.DisposeAsync().AsTask();
         await cancel.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => takingAgain);
@@ -245,11 +218,11 @@ public sealed class PipelineRunSchedulerTests
     public async Task ARunThatIsNotCancelledStillTakesItsPlaceBackInItsTurn()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var parent = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var parent = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         scheduler.Hold(parent);
         using var cancel = new CancellationTokenSource();
         var handedBack = scheduler.Yield(cancel.Token);
-        var other = await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var other = await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         var takingAgain = handedBack.DisposeAsync().AsTask();
         await Task.Delay(Short, TestContext.Current.CancellationToken);
         takingAgain.IsCompleted.ShouldBeFalse();
@@ -266,10 +239,10 @@ public sealed class PipelineRunSchedulerTests
     public async Task ACallerThatHoldsNoPlaceGivesNothingBack()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
 
         var handle = scheduler.Yield(cancellationToken: TestContext.Current.CancellationToken);
-        var other = scheduler.Enter(Writing(["t"]), TestContext.Current.CancellationToken);
+        var other = scheduler.Enter(Claim(cap: Cap("t", 1)), TestContext.Current.CancellationToken);
         await handle.DisposeAsync();
 
         (await StillWaiting(other)).ShouldBeTrue();
@@ -282,10 +255,11 @@ public sealed class PipelineRunSchedulerTests
     public async Task ARunThatIsCancelledWhileWaitingLeavesTheQueueAndFreesTheOnesBehindIt()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing(["x"]), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(cap: Cap("x", 1)), TestContext.Current.CancellationToken);
         using var cancel = new CancellationTokenSource();
-        var cancelled = scheduler.Enter(Writing(["x", "y"]), cancel.Token);
-        var behind = scheduler.Enter(Writing(["y"]), TestContext.Current.CancellationToken);
+        var cancelled = scheduler.Enter(Claim(cap: Cap("x", 1)), cancel.Token);
+        // Its claim states a higher limit, so only the earlier run of its pipeline that waits holds it back.
+        var behind = scheduler.Enter(Claim(cap: Cap("x", 5)), TestContext.Current.CancellationToken);
         (await StillWaiting(behind)).ShouldBeTrue();
 
         await cancel.CancelAsync();
@@ -302,9 +276,9 @@ public sealed class PipelineRunSchedulerTests
     public async Task RunsOfOnePipelineRunUpToItsLimitAndTheNextWaitsForOneToEnd()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing([], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
-        var second = scheduler.Enter(Writing([], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
-        var third = scheduler.Enter(Writing([], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
+        var third = scheduler.Enter(Claim(cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
 
         (await Started(second)).ShouldBeTrue();
         (await StillWaiting(third)).ShouldBeTrue();
@@ -318,9 +292,9 @@ public sealed class PipelineRunSchedulerTests
     public async Task TheLimitOfOnePipelineDoesNotHoldARunOfAnother()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing([], cap: Cap("monthly", 1)), TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(cap: Cap("monthly", 1)), TestContext.Current.CancellationToken);
 
-        var other = scheduler.Enter(Writing([], cap: Cap("weekly", 1)), TestContext.Current.CancellationToken);
+        var other = scheduler.Enter(Claim(cap: Cap("weekly", 1)), TestContext.Current.CancellationToken);
 
         (await Started(other)).ShouldBeTrue();
     }
@@ -331,16 +305,16 @@ public sealed class PipelineRunSchedulerTests
     public async Task ARunPastTheLimitOfAPipelineThatRefusesIsRefusedAndNeverQueued()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing([], cap: Cap("monthly", 1, refuses: true)), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(cap: Cap("monthly", 1, refuses: true)), TestContext.Current.CancellationToken);
 
-        var refused = scheduler.Queue(Writing([], cap: Cap("monthly", 1, refuses: true)));
+        var refused = scheduler.Queue(Claim(cap: Cap("monthly", 1, refuses: true)));
 
         refused.IsRefused.ShouldBeTrue();
         refused.RefusedLimit.ShouldBe(1);
         scheduler.Waiting.ShouldBe(0);
         await Should.ThrowAsync<InvalidOperationException>(() => scheduler.Wait(refused, TestContext.Current.CancellationToken));
         scheduler.Release(first);
-        scheduler.Queue(Writing([], cap: Cap("monthly", 1, refuses: true))).IsRefused.ShouldBeFalse();
+        scheduler.Queue(Claim(cap: Cap("monthly", 1, refuses: true))).IsRefused.ShouldBeFalse();
     }
 
     [Fact]
@@ -349,12 +323,13 @@ public sealed class PipelineRunSchedulerTests
     public async Task APipelineThatRefusesCountsItsWaitingRunsAsInFlight()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Writing(["t"], cap: Cap("monthly", 2, refuses: true)), TestContext.Current.CancellationToken);
-        var waiting = scheduler.Queue(Writing(["t"], cap: Cap("monthly", 2, refuses: true)));
+        await scheduler.Enter(Claim(cap: Cap("monthly", 2, refuses: true)), TestContext.Current.CancellationToken);
+        // The server limit holds the second run, so it waits and counts toward its pipeline's limit of two.
+        var waiting = scheduler.Queue(Claim(server: 1, cap: Cap("monthly", 2, refuses: true)));
         waiting.IsRefused.ShouldBeFalse();
         scheduler.Waiting.ShouldBe(1);
 
-        var refused = scheduler.Queue(Writing(["u"], cap: Cap("monthly", 2, refuses: true)));
+        var refused = scheduler.Queue(Claim(cap: Cap("monthly", 2, refuses: true)));
 
         refused.IsRefused.ShouldBeTrue();
     }
@@ -365,9 +340,9 @@ public sealed class PipelineRunSchedulerTests
     public async Task RunsOfOnePipelineStartInTheOrderTheyArrivedEvenWhenALaterOneCouldStart()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        var first = await scheduler.Enter(Writing(["t"], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
-        var second = scheduler.Enter(Writing(["t"], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
-        var third = scheduler.Enter(Writing(["u"], cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
+        var first = await scheduler.Enter(Claim(cap: Cap("monthly", 1)), TestContext.Current.CancellationToken);
+        var second = scheduler.Enter(Claim(cap: Cap("monthly", 1)), TestContext.Current.CancellationToken);
+        var third = scheduler.Enter(Claim(cap: Cap("monthly", 2)), TestContext.Current.CancellationToken);
 
         (await StillWaiting(third)).ShouldBeTrue();
         scheduler.Release(first);

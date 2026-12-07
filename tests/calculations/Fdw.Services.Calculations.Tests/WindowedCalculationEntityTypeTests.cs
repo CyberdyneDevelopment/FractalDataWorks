@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -308,7 +309,7 @@ public class WindowedCalculationEntityTypeTests
         var type = new WindowedCalculationEntityType();
         var config = new WindowedCalculationConfiguration { TargetField = "", WindowFunction = "Rank" };
 
-        var result = type.ValidateConfiguration(config);
+        var result = type.ValidateConfiguration(config, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
@@ -323,7 +324,7 @@ public class WindowedCalculationEntityTypeTests
         var type = new WindowedCalculationEntityType();
         var config = new WindowedCalculationConfiguration { TargetField = "Score", WindowFunction = "" };
 
-        var result = type.ValidateConfiguration(config);
+        var result = type.ValidateConfiguration(config, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
@@ -338,7 +339,7 @@ public class WindowedCalculationEntityTypeTests
         var type = new WindowedCalculationEntityType();
         var config = new WindowedCalculationConfiguration { TargetField = "Score", WindowFunction = "Rank" };
 
-        var result = type.ValidateConfiguration(config);
+        var result = type.ValidateConfiguration(config, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -350,7 +351,7 @@ public class WindowedCalculationEntityTypeTests
     {
         var type = new WindowedCalculationEntityType();
 
-        var result = type.ValidateConfiguration(Mock.Of<IGenericConfiguration>());
+        var result = type.ValidateConfiguration(Mock.Of<IGenericConfiguration>(), NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull();
@@ -381,7 +382,7 @@ public class WindowedCalculationEntityTypeTests
         var type = new WindowedCalculationEntityType();
         var config = new WindowedCalculationConfiguration { TargetField = "Score", WindowFunction = "Median" };
 
-        var result = type.ValidateConfiguration(config);
+        var result = type.ValidateConfiguration(config, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("CALCULATIONS-21020");

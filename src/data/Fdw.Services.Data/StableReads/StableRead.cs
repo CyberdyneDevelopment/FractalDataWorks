@@ -270,6 +270,7 @@ public static class StableRead
                 IncludeMetadata = query.IncludeMetadata,
                 IncludeDescriptions = query.IncludeDescriptions,
                 IncludeKeys = query.IncludeKeys,
+                IncludePrivileged = query.IncludePrivileged,
             },
             cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
@@ -294,7 +295,7 @@ public static class StableRead
     internal static List<string> ReturnedFieldNames(IQueryCommand query, IDataContainer container) =>
         query.Projection?.PropertyNames is { Count: > 0 } projected
             ? [.. projected]
-            : [.. container.Schema.GetReturnedFields(query.IncludeMetadata, query.IncludeDescriptions, query.IncludeKeys).Select(f => f.Name)];
+            : [.. container.Schema.GetReturnedFields(query.IncludeMetadata, query.IncludeDescriptions, query.IncludeKeys, query.IncludePrivileged).Select(f => f.Name)];
 
     private static IGenericResult<int> PageSize(ILogger logger)
     {

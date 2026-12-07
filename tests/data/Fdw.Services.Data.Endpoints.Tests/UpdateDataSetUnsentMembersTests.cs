@@ -367,7 +367,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         foreach (var request in new[] { mapped, aggregated })
         {
             var built = DataSetConfigurationFactory.Create(
-                request, "Simple", null, Guid.NewGuid(), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+                request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
 
             built.IsFailure.ShouldBeTrue();
             built.Code!.Code.ShouldBe("DATASETS-20017");
@@ -423,7 +423,7 @@ public sealed class UpdateDataSetUnsentMembersTests
     {
         var built = DataSetConfigurationFactory.Create(
             new CreateDataSetRequest { Name = "Sales", KeyFields = [new DataSetKeyFieldPayload { KeyName = "OrderId", KeyType = keyType }] },
-            "Simple", null, Guid.NewGuid(), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+            "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.Code!.Code.ShouldBe("DATASETS-20048");
@@ -439,7 +439,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         };
 
         var built = DataSetConfigurationFactory.Create(
-            Received<CreateDataSetRequest>(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web)), "Simple", null, Guid.NewGuid(),
+            Received<CreateDataSetRequest>(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web)), "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()),
             new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
 
         built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
@@ -468,7 +468,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         var request = Received<CreateDataSetRequest>(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web));
 
         var built = DataSetConfigurationFactory.Create(
-            request, "Simple", null, Guid.NewGuid(), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+            request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
 
         built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
         var field = built.Value!.Fields.ShouldHaveSingleItem();

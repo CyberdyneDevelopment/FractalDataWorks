@@ -46,7 +46,7 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
     private IRoslynWorkspace GetWorkspace()
     {
         var result = GetWorkspaceResult();
-        return result.IsSuccess ? result.Value! : NullRoslynWorkspace.Instance;
+        return result.IsSuccess ? result.Value! : new NullRoslynWorkspace(_logger);
     }
 
     /// <inheritdoc/>

@@ -14,6 +14,7 @@ using Microsoft.Data.SqlClient;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -55,7 +56,7 @@ public sealed class MsSqlProcedureTranslatorTests
     {
         var call = Call(("Keys", "[{\"KeyType\":\"WriteKey\"}]"), ("LeaseSeconds", 60), ("Cap", null));
 
-        var result = await _sut.Translate(call, Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(call, Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         var native = result.Value.ShouldNotBeNull();
@@ -73,7 +74,7 @@ public sealed class MsSqlProcedureTranslatorTests
     {
         var call = Call(("Keys", "x'; DROP TABLE etl.PipelineRunClaim; --"));
 
-        var result = await _sut.Translate(call, Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(call, Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         var native = result.Value.ShouldNotBeNull();
         native.CommandText.ShouldBe("[etl].[ClaimPipelineRun]");
@@ -91,7 +92,7 @@ public sealed class MsSqlProcedureTranslatorTests
     [InlineData(1.5, typeof(double))]
     public async Task EachScalarTypeTheCommandListsIsAccepted(object value, Type expected)
     {
-        var result = await _sut.Translate(Call(("P", value)), Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Call(("P", value)), Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value.ShouldNotBeNull().Parameters["@P"].Value.ShouldBeOfType(expected);
@@ -104,7 +105,7 @@ public sealed class MsSqlProcedureTranslatorTests
     {
         var when = new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);
 
-        var result = await _sut.Translate(Call(("Id", Guid.NewGuid()), ("At", when)), Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Call(("Id", Guid.NewGuid()), ("At", when)), Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }
@@ -124,7 +125,7 @@ public sealed class MsSqlProcedureTranslatorTests
             _ => new object(),
         };
 
-        var result = await _sut.Translate(Call(("P", value)), Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Call(("P", value)), Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(message => message.Code).ShouldContain("MSSQL-60001");
@@ -140,7 +141,7 @@ public sealed class MsSqlProcedureTranslatorTests
     [InlineData("")]
     public async Task AParameterNameThatIsNotAnIdentifierIsRefused(string name)
     {
-        var result = await _sut.Translate(Call((name, 1)), Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Call((name, 1)), Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(message => message.Code).ShouldContain("MSSQL-60002");
@@ -154,7 +155,7 @@ public sealed class MsSqlProcedureTranslatorTests
         var other = new Mock<Fdw.Commands.Data.Abstractions.IDataCommand>();
         other.Setup(c => c.CommandType).Returns("Query");
 
-        var result = await _sut.Translate(other.Object, Procedure().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(other.Object, Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -164,7 +165,7 @@ public sealed class MsSqlProcedureTranslatorTests
     [Trait("Category", "DataGateway")]
     public async Task AContainerThatDoesNotStateExecuteIsRefusedByTheTranslatorItselfAndNothingIsBuilt()
     {
-        var result = await _sut.Translate(Call(("Keys", "x")), Procedure(operations: "Query").Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Call(("Keys", "x")), Procedure(operations: "Query").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(message => message.Code).ShouldContain("DATA-61148");

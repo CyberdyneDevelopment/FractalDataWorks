@@ -25,6 +25,7 @@ using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
 using System.Collections.Immutable;
 using Fdw.ServiceTypes;
 using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -73,18 +74,18 @@ public sealed class FederatedDataSetType : DataSetTypeBase
 
     /// <inheritdoc/>
     /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
-    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc/>
     /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
-    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc />
     public override async Task<IGenericResult<T>> Execute<T>(
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         if (command is IQueryCommand { Aggregation: not null })
             return GenericResult<T>.Failure(
@@ -694,25 +695,27 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 .Select(r => new Dictionary<string, object?>(r.ToDictionary(), StringComparer.OrdinalIgnoreCase))
                 .ToList());
 
-        return ConvertRecordsToPocos<T>(records, itemType);
+        return ConvertRecordsToPocos<T>(records, itemType, ctx.Logger);
     }
 
-    private static IGenericResult<T> ConvertRecordsToPocos<T>(List<DataRecord> records, Type itemType)
+    private static IGenericResult<T> ConvertRecordsToPocos<T>(List<DataRecord> records, Type itemType, ILogger logger)
     {
         var mapper = PocoMapperCollection.ByName(itemType.Name);
         if (mapper == PocoMapperCollection.NotFound)
             return GenericResult<T>.Failure(
                 DataServiceResultCodes.ByName("MapperNotFound"),
+                logger,
                 ResultDetails.Create("TypeName", itemType.Name));
 
         var list = mapper.CreateList();
         foreach (var record in records)
         {
             var itemResult = mapper.MapFromDictionary(
-                new Dictionary<string, object?>(record.ToDictionary(), StringComparer.OrdinalIgnoreCase));
+                new Dictionary<string, object?>(record.ToDictionary(), StringComparer.OrdinalIgnoreCase), logger);
             if (!itemResult.IsSuccess)
                 return GenericResult<T>.Failure(
                     DataServiceResultCodes.ByName("PocoMappingFailed"),
+                    logger,
                     ResultDetails.Create("TypeName", itemType.Name, "Reason", itemResult.FailureReason().Message));
             list.Add(itemResult.Value!);
         }

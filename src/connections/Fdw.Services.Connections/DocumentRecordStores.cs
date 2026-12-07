@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Documents.Records;
 using Fdw.Documents.Records.Abstractions;
+using Fdw.Documents.Records.Abstractions.Links;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Configuration;
 using Fdw.Services.Connections.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,10 +30,12 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
     private readonly IConnectionAssignmentConfigurationProvider _assignments;
     private readonly IConnectionGrantConfigurationProvider _grants;
     private readonly IDocumentRecordConnectionProvider _connections;
+    private readonly IReadOnlyList<ILinkTargetSource> _linkTargetSources;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly ILogger<DocumentRecordStores> _logger;
 
-    /// <summary>Initializes a new instance of the <see cref="DocumentRecordStores"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="DocumentRecordStores"/> class with no link target sources, as in FDW 1.8.0.</summary>
+    /// <remarks>FDW 1.8.0 asked only each store's connection where a link's target stands, which is the same as no source. This keeps that form (FDW 1.8.1 Breaking list); a caller that wants the owning packages' kinds passes their sources.</remarks>
     /// <param name="assignments">Reads the connection each organization is assigned.</param>
     /// <param name="grants">Reads the connections granted to tenants.</param>
     /// <param name="connections">Opens the granted connection as a DocumentRecord connection.</param>
@@ -41,10 +47,29 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
         IDocumentRecordConnectionProvider connections,
         ILoggerFactory? loggerFactory,
         ILogger<DocumentRecordStores>? logger)
+        : this(assignments, grants, connections, [], loggerFactory, logger)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="DocumentRecordStores"/> class.</summary>
+    /// <param name="assignments">Reads the connection each organization is assigned.</param>
+    /// <param name="grants">Reads the connections granted to tenants.</param>
+    /// <param name="connections">Opens the granted connection as a DocumentRecord connection.</param>
+    /// <param name="linkTargetSources">The link target sources the owning packages registered (FDW-8979); each store answers a link's target through them as well as through its connection.</param>
+    /// <param name="loggerFactory">Creates the logger of each store.</param>
+    /// <param name="logger">The logger.</param>
+    public DocumentRecordStores(
+        IConnectionAssignmentConfigurationProvider assignments,
+        IConnectionGrantConfigurationProvider grants,
+        IDocumentRecordConnectionProvider connections,
+        IEnumerable<ILinkTargetSource> linkTargetSources,
+        ILoggerFactory? loggerFactory,
+        ILogger<DocumentRecordStores>? logger)
     {
         _assignments = assignments;
         _grants = grants;
         _connections = connections;
+        _linkTargetSources = [.. linkTargetSources];
         _loggerFactory = loggerFactory;
         _logger = logger ?? NullLogger<DocumentRecordStores>.Instance;
     }
@@ -60,11 +85,16 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
                 : GenericResult<IDocumentRecordStore>.Failure(DocumentStoreLog.NothingAssigned(_logger, organizationId, Purpose));
         }
 
-        var grant = await _grants.Get(assigned.GrantId, cancellationToken).ConfigureAwait(false);
-        if (grant.IsFailure || grant.Value is not { } granted)
+        // A failed read is passed up with its own code; only a grant that is not there answers GrantMissing (FDW-8952).
+        var grant = (await _grants.Get(assigned.GrantId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionGrantImplementationConfiguration>.Failure(
+                DocumentStoreLog.GrantMissing(_logger, organizationId, Purpose, assigned.GrantId)));
+        if (grant.IsFailure)
         {
-            return GenericResult<IDocumentRecordStore>.Failure(DocumentStoreLog.GrantMissing(_logger, organizationId, Purpose, assigned.GrantId));
+            return grant.ToNewResult<IDocumentRecordStore>();
         }
+
+        var granted = grant.Value!;
 
         var connection = await _connections.Get(granted.ConnectionName, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is not { } opened)
@@ -88,7 +118,7 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
 
         DocumentStoreLog.RecordStoreFound(_logger, organizationId, granted.ConnectionName);
         return GenericResult<IDocumentRecordStore>.Success(new ConnectionDocumentRecordStore(
-            opened, organizationId, granted.GranteeTenantId,
+            opened, organizationId, granted.GranteeTenantId, _linkTargetSources,
             _loggerFactory is null ? NullLogger<ConnectionDocumentRecordStore>.Instance : _loggerFactory.CreateLogger<ConnectionDocumentRecordStore>()));
     }
 }

@@ -39,7 +39,7 @@ public sealed class ScriptService : IScriptService
         var kind = ScriptKinds.ByName(script.Kind);
         if (ReferenceEquals(kind, ScriptKinds.NotFound))
         {
-            return ScriptRefusal.Of<ScriptResultPayload>($"the script '{script.Name}' is of kind '{script.Kind}', which is neither Query nor NonQuery");
+            return ScriptRefusal.Of<ScriptResultPayload>($"the script '{script.Name}' is of kind '{script.Kind}', which is neither Query nor NonQuery", _logger);
         }
 
         var parameters = Values(script, run);
@@ -59,7 +59,7 @@ public sealed class ScriptService : IScriptService
     {
         if (run.MaxRows is not { } maxRows)
         {
-            return ScriptRefusal.Of<ScriptResultPayload>($"the query '{script.Name}' is run without saying the most rows to read (maxRows)");
+            return ScriptRefusal.Of<ScriptResultPayload>($"the query '{script.Name}' is run without saying the most rows to read (maxRows)", _logger);
         }
 
         // One row more than asked for is read, so an answer that stops at the most rows can say whether the query had more.
@@ -97,7 +97,7 @@ public sealed class ScriptService : IScriptService
     {
         if (run.MaxRows is not null)
         {
-            return ScriptRefusal.Of<ScriptResultPayload>($"the non-query '{script.Name}' reads no rows, so it has no maxRows");
+            return ScriptRefusal.Of<ScriptResultPayload>($"the non-query '{script.Name}' reads no rows, so it has no maxRows", _logger);
         }
 
         var ran = await _gateway
@@ -113,12 +113,12 @@ public sealed class ScriptService : IScriptService
         return GenericResult<ScriptResultPayload>.Success(new ScriptResultPayload { Kind = script.Kind, RowsAffected = ran.Value });
     }
 
-    private static IGenericResult<IReadOnlyList<ScriptParameter>> Values(ScriptPayload script, ScriptRunPayload run)
+    private IGenericResult<IReadOnlyList<ScriptParameter>> Values(ScriptPayload script, ScriptRunPayload run)
     {
         var twice = run.Values.Keys.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
         if (twice is not null)
         {
-            return ScriptRefusal.Of<IReadOnlyList<ScriptParameter>>($"the value of the parameter '{twice.Key}' is given twice");
+            return ScriptRefusal.Of<IReadOnlyList<ScriptParameter>>($"the value of the parameter '{twice.Key}' is given twice", _logger);
         }
 
         var given = new Dictionary<string, string?>(run.Values, StringComparer.OrdinalIgnoreCase);
@@ -126,7 +126,7 @@ public sealed class ScriptService : IScriptService
         var unknown = given.Keys.FirstOrDefault(name => !declared.Contains(name));
         if (unknown is not null)
         {
-            return ScriptRefusal.Of<IReadOnlyList<ScriptParameter>>($"the script '{script.Name}' declares no parameter '{unknown}'");
+            return ScriptRefusal.Of<IReadOnlyList<ScriptParameter>>($"the script '{script.Name}' declares no parameter '{unknown}'", _logger);
         }
 
         List<ScriptParameter> parameters = [];
@@ -144,15 +144,15 @@ public sealed class ScriptService : IScriptService
         return GenericResult<IReadOnlyList<ScriptParameter>>.Success(parameters);
     }
 
-    private static IGenericResult<ScriptParameter> Value(ScriptPayload script, ScriptParameterPayload parameter, string? text)
+    private IGenericResult<ScriptParameter> Value(ScriptPayload script, ScriptParameterPayload parameter, string? text)
     {
         if (text is null && parameter.Required)
         {
-            return ScriptRefusal.Of<ScriptParameter>($"the parameter '{parameter.Name}' of '{script.Name}' is required and no value was given");
+            return ScriptRefusal.Of<ScriptParameter>($"the parameter '{parameter.Name}' of '{script.Name}' is required and no value was given", _logger);
         }
 
         return GraphValues.TryRead(parameter.Type, text, out var value)
             ? GenericResult<ScriptParameter>.Success(new ScriptParameter(parameter.Name, value))
-            : ScriptRefusal.Of<ScriptParameter>($"the value '{text}' of the parameter '{parameter.Name}' cannot be read as {parameter.Type}");
+            : ScriptRefusal.Of<ScriptParameter>($"the value '{text}' of the parameter '{parameter.Name}' cannot be read as {parameter.Type}", _logger);
     }
 }

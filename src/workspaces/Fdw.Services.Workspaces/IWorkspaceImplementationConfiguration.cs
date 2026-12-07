@@ -68,6 +68,9 @@ public interface IWorkspaceImplementationConfiguration : IImplementationConfigur
     /// <summary>Gets or sets the requests to join the workspace.</summary>
     IList<WorkspaceMembershipRequestConfiguration> MembershipRequests { get; set; }
 
+    /// <summary>Gets or sets the items promoted into this workspace from another, as the record of each (FDW-8982).</summary>
+    IList<WorkspacePromotionConfiguration> Promotions { get; set; }
+
     /// <summary>Gets or sets the Workspace IsCurrent.</summary>
     bool IsCurrent { get; set; }
 

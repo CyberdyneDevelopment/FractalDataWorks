@@ -27,6 +27,9 @@ public sealed class UnmappedNotificationConfiguration : INotificationImplementat
     /// <summary>Gets or sets the secret's key.</summary>
     public string? SecretKeyName { get; set; }
 
+    /// <summary>Gets or sets the administrator who stated the secret reference.</summary>
+    public Guid? SecretReferenceStatedBy { get; set; }
+
     /// <summary>Gets or sets the description.</summary>
     public string? Description { get; set; }
 

@@ -55,7 +55,7 @@ public sealed class OrganizationFoundingTests
                     new OrganizationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal" }));
             Tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Slug == "afc")));
-            Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(true));
+            Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
             DefaultWorkspaces.Setup(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(MadeWorkspace));
             DefaultWorkspaces.Setup(w => w.Remove(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
             Writer.Setup(w => w.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
@@ -120,7 +120,7 @@ public sealed class OrganizationFoundingTests
     public async Task WithTheSettingOffAnOrganizationIsMadeNamingNoWorkspaceAndNoWorkspaceIsMade()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(false));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
 
@@ -135,7 +135,7 @@ public sealed class OrganizationFoundingTests
     public async Task WithTheSettingOffAFailureAfterTheOrganizationRemovesItAndRemovesNoWorkspace()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Success(false));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
         rig.Bootstrap.Setup(b => b.CopyRoles(Tenant, Finance, Legal, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(new GenericMessage("roles refused")));
 
@@ -151,7 +151,7 @@ public sealed class OrganizationFoundingTests
     public async Task ASettingThatCannotBeReadMakesNothing()
     {
         var rig = new Rig();
-        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace()).Returns(GenericResult<bool>.Failure(new GenericMessage("no setting")));
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("no setting")));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
 
@@ -200,11 +200,27 @@ public sealed class OrganizationFoundingTests
     {
         var rig = new Rig();
         rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(null!));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        rig.NothingMade();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAccountWhoseReadFailsMakesNothingAndTheFailureKeepsTheReadsOwnCode()
+    {
+        var rig = new Rig();
+        rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
         rig.NothingMade();
     }
 

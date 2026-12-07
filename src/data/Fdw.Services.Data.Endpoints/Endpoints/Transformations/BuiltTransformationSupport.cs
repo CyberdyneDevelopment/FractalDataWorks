@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,16 +37,18 @@ internal static class BuiltTransformationSupport
     /// <param name="inputs">The declared inputs the request states.</param>
     /// <param name="results">The results the request states.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the reads of the limit settings.</param>
     /// <returns>The configuration ready to save, or the first refusal.</returns>
-    internal static IGenericResult<BuiltTransformationConfiguration> Prepare(
+    internal static async Task<IGenericResult<BuiltTransformationConfiguration>> Prepare(
         IEffectiveSettingsProvider settings,
         string name,
         string? description,
         IList<TransformationInputPayload> inputs,
         IList<BuiltResultPayload> results,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(settings, logger);
+        var limits = await CalculationLimitSettings.Read(settings, logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<BuiltTransformationConfiguration>();
@@ -130,7 +134,7 @@ internal static class BuiltTransformationSupport
         var array = new CalculationArrayDefinition(name, definitions);
         // Why a date or date-time result is accepted here: a definition saves when the engine can run it. Every reader (a query filter,
         // a Compute stage) reads a result back through its value kind, so none of them refuses one.
-        var checkedArray = CalculationArrayValidator.Validate(array, limits, allowDateTimeResults: true);
+        var checkedArray = CalculationArrayValidator.Validate(array, limits, logger, allowDateTimeResults: true);
         return checkedArray.IsFailure
             ? checkedArray.ToNewResult<CalculationArrayDefinition>()
             : GenericResult<CalculationArrayDefinition>.Success(array);

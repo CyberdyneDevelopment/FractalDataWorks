@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -16,11 +17,11 @@ public sealed class NotifyResultPolicy : ResultPolicyBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (EscalationServices.Find<IEvaluationNotifier>(services) is not { } notifier)
         {
-            return EscalationFailures.ServiceMissing(firing, Name, nameof(IEvaluationNotifier));
+            return EscalationFailures.ServiceMissing(firing, Name, nameof(IEvaluationNotifier), logger);
         }
 
         return await notifier.Notify(

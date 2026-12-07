@@ -56,7 +56,9 @@ IF OBJECT_ID(N'[$(Schema)].ScenarioDataOption', N'U') IS NULL
         ,Active      BIT              NOT NULL
     );
 GO
-GRANT SELECT ON [$(Schema)].Teams, [$(Schema)].Players, [$(Schema)].ScenarioValues TO [$(DatabaseUser)];
+GRANT SELECT ON [$(Schema)].Teams TO [$(DatabaseUser)];
+GRANT SELECT ON [$(Schema)].Players TO [$(DatabaseUser)];
+GRANT SELECT ON [$(Schema)].ScenarioValues TO [$(DatabaseUser)];
 GRANT SELECT, INSERT, UPDATE, DELETE ON [$(Schema)].ScenarioDataOption TO [$(DatabaseUser)];
 GO
 SELECT N'ScenarioValues rows ' + CAST(COUNT(*) AS NVARCHAR(10)) + N' (expect 15), distinct ' + CAST(COUNT(DISTINCT Division) AS NVARCHAR(10)) + N' (expect 5)' FROM [$(Schema)].ScenarioValues;

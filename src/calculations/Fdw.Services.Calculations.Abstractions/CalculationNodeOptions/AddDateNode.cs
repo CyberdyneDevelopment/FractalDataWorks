@@ -54,12 +54,12 @@ public sealed class AddDateNode : CalculationNodeBase
     {
         if (node.Mode is not { } unit)
         {
-            return Invalid(node, $"an AddDate needs a unit in 'mode', one of {string.Join(", ", Modes)}; none is assumed");
+            return Invalid(node, scope, $"an AddDate needs a unit in 'mode', one of {string.Join(", ", Modes)}; none is assumed");
         }
 
         return Modes.Contains(unit, StringComparer.Ordinal)
             ? GenericResult.Success()
-            : Invalid(node, $"'{unit}' is not a unit that moves a date; use one of {string.Join(", ", Modes)}");
+            : Invalid(node, scope, $"'{unit}' is not a unit that moves a date; use one of {string.Join(", ", Modes)}");
     }
 
     /// <inheritdoc />

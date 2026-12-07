@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Abstractions;
 
@@ -51,11 +53,26 @@ public interface IDataType : ITypeOption<int, DataTypeBase>
     /// Converts a value to this type's CLR value: text is parsed with the invariant culture, and a value already of this type's <see cref="ClrType"/> is kept as it is.
     /// </summary>
     /// <param name="value">The value to convert.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>
     /// The value as <see cref="ClrType"/>, or a failure when it is not a value of this type. A value that does not convert
     /// is refused; no value is ever invented for it.
     /// </returns>
-    IGenericResult<object> Convert(object? value);
+    IGenericResult<object> Convert(object? value, ILogger logger);
+
+    /// <summary>
+    /// Says whether a value is one of this type, as <see cref="Convert"/> reads it, without building a failure: for a caller that asks and logs
+    /// its own refusal, so the answer no is no log line.
+    /// </summary>
+    /// <param name="value">The value to read.</param>
+    /// <returns>True when <see cref="Convert"/> would read the value.</returns>
+    bool Reads(object? value);
+
+    /// <summary>Says whether a value is one of this type, and gives the value as <see cref="ClrType"/> when it is; no failure is built.</summary>
+    /// <param name="value">The value to read.</param>
+    /// <param name="read">The value as <see cref="ClrType"/> when it is one of this type; otherwise null.</param>
+    /// <returns>True when the value was read.</returns>
+    bool Reads(object? value, [NotNullWhen(true)] out object? read);
 
     /// <summary>Writes a value of this type as invariant text, the form that <see cref="Convert"/> reads back.</summary>
     /// <param name="value">A value of this type's <see cref="ClrType"/>.</param>

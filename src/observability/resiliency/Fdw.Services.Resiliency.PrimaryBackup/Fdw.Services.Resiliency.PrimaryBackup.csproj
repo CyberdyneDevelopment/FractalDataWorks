@@ -10,6 +10,8 @@
     <PackageId>Fdw.Services.Resiliency.PrimaryBackup</PackageId>
     <Title>Fdw Resiliency PrimaryBackup Strategy</Title>
     <Description>PrimaryBackup resiliency strategy — on primary failure, route to backup data set and schedule refresh.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

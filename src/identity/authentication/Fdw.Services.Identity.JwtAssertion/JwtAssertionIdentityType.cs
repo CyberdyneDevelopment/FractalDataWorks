@@ -53,7 +53,7 @@ public sealed class JwtAssertionIdentityType
                 ServiceLifetime.Transient));
             builder.Services.TryAdd(new ServiceDescriptor(
                 typeof(IJwtAssertionIdentityProvider),
-                sp => new JwtAssertionIdentityProvider(sp.GetRequiredService<IJwtAssertionIdentityFactory>()),
+                sp => new JwtAssertionIdentityProvider(sp.GetRequiredService<IJwtAssertionIdentityFactory>(), sp.GetService<ILogger<JwtAssertionIdentityProvider>>()),
                 ServiceLifetime.Transient));
 
             IdentityHttpClient.Register(builder.Services);

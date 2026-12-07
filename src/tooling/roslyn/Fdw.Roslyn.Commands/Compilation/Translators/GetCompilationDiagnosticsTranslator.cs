@@ -58,26 +58,24 @@ public sealed class GetCompilationDiagnosticsTranslator
             var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
             if (documentId is null)
             {
-                GetCompilationDiagnosticsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
                 return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
             var document = solution.GetDocument(documentId);
             if (document is null)
             {
-                GetCompilationDiagnosticsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
                 return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
             }
 
             var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             if (semanticModel is null)
             {
-                GetCompilationDiagnosticsTranslatorLog.FailedToGetSemanticModel(Logger, command.FilePath);
                 return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSemanticModel"));
+                RoslynResultCodes.ByName("FailedToGetSemanticModel"), Logger);
             }
 
             diagnostics = semanticModel.GetDiagnostics(cancellationToken: cancellationToken);
@@ -90,27 +88,25 @@ public sealed class GetCompilationDiagnosticsTranslator
 
             if (project is null)
             {
-                GetCompilationDiagnosticsTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
                 return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
             }
 
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
             if (compilation is null)
             {
-                GetCompilationDiagnosticsTranslatorLog.FailedToGetCompilation(Logger, command.ProjectName);
                 return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
             }
 
             diagnostics = compilation.GetDiagnostics(cancellationToken);
         }
         else
         {
-            GetCompilationDiagnosticsTranslatorLog.EitherFilePathOrProjectNameRequired(Logger);
             return GenericResult<QueryResult<CompilationDiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("EitherFilePathOrProjectNameRequired"));
+                RoslynResultCodes.ByName("EitherFilePathOrProjectNameRequired"), Logger);
         }
 
         var filteredDiagnostics = diagnostics

@@ -1,4 +1,7 @@
 ﻿using System.Linq;
+using Fdw.Results;
+using Fdw.Services.Workspaces.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
@@ -20,7 +23,30 @@ internal static class WorkspaceResponseMapper
     /// <summary>Projects a configuration onto its list shape.</summary>
     /// <param name="config">The workspace configuration.</param>
     /// <param name="ownership">The tenant that owns it and the organization that names it as its default.</param>
-    internal static WorkspaceSummaryResponse ToSummary(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership) => new()
+    /// <param name="logger">The logger.</param>
+    /// <returns>The list shape, or <c>WorkspaceImplementationUnregistered</c> when the row names no registered workspace type (FDW-9443).</returns>
+    internal static IGenericResult<WorkspaceSummaryResponse> ToSummary(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership, ILogger logger)
+    {
+        var type = WorkspaceTypeReader.Read(config, logger);
+        return type.IsFailure
+            ? type.ToNewResult<WorkspaceSummaryResponse>()
+            : GenericResult<WorkspaceSummaryResponse>.Success(Summary(config, ownership, type.Value!));
+    }
+
+    /// <summary>Projects a configuration onto its detail shape, children included.</summary>
+    /// <param name="config">The workspace configuration.</param>
+    /// <param name="ownership">The tenant that owns it and the organization that names it as its default.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The detail shape, or <c>WorkspaceImplementationUnregistered</c> when the row names no registered workspace type (FDW-9443).</returns>
+    internal static IGenericResult<WorkspaceDetailResponse> ToDetail(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership, ILogger logger)
+    {
+        var type = WorkspaceTypeReader.Read(config, logger);
+        return type.IsFailure
+            ? type.ToNewResult<WorkspaceDetailResponse>()
+            : GenericResult<WorkspaceDetailResponse>.Success(Detail(config, ownership, type.Value!));
+    }
+
+    private static WorkspaceSummaryResponse Summary(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership, IWorkspaceType type) => new()
     {
         Id = config.Id,
         TenantId = ownership.TenantId,
@@ -31,6 +57,7 @@ internal static class WorkspaceResponseMapper
         Description = config.Description,
         ClassificationId = config.ClassificationId,
         Purpose = config.Purpose,
+        Implementation = type.Name,
         Status = config.Status,
         Visibility = config.Visibility,
         JoinPolicy = config.JoinPolicy,
@@ -38,10 +65,7 @@ internal static class WorkspaceResponseMapper
         OwnerUserId = config.OwnerUserId,
         CreatedAt = config.CreateDate,
     };
-    /// <summary>Projects a configuration onto its detail shape, children included.</summary>
-    /// <param name="config">The workspace configuration.</param>
-    /// <param name="ownership">The tenant that owns it and the organization that names it as its default.</param>
-    internal static WorkspaceDetailResponse ToDetail(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership) => new()
+    private static WorkspaceDetailResponse Detail(IWorkspaceImplementationConfiguration config, WorkspaceOwnership ownership, IWorkspaceType type) => new()
     {
         Id = config.Id,
         TenantId = ownership.TenantId,
@@ -51,6 +75,7 @@ internal static class WorkspaceResponseMapper
         Description = config.Description,
         ClassificationId = config.ClassificationId,
         Purpose = config.Purpose,
+        Implementation = type.Name,
         Status = config.Status,
         Visibility = config.Visibility,
         JoinPolicy = config.JoinPolicy,

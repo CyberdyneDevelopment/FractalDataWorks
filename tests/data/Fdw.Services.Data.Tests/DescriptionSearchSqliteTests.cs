@@ -19,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Tests;
 
@@ -93,10 +94,10 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     public async Task AFilterOnTheOwnDescriptionFindsOnlyThingsWhoseOwnTextOfTodayMatches(string text, string match, string found)
     {
         var queries = Queries();
-        var described = queries.Describing("Id", "DataSet", new DomainSearch(text, FilterOperators.ByName(match)));
+        var described = await queries.Describing("Id", "DataSet", new DomainSearch(text, FilterOperators.ByName(match)), TestContext.Current.CancellationToken);
         described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
 
-        var rows = await Read(new FilterExpression { Root = described.Value! }, queries.OwnText("DataSet", "Id").Value.ShouldNotBeNull(), 0, 10);
+        var rows = await Read(new FilterExpression { Root = described.Value! }, (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull(), 0, 10);
 
         string.Join(",", rows.Select(row => (string)row["Name"]!)).ShouldBe(found);
     }
@@ -115,13 +116,13 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     public async Task EachRowCarriesItsOwnDescriptionPutTogetherAndOneWithNoneKeepsItsRow()
     {
         var queries = Queries();
-        var join = queries.OwnText("DataSet", "Id").Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
         var rows = await Read(null, join, 0, 10);
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var row in rows)
         {
-            var taken = queries.Take(row, join, "DataSet", Guid.Parse((string)row["Id"]!), text => texts[(string)row["Name"]!] = text);
+            var taken = await queries.Take(row, join, "DataSet", Guid.Parse((string)row["Id"]!), text => texts[(string)row["Name"]!] = text, TestContext.Current.CancellationToken);
             taken.IsSuccess.ShouldBeTrue(taken.CurrentMessage);
         }
 
@@ -142,10 +143,10 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     {
         await Execute(breaking);
         var queries = Queries();
-        var join = queries.OwnText("DataSet", "Id").Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
         var row = (await Read(null, join, 0, 10)).Single(row => (string)row["Name"]! == "beta");
 
-        var taken = queries.Take(row, join, "DataSet", Guid.Parse(Beta), _ => throw new InvalidOperationException("No text is taken from broken parts."));
+        var taken = await queries.Take(row, join, "DataSet", Guid.Parse(Beta), _ => throw new InvalidOperationException("No text is taken from broken parts."), TestContext.Current.CancellationToken);
 
         taken.IsFailure.ShouldBeTrue();
         taken.Messages[^1].Code.ShouldBe("Descriptions-91400");
@@ -160,7 +161,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
 
         return await Read(
             new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.Or, Nodes = any } },
-            queries.OwnText("DataSet", "Id").Value.ShouldNotBeNull(),
+            (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull(),
             skip,
             take);
     }
@@ -174,7 +175,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
             Paging = new PagingExpression { Skip = skip, Take = take },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, DataSetContainer(), TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(query, DataSetContainer(), NullLogger.Instance, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
 
         await using var command = translated.Value.ShouldNotBeNull();
@@ -196,7 +197,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     private static DescriptionQueries Queries()
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language()).Returns(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -231,7 +232,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

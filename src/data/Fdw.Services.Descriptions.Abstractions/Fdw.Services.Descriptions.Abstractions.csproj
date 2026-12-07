@@ -8,6 +8,8 @@
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <Title>Fdw Descriptions Abstractions</Title>
     <Description>The descriptions contracts: the description types and sub-types an owning domain adds to, the key of a description, and the service that saves, deletes and reads one</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <!--

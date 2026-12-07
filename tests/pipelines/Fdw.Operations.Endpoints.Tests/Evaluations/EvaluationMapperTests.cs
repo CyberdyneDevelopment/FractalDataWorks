@@ -4,6 +4,8 @@ using System.Text.Json;
 using Fdw.Operations.Endpoints.Evaluations;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Results;
 
 namespace Fdw.Operations.Endpoints.Tests.Evaluations;
 
@@ -38,7 +40,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AnEvaluationIsStoredAsRowsAndReadBackAsTheSameFilter()
     {
-        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5)), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5)), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsSuccess.ShouldBeTrue();
         var stored = built.Value.ShouldNotBeNull();
@@ -54,7 +56,7 @@ public sealed class EvaluationMapperTests
         var condition = root.Conditions.ShouldHaveSingleItem();
         (condition.FieldName, condition.Operator, condition.Value).ShouldBe((Field, "GreaterThanOrEqual", "5"));
 
-        var read = EvaluationMapper.ToPayload(stored);
+        var read = EvaluationMapper.ToPayload(stored, NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         var payload = read.Value.ShouldNotBeNull();
@@ -72,7 +74,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AWholeNumberTheTypeReportsIsStoredAsInt64()
     {
-        var stored = EvaluationMapper.ToConfiguration(Payload(AtLeast(5)), Guid.NewGuid()).Value.ShouldNotBeNull();
+        var stored = EvaluationMapper.ToConfiguration(Payload(AtLeast(5)), Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
 
         stored.Rules.Single().FilterGroups.Single().Conditions.Single().DataType.ShouldBe("Int64");
     }
@@ -82,7 +84,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AConditionThatStandsAloneIsWrappedInAnAllGroup()
     {
-        var stored = EvaluationMapper.ToConfiguration(Payload($$"""{"field":"{{Field}}","operator":"LessThan","value":2}"""), Guid.NewGuid()).Value.ShouldNotBeNull();
+        var stored = EvaluationMapper.ToConfiguration(Payload($$"""{"field":"{{Field}}","operator":"LessThan","value":2}"""), Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
 
         var root = stored.Rules.Single().FilterGroups.ShouldHaveSingleItem();
         root.Operator.ShouldBe("All");
@@ -96,7 +98,7 @@ public sealed class EvaluationMapperTests
     {
         var criteria = $$"""{"logic":"Or","nodes":[{"field":"{{Field}}","operator":"Equal","value":1},{"logic":"And","nodes":[{"field":"{{Field}}","operator":"GreaterThan","value":9}]}]}""";
 
-        var stored = EvaluationMapper.ToConfiguration(Payload(criteria), Guid.NewGuid()).Value.ShouldNotBeNull();
+        var stored = EvaluationMapper.ToConfiguration(Payload(criteria), Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
 
         var groups = stored.Rules.Single().FilterGroups;
         groups.Count.ShouldBe(2);
@@ -104,7 +106,7 @@ public sealed class EvaluationMapperTests
         root.Operator.ShouldBe("Any");
         groups.Single(group => group.ParentGroupId == root.Id).Operator.ShouldBe("All");
 
-        var nodes = EvaluationMapper.ToPayload(stored).Value.ShouldNotBeNull().Rules.Single().Criteria.GetProperty("nodes").EnumerateArray().ToList();
+        var nodes = EvaluationMapper.ToPayload(stored, NullLogger.Instance).Value.ShouldNotBeNull().Rules.Single().Criteria.GetProperty("nodes").EnumerateArray().ToList();
         nodes.Count.ShouldBe(2);
         nodes[0].GetProperty("field").GetString().ShouldBe(Field);
         nodes[1].GetProperty("logic").GetString().ShouldBe("And");
@@ -115,7 +117,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AnIsEnabledThatIsNotStatedIsRefused()
     {
-        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), isEnabled: null), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), isEnabled: null), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain("isEnabled");
@@ -126,7 +128,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AFiresOnEntryThatIsNotStatedIsRefused()
     {
-        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), firesOnEntry: null), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), firesOnEntry: null), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain("firesOnEntry");
@@ -137,7 +139,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void ATypeThatIsNotAEvaluationTypeIsRefused()
     {
-        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), type: "NoSuchType"), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload(AtLeast(5), type: "NoSuchType"), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain("NoSuchType");
@@ -148,7 +150,7 @@ public sealed class EvaluationMapperTests
     [Trait("Category", "DataIntegrity")]
     public void AFieldTheTypeDoesNotReportIsRefused()
     {
-        var built = EvaluationMapper.ToConfiguration(Payload("""{"field":"rowsOut","operator":"LessThan","value":2}"""), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload("""{"field":"rowsOut","operator":"LessThan","value":2}"""), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain("rowsOut");
@@ -162,7 +164,7 @@ public sealed class EvaluationMapperTests
     [InlineData("In")]
     public void AComparisonTheFieldDoesNotTakeIsRefusedNamingWhatItTakes(string comparison)
     {
-        var built = EvaluationMapper.ToConfiguration(Payload($$"""{"field":"{{Field}}","operator":"{{comparison}}","value":2}"""), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload($$"""{"field":"{{Field}}","operator":"{{comparison}}","value":2}"""), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain(comparison);
@@ -178,7 +180,7 @@ public sealed class EvaluationMapperTests
     [InlineData("""{"field":"waitingRuns","value":2}""", "names no operator")]
     public void CriteriaThatAreNotAFilterAreRefusedWithTheReason(string criteria, string reason)
     {
-        var built = EvaluationMapper.ToConfiguration(Payload(criteria), Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(Payload(criteria), Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain(reason);
@@ -192,7 +194,7 @@ public sealed class EvaluationMapperTests
         var payload = Payload(AtLeast(5));
         payload.Parameters = [new EvaluationParameterPayload { Name = "field", Value = Json("\"Name\"") }];
 
-        var built = EvaluationMapper.ToConfiguration(payload, Guid.NewGuid());
+        var built = EvaluationMapper.ToConfiguration(payload, Guid.NewGuid(), NullLogger.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.CurrentMessage.ShouldNotBeNull().ShouldContain("declares no parameter 'field'");
@@ -206,9 +208,21 @@ public sealed class EvaluationMapperTests
         var payload = Payload(AtLeast(5));
         payload.Rules = [new EvaluationRulePayload { Criteria = Json(AtLeast(5)), Escalation = "Notify", NotificationRules = ["first", "second"] }];
 
-        var stored = EvaluationMapper.ToConfiguration(payload, Guid.NewGuid()).Value.ShouldNotBeNull();
+        var stored = EvaluationMapper.ToConfiguration(payload, Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
 
         stored.Rules.Single().Notifications.Select(notification => (notification.Ordinal, notification.NotificationRuleName)).ShouldBe(new[] { (1, "first"), (2, "second") });
-        EvaluationMapper.ToPayload(stored).Value.ShouldNotBeNull().Rules.Single().NotificationRules.ShouldBe(new[] { "first", "second" });
+        EvaluationMapper.ToPayload(stored, NullLogger.Instance).Value.ShouldNotBeNull().Rules.Single().NotificationRules.ShouldBe(new[] { "first", "second" });
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Logging")]
+    public void ARequestThatStatesNoIsEnabledIsRefusedAndTheRefusalIsLogged()
+    {
+        var logger = new CapturingLogger();
+
+        EvaluationMapper.ToConfiguration(Payload(AtLeast(5), isEnabled: null), Guid.NewGuid(), logger).IsFailure.ShouldBeTrue();
+
+        logger.Entries.ShouldHaveSingleItem().Event.Name.ShouldBe(OperationsResultCodes.ByName("EvaluationInvalid").Code);
     }
 }

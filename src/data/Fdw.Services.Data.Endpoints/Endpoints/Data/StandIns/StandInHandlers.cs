@@ -3,6 +3,7 @@ using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Data.DataSets.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -19,11 +20,13 @@ public abstract partial class StandInHandlers : TypeCollectionBase<StandInHandle
     /// <param name="dataSetName">The data set the stand-in is for, named in a failure.</param>
     /// <param name="fieldName">The field the stand-in is for, named in a failure.</param>
     /// <param name="strategy">The strategy name.</param>
+    /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The handler, or the StandInStrategyInvalid failure when none serves the strategy.</returns>
-    public static IGenericResult<IStandInHandler> For(string dataSetName, string fieldName, string strategy) =>
+    public static IGenericResult<IStandInHandler> For(string dataSetName, string fieldName, string strategy, ILogger logger) =>
         ReferenceEquals(ByName(strategy), NotFound)
             ? GenericResult<IStandInHandler>.Failure(
                 DataSetsResultCodes.ByName("StandInStrategyInvalid"),
+                logger,
                 ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "strategy", strategy))
             : GenericResult<IStandInHandler>.Success(ByName(strategy));
 }

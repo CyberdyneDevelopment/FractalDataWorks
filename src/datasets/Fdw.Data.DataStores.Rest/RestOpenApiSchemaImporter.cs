@@ -14,6 +14,7 @@ using Fdw.Data.SchemaImporters.Abstractions;
 using Fdw.Data.SchemaImporters.Abstractions.Configuration;
 using Fdw.Results;
 using Fdw.Services.Connections;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OpenApi.Models;
@@ -35,6 +36,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     [PlatformDefault]
     private const string DefaultStoreName = "OpenAPI DataStore";
 
+    private readonly IOutboundAddressPolicy? _outboundPolicy;
     private readonly ILogger<RestOpenApiSchemaImporter> _logger;
 
     /// <summary>
@@ -51,11 +53,23 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     public RestOpenApiSchemaImporter(ILogger<RestOpenApiSchemaImporter>? logger)
+        : this(null, logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RestOpenApiSchemaImporter"/> class that fetches an http address through the outbound address policy.
+    /// </summary>
+    /// <param name="outboundPolicy">The platform administrator's list of addresses the host may call; an importer built without it fetches no http address.</param>
+    /// <param name="logger">The logger instance.</param>
+    public RestOpenApiSchemaImporter(IOutboundAddressPolicy? outboundPolicy, ILogger<RestOpenApiSchemaImporter>? logger)
         : base(
             name: "OpenApi",
             description: "Imports schema from OpenAPI 3.0/Swagger specifications",
-            dataStoreType: "Rest")
+            dataStoreType: "Rest",
+            logger: logger)
     {
+        _outboundPolicy = outboundPolicy;
         _logger = logger ?? NullLogger<RestOpenApiSchemaImporter>.Instance;
     }
 
@@ -77,7 +91,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         {
             if (string.IsNullOrWhiteSpace(source))
                 return GenericResult<DataStoreImplementationConfiguration>.Failure(
-                    RestDataStoreResultCodes.ByName("OpenApiSpecRequired"));
+                    RestDataStoreResultCodes.ByName("OpenApiSpecRequired"), _logger);
 
             RestImporterLogger.OpenApiImportStarted(_logger, source);
 
@@ -181,14 +195,17 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         try
         {
             if (string.IsNullOrWhiteSpace(source))
-                return GenericResult<bool>.Failure(RestDataStoreResultCodes.ByName("OpenApiSpecRequired"));
+                return GenericResult<bool>.Failure(RestDataStoreResultCodes.ByName("OpenApiSpecRequired"), _logger);
 
             // Check if URL or file path
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (string.Equals(uri.Scheme, "http", StringComparison.Ordinal) || string.Equals(uri.Scheme, "https", StringComparison.Ordinal)))
             {
                 // Validate HTTP URL is accessible
-                using var httpClient = new HttpClient();
-                httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout;
+                var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout, source, _logger);
+                if (!client.IsSuccess)
+                    return client.ToNewResult<bool>();
+
+                using var httpClient = client.Value!;
                 var response = await httpClient.SendAsync(
                     new HttpRequestMessage(HttpMethod.Head, source),
                     cancellationToken).ConfigureAwait(false);
@@ -202,10 +219,14 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
                 return GenericResult<bool>.Success(exists);
             }
         }
+        catch (Exception failure) when (OutboundAddressRefusedException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.ToNewResult<bool>();
+        }
         catch (Exception ex)
         {
             return GenericResult<bool>.Failure(
-                RestDataStoreResultCodes.ByName("InvalidOpenApiSource"),
+                RestDataStoreResultCodes.ByName("InvalidOpenApiSource"), _logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
@@ -263,7 +284,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         {
             var method = operationType.ToString().ToUpperInvariant();
             return GenericResult<DataPathConfiguration>.Failure(
-                RestDataStoreResultCodes.ByName("OpenApiEndpointPathFailed"),
+                RestDataStoreResultCodes.ByName("OpenApiEndpointPathFailed"), _logger,
                 ResultDetails.Create()
                     .With("Method", method)
                     .With("PathTemplate", pathTemplate)
@@ -275,7 +296,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
     #region Schema Building
 
-    private static IEnumerable<IGenericResult<DataContainerFieldConfiguration>> BuildFieldsFromOperation(
+    private IEnumerable<IGenericResult<DataContainerFieldConfiguration>> BuildFieldsFromOperation(
         OpenApiOperation operation,
         string endpoint)
     {
@@ -307,7 +328,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             yield return CreateFieldFromParameter(param, $"{endpoint} query parameter");
     }
 
-    private static IEnumerable<IGenericResult<DataContainerFieldConfiguration>> ParseSchema(
+    private IEnumerable<IGenericResult<DataContainerFieldConfiguration>> ParseSchema(
         OpenApiSchema schema,
         string prefix,
         string location)
@@ -333,14 +354,14 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         }
     }
 
-    private static IGenericResult<DataContainerFieldConfiguration> CreateFieldFromParameter(
+    private IGenericResult<DataContainerFieldConfiguration> CreateFieldFromParameter(
         OpenApiParameter param,
         string location)
     {
         return CreateField(param.Name, location, param.Schema?.Type, param.Schema?.Format, !param.Required, param.Description);
     }
 
-    private static IGenericResult<DataContainerFieldConfiguration> CreateField(
+    private IGenericResult<DataContainerFieldConfiguration> CreateField(
         string name,
         string location,
         string? jsonType,
@@ -362,7 +383,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         });
     }
 
-    private static IGenericResult<Type> MapJsonSchemaType(string field, string location, string? jsonType, string? format)
+    private IGenericResult<Type> MapJsonSchemaType(string field, string location, string? jsonType, string? format)
     {
         if (string.IsNullOrEmpty(jsonType))
             return FieldTypeUnknown(field, location, "(no type declared)");
@@ -387,10 +408,11 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             : GenericResult<Type>.Success(converter.TargetClrType);
     }
 
-    private static IGenericResult<Type> FieldTypeUnknown(string field, string location, string sourceType)
+    private IGenericResult<Type> FieldTypeUnknown(string field, string location, string sourceType)
     {
         return GenericResult<Type>.Failure(
             RestDataStoreResultCodes.ByName("OpenApiFieldTypeUnknown"),
+            _logger,
             ResultDetails.Create()
                 .With("Field", field)
                 .With("Location", location)
@@ -443,8 +465,11 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (string.Equals(uri.Scheme, "http", StringComparison.Ordinal) || string.Equals(uri.Scheme, "https", StringComparison.Ordinal)))
             {
                 // Fetch from HTTP
-                using var httpClient = new HttpClient();
-                httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout;
+                var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout, source, _logger);
+                if (!client.IsSuccess)
+                    return client.ToNewResult<string>();
+
+                using var httpClient = client.Value!;
                 var content = await httpClient.GetStringAsync(source, cancellationToken).ConfigureAwait(false);
                 RestImporterLogger.OpenApiFetched(_logger, source, content.Length);
                 return GenericResult<string>.Success(content);
@@ -454,7 +479,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
                 // Read from file
                 if (!File.Exists(source))
                     return GenericResult<string>.Failure(
-                        RestDataStoreResultCodes.ByName("OpenApiFileNotFound"),
+                        RestDataStoreResultCodes.ByName("OpenApiFileNotFound"), _logger,
                         ResultDetails.Create().With("FilePath", source));
 
                 var content = await File.ReadAllTextAsync(source, cancellationToken).ConfigureAwait(false);
@@ -462,10 +487,14 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
                 return GenericResult<string>.Success(content);
             }
         }
+        catch (Exception failure) when (OutboundAddressRefusedException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.ToNewResult<string>();
+        }
         catch (Exception ex)
         {
             return GenericResult<string>.Failure(
-                RestDataStoreResultCodes.ByName("OpenApiSpecFetchFailed"),
+                RestDataStoreResultCodes.ByName("OpenApiSpecFetchFailed"), _logger,
                 ResultDetails.Create()
                     .With("Source", source)
                     .With("ErrorMessage", ex.Message));

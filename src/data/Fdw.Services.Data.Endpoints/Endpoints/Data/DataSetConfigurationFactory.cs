@@ -22,7 +22,7 @@ internal static class DataSetConfigurationFactory
     /// <param name="request">The create request.</param>
     /// <param name="kind">The kind the request's sources make, worked out by <see cref="DataSetKindDerivation"/>.</param>
     /// <param name="categoryId">The identity of the category the request names; null when it names none.</param>
-    /// <param name="ownerUserId">The logical id of the calling user, who owns the new data set (FDW-4346).</param>
+    /// <param name="owner">Who owns the new data set: the calling user unless the request states another owner, which the caller has checked (FDW-4346, FDW-8785).</param>
     /// <param name="values">Refuses a value the caller must choose and leaves out (FDW-3931).</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
@@ -30,7 +30,7 @@ internal static class DataSetConfigurationFactory
     /// request must state and leaves out (<c>ValueRequired</c>), or a refusal of its parts from <see cref="DataSetQueryHelper.ValidateSaved"/>.
     /// </returns>
     internal static IGenericResult<IDataSetImplementationConfiguration> Create(
-        CreateDataSetRequest request, string kind, Guid? categoryId, Guid ownerUserId, DataSetRequestValues values, ILogger logger)
+        CreateDataSetRequest request, string kind, Guid? categoryId, DataSetOwner owner, DataSetRequestValues values, ILogger logger)
     {
         // The display name, before anything is built or written (FDW-6117).
         var named = DataSetNames.Check(request.DisplayName, request.Abbreviation, request.Name, logger);
@@ -56,7 +56,7 @@ internal static class DataSetConfigurationFactory
         var keys = DataSetQueryHelper.MapKeyFields(request.KeyFields, [], values);
         if (keys.IsFailure) return keys.ToNewResult<IDataSetImplementationConfiguration>();
 
-        IDataSetImplementationConfiguration config;
+        IOwnedDataSetConfiguration config;
         if (string.Equals(kind, SimpleDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
             config = new SimpleDataSetConfiguration { Aggregates = aggregates.Value! };
         else if (string.Equals(kind, CompoundDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
@@ -84,7 +84,7 @@ internal static class DataSetConfigurationFactory
         DataSetNames.Set(config, request.DisplayName, request.Abbreviation);
         config.ClassificationId = request.ClassificationId;
         config.CategoryId = categoryId;
-        config.OwnerUserId = ownerUserId;
+        DataSetOwners.Set(config, owner);
         config.Version = version.Value!;
         config.RecordTypeName = request.RecordTypeName;
         config.KeyFields = keys.Value!;

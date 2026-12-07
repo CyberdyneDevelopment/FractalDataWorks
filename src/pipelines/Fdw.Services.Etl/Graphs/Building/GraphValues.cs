@@ -27,13 +27,6 @@ public static class GraphValues
             return true;
         }
 
-        var converted = type.Convert(text);
-        if (converted.IsFailure)
-        {
-            return false;
-        }
-
-        value = converted.Value;
-        return true;
+        return type.Reads(text, out value);
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.CalculationNodeOptions;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Trees;
 
@@ -18,10 +19,13 @@ internal sealed class CalculationValidationContext : ICalculationScope
     private readonly CalculationLimits _limits;
     private int _nodes;
 
-    public CalculationValidationContext(CalculationLimits limits)
+    public CalculationValidationContext(CalculationLimits limits, ILogger logger)
     {
         _limits = limits;
+        Logger = logger;
     }
+
+    public ILogger Logger { get; }
 
     public HashSet<string> Defined => _defined;
 
@@ -53,8 +57,9 @@ internal sealed class CalculationValidationContext : ICalculationScope
             : GenericResult.Success();
     }
 
-    private static IGenericResult Exceeded(CalculationNode node, string reason) =>
+    private IGenericResult Exceeded(CalculationNode node, string reason) =>
         GenericResult.Failure(
             CalculationTreeResultCodes.ByName("LimitExceeded"),
+            Logger,
             ResultDetails.Create("node", node.Describe(), "reason", reason));
 }

@@ -25,6 +25,8 @@
     <!-- TUI rendering methods are inherently branchy - raise conventions thresholds -->
     <FDW_MaxCyclomaticComplexity>25</FDW_MaxCyclomaticComplexity>
     <FDW_MaxMethodLines>70</FDW_MaxMethodLines>
+    <!-- FDW083 (FDW-8839, FDW-9012, FDW-9079, FDW-9054): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

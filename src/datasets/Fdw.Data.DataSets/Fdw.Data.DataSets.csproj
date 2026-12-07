@@ -8,6 +8,8 @@
     <LangVersion>preview</LangVersion>
     <!-- Suppress XML documentation warnings for source-generated logger methods -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -39,6 +41,8 @@
     <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
     <ProjectReference Include="..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Data\Fdw.Data.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Data.Options.Abstractions\Fdw.Data.Options.Abstractions.csproj" />
+    <ProjectReference Include="..\..\documents\Fdw.Documents.Records.Abstractions\Fdw.Documents.Records.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

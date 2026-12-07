@@ -107,6 +107,13 @@ public abstract class GetWorkspaceReadinessEndpointBase : CrudGetEndpointBase<Wo
 
         response.BlockedBy = blocked;
 
+        // The counts beside the binding scale, one class each (FDW-8984): an upstream failure ends the report as it was given.
+        foreach (var count in WorkspaceReadinessCounts.All())
+        {
+            var counted = await count.Count(workspace.Value, response, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+            if (counted.IsFailure) return counted.ToNewResult<WorkspaceReadinessResponse?>();
+        }
+
         // Stand-ins are what make a sketched set answerable, so a workspace with data sets can be
         // queried before any of them is bound. Materialization is the stricter question: it needs
         // every set actually backed, and a federated set can never be materialized at all.

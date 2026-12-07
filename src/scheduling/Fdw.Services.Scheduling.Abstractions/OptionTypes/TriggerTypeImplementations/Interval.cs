@@ -15,17 +15,21 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 /// <remarks>
 /// <para>
 /// The Interval trigger type enables regular, recurring execution at specified intervals
-/// with optional start time and timezone support. It supports:
+/// with an optional start time. It supports:
 /// </para>
 /// <list type="bullet">
 ///   <item><description>Fixed intervals in minutes, hours, or days</description></item>
 ///   <item><description>Optional start time specification</description></item>
-///   <item><description>Timezone-aware scheduling for consistent intervals</description></item>
-///   <item><description>Automatic handling of daylight saving time transitions</description></item>
+///   <item><description>A next run that is always exactly the interval after the last one, whatever the clock in any time zone does</description></item>
 /// </list>
 /// <para>
 /// The trigger calculates the next execution by adding the specified interval to the
-/// last execution time (or start time if never executed before).
+/// last execution time (or start time if never executed before), as a length of time in UTC.
+/// It reads no time zone, so a daylight saving change neither shifts nor refuses a next run.
+/// </para>
+/// <para>
+/// <see cref="TimeZoneIdKey"/> has no effect on an interval: it is neither read nor checked, and a stored trigger that
+/// still carries it keeps working.
 /// </para>
 /// </remarks>
 /// <example>
@@ -36,18 +40,22 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 ///     { "IntervalMinutes", 30 }
 /// };
 /// 
-/// // With start time and timezone
+/// // With a start time: the first run is one interval after it
 /// var intervalConfig = new Dictionary&lt;string, object&gt;
 /// {
 ///     { "IntervalMinutes", 60 },
-///     { "StartTime", DateTime.Today.AddHours(9) },
-///     { "TimeZoneId", "America/New_York" }
+///     { "StartTime", DateTime.UtcNow.Date.AddHours(9) }
 /// };
 /// 
-/// // Validate and calculate next execution
+/// // Validate, then ask for the next run time; 'trigger' is an IGenericTrigger whose
+/// // Configuration holds intervalConfig. A failure means the trigger cannot say, and carries its own code.
 /// var intervalTrigger = TriggerTypes.Interval;
 /// var validationResult = intervalTrigger.ValidateTrigger(trigger);
-/// var nextExecution = intervalTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
+/// var nextRun = intervalTrigger.GetNextRunTime(trigger, DateTime.UtcNow);
+/// if (nextRun.IsSuccess)
+/// {
+///     DateTimeOffset nextRunUtc = nextRun.Value;
+/// }
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Interval", RestrictToCurrentCompilation = true)]
@@ -77,9 +85,8 @@ public sealed class Interval : TriggerTypeBase
     /// Configuration key for the timezone identifier.
     /// </summary>
     /// <remarks>
-    /// Optional timezone identifier (e.g., "America/New_York", "Europe/London", "UTC").
-    /// If not provided, UTC is used. The timezone affects when intervals are calculated
-    /// and handles daylight saving time transitions automatically.
+    /// Accepted so a stored trigger that carries it keeps working, but it has no effect on an interval: the next run is
+    /// the last run (or the start time) plus the minutes in UTC, and the identifier is neither read nor checked.
     /// </remarks>
     public const string TimeZoneIdKey = "TimeZoneId";
 
@@ -110,7 +117,6 @@ public sealed class Interval : TriggerTypeBase
     /// <list type="bullet">
     ///   <item><description><strong>Interval validation</strong>: Ensures interval is positive integer</description></item>
     ///   <item><description><strong>Start time validation</strong>: Verifies start time format if provided</description></item>
-    ///   <item><description><strong>Timezone validation</strong>: Verifies timezone ID exists if provided</description></item>
     ///   <item><description><strong>Configuration completeness</strong>: Ensures required parameters are present</description></item>
     /// </list>
     /// <para>
@@ -121,7 +127,7 @@ public sealed class Interval : TriggerTypeBase
     /// <example>
     /// <code>
     /// // Valid interval trigger
-    /// var validTrigger = CreateTrigger(intervalMinutes: 30, timezone: "UTC");
+    /// var validTrigger = CreateTrigger(intervalMinutes: 30);
     /// var result = intervalTrigger.ValidateTrigger(validTrigger);
     /// // result.Success == true
     /// 
@@ -129,14 +135,9 @@ public sealed class Interval : TriggerTypeBase
     /// var invalidTrigger = CreateTrigger(intervalMinutes: -10);
     /// var result = intervalTrigger.ValidateTrigger(invalidTrigger);
     /// // result.Error == true, result.Messages contains validation errors
-    /// 
-    /// // Invalid timezone
-    /// var badTimezoneTrigger = CreateTrigger(intervalMinutes: 60, timezone: "Invalid/Timezone");
-    /// var result = intervalTrigger.ValidateTrigger(badTimezoneTrigger);
-    /// // result.Error == true with timezone validation error
     /// </code>
     /// </example>
-    [ConventionOverride(MaxCyclomaticComplexity = 15)]  // Validation logic — independent checks for interval, start time, and timezone
+    [ConventionOverride(MaxCyclomaticComplexity = 15)]  // Validation logic — independent checks for interval and start time
     public override IGenericResult ValidateTrigger(IGenericTrigger trigger)
     {
         if (trigger?.Configuration == null)
@@ -162,25 +163,6 @@ public sealed class Interval : TriggerTypeBase
             !TryConvertToDateTime(startTimeObj, out var _))
         {
             return GenericResult.Failure(SchedulingLogger.InvalidStartTime(_logger, StartTimeKey));
-        }
-
-        // Validate timezone if provided
-        if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-            timeZoneObj is string timeZoneId &&
-            !string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            try
-            {
-                TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-            catch (TimeZoneNotFoundException ex)
-            {
-                return GenericResult.Failure(SchedulingLogger.InvalidTimezoneIdentifierWithException(_logger, ex, timeZoneId, ex.Message));
-            }
-            catch (InvalidTimeZoneException ex)
-            {
-                return GenericResult.Failure(SchedulingLogger.InvalidTimezoneConfiguration(_logger, ex.Message, timeZoneId));
-            }
         }
 
         return GenericResult.Success();
@@ -214,45 +196,27 @@ public sealed class Interval : TriggerTypeBase
             return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.IntervalMustBePositive(_logger, intervalMinutes));
         }
 
-        try
+        DateTime referenceTime;
+        if (lastExecution.HasValue)
         {
-            TimeZoneInfo timeZone = TimeZoneInfo.Utc;
-            if (trigger.Configuration.TryGetValue(TimeZoneIdKey, out var timeZoneObj) &&
-                timeZoneObj is string timeZoneId &&
-                !string.IsNullOrWhiteSpace(timeZoneId))
-            {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-
-            DateTime referenceTime;
-            if (lastExecution.HasValue)
-            {
-                referenceTime = lastExecution.Value;
-            }
-            else if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
-                     TryConvertToDateTime(startTimeObj, out var startTime))
-            {
-                referenceTime = startTime.Kind == DateTimeKind.Utc ? startTime : startTime.ToUniversalTime();
-            }
-            else
-            {
-                referenceTime = DateTime.UtcNow;
-            }
-
-            var referenceTimeInZone = TimeZoneInfo.ConvertTimeFromUtc(referenceTime, timeZone);
-            var nextExecutionInZone = referenceTimeInZone.AddMinutes(intervalMinutes);
-            var nextUtc = TimeZoneInfo.ConvertTimeToUtc(nextExecutionInZone, timeZone);
-
-            return GenericResult<DateTimeOffset>.Success(new DateTimeOffset(nextUtc, TimeSpan.Zero));
+            referenceTime = lastExecution.Value;
         }
-        catch (TimeZoneNotFoundException ex)
+        else if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
+                 TryConvertToDateTime(startTimeObj, out var startTime))
         {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidTimezoneIdentifier(_logger, ex.Message));
+            referenceTime = startTime.Kind == DateTimeKind.Utc ? startTime : startTime.ToUniversalTime();
         }
-        catch (ArgumentException ex)
+        else
         {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidStartTime(_logger, ex.Message));
+            referenceTime = DateTime.UtcNow;
         }
+
+        // An interval is a length of time: the next run is the reference instant plus the minutes, in UTC. No zone is read, so the hour a
+        // daylight-saving change skips or repeats cannot move the answer or refuse it (FDW-9026).
+        var next = referenceTime.Kind == DateTimeKind.Local
+            ? referenceTime.ToUniversalTime()
+            : DateTime.SpecifyKind(referenceTime, DateTimeKind.Utc);
+        return GenericResult<DateTimeOffset>.Success(new DateTimeOffset(next.AddMinutes(intervalMinutes), TimeSpan.Zero));
     }
 
     /// <summary>

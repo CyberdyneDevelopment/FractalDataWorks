@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Fdw.Messages;
 using Fdw.Results;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Fdw.Services.Authentication.Execution;
 using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Authentication.Logging;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
@@ -107,4 +109,45 @@ public sealed class MessageCodeStatusTests
     [Trait("Priority", "P1")]
     public void ARejectedTokenIsAnAuthenticationFailure()
         => StatusOf(AuthenticationValidationLog.TokenRejected(NullLogger.Instance, "Local", "expired")).ShouldBe(401);
+
+    // FDW-9079 (Release-Supervisor 2026-12-05): "ONE line per refused sign-in, no exception". The step's MessageLogging method writes the
+    // line and returns the message; Refused and NotPresented carry the code on the chain and write nothing beside it.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void ARefusedCredentialWritesExactlyOneLogLine()
+    {
+        var lines = new LineCounter();
+
+        var refusal = CredentialRefusals.Refused(AuthenticationValidationLog.TokenRejected(lines, "Local", "expired"));
+
+        lines.Lines.ShouldBe(1);
+        refusal.Code.ShouldBe(AuthenticationResultCodes.ByName("CredentialRefused"));
+        refusal.InnerResult.ShouldNotBeNull().Messages.Count().ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void ANotPresentedCredentialWritesExactlyOneLogLine()
+    {
+        var lines = new LineCounter();
+
+        var refusal = CredentialRefusals.NotPresented(AuthenticationValidationLog.TokenRejected(lines, "Local", "missing"));
+
+        lines.Lines.ShouldBe(1);
+        refusal.Code.ShouldBe(AuthenticationResultCodes.ByName("CredentialNotPresented"));
+    }
+
+    private sealed class LineCounter : ILogger
+    {
+        public int Lines { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines++;
+    }
 }

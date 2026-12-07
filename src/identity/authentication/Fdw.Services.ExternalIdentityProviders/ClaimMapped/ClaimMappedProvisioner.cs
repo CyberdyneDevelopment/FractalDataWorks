@@ -149,8 +149,10 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
 
         if (rule is null)
         {
-            ExternalIdentityProvisionerLog.NoRuleMatched(_logger, issuer);
-            return GenericResult<Guid>.Failure(ExternalIdentityProvisionerResultCodes.ByName("ProvisionerNotFound"));
+            return GenericResult<Guid>.Failure(
+                ExternalIdentityProvisionerResultCodes.ByName("ProvisionerNotFound"),
+                _logger,
+                ResultDetails.Create("issuer", issuer));
         }
 
         if (externalPrincipal.FindFirst(rule.UsernameClaimType)?.Value is not { Length: > 0 } username)
@@ -165,38 +167,9 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
         if (userId.IsFailure)
             return userId;
 
-        var roleNames = rule.Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var roleName in roleNames)
-        {
-            var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-            if (!role.IsSuccess)
-                return role.ToNewResult<Guid>();
-            if (role.Value is null)
-                return GenericResult<Guid>.Failure(
-                    ExternalIdentityProvisionerLog.RuleReferencesUnknownRole(_logger, rule.Name, roleName));
-
-            // {userId}:{roleName} is what the seed writes into authz.UserRole.[Name]; keyed on the
-            // role's Id instead, a row written here is invisible to the seed's own idempotence check.
-            var grantName = $"{userId.Value}:{role.Value.Name}";
-            var grant = await _userRoles.Save(
-                new Fdw.Services.Authorization.Configuration.UserRoleImplementationConfiguration
-                {
-                    Name = grantName,
-                    UserId = userId.Value.ToString(),
-                    RoleId = role.Value.Id,
-                    AssignedBy = Name,
-                    AssignedAt = DateTimeOffset.UtcNow,
-
-                    // A role is held per tenant (FDW-825) -- granted in the rule's tenant, the one the
-                    // account is homed in. Left unset it would fall to the default tenant, where it
-                    // contributes to no token.
-                    TenantId = rule.TenantId,
-                },
-                UserRoleDomain, UserRoleDomain, grantName, cancellationToken).ConfigureAwait(false);
-
-            if (grant.IsFailure)
-                return grant.ToNewResult<Guid>();
-        }
+        var rolesGranted = await GrantRoles(rule, userId.Value, cancellationToken).ConfigureAwait(false);
+        if (rolesGranted.IsFailure)
+            return rolesGranted.ToNewResult<Guid>();
 
         if (rule.GrantTenantAccess)
         {
@@ -239,6 +212,48 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
         ExternalIdentityProvisionerLog.AccountProvisioned(_logger, issuer, rule.Name, userId.Value);
 
         return GenericResult<Guid>.Success(userId.Value);
+    }
+
+    /// <summary>
+    /// Grants the rule's roles to the account, one row each, and returns the failure of the first step that is refused.
+    /// </summary>
+    private async Task<IGenericResult> GrantRoles(
+        ClaimMappedProvisioningRuleConfiguration rule, Guid userId, CancellationToken cancellationToken)
+    {
+        var roleNames = rule.Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var roleName in roleNames)
+        {
+            var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
+            if (!role.IsSuccess)
+                return role.ToNewResult<Guid>();
+            if (role.Value is null)
+                return GenericResult<Guid>.Failure(
+                    ExternalIdentityProvisionerLog.RuleReferencesUnknownRole(_logger, rule.Name, roleName));
+
+            // {userId}:{roleName} is what the seed writes into authz.UserRole.[Name]; keyed on the
+            // role's Id instead, a row written here is invisible to the seed's own idempotence check.
+            var grantName = $"{userId}:{role.Value.Name}";
+            var grant = await _userRoles.Save(
+                new Fdw.Services.Authorization.Configuration.UserRoleImplementationConfiguration
+                {
+                    Name = grantName,
+                    UserId = userId.ToString(),
+                    RoleId = role.Value.Id,
+                    AssignedBy = Name,
+                    AssignedAt = DateTimeOffset.UtcNow,
+
+                    // A role is held per tenant (FDW-825) -- granted in the rule's tenant, the one the
+                    // account is homed in. Left unset it would fall to the default tenant, where it
+                    // contributes to no token.
+                    TenantId = rule.TenantId,
+                },
+                UserRoleDomain, UserRoleDomain, grantName, cancellationToken).ConfigureAwait(false);
+
+            if (grant.IsFailure)
+                return grant.ToNewResult<Guid>();
+        }
+
+        return GenericResult.Success();
     }
 
     /// <summary>

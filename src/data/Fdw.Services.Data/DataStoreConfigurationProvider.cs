@@ -21,6 +21,7 @@ using Fdw.Services.Data.Logging;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Workspaces.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Data.DataStores;
@@ -45,7 +46,8 @@ public sealed class DataStoreConfigurationProvider
       IConfigurationReadObserver<IDataStoreImplementationConfiguration>,
       IConfigurationOwnText<DataStoreDomainConfiguration>,
       IConfigurationChildReadObserver<IDataStoreImplementationConfiguration>,
-      IReferencedConfigurationProvider<IDataStoreImplementationConfiguration>
+      IReferencedConfigurationProvider<IDataStoreImplementationConfiguration>,
+      IConfigurationChildRemovalObserver<IDataStoreImplementationConfiguration>
 {
     private static readonly Citation ConnectionCitation = Citation.Of("conn.Connection");
     private const string StoreType = DataStoreDescriptionType.OptionName;
@@ -126,6 +128,45 @@ public sealed class DataStoreConfigurationProvider
 
     /// <inheritdoc />
     public string PlacementKind => "DataStore";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The configuration types of the kinds that declare themselves held by a data store (<see cref="IWorkspaceResourceKind.HeldBy"/>): a data path and a data container. Read from
+    /// the kinds, so a kind another package registers as held by a store is heard of with no change here (FDW-8740).
+    /// </remarks>
+    public IReadOnlyCollection<Type> ObservedChildTypes { get; } = [.. HeldByStore().Select(held => held.HeldType).Distinct()];
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A path or a container the store no longer holds, by a save without it or by the store's delete, is not a member of a domain of its own, so no provider's delete unplaces it
+    /// and its workspace links would stay current. They are retired here, in the write's unit, through the placement a member's delete uses, as the kind it is declared as. A child
+    /// type no registered kind declares as held by a store, or one two declare, fails the write: no link is left in silence (FDW-8740).
+    /// </remarks>
+    public async Task<IGenericResult> Removed(
+        Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        var kinds = HeldByStore().Where(held => held.HeldType == childType).Select(held => held.Kind).ToList();
+        if (kinds.Count != 1)
+            return GenericResult.Failure(DataStoreConfigurationProviderLog.HeldKindNotDeclared(_logger, childType.Name, kinds.Count));
+
+        DataStoreConfigurationProviderLog.HeldItemsUnplacing(_logger, kinds[0].Name, childIds.Count);
+        foreach (var childId in childIds)
+        {
+            var unplaced = await Placement.Unplace(new PlacementRequest(kinds[0].Name, childId, childId.ToString("D")), unit, cancellationToken).ConfigureAwait(false);
+            if (unplaced.IsFailure) return unplaced;
+        }
+
+        return GenericResult.Success();
+    }
+
+    private static IEnumerable<(IWorkspaceResourceKind Kind, Type HeldType)> HeldByStore()
+    {
+        foreach (var kind in WorkspaceResourceKinds.All())
+        {
+            if (kind.HeldBy is { } holder && string.Equals(holder.KindName, DataStoreResourceKind.KindName, StringComparison.Ordinal))
+                yield return (kind, holder.HeldType);
+        }
+    }
 
     // The connection a store names is a citation, not a foreign key (FDW-8397): conn.Connection holds its Id unique among current rows only, so the database no longer refuses a
     // store that names a connection that was never there, and this does, for every caller of the provider's save. A retired connection is let through, as the key let it through:
@@ -306,7 +347,7 @@ public sealed class DataStoreConfigurationProvider
         var owner = await ReadOwner(storeId, cancellationToken).ConfigureAwait(false);
         return owner.IsFailure
             ? owner
-            : _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, owner.Value!.TenantId, _accessor.Current?.ActiveTenantId);
+            : await _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, owner.Value!.TenantId, _accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -355,13 +396,13 @@ public sealed class DataStoreConfigurationProvider
     }
 
     /// <inheritdoc />
-    public IGenericResult PermitWriteOf(Guid ownerTenantId) =>
-        _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenantId, _accessor.Current?.ActiveTenantId);
+    public Task<IGenericResult> PermitWriteOf(Guid ownerTenantId, CancellationToken cancellationToken = default) =>
+        _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenantId, _accessor.Current?.ActiveTenantId, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> TenantOf(Guid storeId, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default)
     {
-        var owner = await ReadOwner(storeId, cancellationToken).ConfigureAwait(false);
+        var owner = await ReadOwner(id, cancellationToken).ConfigureAwait(false);
         return owner.IsFailure ? owner.ToNewResult<Guid>() : GenericResult<Guid>.Success(owner.Value!.TenantId);
     }
 
@@ -379,7 +420,7 @@ public sealed class DataStoreConfigurationProvider
         var ownerTenant = owner.Value!.TenantId;
         DataStoreCrossTenantLog.AskingPolicy(_logger, storeId, ownerTenant);
         var actorTenant = _accessor.Current?.ActiveTenantId;
-        var permitted = _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenant, actorTenant);
+        var permitted = await _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenant, actorTenant, cancellationToken).ConfigureAwait(false);
         if (permitted.IsFailure)
         {
             return permitted;

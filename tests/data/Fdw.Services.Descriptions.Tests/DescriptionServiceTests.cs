@@ -252,9 +252,9 @@ public sealed partial class DescriptionServiceTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void LanguageAnswersTheStatedLanguage()
+    public async Task LanguageAnswersTheStatedLanguage()
     {
-        var language = Service("de-DE").Language();
+        var language = await Service("de-DE").Language(TestContext.Current.CancellationToken);
 
         language.IsSuccess.ShouldBeTrue();
         language.Value.ShouldBe("de-DE");
@@ -262,9 +262,9 @@ public sealed partial class DescriptionServiceTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void LanguageFailsNamingTheSettingWhenNobodyStatedOne()
+    public async Task LanguageFailsNamingTheSettingWhenNobodyStatedOne()
     {
-        var language = Service(language: null).Language();
+        var language = await Service(language: null).Language(TestContext.Current.CancellationToken);
 
         language.IsFailure.ShouldBeTrue();
         language.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
@@ -481,6 +481,9 @@ public sealed partial class DescriptionServiceTests
 
         public StatedLanguage(string? language) => _language = language;
 
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

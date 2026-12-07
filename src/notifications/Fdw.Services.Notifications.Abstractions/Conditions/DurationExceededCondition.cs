@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -21,12 +22,13 @@ public sealed class DurationExceededCondition : NotificationConditionTypeBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Evaluate(NotificationContext context)
+    public override IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger)
     {
         if (context.DurationTicks is null)
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger,
                 ResultDetails.Create("Rule", Name, "Setting", "duration threshold"));
         }
 

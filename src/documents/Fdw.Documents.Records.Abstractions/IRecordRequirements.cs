@@ -17,6 +17,13 @@ public interface IRecordRequirements
     /// <returns>The requirements, or a failure coded <c>DocumentRecordNotFound</c> when the organization has none of that id as the node.</returns>
     Task<IGenericResult<IReadOnlyList<IRecordRequirement>>> List(Guid organizationId, Guid recordId, CancellationToken cancellationToken = default);
 
+    /// <summary>Lists the organization's requirements in a status, across every node, so a task list or a due list reads them in one call.</summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="status">The status to list, or null for every status.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The requirements, oldest due first; an empty list when the organization has none.</returns>
+    Task<IGenericResult<IReadOnlyList<IRecordRequirement>>> ListByStatus(Guid organizationId, string? status, CancellationToken cancellationToken = default);
+
     /// <summary>Saves a requirement, new or satisfied.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="requirement">The requirement.</param>
@@ -24,4 +31,26 @@ public interface IRecordRequirements
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The organization's new revision, or a failure coded <c>DocumentRevisionConflict</c> when its records moved on since <paramref name="expectedRevision"/>, or <c>PublicIdInvalid</c> when the id is not a UUIDv7.</returns>
     Task<IGenericResult<long>> Save(Guid organizationId, IRecordRequirement requirement, long expectedRevision, CancellationToken cancellationToken = default);
+
+    /// <summary>Saves a requirement and appends the event that moved it to its history (<see cref="IRequirementHistory"/>) in one unit, so a status move and its history cannot part (FDW-9032).</summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="requirement">The requirement as it is after the move.</param>
+    /// <param name="step">The event that moved it; it is about <paramref name="requirement"/>.</param>
+    /// <param name="expectedRevision">The organization's revision the caller read (<see cref="IOrganizationRevisions.Current"/>).</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The organization's new revision, or a failure coded <c>DocumentRevisionConflict</c> when its records moved on since <paramref name="expectedRevision"/>, or <c>PublicIdInvalid</c> when an id is not a UUIDv7.</returns>
+    Task<IGenericResult<long>> Move(Guid organizationId, IRecordRequirement requirement, IRequirementEvent step, long expectedRevision, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists the organization's requirements that are in any of the statuses named, across all its records, earliest due first (FDW-9032).
+    /// Which statuses are open is the application's word, so the caller names them.
+    /// </summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="statuses">The statuses to list.</param>
+    /// <param name="dueOnOrBefore">The latest due date to list, or null for any.</param>
+    /// <param name="skip">The rows to skip.</param>
+    /// <param name="take">The rows to take.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The requirements; an empty list when none are in those statuses.</returns>
+    Task<IGenericResult<IReadOnlyList<IRecordRequirement>>> InStatuses(Guid organizationId, IReadOnlyList<string> statuses, DateOnly? dueOnOrBefore, int skip, int take, CancellationToken cancellationToken = default);
 }

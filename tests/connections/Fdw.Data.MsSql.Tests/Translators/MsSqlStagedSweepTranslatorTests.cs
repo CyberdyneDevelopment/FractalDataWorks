@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -32,7 +33,7 @@ public sealed class MsSqlStagedSweepTranslatorTests
     private async Task<Fdw.Results.IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Status", "IsDeleted", "DeletedAt"));
-        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, TestContext.Current.CancellationToken);
+        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]

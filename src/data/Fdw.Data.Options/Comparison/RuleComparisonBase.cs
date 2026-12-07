@@ -86,9 +86,9 @@ public abstract class RuleComparisonBase : TypeOptionBase<RuleComparisonBase>, I
         if (values.Count < MinValues || (MaxValues is { } maximum && values.Count > maximum))
         {
             var limit = MaxValues?.ToString(CultureInfo.InvariantCulture) ?? DataOptionPlaceholders.AnyNumber;
-            DataOptionLog.ValueCountOutOfRange(logger, Name, field, MinValues, limit, values.Count);
             return GenericResult<FilterExpression>.Failure(
                 DataOptionResultCodes.ByName("DataOptionValueCountOutOfRange"),
+                logger,
                 ResultDetails.Create("Kind", Name, "Field", field).With("Minimum", MinValues).With("Maximum", limit).With("Count", values.Count));
         }
 

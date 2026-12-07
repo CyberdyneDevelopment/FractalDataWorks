@@ -19,6 +19,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Notifications.Logging;
+using Fdw.Services.Notifications.Results;
 using Fdw.Services.Notifications.Commands;
 using Fdw.Services.Notifications.Configuration;
 using Fdw.Services.Notifications.Services;
@@ -213,5 +214,18 @@ public partial class NotificationServiceTypes
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
+    }
+
+    // The generated NotFound sentinel is written by hand for the members that are not public, because the generator stubs every abstract member it is not told about as
+    // `public override`, which a protected member refuses (CS0507). A notification whose type is not registered says nothing about the addresses it calls, so the answer
+    // cannot be given: the only honest one, and one that admits nothing (FDW-9245).
+    private sealed partial class NotFoundNotificationServiceTypes
+    {
+        /// <inheritdoc />
+        protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
+            => GenericResult<IReadOnlyList<Uri>>.Failure(
+                NotificationResultCodes.ByName("NotificationAddressUndetermined"),
+                logger,
+                ResultDetails.Create("name", configuration.Name, "reason", "its notification type is not registered"));
     }
 }

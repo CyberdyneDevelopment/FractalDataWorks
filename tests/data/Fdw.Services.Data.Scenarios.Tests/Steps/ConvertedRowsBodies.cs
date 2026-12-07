@@ -40,6 +40,21 @@ internal static class ConvertedRowsBodies
         """{"LId":5,"LV":"L4d"}""",
     ];
 
+    // The ten rows a union of the two tables gives (FDW-8882): the left rows, then the right rows, each under the field names Id, K1, K2 and V.
+    internal static readonly string[] UnionedRows =
+    [
+        """{"Id":1,"K1":1,"K2":"a","V":"L1a"}""",
+        """{"Id":2,"K1":1,"K2":"b","V":"L1b"}""",
+        """{"Id":3,"K1":2,"K2":"a","V":"L2a"}""",
+        """{"Id":4,"K1":3,"K2":null,"V":"L3n"}""",
+        """{"Id":5,"K1":4,"K2":"d","V":"L4d"}""",
+        """{"Id":1,"K1":1,"K2":"a","V":"R1a"}""",
+        """{"Id":2,"K1":1,"K2":"c","V":"R1c"}""",
+        """{"Id":3,"K1":2,"K2":"b","V":"R2b"}""",
+        """{"Id":4,"K1":4,"K2":"d","V":"R4d"}""",
+        """{"Id":5,"K1":5,"K2":null,"V":"R5n"}""",
+    ];
+
     /// <summary>A row as a canonical line: its members by name, in order, with the values as JSON.</summary>
     internal static string Canonical(JsonElement row) =>
         "{" + string.Join(",", row.EnumerateObject().OrderBy(member => member.Name, StringComparer.Ordinal).Select(member => $"\"{member.Name}\":{member.Value.GetRawText()}")) + "}";
@@ -78,6 +93,13 @@ internal static class ConvertedRowsBodies
     internal static object SharedLeft() => Source("Left", ScenarioHost.Required(ScenarioHost.DataStoreVariable), Left, 1, ("Id", "Id"), ("K1", "K1"), ("LV", "LV"));
 
     internal static object SharedRight(string dataStoreName) => Source("Right", dataStoreName, Right, 2, ("K1", "K1"), ("RV", "RV"));
+
+    // The fields of a union of the two tables: both sides map their columns to these names.
+    internal static object[] UnionFields() => [IdField("Id"), IntField("K1"), TextField("K2"), TextField("V")];
+
+    internal static object UnionLeft() => Source("Left", ScenarioHost.Required(ScenarioHost.DataStoreVariable), Left, 1, ("Id", "Id"), ("K1", "K1"), ("K2", "K2"), ("V", "LV"));
+
+    internal static object UnionRight(string dataStoreName) => Source("Right", dataStoreName, Right, 2, ("Id", "Id"), ("K1", "K1"), ("K2", "K2"), ("V", "RV"));
 
     internal static object[] Joins(string type, params (string Left, string Right)[] pairs) =>
         [new { leftSource = "Left", rightSource = "Right", joinType = type, columns = pairs.Select(pair => new { leftField = pair.Left, rightField = pair.Right }).ToArray() }];

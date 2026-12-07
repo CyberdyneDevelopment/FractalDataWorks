@@ -55,12 +55,14 @@ public sealed class DataSetRuntimeProvider : IDataSetProvider
         var configResult = await _configurationProvider.Get(name, cancellationToken).ConfigureAwait(false);
         if (!configResult.IsSuccess)
         {
-            DataSetRuntimeProviderLog.ConfigurationNotFound(_logger, name);
-            return configResult.Messages.Any()
-                ? configResult.ToNewResult<IDataSet>()
-                : GenericResult<IDataSet>.Failure(
+            if (!configResult.Messages.Any())
+                return GenericResult<IDataSet>.Failure(
                     DataServiceResultCodes.ByName("DataSetNotFound"),
+                    _logger,
                     ResultDetails.Create().With("DataSetName", name));
+
+            DataSetRuntimeProviderLog.ConfigurationNotFound(_logger, name);
+            return configResult.ToNewResult<IDataSet>();
         }
 
         // The domain provider answers a row that is not configured with a success that holds nothing; that, and only that, is a data set that is not there.
@@ -68,6 +70,7 @@ public sealed class DataSetRuntimeProvider : IDataSetProvider
         {
             return GenericResult<IDataSet>.Failure(
                 DataServiceResultCodes.ByName("DataSetNotFound"),
+                _logger,
                 ResultDetails.Create().With("DataSetName", name));
         }
 
@@ -96,12 +99,14 @@ public sealed class DataSetRuntimeProvider : IDataSetProvider
         var configResult = await _configurationProvider.Get(id, cancellationToken).ConfigureAwait(false);
         if (!configResult.IsSuccess)
         {
-            DataSetRuntimeProviderLog.ConfigurationNotFoundById(_logger, id);
-            return configResult.Messages.Any()
-                ? configResult.ToNewResult<IDataSet>()
-                : GenericResult<IDataSet>.Failure(
+            if (!configResult.Messages.Any())
+                return GenericResult<IDataSet>.Failure(
                     DataServiceResultCodes.ByName("DataSetNotFound"),
+                    _logger,
                     ResultDetails.Create().With("DataSetId", id));
+
+            DataSetRuntimeProviderLog.ConfigurationNotFoundById(_logger, id);
+            return configResult.ToNewResult<IDataSet>();
         }
 
         // See Get(string): a configuration read that succeeded and holds nothing is a data set that is not there.
@@ -109,6 +114,7 @@ public sealed class DataSetRuntimeProvider : IDataSetProvider
         {
             return GenericResult<IDataSet>.Failure(
                 DataServiceResultCodes.ByName("DataSetNotFound"),
+                _logger,
                 ResultDetails.Create().With("DataSetId", id));
         }
 

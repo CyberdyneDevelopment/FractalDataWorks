@@ -1,4 +1,5 @@
 using Fdw.Documents.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Abstractions.Tests;
 
@@ -13,7 +14,7 @@ public sealed class DocumentPathTests
     [InlineData("a/b/c", "a/b/c")]
     public void SeparatorsAreNormalisedToOneForwardSlash(string text, string expected)
     {
-        var parsed = DocumentPath.Parse(text);
+        var parsed = DocumentPath.Parse(text, NullLogger.Instance);
 
         parsed.IsSuccess.ShouldBeTrue(parsed.CurrentMessage);
         parsed.Value.Value.ShouldBe(expected);
@@ -28,7 +29,7 @@ public sealed class DocumentPathTests
     [InlineData("./a")]
     public void AParentOrCurrentSegmentIsRefused(string text)
     {
-        var parsed = DocumentPath.Parse(text);
+        var parsed = DocumentPath.Parse(text, NullLogger.Instance);
 
         parsed.IsFailure.ShouldBeTrue();
         parsed.CurrentMessage.ShouldNotBeNull().ShouldContain("not a document path");
@@ -39,10 +40,10 @@ public sealed class DocumentPathTests
     [Trait("Category", "CoreFramework")]
     public void NothingIsTheRootAndTheRootHasNoSegments()
     {
-        DocumentPath.Parse(null).Value.IsRoot.ShouldBeTrue();
-        DocumentPath.Parse(string.Empty).Value.IsRoot.ShouldBeTrue();
+        DocumentPath.Parse(null, NullLogger.Instance).Value.IsRoot.ShouldBeTrue();
+        DocumentPath.Parse(string.Empty, NullLogger.Instance).Value.IsRoot.ShouldBeTrue();
         DocumentPath.Root.Segments.ShouldBeEmpty();
-        DocumentPath.Parse("a/b.pdf").Value.Name.ShouldBe("b.pdf");
+        DocumentPath.Parse("a/b.pdf", NullLogger.Instance).Value.Name.ShouldBe("b.pdf");
     }
 
     [Fact]
@@ -50,12 +51,12 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void ASiblingWhoseNameStartsTheSameIsNotWithin()
     {
-        var folder = DocumentPath.Parse("a/b").Value;
+        var folder = DocumentPath.Parse("a/b", NullLogger.Instance).Value;
 
-        DocumentPath.Parse("a/b/c").Value.IsWithin(folder).ShouldBeTrue();
-        DocumentPath.Parse("a/b").Value.IsWithin(folder).ShouldBeTrue();
-        DocumentPath.Parse("a/bc").Value.IsWithin(folder).ShouldBeFalse();
-        DocumentPath.Parse("a").Value.IsWithin(folder).ShouldBeFalse();
+        DocumentPath.Parse("a/b/c", NullLogger.Instance).Value.IsWithin(folder).ShouldBeTrue();
+        DocumentPath.Parse("a/b", NullLogger.Instance).Value.IsWithin(folder).ShouldBeTrue();
+        DocumentPath.Parse("a/bc", NullLogger.Instance).Value.IsWithin(folder).ShouldBeFalse();
+        DocumentPath.Parse("a", NullLogger.Instance).Value.IsWithin(folder).ShouldBeFalse();
     }
 
     [Fact]
@@ -63,7 +64,7 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void ARelativePathResolvesUnderTheRootOfTheScope()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7").Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
 
         var resolved = scope.Resolve(@"contracts\a.pdf");
 
@@ -77,7 +78,7 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void APathThatClimbsOutOfTheScopeNeverResolves()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7").Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
 
         var resolved = scope.Resolve("../org-8/secret.pdf");
 
@@ -89,11 +90,11 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void APathTheStorageReportsOutsideTheScopeIsRefusedAndOneInsideComesBackRelative()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7").Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
 
-        scope.Relative(DocumentPath.Parse("tenant-1/org-7/contracts/a.pdf").Value).Value.Value.ShouldBe("contracts/a.pdf");
-        scope.Relative(DocumentPath.Parse("tenant-1/org-70/a.pdf").Value).IsFailure.ShouldBeTrue();
-        scope.Contains(DocumentPath.Parse("tenant-2/x").Value).ShouldBeFalse();
+        scope.Relative(DocumentPath.Parse("tenant-1/org-7/contracts/a.pdf", NullLogger.Instance).Value).Value.Value.ShouldBe("contracts/a.pdf");
+        scope.Relative(DocumentPath.Parse("tenant-1/org-70/a.pdf", NullLogger.Instance).Value).IsFailure.ShouldBeTrue();
+        scope.Contains(DocumentPath.Parse("tenant-2/x", NullLogger.Instance).Value).ShouldBeFalse();
     }
 
     [Fact]
@@ -104,6 +105,6 @@ public sealed class DocumentPathTests
         var scope = new DocumentScope(DocumentPath.Root);
 
         scope.Resolve("a/b").Value.Value.ShouldBe("a/b");
-        scope.Relative(DocumentPath.Parse("a/b").Value).Value.Value.ShouldBe("a/b");
+        scope.Relative(DocumentPath.Parse("a/b", NullLogger.Instance).Value).Value.Value.ShouldBe("a/b");
     }
 }

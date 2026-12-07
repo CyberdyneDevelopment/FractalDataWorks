@@ -12,7 +12,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -54,23 +54,25 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// Translates a command for a connection that states how many parameters a key list may carry before it goes to a table (FDW-4267).
     /// </summary>
     /// <remarks>
-    /// Runs <see cref="DataCommandTranslatorBase{TCommand}.Translate(IDataCommand, IStorageContainer, CancellationToken)"/> inside a
+    /// Runs <see cref="DataCommandTranslatorBase{TCommand}.Translate(IDataCommand, IStorageContainer, ILogger, CancellationToken)"/> inside a
     /// <see cref="KeyListSpillScope"/>; a key list with more values than the setting is carried as one JSON parameter and joined through the dialect's own form,
     /// and the finished command is wrapped with the statements that form needs. This is the only way a connection translates: it binds its setting to its translators.
     /// </remarks>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
     /// <param name="settings">The setting of the connection that asked.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The translated command.</returns>
     public async Task<IGenericResult<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         TranslationSettings settings,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         using var scope = KeyListSpillScope.Begin(settings, container.Path is IDatabasePath path ? SqlNames.QualifiedTable(path) : null);
-        var translated = await Translate(command, container, cancellationToken).ConfigureAwait(false);
+        var translated = await Translate(command, container, logger, cancellationToken).ConfigureAwait(false);
         if (translated.IsSuccess && translated.Value is { } built && scope.HasStatements)
         {
             WrapStatement(built, string.Concat(scope.Before), string.Concat(scope.After));
@@ -287,6 +289,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// </summary>
     /// <param name="joins">The command's joins.</param>
     /// <param name="containerName">The queried container, for the message.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>
     /// <c>JoinTypeNotRecognised</c> for a join type no <see cref="JoinTypes"/> option is named, <c>JoinTypeNotPerformed</c> for an option
     /// no SQL join keyword states (None), <c>JoinConditionsDoNotFit</c> for a join on a condition with none or a join of every row with every
@@ -297,17 +300,20 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// text the join carries, so a join type is never put into SQL as given (SQL injection prevention), and one the statement cannot state
     /// is refused rather than written as some other join.
     /// </remarks>
-    protected static IGenericMessage? JoinRefusal(IReadOnlyList<IJoinExpression> joins, string containerName)
+    protected static IGenericMessage? JoinRefusal(IReadOnlyList<IJoinExpression> joins, string containerName, ILogger logger)
     {
+        if (JoinNameCollision(joins, containerName, logger) is { } collision)
+            return collision;
+
         foreach (var join in joins)
         {
             var kind = StatedJoinType.Of(join.JoinType);
             if (ReferenceEquals(kind, JoinTypes.NotFound))
-                return QueryCommandLog.JoinTypeNotRecognised(NullLogger.Instance, containerName, join.JoinType, PerformedJoinTypeNames());
+                return QueryCommandLog.JoinTypeNotRecognised(logger, containerName, join.JoinType, PerformedJoinTypeNames());
             if (!StatedJoinType.PerformedInSql(kind))
-                return QueryCommandLog.JoinTypeNotPerformed(NullLogger.Instance, containerName, kind.Name, PerformedJoinTypeNames());
+                return QueryCommandLog.JoinTypeNotPerformed(logger, containerName, kind.Name, PerformedJoinTypeNames());
             if (kind.RequiresConditions == (join.JoinConditions.Count == 0))
-                return QueryCommandLog.JoinConditionsDoNotFit(NullLogger.Instance, containerName, kind.Name, join.JoinConditions.Count);
+                return QueryCommandLog.JoinConditionsDoNotFit(logger, containerName, kind.Name, join.JoinConditions.Count);
         }
 
         return null;

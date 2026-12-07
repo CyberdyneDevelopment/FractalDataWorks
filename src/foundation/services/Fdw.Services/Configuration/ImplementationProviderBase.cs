@@ -55,11 +55,17 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     private readonly ChildSetLoader _children;
     private string? _domainContainer;
 
+    // The place of the rows: stated at construction, or read the first time a row is asked for from a place the store states (FDW-9172). A read that fails is not kept.
+    private readonly Func<ConfigurationPlace> _place;
+    private ConfigurationPlace? _placed;
+
     /// <summary>Gets the configuration connection this implementation's rows live on.</summary>
-    public string DataStoreName { get; private set; }
+    public string DataStoreName => Place.DataStoreName;
 
     /// <summary>Gets the schema this implementation's rows live in.</summary>
-    public string PathName { get; private set; }
+    public string PathName => Place.PathName;
+
+    private ConfigurationPlace Place => _placed ??= _place();
 
     /// <inheritdoc/>
     public string ContainerName => _commands.TableName;
@@ -76,14 +82,27 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         string dataStoreName,
         string pathName,
         string tableName)
+        : this(logger, gatewayProvider, () => new ConfigurationPlace(dataStoreName, pathName), tableName)
+    {
+    }
+
+    /// <summary>Initializes the provider over a place the store states, read the first time a row is asked for (FDW-9172).</summary>
+    /// <param name="logger">Logger for this provider instance.</param>
+    /// <param name="gatewayProvider">Supplies the gateway onto the place's connection.</param>
+    /// <param name="place">Reads the place; it throws when the store does not state it, and that is not kept.</param>
+    /// <param name="tableName">The implementation table.</param>
+    protected ImplementationProviderBase(
+        ILogger<ImplementationProviderBase<TConfiguration, TContract>>? logger,
+        IConfigurationGatewayProvider gatewayProvider,
+        Func<ConfigurationPlace> place,
+        string tableName)
     {
         _logger = logger ?? NullLogger<ImplementationProviderBase<TConfiguration, TContract>>.Instance;
         _gatewayProvider = gatewayProvider;
-        DataStoreName = dataStoreName;
-        PathName = pathName;
+        _place = place;
         _commands = new ImplementationConfigurationCommand<TConfiguration>(
             tableName);
-        _children = new ChildSetLoader(_gatewayProvider, DataStoreName, _logger, LookupContainer, ForeignKeyToOwner, ChildContainer);
+        _children = new ChildSetLoader(_gatewayProvider, () => DataStoreName, _logger, LookupContainer, ForeignKeyToOwner, ChildContainer);
     }
 
 
@@ -433,8 +452,12 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         var foreignKey = unit.ForeignKeyValues(domain, own.Value!.Name, domainKeyValues);
         if (foreignKey.IsFailure) return foreignKey.ToNewResult<ConfigurationWriteResult>();
 
+        // A domain row written new in this unit has no rows of this implementation hanging from it, so there is nothing to read or close: the read would
+        // only ask for locks on other members' rows after the domain row is held, the order a write of a member must not take (FDW-9458).
         var written = await unit.Write(
-            _commands.Create(DataStoreName, PathName, record, foreignKey.Value!), Target, cancellationToken).ConfigureAwait(false);
+            unit.IsNewRow(domainKeyValues)
+                ? _commands.Insert(DataStoreName, PathName, record, foreignKey.Value!)
+                : _commands.Create(DataStoreName, PathName, record, foreignKey.Value!), Target, cancellationToken).ConfigureAwait(false);
         if (written.IsFailure) return written;
         if (written.Value?.Written is not { } keys)
             return GenericResult<ConfigurationWriteResult>.Failure(
@@ -781,7 +804,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
             // The copy is built by the mapper and not by SetValue, which cannot set an init-only property: it would lose those values, and a
             // change that saves the record it read (ChangeStored) would write the loss back (FDW-8366).
             var copy = mapper.MapFromDictionary(
-                mapper.MapToParameters(row).ToDictionary(parameter => parameter.Key, parameter => parameter.Value, StringComparer.Ordinal));
+                mapper.MapToParameters(row).ToDictionary(parameter => parameter.Key, parameter => parameter.Value, StringComparer.Ordinal), _logger);
             if (copy.IsFailure) return copy.ToNewResult<IReadOnlyList<TConfiguration>>();
             if (copy.Value is not TConfiguration detached)
                 return GenericResult<IReadOnlyList<TConfiguration>>.Failure(
@@ -983,7 +1006,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         var typedList = childMapper.CreateList();
         foreach (var item in rowsResult.Value)
         {
-            var copy = childMapper.MapFromDictionary(childMapper.MapToParameters(item).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
+            var copy = childMapper.MapFromDictionary(childMapper.MapToParameters(item).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal), _logger);
             if (copy.IsFailure || copy.Value is not { } detached)
                 return copy.ToNewResult<IList>();
 

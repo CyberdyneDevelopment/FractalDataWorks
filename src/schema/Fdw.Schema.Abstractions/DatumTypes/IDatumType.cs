@@ -88,14 +88,14 @@ public interface IDatumType : ITypeOption<int, DatumTypeBase>
 
     /// <summary>
     /// Gets whether a query returns a column of this type when it names no columns of its own and asks for
-    /// nothing extra: true for the detail types, false for Metadata, Descriptive and DbKey, each returned only
+    /// nothing extra: true for the detail types, false for Metadata, Descriptive, DbKey and Privileged, each returned only
     /// when the data command includes it.
     /// </summary>
     bool IsDefaultResult { get; }
 
     /// <summary>
     /// Says whether a data command that names no columns returns a column of this type, given what the
-    /// command includes (QueryCommand.IncludeMetadata, QueryCommand.IncludeDescriptions, QueryCommand.IncludeKeys).
+    /// command includes (QueryCommand.IncludeMetadata, QueryCommand.IncludeDescriptions, QueryCommand.IncludeKeys, QueryCommand.IncludePrivileged).
     /// </summary>
     /// <param name="includeMetadata">Whether the query asked for metadata columns.</param>
     /// <param name="includeDescriptions">Whether the query asked for descriptive columns.</param>
@@ -103,6 +103,10 @@ public interface IDatumType : ITypeOption<int, DatumTypeBase>
     /// Whether the query asked for physical key columns. Only server-side reads set it: a configuration
     /// read that joins or re-versions a row needs its RowId. A key is never shown to a person either way.
     /// </param>
+    /// <param name="includePrivileged">
+    /// Whether the query asked for privileged columns (the tenant). Asking for metadata never sets it, and the data gateway
+    /// admits it only for a caller that holds the permission the gateway's PrivilegedReadPermission option names (FDW-8718).
+    /// </param>
     /// <returns>True to select the column.</returns>
-    bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys);
+    bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged);
 }

@@ -17,3 +17,4 @@ FDW057 | Usage | Error | UncheckedFailureReasonAnalyzer - FailureReason() read w
 FDW058 | Usage | Error | PutRouteAnalyzer - An endpoint declares PUT; creating or attaching is POST, changing is PATCH
 FDW059 | Usage | Error | NoEnumAnalyzer - An enum is declared or parsed; write a TypeCollection (MessageSeverity and the TypeCollection layer exempt)
 FDW063 | Usage | Warning | ImpossibleNullGuardAnalyzer - An ArgumentNullException guard on a parameter that cannot be null
+FDW083 | Usage | Error | CodeFailureWithoutLoggerAnalyzer - A Failure or Chain made from a result code with no logger writes no log line (only where FDW_RequireFailureLogger is true)

@@ -227,6 +227,13 @@ public static partial class SchedulingLogger
     public static partial IGenericMessage ManualTriggerCannotComputeNextRunTime(ILogger logger);
 
     /// <summary>
+    /// Logs when a once trigger that has already run is asked for its next run time (FDW-9098): it runs once, so it has none. This is not a start time
+    /// stated too far in the past (<see cref="StartTimeTooFarInPast"/>).
+    /// </summary>
+    [MessageLogging(EventId = 41002, Level = LogLevel.Debug, Message = "A once trigger has no next run time after it has run; it ran at {lastExecution} UTC")]
+    public static partial IGenericMessage OnceTriggerAlreadyRan(ILogger logger, string lastExecution);
+
+    /// <summary>
     /// Logs when an event name is required.
     /// </summary>
     [MessageLogging(EventId = 21035, Level = LogLevel.Error, Message = "Event name is required and must be provided in the '{key}' configuration key as a non-empty string")]
@@ -239,9 +246,10 @@ public static partial class SchedulingLogger
     public static partial IGenericMessage EventTriggerCannotComputeNextRunTime(ILogger logger);
 
     // =========================================================================
-    // Next-run Calculation Warning Messages (4021-4028)
-    // These are Warning-level because CalculateNextExecution returns null on
-    // failure; the caller degrades gracefully rather than propagating an error.
+    // Next-run Calculation Messages
+    // These six are Error-level. They were written for the DateTime?-returning next-run member
+    // that FDW-8150 removed; a trigger type now answers GetNextRunTime with an IGenericResult
+    // that carries its own failure. No code calls these six any more (FDW-8974).
     // =========================================================================
 
     /// <summary>
@@ -288,6 +296,13 @@ public static partial class SchedulingLogger
     /// </summary>
     [MessageLogging(EventId = 21034, Level = LogLevel.Error, Message = "Invalid timezone identifier '{timezoneId}': {exMessage}")]
     public static partial IGenericMessage InvalidTimezoneIdentifierWithException(ILogger logger, Exception ex, string timezoneId, string exMessage);
+
+    /// <summary>
+    /// Logs when a start time cannot be read in its time zone, also capturing the originating exception (FDW-9092): the key is the configuration key that holds
+    /// the start time, never the exception's text. Used at catch sites where FDW022 requires the exception variable to be observed.
+    /// </summary>
+    [MessageLogging(EventId = 21037, Level = LogLevel.Error, Message = "Start time in the '{key}' configuration key cannot be read in its time zone: {exMessage}")]
+    public static partial IGenericMessage InvalidStartTimeWithException(ILogger logger, Exception ex, string key, string exMessage);
 
     /// <summary>
     /// Logs when a trigger that is computed in a time zone states none (FDW-8150): nothing assumes UTC.

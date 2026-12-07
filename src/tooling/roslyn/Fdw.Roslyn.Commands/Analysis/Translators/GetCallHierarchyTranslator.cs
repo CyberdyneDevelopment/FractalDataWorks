@@ -44,18 +44,17 @@ public sealed class GetCallHierarchyTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetCallHierarchyTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<CallHierarchyData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetCallHierarchyTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -64,9 +63,8 @@ public sealed class GetCallHierarchyTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetCallHierarchyTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -75,9 +73,8 @@ public sealed class GetCallHierarchyTranslator
 
         if (symbol is not IMethodSymbol methodSymbol)
         {
-            GetCallHierarchyTranslatorLog.SymbolNotMethod(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotMethod"));
+                RoslynResultCodes.ByName("SymbolNotMethod"), Logger);
         }
 
         var hierarchy = new List<CallHierarchyEntry>();

@@ -1,3 +1,4 @@
+using System;
 using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Links;
 
@@ -10,6 +11,12 @@ namespace Fdw.Documents.Records.Abstractions;
 /// </summary>
 public interface IDocumentRecordStore
 {
+    /// <summary>Gets the organization the store was found for.</summary>
+    Guid OrganizationId { get; }
+
+    /// <summary>Gets the tenant whose grant the organization's records are reached through.</summary>
+    Guid TenantId { get; }
+
     /// <summary>Gets the organization's document records.</summary>
     IDocumentRecords Records { get; }
 
@@ -30,6 +37,9 @@ public interface IDocumentRecordStore
 
     /// <summary>Gets the organization's reminder log.</summary>
     IReminderLog Reminders { get; }
+
+    /// <summary>Gets the steps taken on the organization's requirements.</summary>
+    IRequirementHistory RequirementHistory { get; }
 
     /// <summary>Gets the organization's per-organization revisions.</summary>
     IOrganizationRevisions Revisions { get; }
@@ -52,9 +62,21 @@ public interface IDocumentRecordStore
     /// <summary>Gets the workflow stage definitions that bear on the organization.</summary>
     IDocumentDefinitions<IWorkflowStageDefinition> WorkflowStages { get; }
 
+    /// <summary>Gets the workflow definitions.</summary>
+    IDocumentDefinitions<IWorkflowDefinition> Workflows { get; }
+
+    /// <summary>Gets the reminder rule definitions.</summary>
+    IDocumentDefinitions<IReminderRuleDefinition> ReminderRules { get; }
+
     /// <summary>Gets the requirement rule definitions that bear on the organization.</summary>
     IDocumentDefinitions<IRequirementRuleDefinition> RequirementRules { get; }
 
     /// <summary>Gets the link kind definitions that bear on the organization.</summary>
     IDocumentDefinitions<ILinkKindDefinition> LinkKinds { get; }
+
+    /// <summary>Gets the requirement status definitions that bear on the organization: the values it offers for <see cref="IRecordRequirement.Status"/> (FDW-9111).</summary>
+    IDocumentDefinitions<IRequirementStatusDefinition> RequirementStatuses { get; }
+
+    /// <summary>Gets the requirement outcome definitions that bear on the organization: the values it offers for <see cref="IRequirementEvent.Outcome"/> (FDW-9111).</summary>
+    IDocumentDefinitions<IRequirementOutcomeDefinition> RequirementOutcomes { get; }
 }

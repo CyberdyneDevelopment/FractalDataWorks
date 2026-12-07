@@ -69,7 +69,7 @@ public static class JoinedToGraph
         string? last;
         if (SourceCombinationRules.IsUnion(stored))
         {
-            var union = Component(UnionComponent, "UnionAll", batchSize);
+            var union = Component(UnionComponent, "UnionAll");
             foreach (var source in stored.Sources)
             {
                 links.Add(Link(source.SourceName, UnionComponent, source.SourceName));
@@ -182,7 +182,8 @@ public static class JoinedToGraph
             }
 
             var name = $"join{index + 1}";
-            var merge = Component(name, "MergeJoin", batchSize);
+            var merge = Component(name, "MergeJoin");
+            merge.BatchSize = batchSize;
             var (leftSource, rightSource) = kind.Turned
                 ? (join.RightSourceName, join.LeftSourceName)
                 : (join.LeftSourceName, join.RightSourceName);
@@ -295,7 +296,8 @@ public static class JoinedToGraph
 
     private static GraphDataSetComponentConfiguration SourceComponent(DataSetSourceConfiguration source, int batchSize)
     {
-        var component = Component(source.SourceName, string.Equals(source.SourceKind, "DataSet", StringComparison.Ordinal) ? "DataSetSource" : "ContainerSource", batchSize);
+        var component = Component(source.SourceName, string.Equals(source.SourceKind, "DataSet", StringComparison.Ordinal) ? "DataSetSource" : "ContainerSource");
+        component.BatchSize = batchSize;
         component.DataSetName = source.SourceDataSetName;
         if (!string.Equals(component.ComponentType, "DataSetSource", StringComparison.Ordinal))
         {
@@ -308,8 +310,9 @@ public static class JoinedToGraph
         return component;
     }
 
-    private static GraphDataSetComponentConfiguration Component(string name, string type, int batchSize) =>
-        new() { Id = Guid.CreateVersion7(), Name = name, ComponentType = type, BatchSize = batchSize };
+    // A component states only the settings its component type takes (the catalogue, ComponentSettings.Problems): a source and a merge join take a batch size and state it where they are built; a union passes on the batches it receives and takes none (FDW-8882).
+    private static GraphDataSetComponentConfiguration Component(string name, string type) =>
+        new() { Id = Guid.CreateVersion7(), Name = name, ComponentType = type };
 
     private static GraphDataSetComponentColumnConfiguration Column(string setting, int ordinal, string column) =>
         new() { Id = Guid.CreateVersion7(), SettingName = setting, Ordinal = ordinal, ColumnName = column };

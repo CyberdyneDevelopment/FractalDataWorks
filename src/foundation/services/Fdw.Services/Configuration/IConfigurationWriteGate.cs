@@ -11,7 +11,8 @@ namespace Fdw.Services.Configuration;
 /// <remarks>
 /// <para>
 /// The base asks the gate at the start of every write of a member (<c>Save</c>, <c>Update</c> and <c>Create</c>, with or without a unit the caller opened)
-/// and of every removal (<c>Delete</c> by id, by name, or into a unit), before a unit is opened, before a preparer runs and before any row is touched. A
+/// and of every removal (<c>Delete</c> by id, by name, or into a unit), before a preparer runs and before any row is written. A removal is asked once the
+/// member has been read by its id, in the delete's own unit, so the gate judges the member's name and not an id. A
 /// refusal is the result of the write: nothing is written and a unit the caller opened is left for the caller to roll back.
 /// </para>
 /// <para>
@@ -28,8 +29,9 @@ public interface IConfigurationWriteGate<in TImplementationConfiguration>
     /// <returns>Success to go on; otherwise the refusal that is the write's result.</returns>
     IGenericResult Admits(TImplementationConfiguration record);
 
-    /// <summary>Says whether the caller may remove the member with the durable id <paramref name="id"/>.</summary>
+    /// <summary>Says whether the caller may remove the member with the durable id <paramref name="id"/>, whose stored name is <paramref name="name"/>.</summary>
     /// <param name="id">The member's durable id.</param>
+    /// <param name="name">The name of the stored member the id names, read by the base before this is asked; a rule keyed by name judges this and never the id.</param>
     /// <returns>Success to go on; otherwise the refusal that is the removal's result.</returns>
-    IGenericResult AdmitsRemoval(Guid id);
+    IGenericResult AdmitsRemoval(Guid id, string name);
 }

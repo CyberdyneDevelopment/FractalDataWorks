@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Data.MsSql.Translators;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -86,7 +87,7 @@ public sealed class ClaimDatabaseFixture : IAsyncLifetime
         container.As<IStorageContainer>().Setup(c => c.SupportedOperations).Returns(operations);
         var command = new ExecuteProcedureCommand<object> { Parameters = parameters.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal) };
 
-        var translated = await new MsSqlProcedureTranslator().Translate(command, container.Object, TestContext.Current.CancellationToken);
+        var translated = await new MsSqlProcedureTranslator().Translate(command, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue($"translation of {procedure} failed: {translated.CurrentMessage}");
 
         await using var connection = await Open();

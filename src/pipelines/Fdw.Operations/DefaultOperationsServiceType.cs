@@ -205,7 +205,9 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             builder.Services.TryAddScoped<IEscalationService>(sp =>
             {
                 var lf = sp.GetRequiredService<ILoggerFactory>();
-                return new EscalationService(sp.GetRequiredService<IEscalationConfigurationProvider>(), lf);
+                return new EscalationService(
+                    sp.GetRequiredService<IEscalationConfigurationProvider>(), sp.GetRequiredService<Fdw.Services.Outbound.IOutboundAddressPolicy>(),
+                    sp.GetRequiredService<Fdw.Services.Outbound.IRecipientDomainPolicy>(), lf);
             });
 
             // The alerts escalation policies walk (FDW-3863): scoped, since the data gateway, the policies and the notification services are.

@@ -21,6 +21,8 @@ CREATE TABLE sec.DefaultDataVaultConfiguration
         ,ModifyDate        DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy          VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf  VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- Why: the administrator who stated the pepper reference (SecretManagerName and PepperSecretName); NULL when none did, and the vault is then refused when it is used (FDW-9354).
+        ,SecretReferenceStatedBy UNIQUEIDENTIFIER NULL
         ,CONSTRAINT FK_DefaultDataVaultConfiguration_DataVault FOREIGN KEY (DataVaultRowId) REFERENCES sec.DataVault(RowId)
         ,CONSTRAINT PK_DefaultDataVaultConfiguration PRIMARY KEY CLUSTERED (RowId)
     );

@@ -16,9 +16,12 @@ namespace Fdw.Data.DataSets;
 [TypeOption(typeof(WorkspaceResourceKinds), "DataSet")]
 public sealed class DataSetResourceKind : WorkspaceResourceKindBase
 {
+    /// <summary>The kind's name, stated once: the option and the label source of a note about a data set (FDW-8978) both use it, so the two cannot disagree by a typo.</summary>
+    public const string KindName = "DataSet";
+
     /// <summary>Initializes a new instance of the <see cref="DataSetResourceKind"/> class.</summary>
     public DataSetResourceKind()
-        : base("DataSet", canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false)
+        : base(KindName, canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: true)
     {
     }
 }

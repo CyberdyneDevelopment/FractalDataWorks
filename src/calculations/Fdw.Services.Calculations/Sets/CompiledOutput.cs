@@ -78,7 +78,7 @@ internal sealed class CompiledOutput
             return results.ToNewResult<IReadOnlyDictionary<string, object?>>();
         }
 
-        var context = new OutputRowContext(Definition.Name, record, results.Value!);
+        var context = new OutputRowContext(Definition.Name, record, results.Value!, scope.Logger);
         var row = new Dictionary<string, object?>(Definition.Columns.Count, System.StringComparer.Ordinal);
         foreach (var column in Definition.Columns)
         {

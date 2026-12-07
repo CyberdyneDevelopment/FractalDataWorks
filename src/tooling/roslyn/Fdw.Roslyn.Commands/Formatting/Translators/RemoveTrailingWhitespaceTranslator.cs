@@ -39,18 +39,17 @@ public sealed class RemoveTrailingWhitespaceTranslator : RoslynCommandTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            RemoveTrailingWhitespaceTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult<TrailingWhitespaceData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            RemoveTrailingWhitespaceTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<TrailingWhitespaceData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);

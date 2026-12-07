@@ -266,7 +266,8 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
 
                 public override IGenericResult<object> MapFromReader(
                     DbDataReader reader,
-                    IStorageContainer container)
+                    IStorageContainer container,
+                    ILogger logger)
                 {
                     try
                     {
@@ -281,12 +282,14 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
                     {
                         return GenericResult<object>.Failure(
                             global::Fdw.Data.Abstractions.Results.MapperResultCodes.MappingFailed,
+                            logger,
                             global::Fdw.Results.ResultDetails.Create("Type", "{{typeInfo.Name}}", "Source", "reader", "Error", ex.Message));
                     }
                 }
 
                 public override IGenericResult<object> MapFromDictionary(
-                    IDictionary<string, object?> data)
+                    IDictionary<string, object?> data,
+                    ILogger logger)
                 {
                     try
                     {
@@ -301,6 +304,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
                     {
                         return GenericResult<object>.Failure(
                             global::Fdw.Data.Abstractions.Results.MapperResultCodes.MappingFailed,
+                            logger,
                             global::Fdw.Results.ResultDetails.Create("Type", "{{typeInfo.Name}}", "Source", "dictionary", "Error", ex.Message));
                     }
                 }
@@ -325,6 +329,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             using Fdw.Data.Abstractions;
             using Fdw.Data.Abstractions.Mappers.PocoMappers;
             using Fdw.Results;
+            using Microsoft.Extensions.Logging;
 
             namespace {{typeInfo.Namespace}};
 

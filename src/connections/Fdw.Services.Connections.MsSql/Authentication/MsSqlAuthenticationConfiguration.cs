@@ -9,6 +9,8 @@ using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Connections.MsSql.Results;
 using Fdw.Services.SecretManagers.Abstractions;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication;
 
@@ -60,19 +62,33 @@ public abstract class MsSqlAuthenticationConfiguration
     /// </summary>
     /// <param name="values">The authentication KVP values for this connection.</param>
     /// <param name="name">The property name to read.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The value, or a structured failure naming the property and this authentication type.</returns>
-    public IGenericResult<string> GetValue(IReadOnlyDictionary<string, string?> values, string name)
+    public IGenericResult<string> GetValue(IReadOnlyDictionary<string, string?> values, string name, ILogger logger)
         => values is not null && values.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value)
             ? GenericResult<string>.Success(value)
             : GenericResult<string>.Failure(
-                MsSqlConnectionResultCodes.ByName("AuthenticationValueMissing"),
+                MsSqlConnectionResultCodes.ByName("AuthenticationValueMissing"), logger,
                 ResultDetails.Create("Property", name, "AuthenticationType", Name));
 
-    /// <summary>Builds the authentication portion of the SQL Server connection string from the connection's properties and, for a type that needs one, the secret the provider fetched.</summary>
-    public abstract IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword);
+    /// <summary>Sets the authentication settings of the SQL Server connection string on <paramref name="builder"/> from the connection's properties and, for a type that needs one, the secret the provider fetched.</summary>
+    /// <param name="builder">The builder the connection string is made by; every value is set as a typed property, which quotes it.</param>
+    /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="resolvedPassword">The secret the provider fetched, or null for a type that needs none.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or the failure that refused a value.</returns>
+    public abstract IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger);
+
+    /// <summary>Refuses a name this type reads from the connection (a user name, a client id) that is not plain text.</summary>
+    /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or an <c>AuthenticationValidationFailed</c> failure that names the property and never repeats the value.</returns>
+    /// <remarks>Asked when the connection is saved or tested, before anything is built, so a refused connection is never built or opened. A type that reads no name keeps this answer.</remarks>
+    public virtual IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
 
     /// <summary>Reports the secret this authentication type needs fetched before it can build.</summary>
     /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// The manager and key to read, or <see cref="SecretRequirement.None"/> when this type needs no
     /// secret — which is the default, since most authentication types carry no password.
@@ -82,13 +98,13 @@ public abstract class MsSqlAuthenticationConfiguration
     /// because this type owns the property set those answers come from — SecretManagerName and
     /// SecretKeyName are its keys, not the factory's. What changed is only that this type no longer
     /// goes and FETCHES it: the provider does that and hands the value back to
-    /// <see cref="BuildAuthFragment(IReadOnlyDictionary{string, string}, string)"/>, which is where
-    /// this type builds the secret portion of the connection string. Deciding stays here; awaiting
+    /// <see cref="ApplyAuthentication(SqlConnectionStringBuilder, IReadOnlyDictionary{string, string}, string, ILogger)"/>, which is where
+    /// this type sets the secret on the connection string builder. Deciding stays here; awaiting
     /// moved out, so a factory never has to be asynchronous.
     /// </remarks>
-    public virtual IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values)
+    public virtual IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
         => GenericResult<SecretRequirement>.Success(SecretRequirement.None);
 
     /// <summary>Checks that the connection's authentication properties are complete and usable for this type, before any connection string is built.</summary>
-    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values);
+    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
 }

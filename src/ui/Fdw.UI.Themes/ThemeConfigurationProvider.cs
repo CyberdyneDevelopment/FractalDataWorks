@@ -199,7 +199,7 @@ public sealed class ThemeConfigurationProvider
     public IGenericResult Admits(IThemeImplementationConfiguration record) => record.IsDefault ? DefaultWriter(record.Name) : GenericResult.Success();
 
     /// <inheritdoc/>
-    public IGenericResult AdmitsRemoval(Guid id) => GenericResult.Success();
+    public IGenericResult AdmitsRemoval(Guid id, string name) => GenericResult.Success();
 
     private IGenericResult DefaultWriter(string themeName)
     {

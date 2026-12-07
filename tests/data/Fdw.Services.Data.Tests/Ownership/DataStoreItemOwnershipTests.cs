@@ -261,7 +261,7 @@ public sealed class DataStoreItemOwnershipTests
             bool holdsStoreWrite = true)
         {
             IReadOnlyCollection<Guid> allowed = writable is null ? [VendorTeamId, AnalystsId] : writable;
-            var workspaces = new Dictionary<Guid, WorkspaceImplementationConfiguration>
+            var workspaces = new Dictionary<Guid, DataWorkspaceConfiguration>
             {
                 [VendorTeamId] = new() { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = OrganizationId, TenantId = TenantId },
                 [AnalystsId] = new() { Id = AnalystsId, Name = "Analysts", OrganizationId = OrganizationId, TenantId = TenantId },

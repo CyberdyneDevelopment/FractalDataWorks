@@ -45,7 +45,7 @@ public abstract class CreateScriptEndpointBase : CrudCreateEndpointBase<ScriptPa
     /// <inheritdoc />
     protected override async Task<IGenericResult<ScriptPayload>> Create(ScriptPayload request, CancellationToken ct)
     {
-        var script = ScriptPayloadReader.Read(request, Guid.CreateVersion7());
+        var script = ScriptPayloadReader.Read(request, Guid.CreateVersion7(), Logger);
         if (script.IsFailure || script.Value is null)
         {
             return script.ToNewResult<ScriptPayload>();

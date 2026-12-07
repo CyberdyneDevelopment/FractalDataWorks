@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -55,8 +56,8 @@ public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<T
     public string DomainName => _inner.DomainName;
 
     /// <inheritdoc />
-    public Task<IGenericResult<TCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken = default)
+    public Task<IGenericResult<TCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
         => _inner is SqlDataCommandTranslatorBase<TCommand> sql
-            ? sql.Translate(command, container, _settings, cancellationToken)
-            : _inner.Translate(command, container, cancellationToken);
+            ? sql.Translate(command, container, _settings, logger, cancellationToken)
+            : _inner.Translate(command, container, logger, cancellationToken);
 }

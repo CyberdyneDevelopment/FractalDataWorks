@@ -154,4 +154,31 @@ public sealed class GraphDataSetRunnerTests
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldNotBeOfType<GraphDataSetTimeLimitExceededCode>();
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW9027")]
+    public async Task ACancelThatLandsBeforeTheFirstStepIsAnsweredAsAFailureAndNotThrown()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var result = await Runner(seconds: 30).Read(Serving(() => new BlockingRecordSource()), OneSource(), cancelled.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW9027")]
+    public async Task ACancelThatLandsInsideAStepIsAnsweredAsTheSameFailure()
+    {
+        using var cancelled = new CancellationTokenSource();
+
+        var result = await Runner(seconds: 30).Read(Serving(() => new CancellingRecordSource(cancelled)), OneSource(), cancelled.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+    }
 }

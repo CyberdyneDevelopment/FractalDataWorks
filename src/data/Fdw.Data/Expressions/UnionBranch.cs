@@ -10,5 +10,8 @@ public sealed class UnionBranch : IUnionBranch
     public required string ContainerName { get; init; }
 
     /// <inheritdoc />
+    public string? PathName { get; init; }
+
+    /// <inheritdoc />
     public required IReadOnlyList<ProjectionField> Fields { get; init; }
 }

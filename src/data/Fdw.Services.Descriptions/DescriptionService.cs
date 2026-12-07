@@ -84,9 +84,9 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
     }
 
     /// <inheritdoc />
-    public IGenericResult<string> Language()
+    public async Task<IGenericResult<string>> Language(CancellationToken cancellationToken = default)
     {
-        var read = _settings.Read<string>(SettingDefinitions.DescriptionLanguage, _authentication.Current?.ActiveTenantId);
+        var read = await _settings.Read<string>(SettingDefinitions.DescriptionLanguage, _authentication.Current?.ActiveTenantId, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
         {
             return read.ToNewResult<string>();
@@ -102,7 +102,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
     public async Task<IGenericResult> Save(
         DescriptionKey key, string thingName, DescriptionOwner? owner, string text, CancellationToken cancellationToken = default)
     {
-        var prepared = Prepare(key, thingName, owner, text);
+        var prepared = await Prepare(key, thingName, owner, text, cancellationToken).ConfigureAwait(false);
         if (prepared.IsFailure || prepared.Value is not { } parts) return prepared;
 
         // All the parts land together or none do: a text of three parts is never half written.
@@ -113,7 +113,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
     public async Task<IGenericResult> Save(
         DescriptionKey key, string thingName, DescriptionOwner? owner, string text, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var prepared = Prepare(key, thingName, owner, text);
+        var prepared = await Prepare(key, thingName, owner, text, cancellationToken).ConfigureAwait(false);
         if (prepared.IsFailure || prepared.Value is not { } parts) return prepared;
 
         return await SaveParts(key, parts, unit, cancellationToken).ConfigureAwait(false);
@@ -132,7 +132,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
     public async Task<IGenericResult> Describe(
         string type, string subType, Guid thingId, string thingName, string? text, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var language = Language();
+        var language = await Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag) return language;
 
         var key = new DescriptionKey(type, subType, thingId, tag);
@@ -188,7 +188,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
     public async Task<IGenericResult> DescribeOwned(
         string type, string subType, DescriptionOwner owner, IReadOnlyList<OwnedDescription> things, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var language = Language();
+        var language = await Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag) return language;
 
         var valid = Check(new DescriptionKey(type, subType, owner.Id, tag));
@@ -233,7 +233,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
             List<DescriptionDomainConfiguration> parts = held.TryGetValue(thing.ThingId, out var found) ? found : [];
             if (parts.Count > 0 && Unchanged(parts, thing, owner)) continue;
 
-            var prepared = Prepare(new DescriptionKey(owned.Type, owned.SubType, thing.ThingId, owned.Language), thing.ThingName, owner, thing.Text);
+            var prepared = await Prepare(new DescriptionKey(owned.Type, owned.SubType, thing.ThingId, owned.Language), thing.ThingName, owner, thing.Text, cancellationToken).ConfigureAwait(false);
             if (prepared.IsFailure || prepared.Value is not { } toSave) return prepared.ToNewResult<(int, int)>();
 
             var saved = await SaveOwnedParts(toSave, parts, unit, cancellationToken).ConfigureAwait(false);
@@ -356,7 +356,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
             return GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(
                 DescriptionsResultCodes.ByName("DescriptionSubTypeUnknown"), _logger, ResultDetails.Create("subType", subType));
 
-        var language = Language();
+        var language = await Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure) return language.ToNewResult<IReadOnlyDictionary<Guid, DescriptionEntry>>();
 
         var found = new Dictionary<Guid, DescriptionEntry>();
@@ -390,7 +390,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
             return GenericResult<IReadOnlyCollection<Guid>>.Failure(
                 DescriptionsResultCodes.ByName("DescriptionSubTypeUnknown"), _logger, ResultDetails.Create("subType", subType));
 
-        var language = Language();
+        var language = await Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure) return language.ToNewResult<IReadOnlyCollection<Guid>>();
 
         if (string.IsNullOrWhiteSpace(text)) return GenericResult<IReadOnlyCollection<Guid>>.Success(new List<Guid>());
@@ -412,7 +412,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
             return GenericResult<IReadOnlyList<DescriptionVersion>>.Failure(
                 DescriptionsResultCodes.ByName("DescriptionSubTypeUnknown"), _logger, ResultDetails.Create("subType", subType));
 
-        var language = Language();
+        var language = await Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure) return language.ToNewResult<IReadOnlyList<DescriptionVersion>>();
 
         // Every version of every part of the description, retired and deleted ones too: the one read that does not filter to the current rows.
@@ -524,7 +524,8 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
         };
 
     // The text, the names and the key written as the implementation records the provider saves (one for each part), or the refusal that stops it before anything is written.
-    private IGenericResult<IReadOnlyList<IDescriptionImplementationConfiguration>> Prepare(DescriptionKey key, string thingName, DescriptionOwner? owner, string text)
+    private async Task<IGenericResult<IReadOnlyList<IDescriptionImplementationConfiguration>>> Prepare(
+        DescriptionKey key, string thingName, DescriptionOwner? owner, string text, CancellationToken cancellationToken)
     {
         var valid = Check(key);
         if (valid.IsFailure) return valid.ToNewResult<IReadOnlyList<IDescriptionImplementationConfiguration>>();
@@ -539,7 +540,7 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
                 ResultDetails.Create("type", key.Type, "thingId", key.ThingId.ToString("D"), "language", key.Language));
         }
 
-        var within = WithinMaximumLength(key, text);
+        var within = await WithinMaximumLength(key, text, cancellationToken).ConfigureAwait(false);
         if (within.IsFailure) return within.ToNewResult<IReadOnlyList<IDescriptionImplementationConfiguration>>();
 
         DescriptionsLog.Saving(_logger, key.AsName());
@@ -567,10 +568,10 @@ public sealed partial class DescriptionService : IDescriptionService, IDescripti
 
     // The one limit on a description's length, judged before anything of it is written (FDW-8303): what the caller's settings state, else what the service type
     // declares; 0 is no limit. A value that is neither, or none at all, refuses the save and is never read as no limit.
-    private IGenericResult WithinMaximumLength(DescriptionKey key, string text)
+    private async Task<IGenericResult> WithinMaximumLength(DescriptionKey key, string text, CancellationToken cancellationToken)
     {
         const string name = SettingDefinitions.DescriptionMaximumLength;
-        var read = _settings.Read<string>(name, _authentication.Current?.ActiveTenantId);
+        var read = await _settings.Read<string>(name, _authentication.Current?.ActiveTenantId, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
             return read.ToNewResult<string>();
 

@@ -62,7 +62,7 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
         var ask = LineageRequests.Groups(request, LineageLogger);
         if (ask.IsFailure) return ask.ToNewResult<LineageGroupsResponse>();
 
-        var limit = LinePipelines();
+        var limit = await LinePipelines(ct).ConfigureAwait(false);
         if (limit.IsFailure) return limit.ToNewResult<LineageGroupsResponse>();
 
         var query = await Query(ask.Value!, limit.Value, ct).ConfigureAwait(false);
@@ -79,9 +79,9 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
 
     // What the grouping is made from: the category's path for a category limit, or the tag of every data set (one read) for a tag grouping.
     // The number of pipelines a line names is the LineageLinePipelines setting for the caller's tenant; none is assumed, so an absent or non-positive one is refused.
-    private IGenericResult<int> LinePipelines()
+    private async Task<IGenericResult<int>> LinePipelines(CancellationToken ct)
     {
-        var read = Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LineageLinePipelines, Resolve<ITenantContext>().TenantId);
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LineageLinePipelines, Resolve<ITenantContext>().TenantId, null, ct).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 

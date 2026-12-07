@@ -78,11 +78,11 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void ACallerlessReadAnswersTheLanguageTheServerStates()
+    public async Task ACallerlessReadAnswersTheLanguageTheServerStates()
     {
         TheServerStates("en-US");
 
-        var language = Service(signedInTenant: null).Language();
+        var language = await Service(signedInTenant: null).Language(TestContext.Current.CancellationToken);
 
         language.IsSuccess.ShouldBeTrue();
         language.Value.ShouldBe("en-US");
@@ -90,12 +90,12 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void ACallerlessReadFailsWhenTheLanguageIsStatedOnlyForATenantAndTheServerStatesNone()
+    public async Task ACallerlessReadFailsWhenTheLanguageIsStatedOnlyForATenantAndTheServerStatesNone()
     {
         TheServerStates(string.Empty);
         _tenantSettings.Add(new() { TenantId = TenantA, SettingName = SettingDefinitions.DescriptionLanguage, SettingValue = "en-US", IsActive = true });
 
-        var language = Service(signedInTenant: null).Language();
+        var language = await Service(signedInTenant: null).Language(TestContext.Current.CancellationToken);
 
         language.IsFailure.ShouldBeTrue();
         language.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
@@ -103,11 +103,11 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void ACallerlessReadFailsWhenTheServerHasNoRowForTheSetting()
+    public async Task ACallerlessReadFailsWhenTheServerHasNoRowForTheSetting()
     {
         TheServerStates(null);
 
-        var language = Service(signedInTenant: null).Language();
+        var language = await Service(signedInTenant: null).Language(TestContext.Current.CancellationToken);
 
         language.IsFailure.ShouldBeTrue();
         language.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
@@ -115,12 +115,12 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void ACallerInATenantReadsTheLanguageThatTenantStatesWhereTheServerStatesNone()
+    public async Task ACallerInATenantReadsTheLanguageThatTenantStatesWhereTheServerStatesNone()
     {
         TheServerStates(string.Empty);
         _tenantSettings.Add(new() { TenantId = TenantA, SettingName = SettingDefinitions.DescriptionLanguage, SettingValue = "fr-FR", IsActive = true });
 
-        var language = Service(signedInTenant: TenantA).Language();
+        var language = await Service(signedInTenant: TenantA).Language(TestContext.Current.CancellationToken);
 
         language.IsSuccess.ShouldBeTrue();
         language.Value.ShouldBe("fr-FR");

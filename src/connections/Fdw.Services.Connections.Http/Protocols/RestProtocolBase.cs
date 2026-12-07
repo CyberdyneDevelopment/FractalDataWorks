@@ -86,14 +86,14 @@ public abstract class RestProtocolBase : HttpProtocolBase
         {
             // The container travels on the context, so the paging it states for itself is the paging its request is written in (FDW-5562).
             context = context with { Container = container };
-            if (RefuseUnlistedCommandType(command) is { } unlisted)
+            if (RefuseUnlistedCommandType(command, context.LoggerFactory.CreateLogger<RestProtocolBase>()) is { } unlisted)
                 return unlisted;
 
             // A request reads one resource: a gathered join or a condition on related rows would be sent as though it were not stated (FDW-8143).
             if (ReadsBeyondOneResource(command) is { } other)
             {
                 return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    HttpResultCodes.ByName("UnsupportedRelatedRead"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                     ResultDetails.Create("Protocol", Name, "Container", other));
             }
 
@@ -114,7 +114,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
                     && FirstUnsupportedNode(filterRoot) is { } unsupported)
                 {
                     return GenericResult<HttpRequestMessage>.Failure(
-                        HttpResultCodes.ByName("UnsupportedFilterOperator"),
+                        HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                         UnsupportedNodeDetails(unsupported));
                 }
 
@@ -150,7 +150,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("RestRequestBuildFailed"),
+                HttpResultCodes.ByName("RestRequestBuildFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
@@ -171,7 +171,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         {
             var errorContent = ParseErrorResponse(response, content, context);
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("HttpErrorResponse"),
+                HttpResultCodes.ByName("HttpErrorResponse"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                 ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase)
@@ -187,7 +187,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         {
             if (IsRowCollectionType(resultType))
             {
-                return Windowed(ExtractRowsFromContent(RowContent(content, container), container), WindowOf(response));
+                return Windowed(ExtractRowsFromContent(RowContent(content, container), container, context.LoggerFactory.CreateLogger<RestProtocolBase>()), WindowOf(response));
             }
 
             if (RecordMapperFor(resultType) is { } mapper)
@@ -580,7 +580,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<HttpContent?>.Failure(
-                HttpResultCodes.ByName("RestSerializationFailed"),
+                HttpResultCodes.ByName("RestSerializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
@@ -784,7 +784,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("RestDeserializationFailed"),
+                HttpResultCodes.ByName("RestDeserializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
@@ -894,11 +894,11 @@ public abstract class RestProtocolBase : HttpProtocolBase
     {
         if (container is not IDataContainer declared)
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("ResponseRowExtractionFailed"),
+                HttpResultCodes.ByName("ResponseRowExtractionFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage",
                     $"'{container.Name}' is not a data container, and records of '{mapper.TargetType.Name}' are checked against a data container's declared fields."));
 
-        var extracted = Windowed(ExtractRowsFromContent(content, container), window);
+        var extracted = Windowed(ExtractRowsFromContent(content, container, context.LoggerFactory.CreateLogger<RestProtocolBase>()), window);
         if (!extracted.IsSuccess || extracted.Value is not IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
             return extracted;
 

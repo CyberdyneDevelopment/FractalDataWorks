@@ -1,5 +1,6 @@
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -14,6 +15,7 @@ public interface INotificationValueOperator : ITypeOption<int, NotificationValue
     /// <param name="ruleName">The name of the rule that asks, which a refusal states.</param>
     /// <param name="actualValue">The value the watched thing reports.</param>
     /// <param name="comparisonValue">The value the rule compares with.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
     /// <returns>Success with whether the operator holds, or a coded failure when it cannot say.</returns>
-    IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue);
+    IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
 }

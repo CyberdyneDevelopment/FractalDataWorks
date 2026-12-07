@@ -58,7 +58,7 @@ public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {

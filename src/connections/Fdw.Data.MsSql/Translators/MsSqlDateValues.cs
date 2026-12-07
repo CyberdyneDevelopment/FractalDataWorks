@@ -8,6 +8,7 @@ using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.MsSql.Logging;
 using Fdw.Data.MsSql.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql;
@@ -36,13 +37,13 @@ internal static class MsSqlDateValues
     /// <param name="container">The container name.</param>
     /// <param name="column">The column name.</param>
     /// <param name="value">The value: only its kind is reported.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The failure, code InvalidDateValue.</returns>
-    internal static IGenericResult Invalid(string container, string column, object value)
+    internal static IGenericResult Invalid(string container, string column, object value, ILogger logger)
     {
         var kind = value.GetType().Name;
-        MsSqlInsertTranslatorLog.InvalidDateValue(NullLogger<MsSqlInsertTranslator>.Instance, container, column, kind);
         return GenericResult.Failure(
-            MsSqlDataResultCodes.ByName("InvalidDateValue"),
+            MsSqlDataResultCodes.ByName("InvalidDateValue"), logger,
             ResultDetails.Create("Container", container, "Column", column, "ValueKind", kind));
     }
 
@@ -50,8 +51,9 @@ internal static class MsSqlDateValues
     /// <param name="container">The container name.</param>
     /// <param name="fields">The fields the statement writes.</param>
     /// <param name="rows">The rows (entities or dictionaries) being written.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The failure, or null.</returns>
-    internal static IGenericResult? Refusal(string container, IEnumerable<IField> fields, IEnumerable rows)
+    internal static IGenericResult? Refusal(string container, IEnumerable<IField> fields, IEnumerable rows, ILogger logger)
     {
         var dateFields = new List<(IField Field, Type Column)>();
         foreach (var field in fields)
@@ -73,7 +75,7 @@ internal static class MsSqlDateValues
             {
                 if (RowValues.TryRead(row, field.Name, out var value, out _) && value is not null && !MsSqlBulkCopyColumnValue.TryFit(column, value, out _))
                 {
-                    return Invalid(container, field.Name, value);
+                    return Invalid(container, field.Name, value, logger);
                 }
             }
         }
@@ -85,9 +87,10 @@ internal static class MsSqlDateValues
     /// <param name="container">The container.</param>
     /// <param name="columns">The names of the columns the statement writes.</param>
     /// <param name="rows">The rows being written.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The failure, or null.</returns>
-    internal static IGenericResult? Refusal(IStorageContainer container, IReadOnlyCollection<string> columns, IEnumerable rows)
-        => Refusal(container.Name, container.Schema.Fields.Where(f => columns.Contains(f.Name, StringComparer.Ordinal)), rows);
+    internal static IGenericResult? Refusal(IStorageContainer container, IReadOnlyCollection<string> columns, IEnumerable rows, ILogger logger)
+        => Refusal(container.Name, container.Schema.Fields.Where(f => columns.Contains(f.Name, StringComparer.Ordinal)), rows, logger);
 
     /// <summary>
     /// The refusal of the first filter value a date column cannot be compared with, or null. A pattern match is left alone (its value is text by design), and so is any value that is
@@ -95,9 +98,10 @@ internal static class MsSqlDateValues
     /// </summary>
     /// <param name="container">The container name.</param>
     /// <param name="fields">The container's fields.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="filter">The filter, or null.</param>
     /// <returns>The failure, or null.</returns>
-    internal static IGenericResult? Refusal(string container, IEnumerable<IField> fields, IFilterExpression? filter)
+    internal static IGenericResult? Refusal(string container, IEnumerable<IField> fields, IFilterExpression? filter, ILogger logger)
     {
         if (filter?.Root is null)
         {
@@ -113,16 +117,16 @@ internal static class MsSqlDateValues
             }
         }
 
-        return dates.Count == 0 ? null : Node(container, filter.Root, dates);
+        return dates.Count == 0 ? null : Node(container, filter.Root, dates, logger);
     }
 
-    private static IGenericResult? Node(string container, IFilterNode node, Dictionary<string, Type> dates)
+    private static IGenericResult? Node(string container, IFilterNode node, Dictionary<string, Type> dates, ILogger logger)
     {
         if (node is FilterGroup group)
         {
             foreach (var child in group.Nodes)
             {
-                if (Node(container, child, dates) is { } refused)
+                if (Node(container, child, dates, logger) is { } refused)
                 {
                     return refused;
                 }
@@ -131,10 +135,10 @@ internal static class MsSqlDateValues
             return null;
         }
 
-        return node is FilterCondition condition ? Condition(container, condition, dates) : null;
+        return node is FilterCondition condition ? Condition(container, condition, dates, logger) : null;
     }
 
-    private static IGenericResult? Condition(string container, FilterCondition condition, Dictionary<string, Type> dates)
+    private static IGenericResult? Condition(string container, FilterCondition condition, Dictionary<string, Type> dates, ILogger logger)
     {
         if (condition.Operator.IsPatternMatch || !condition.Operator.RequiresValue || condition.Value is null || !dates.TryGetValue(condition.PropertyName, out var column))
         {
@@ -146,7 +150,7 @@ internal static class MsSqlDateValues
         {
             if (value is not null && IsPlain(value) && !MsSqlBulkCopyColumnValue.TryFit(column, value, out _))
             {
-                return Invalid(container, condition.PropertyName, value);
+                return Invalid(container, condition.PropertyName, value, logger);
             }
         }
 

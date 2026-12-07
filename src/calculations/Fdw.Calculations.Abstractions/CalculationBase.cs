@@ -106,7 +106,7 @@ public abstract class CalculationBase<TInput, TOutput> : ICalculation<TInput, TO
         }
 
         return GenericResult.Failure(
-            CalculationResultCodes.ByName("DependencyValidationFailed"),
+            CalculationResultCodes.ByName("DependencyValidationFailed"), context.Logger,
             ResultDetails.Create().With("Errors", string.Join("; ", errors)));
     }
 }

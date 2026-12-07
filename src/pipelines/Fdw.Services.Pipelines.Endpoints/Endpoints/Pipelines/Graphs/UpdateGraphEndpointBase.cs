@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Results;
@@ -62,32 +63,36 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
 
     /// <inheritdoc />
     protected override Task<IGenericResult<GraphPayload?>> FindForUpdate(GraphPayload request, CancellationToken ct) =>
-        GraphRead.Find(_provider, request.Name, ct);
+        GraphRead.Find(_provider, request.Name, Logger, ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload>> Update(GraphPayload request, GraphPayload existing, CancellationToken ct)
     {
-        var original = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (original.IsFailure || original.Value is null)
+        // A failed read is passed up with its own code; only a pipeline that is not there answers ConfigurationNotFound (FDW-8952).
+        var original = (await _provider.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IPipelineImplementationConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
+        if (original.IsFailure)
         {
-            return GenericResult<GraphPayload>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"));
+            return original.ToNewResult<GraphPayload>();
         }
 
+        var stored = original.Value!;
+
         // A pipeline's type does not change in an update: the request leaves it out (the stored one is kept) or states the stored one (FDW-6718).
-        var type = GraphUpdateType.Choose(request.Implementation, original.Value.Implementation, Logger);
+        var type = GraphUpdateType.Choose(request.Implementation, stored.Implementation, Logger);
         if (type.IsFailure || type.Value is null)
         {
             return type.ToNewResult<GraphPayload>();
         }
 
         request.Implementation = type.Value;
-        var graph = GraphPayloadReader.Read(request, original.Value.Id, await GraphChainLookup.Resolve(_chains, request, ct).ConfigureAwait(false));
+        var graph = GraphPayloadReader.Read(request, stored.Id, await GraphChainLookup.Resolve(_chains, request, ct).ConfigureAwait(false), Logger);
         if (graph.IsFailure || graph.Value is null)
         {
             return graph.ToNewResult<GraphPayload>();
         }
 
-        var limits = GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger);
+        var limits = await GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<GraphPayload>();
@@ -95,13 +100,13 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
 
         // Why the stored organization is carried over (FDW-4362): the payload never states which organization owns the pipeline (a caller cannot assign one), and the graph is
         // rebuilt from the payload alone, so without this every save through the API cleared the owner that the run events and the organization's map are keyed on.
-        graph.Value.OrgId = original.Value.OrgId;
+        graph.Value.OrgId = stored.OrgId;
 
         // Why: a graph write states no component id, so a component that stays takes the stored one by its name, and what refers to it stays on it (FDW-8120).
-        GraphComponentIdentity.Keep(original.Value, graph.Value);
+        GraphComponentIdentity.Keep(stored, graph.Value);
 
         // An update cannot move a pipeline to another organization (FDW-4573): naming the one it already belongs to, or none, is fine.
-        var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, original.Value.OrgId, request.OrgId);
+        var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, stored.OrgId, request.OrgId);
         if (unchanged.IsFailure)
         {
             return unchanged.ToNewResult<GraphPayload>();

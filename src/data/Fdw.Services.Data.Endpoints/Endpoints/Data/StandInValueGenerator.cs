@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -19,11 +20,12 @@ internal static class StandInValueGenerator
     /// The source field's known values, for DrawFromDataSet only — resolved by the caller from that
     /// field's own samples, since this class does not read data itself.
     /// </param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
     public static IGenericResult<IReadOnlyList<string?>> Generate(
-        SetDataSetFieldStandInRequest request, int count, IReadOnlyList<string>? drawFromDataSetCandidates = null)
+        SetDataSetFieldStandInRequest request, int count, ILogger logger, IReadOnlyList<string>? drawFromDataSetCandidates = null)
     {
-        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy);
+        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
         if (handler.IsFailure)
             return handler.ToNewResult<IReadOnlyList<string?>>();
 

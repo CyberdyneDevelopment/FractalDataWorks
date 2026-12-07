@@ -10,6 +10,8 @@ using Fdw.Data.DataSets.Results;
 using Fdw.Results;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Fdw.Conventions;
 
@@ -102,8 +104,17 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
         var childrenValidation = ValidateRequestedChildren(request);
         if (childrenValidation.IsFailure) return childrenValidation.ToNewResult<DataSetDetailResponse>();
 
+        // An absolute address in a source's path, container name or endpoint would replace its connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.AdmitSources(
+            _dataStores, Resolve<IConnectionConfigurationProvider>, request.Sources ?? [], Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure) return addressed.ToNewResult<DataSetDetailResponse>();
+
         var category = await RequestedCategory(request, existing, ct).ConfigureAwait(false);
         if (category.IsFailure) return category.ToNewResult<DataSetDetailResponse>();
+
+        // An owner the request states is judged against the one stored, before anything else is merged; one it leaves out keeps the stored (FDW-8785).
+        var owner = await DataSetOwnerRequests.ApplyToUpdate(request.Owner, existing, HttpContext, Logger, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
 
         // Merge updates
         ApplyRequestedValues(existing, request);
@@ -124,14 +135,20 @@ public abstract class UpdateDataSetEndpointBase : CrudUpdateEndpointBase<UpdateD
         if (DataSetQueryHelper.ValidateSaved(updated, Logger) is { IsFailure: true } refused)
             return refused.ToNewResult<DataSetDetailResponse>();
 
+        return await SaveMerged(updated, request.Name, ct).ConfigureAwait(false);
+    }
+
+    // Saves the merged data set and answers with its detail.
+    private async Task<IGenericResult<DataSetDetailResponse>> SaveMerged(IDataSetImplementationConfiguration updated, string name, CancellationToken ct)
+    {
         var saveResult = await _dataSetProvider.Update(updated, "DataSet", updated.Implementation, updated.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
-            DataSetEndpointLog.DataSetUpdateFailed(Logger, request.Name, "Save failed");
+            DataSetEndpointLog.DataSetUpdateFailed(Logger, name, "Save failed");
             return saveResult.ToNewResult<DataSetDetailResponse>();
         }
 
-        DataSetEndpointLog.DataSetUpdated(Logger, request.Name);
+        DataSetEndpointLog.DataSetUpdated(Logger, name);
         var detail = await Detail(updated, ct).ConfigureAwait(false);
         return detail.IsFailure || detail.Value is null ? detail.ToNewResult<DataSetDetailResponse>() : GenericResult<DataSetDetailResponse>.Success(detail.Value);
     }

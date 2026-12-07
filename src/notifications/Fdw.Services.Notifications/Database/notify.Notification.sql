@@ -19,6 +19,7 @@ CREATE TABLE notify.Notification
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,SecretReferenceStatedBy UNIQUEIDENTIFIER NULL
         ,CONSTRAINT PK_Notification PRIMARY KEY CLUSTERED (RowId)
     );
 GO

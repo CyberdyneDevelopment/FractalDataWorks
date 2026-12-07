@@ -6,6 +6,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -48,7 +49,7 @@ internal static class SqlServerRows
         var records = mapper.CreateList();
         while (await reader.ReadAsync(cancellationToken))
         {
-            var record = mapper.MapFromReader(reader, container);
+            var record = mapper.MapFromReader(reader, container, NullLogger.Instance);
             if (record.IsFailure)
                 return record.ToNewResult<T>();
 

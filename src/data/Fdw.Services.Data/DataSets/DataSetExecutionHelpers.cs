@@ -16,6 +16,7 @@ using Fdw.Services.Data.Results;
 using Fdw.Services.Data.Transformations;
 using Fdw.Configuration;
 using Fdw.Data.DataSets;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -29,19 +30,21 @@ internal static class DataSetExecutionHelpers
     /// <summary>What a run reaches through the sources of a data set of a kind that reads and writes its sources (FDW-8269).</summary>
     /// <param name="dataSet">The data set, as the data set provider reads it.</param>
     /// <param name="kind">The kind asked, for the refusal of a record that is not a data set.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Each source's data store and the sources that state none; or <c>DataSetKindMismatch</c>.</returns>
-    internal static IGenericResult<DataSetReach> SourceReach(IGenericConfiguration dataSet, string kind)
+    internal static IGenericResult<DataSetReach> SourceReach(IGenericConfiguration dataSet, string kind, ILogger logger)
         => dataSet is IDataSetImplementationConfiguration config
             ? GenericResult<DataSetReach>.Success(DataSetSourceReach.Of(config))
-            : ReachKindMismatch(dataSet, kind);
+            : ReachKindMismatch(dataSet, kind, logger);
 
     /// <summary>The refusal of a kind asked what a run reaches through a record that is not one of its own (FDW-8269).</summary>
     /// <param name="dataSet">The record asked about.</param>
     /// <param name="kind">The kind asked.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns><c>DataSetKindMismatch</c>, stating the record's id and the kind.</returns>
-    internal static IGenericResult<DataSetReach> ReachKindMismatch(IGenericConfiguration dataSet, string kind)
+    internal static IGenericResult<DataSetReach> ReachKindMismatch(IGenericConfiguration dataSet, string kind, ILogger logger)
         => GenericResult<DataSetReach>.Failure(
-            DataServiceResultCodes.ByName("DataSetKindMismatch"), ResultDetails.Create("dataSet", dataSet.Id.ToString("D"), "kind", kind));
+            DataServiceResultCodes.ByName("DataSetKindMismatch"), logger, ResultDetails.Create("dataSet", dataSet.Id.ToString("D"), "kind", kind));
 
     /// <summary>Refuses a run whose configuration is not of the kind that runs it.</summary>
     /// <param name="ctx">The execution context.</param>
@@ -52,6 +55,13 @@ internal static class DataSetExecutionHelpers
         => GenericResult<T>.Failure(
             DataServiceResultCodes.ByName("DataSetKindMismatch"), ctx.Logger,
             ResultDetails.Create("dataSet", ctx.Config.Name, "kind", kind));
+
+    /// <summary>
+    /// Returns the name of the path a source's container is in, as a join or a union states it (FDW-8945): the source's stored path, or null when it states none, which a
+    /// join or union reads as the container's name only.
+    /// </summary>
+    internal static string? GetPathName(DataSetSourceConfiguration source) =>
+        string.IsNullOrEmpty(source.PathValue) ? null : source.PathValue;
 
     /// <summary>
     /// Returns the container name for a source: ContainerName → HttpEndpoint → FilePath → null.
@@ -95,7 +105,7 @@ internal static class DataSetExecutionHelpers
         foreach (var item in enumerable)
         {
             if (item == null) continue;
-            var dictResult = ObjectToDictionary(item);
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
             if (!dictResult.IsSuccess) continue;
 
             var original = dictResult.Value!;
@@ -215,7 +225,7 @@ internal static class DataSetExecutionHelpers
         foreach (var item in enumerable)
         {
             if (item == null) continue;
-            var dictResult = ObjectToDictionary(item);
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
             if (!dictResult.IsSuccess)
                 return dictResult.ToNewResult<T>();
 
@@ -330,7 +340,7 @@ internal static class DataSetExecutionHelpers
 
         var enrichedResults = ProcessRowsWithCalculatedFields(ctx, enumerable, calculatedFields, dataSetName, out var rowCount);
         if (enrichedResults == null)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("ObjectConversionFailed"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("ObjectConversionFailed"), ctx.Logger);
 
         DataGatewayLogger.CalculatedFieldsApplied(ctx.Logger, rowCount, 0);
         return ConvertDictionariesToType<T>(ctx, enrichedResults);
@@ -350,7 +360,7 @@ internal static class DataSetExecutionHelpers
         {
             if (item == null) continue;
 
-            var dictResult = ObjectToDictionary(item);
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
             if (!dictResult.IsSuccess)
                 return null;
 
@@ -378,7 +388,7 @@ internal static class DataSetExecutionHelpers
         return enrichedResults;
     }
 
-    internal static IGenericResult<Dictionary<string, object?>> ObjectToDictionary(object obj)
+    internal static IGenericResult<Dictionary<string, object?>> ObjectToDictionary(object obj, ILogger logger)
     {
         if (obj is IDataRow row)
             return GenericResult<Dictionary<string, object?>>.Success(
@@ -392,6 +402,7 @@ internal static class DataSetExecutionHelpers
         if (mapper == PocoMapperCollection.NotFound)
             return GenericResult<Dictionary<string, object?>>.Failure(
                 DataServiceResultCodes.ByName("MapperNotFound"),
+                logger,
                 ResultDetails.Create("TypeName", obj.GetType().Name));
 
         return GenericResult<Dictionary<string, object?>>.Success(
@@ -433,24 +444,26 @@ internal static class DataSetExecutionHelpers
         if (itemType == typeof(object))
             return GenericResult<T>.Success((T)(object)dictionaries.AsEnumerable());
 
-        return ConvertToPocos<T>(dictionaries, itemType);
+        return ConvertToPocos<T>(dictionaries, itemType, ctx.Logger);
     }
 
-    internal static IGenericResult<T> ConvertToPocos<T>(List<Dictionary<string, object?>> dictionaries, Type itemType)
+    internal static IGenericResult<T> ConvertToPocos<T>(List<Dictionary<string, object?>> dictionaries, Type itemType, ILogger logger)
     {
         var mapper = PocoMapperCollection.ByName(itemType.Name);
         if (mapper == PocoMapperCollection.NotFound)
             return GenericResult<T>.Failure(
                 DataServiceResultCodes.ByName("MapperNotFound"),
+                logger,
                 ResultDetails.Create("TypeName", itemType.Name));
 
         var list = mapper.CreateList();
         foreach (var dict in dictionaries)
         {
-            var itemResult = mapper.MapFromDictionary(dict);
+            var itemResult = mapper.MapFromDictionary(dict, logger);
             if (!itemResult.IsSuccess)
                 return GenericResult<T>.Failure(
                     DataServiceResultCodes.ByName("PocoMappingFailed"),
+                    logger,
                     ResultDetails.Create("TypeName", itemType.Name, "Reason", itemResult.FailureReason().Message));
             list.Add(itemResult.Value!);
         }

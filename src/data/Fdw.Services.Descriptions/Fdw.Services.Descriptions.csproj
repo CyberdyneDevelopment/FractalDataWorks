@@ -11,6 +11,8 @@
     <Title>Fdw Descriptions</Title>
     <Description>Descriptions service domain: one descriptions table keyed by type, sub-type, thing and language, and the service that saves, deletes and reads a description</Description>
     <PackageTags>descriptions;service-domain</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

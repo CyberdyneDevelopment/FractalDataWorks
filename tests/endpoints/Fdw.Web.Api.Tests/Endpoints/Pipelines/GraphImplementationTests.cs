@@ -1,6 +1,8 @@
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Fdw.Results;
 using Fdw.Messages;
 using Fdw.Services.Etl.Graphs;
@@ -35,7 +37,7 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void ACreateThatStatesNoTypeIsRefusedWithACodeAndNothingStandsInForIt()
     {
-        var read = GraphPayloadReader.Read(Complete(null), Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Complete(null), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         Codes(read).ShouldContain("PIPELINES-20846");
@@ -49,7 +51,7 @@ public sealed class GraphImplementationTests
     [InlineData("Unrun")]
     public void ATypeThatIsNotAGraphPipelineTypeIsRefusedNamingIt(string implementation)
     {
-        var read = GraphPayloadReader.Read(Complete(implementation), Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Complete(implementation), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         Codes(read).ShouldContain("PIPELINES-20847");
@@ -61,7 +63,7 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void AGraphStatesItsTypeAndIsReadAsThatType()
     {
-        var read = GraphPayloadReader.Read(Complete("Graph"), Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Complete("Graph"), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value.ShouldNotBeNull().Implementation.ShouldBe("Graph");
@@ -72,7 +74,7 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void AnInteractivePipelineThatLeavesOutItsRequiredValuesIsRefusedOnceForEachFact()
     {
-        var read = GraphPayloadReader.Read(Complete("Interactive"), Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Complete("Interactive"), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var missing = read.Messages.Where(message => string.Equals(message.Code, "PIPELINES-20840", StringComparison.Ordinal)).Select(message => message.Message).ToList();
@@ -94,7 +96,7 @@ public sealed class GraphImplementationTests
         payload.MaxSteps = 50;
         payload.ClaimKeyTemplate = "{conversation}";
 
-        var read = GraphPayloadReader.Read(payload, Guid.NewGuid());
+        var read = GraphPayloadReader.Read(payload, Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         var graph = read.Value.ShouldNotBeNull();
@@ -114,8 +116,8 @@ public sealed class GraphImplementationTests
         stated.MaxRunSeconds = 30;
         stated.MaxSteps = 10;
 
-        GraphPayloadReader.Read(stated, Guid.NewGuid()).IsSuccess.ShouldBeTrue();
-        GraphPayloadReader.Read(Complete("Graph"), Guid.NewGuid()).IsSuccess.ShouldBeTrue();
+        GraphPayloadReader.Read(stated, Guid.NewGuid(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        GraphPayloadReader.Read(Complete("Graph"), Guid.NewGuid(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -177,7 +179,7 @@ public sealed class GraphImplementationTests
         var problems = new List<GraphProblem>();
         var notes = new List<IGenericMessage>();
 
-        var read = GraphPayloadReader.ReadDraft(Complete(null), Guid.NewGuid(), problems, notes);
+        var read = GraphPayloadReader.ReadDraft(Complete(null), Guid.NewGuid(), problems, notes, NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         notes.Select(note => note.Code).ShouldContain("PIPELINES-60849");
@@ -191,7 +193,7 @@ public sealed class GraphImplementationTests
         var problems = new List<GraphProblem>();
         var notes = new List<IGenericMessage>();
 
-        GraphPayloadReader.ReadDraft(Complete("Interactive"), Guid.NewGuid(), problems, notes);
+        GraphPayloadReader.ReadDraft(Complete("Interactive"), Guid.NewGuid(), problems, notes, NullLogger.Instance);
 
         notes.ShouldBeEmpty();
         problems.Count(problem => problem.Reason.Contains("HalfDoneRule", StringComparison.Ordinal)).ShouldBe(1);
@@ -206,7 +208,7 @@ public sealed class GraphImplementationTests
     {
         var problems = new List<GraphProblem>();
 
-        GraphPayloadReader.ReadDraft(Complete("Teleported"), Guid.NewGuid(), problems, new List<IGenericMessage>());
+        GraphPayloadReader.ReadDraft(Complete("Teleported"), Guid.NewGuid(), problems, new List<IGenericMessage>(), NullLogger.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("Teleported", StringComparison.Ordinal));
     }
@@ -289,8 +291,8 @@ public sealed class GraphImplementationTests
     private static Mock<IEffectiveSettingsProvider> Ceilings(Guid tenant, int runSeconds = 600, int steps = 200)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
         return settings;
     }
 
@@ -304,11 +306,11 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     [InlineData(601, 50, "MaxRunSeconds")]
     [InlineData(60, 201, "MaxSteps")]
-    public void AnInteractiveValueAboveItsCeilingIsRefusedAtTheSaveNamingTheValue(int seconds, int steps, string named)
+    public async Task AnInteractiveValueAboveItsCeilingIsRefusedAtTheSaveNamingTheValue(int seconds, int steps, string named)
     {
         var tenant = Guid.NewGuid();
 
-        var judged = GraphRunLimitJudgment.Judge(Stated("Interactive", seconds, steps), Ceilings(tenant).Object, tenant, NullLogger.Instance);
+        var judged = await GraphRunLimitJudgment.Judge(Stated("Interactive", seconds, steps), Ceilings(tenant).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         judged.IsFailure.ShouldBeTrue();
         Codes(judged).ShouldContain("PIPELINERUN-20841");
@@ -318,11 +320,11 @@ public sealed class GraphImplementationTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void AnInteractiveValueAtItsCeilingIsAcceptedAndAGraphIsNotJudgedByTheAtOnceCeilings()
+    public async Task AnInteractiveValueAtItsCeilingIsAcceptedAndAGraphIsNotJudgedByTheAtOnceCeilings()
     {
         var tenant = Guid.NewGuid();
 
-        GraphRunLimitJudgment.Judge(Stated("Interactive", 600, 200), Ceilings(tenant).Object, tenant, NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        GraphRunLimitJudgment.Judge(Stated("Graph", 100000, 100000), new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object, tenant, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        (await GraphRunLimitJudgment.Judge(Stated("Interactive", 600, 200), Ceilings(tenant).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await GraphRunLimitJudgment.Judge(Stated("Graph", 100000, 100000), new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 }

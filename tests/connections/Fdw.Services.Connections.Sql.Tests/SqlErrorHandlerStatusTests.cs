@@ -142,6 +142,42 @@ public sealed class SqlErrorHandlerStatusTests
     }
 
     [Fact]
+    public void A_sign_in_the_driver_could_not_make_is_a_server_fault_and_not_a_statement_the_server_refused()
+    {
+        // Why (FDW-8826): "Cannot generate SSPI context" is raised by the driver with number 0 and class 11, and the class fallback read it as a statement the server
+        // refused: MSSQL-22007, a 400 that told the caller to check its input, for a sign-in of the host's own that failed.
+        var handler = SqlErrorHandlers.ByError(0, 11);
+        var message = handler.CreateFailureMessage(
+            NullLogger.Instance, new InvalidOperationException("The target principal name is incorrect.  Cannot generate SSPI context."), "SELECT 1");
+
+        NumberOf(message).ShouldBe(71052);
+        ResultCategories.ById(NumberOf(message) / 10000).HttpStatus.ShouldBe(502);
+        handler.IsRetryable.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_driver_failure_says_nothing_of_what_the_connection_was_given()
+    {
+        var message = SqlErrorHandlers.ByError(0, 11).CreateFailureMessage(
+            NullLogger.Instance, new InvalidOperationException("Server=db;User Id=sa;Password=hunter2"), "CONNECT db/Ops");
+
+        message.Message.ShouldNotContain("hunter2");
+        message.Message.ShouldNotContain("User Id");
+        message.Message.ShouldContain("CONNECT db/Ops");
+    }
+
+    [Theory]
+    [InlineData(-1000, 11)]
+    [InlineData(-2146893019, 16)]
+    public void A_driver_error_no_handler_claims_is_not_read_by_its_class_as_a_refused_statement(int sqlErrorNumber, int sqlErrorClass)
+    {
+        var message = SqlErrorHandlers.ByError(sqlErrorNumber, sqlErrorClass)
+            .CreateFailureMessage(NullLogger.Instance, new InvalidOperationException("x"), "SELECT 1");
+
+        NumberOf(message).ShouldBe(71017);
+    }
+
+    [Fact]
     public void No_two_handlers_claim_the_same_severity_class()
     {
         var claimed = SqlErrorHandlers.All().SelectMany(handler => handler.SqlErrorClasses).ToList();

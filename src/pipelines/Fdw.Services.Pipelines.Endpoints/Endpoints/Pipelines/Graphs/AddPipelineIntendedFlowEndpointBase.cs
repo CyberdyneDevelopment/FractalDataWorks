@@ -56,7 +56,7 @@ public abstract class AddPipelineIntendedFlowEndpointBase : CrudCreateEndpointBa
     /// <inheritdoc />
     protected override async Task<IGenericResult<bool>> CheckExists(AddPipelineIntendedFlowRequest request, CancellationToken ct)
     {
-        var graph = await IntendedFlowEdits.Read(_provider, request.Name, ct).ConfigureAwait(false);
+        var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
         return graph.IsFailure || graph.Value is not { } read
             ? graph.ToNewResult<bool>()
             : GenericResult<bool>.Success(IntendedFlowEdits.States(read, GraphPayloadReader.IntendedFlow(request, read.IntendedFlows.Count)));
@@ -65,7 +65,7 @@ public abstract class AddPipelineIntendedFlowEndpointBase : CrudCreateEndpointBa
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload>> Create(AddPipelineIntendedFlowRequest request, CancellationToken ct)
     {
-        var graph = await IntendedFlowEdits.Read(_provider, request.Name, ct).ConfigureAwait(false);
+        var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
         if (graph.IsFailure || graph.Value is not { } read)
         {
             return graph.ToNewResult<GraphPayload>();

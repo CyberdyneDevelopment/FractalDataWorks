@@ -1,5 +1,7 @@
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using TypedValidationResult = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleResult;
 
 namespace Fdw.Orchestration.Pipelines.Abstractions.Tests;
@@ -22,6 +24,7 @@ public class ValidationRuleTypeBaseTests
             IReadOnlyDictionary<string, object?> record,
             IReadOnlyList<string> fields,
             IReadOnlyDictionary<string, object?> parameters,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(
@@ -97,7 +100,7 @@ public class ValidationRuleTypeBaseTests
         var fields = new List<string> { "Name" };
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
 
-        var result = await sut.Validate(record, fields, parameters, TestContext.Current.CancellationToken);
+        var result = await sut.Validate(record, fields, parameters, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.IsValid.ShouldBeTrue();

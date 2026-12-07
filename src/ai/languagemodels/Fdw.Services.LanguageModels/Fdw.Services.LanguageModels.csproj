@@ -30,6 +30,8 @@
     <PackageId>Fdw.Services.LanguageModels</PackageId>
     <Description>Language model service domain for Fdw: collection, option base, provider, configuration, the capability and effort rule and the coded failures. No provider is in it.</Description>
     <IsPackable>true</IsPackable>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->

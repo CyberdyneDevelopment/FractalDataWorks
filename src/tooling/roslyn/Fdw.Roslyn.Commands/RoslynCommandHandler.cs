@@ -53,9 +53,8 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
     {
         if (command is null)
         {
-            CommandHandlerLog.CommandWasNull(_logger);
             return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
         }
 
         var commandName = command.Name;
@@ -65,9 +64,9 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         var translatorResult = _translators.GetTranslator<TCommand, TResult>();
         if (!translatorResult.IsSuccess)
         {
-            CommandHandlerLog.TranslatorNotFound(_logger, commandName, typeof(TCommand).Name);
             return GenericResult<TResult>.Failure(
                 RoslynResultCodes.ByName("TranslatorNotFound"),
+                _logger,
                 ResultDetails.Create("Message", translatorResult.FailureReason().Message));
         }
 
@@ -103,14 +102,16 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         {
             CommandHandlerLog.CommandCancelled(_logger, ex, commandName);
             return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionCancelled"));
+                RoslynResultCodes.ByName("CommandExecutionCancelled"), _logger);
         }
 #pragma warning disable CA1031 // Do not catch general exception types - handler should not throw
         catch (Exception ex)
         {
+            // The exception, with its stack, is written once here; the failure's own line carries the code (FDW-9187).
             CommandHandlerLog.CommandException(_logger, ex, commandName, ex.Message);
             return GenericResult<TResult>.Failure(
                 RoslynResultCodes.ByName("CommandExecutionFailed"),
+                _logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031
@@ -123,9 +124,8 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
     {
         if (command is null)
         {
-            CommandHandlerLog.CommandWasNull(_logger);
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
         }
 
         var commandName = command.Name;
@@ -137,9 +137,9 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         var translatorResult = _translators.GetTranslator(commandType);
         if (!translatorResult.IsSuccess)
         {
-            CommandHandlerLog.TranslatorNotFound(_logger, commandName, commandType.Name);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("TranslatorNotFound"),
+                _logger,
                 ResultDetails.Create("Message", translatorResult.FailureReason().Message));
         }
 
@@ -221,14 +221,16 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         {
             CommandHandlerLog.CommandCancelled(_logger, ex, commandName);
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionCancelled"));
+                RoslynResultCodes.ByName("CommandExecutionCancelled"), _logger);
         }
 #pragma warning disable CA1031 // Do not catch general exception types - handler should not throw
         catch (Exception ex)
         {
+            // The exception, with its stack, is written once here; the failure's own line carries the code (FDW-9187).
             CommandHandlerLog.CommandException(_logger, ex, commandName, ex.Message);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("CommandExecutionFailed"),
+                _logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031
@@ -281,7 +283,7 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         if (string.IsNullOrWhiteSpace(command.SnapshotName))
         {
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("SnapshotNameRequired"));
+                RoslynResultCodes.ByName("SnapshotNameRequired"), _logger);
         }
 
         var realId = _workspace.CreateSnapshot(command.SnapshotName, command.SnapshotDescription);
@@ -291,7 +293,7 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         if ((resultValue as MutationResult<SnapshotData>)?.Data is not { } placeholder)
         {
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionFailed"),
+                RoslynResultCodes.ByName("CommandExecutionFailed"), _logger,
                 ResultDetails.Create("ErrorMessage", "the snapshot translator returned no snapshot data"));
         }
 

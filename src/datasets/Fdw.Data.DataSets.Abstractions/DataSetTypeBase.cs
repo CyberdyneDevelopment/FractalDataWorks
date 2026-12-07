@@ -10,6 +10,7 @@ using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Conventions;
 using Fdw.ServiceTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
@@ -185,11 +186,11 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     /// Abstract, with no answer of the base's own (FDW-8269): what a read of a data set uses is a fact of its kind, and the start of a run judges exactly
     /// that, so a kind that does not state it does not compile. A run is never admitted to a data set whose reads nobody stated.
     /// </remarks>
-    public abstract IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet);
+    public abstract IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger);
 
     /// <inheritdoc/>
     /// <remarks>Abstract for the same reason as <see cref="Reads"/>: what a load of a data set writes is a fact of its kind (FDW-8269).</remarks>
-    public abstract IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet);
+    public abstract IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger);
 
     /// <summary>
     /// Returns a string representation of this dataset.

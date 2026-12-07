@@ -13,6 +13,7 @@ using Fdw.Results.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Protocols;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http.Security;
 
@@ -63,7 +64,7 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
             if (certificate is null)
             {
                 return Task.FromResult(GenericResult<XDocument>.Failure(
-                    HttpResultCodes.ByName("WsSecurityMissingCertificate")));
+                    HttpResultCodes.ByName("WsSecurityMissingCertificate"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
             }
 
             var bodyId = $"Body-{Guid.NewGuid():N}";
@@ -74,7 +75,7 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
             if (body is null)
             {
                 return Task.FromResult(GenericResult<XDocument>.Failure(
-                    HttpResultCodes.ByName("WsSecurityMissingBody")));
+                    HttpResultCodes.ByName("WsSecurityMissingBody"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
             }
             body.SetAttributeValue(WsuNamespace + "Id", bodyId);
 
@@ -86,7 +87,7 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<XDocument>.Failure(
-                HttpResultCodes.ByName("WsSecurityProcessingFailed"),
+                HttpResultCodes.ByName("WsSecurityProcessingFailed"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

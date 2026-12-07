@@ -11,6 +11,7 @@ using Fdw.Services.Connections.Sql;
 using Microsoft.Data.SqlClient;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -29,14 +30,15 @@ internal static class MsSqlSoftDeleteSql
     /// <param name="container">The target container.</param>
     /// <param name="dialect">The dialect that quotes identifiers.</param>
     /// <param name="allowAbsentSet">Whether an absent-key set is allowed (a delete) or refused (an update).</param>
-    internal static MsSqlSoftDeleteFragments For(IDataCommand command, IStorageContainer container, ISqlDialect dialect, bool allowAbsentSet)
+    /// <param name="logger">The logger a refusal is written to.</param>
+    internal static MsSqlSoftDeleteFragments For(IDataCommand command, IStorageContainer container, ISqlDialect dialect, bool allowAbsentSet, ILogger logger)
     {
         if (command is not ISoftDeletableCommand { SoftDelete: { } options })
             return new MsSqlSoftDeleteFragments();
 
-        var problem = options.FirstProblem() ?? ColumnProblem(options, container);
+        var problem = options.FirstProblem() ?? ColumnProblem(options, container, logger);
         if (problem is null && options.HasAbsentSet && !allowAbsentSet)
-            problem = Inconsistent("an update flags rows by its filter; the absent-key set belongs to a delete");
+            problem = Inconsistent("an update flags rows by its filter; the absent-key set belongs to a delete", logger);
         if (problem is not null)
             return new MsSqlSoftDeleteFragments(problem.Message);
 
@@ -50,12 +52,13 @@ internal static class MsSqlSoftDeleteSql
 
     /// <summary>Builds the failure result for soft-delete options that cannot be used, carrying the reason.</summary>
     /// <param name="soft">The fragments whose <see cref="MsSqlSoftDeleteFragments.Problem"/> is set.</param>
-    internal static IGenericResult<SqlCommand> Refusal(MsSqlSoftDeleteFragments soft) =>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    internal static IGenericResult<SqlCommand> Refusal(MsSqlSoftDeleteFragments soft, ILogger logger) =>
         GenericResult<SqlCommand>.Failure(
-            MsSqlDataResultCodes.ByName("InvalidSoftDeleteOptions"),
+            MsSqlDataResultCodes.ByName("InvalidSoftDeleteOptions"), logger,
             ResultDetails.Create("Reason", soft.Problem));
 
-    private static IGenericMessage? ColumnProblem(SoftDeleteOptions options, IStorageContainer container)
+    private static IGenericMessage? ColumnProblem(SoftDeleteOptions options, IStorageContainer container, ILogger logger)
     {
         var names = new List<string> { options.DeletedFlagColumn };
         if (options.DeletedAtColumn is not null)
@@ -69,35 +72,35 @@ internal static class MsSqlSoftDeleteSql
 
         var unknown = MsSqlLoadColumns.UnknownOrUnsafe(container, names);
         if (unknown is not null)
-            return Inconsistent(unknown);
+            return Inconsistent(unknown, logger);
 
-        var stage = options.AbsentFromStage is null ? null : StageProblem(options.AbsentFromStage);
+        var stage = options.AbsentFromStage is null ? null : StageProblem(options.AbsentFromStage, logger);
         if (stage is not null)
             return stage;
 
         var computed = names.FirstOrDefault(n => MsSqlLoadColumns.IsComputed(container, n));
         if (computed is not null)
-            return Inconsistent($"column '{computed}' is computed by the database and cannot be a soft-delete column");
+            return Inconsistent($"column '{computed}' is computed by the database and cannot be a soft-delete column", logger);
 
         return MsSqlLoadColumns.IsIdentity(container, options.DeletedFlagColumn)
-            ? Inconsistent($"column '{options.DeletedFlagColumn}' is an identity column and cannot be the deleted-flag column")
+            ? Inconsistent($"column '{options.DeletedFlagColumn}' is an identity column and cannot be the deleted-flag column", logger)
             : null;
     }
 
     // Why the stage is checked here: the sweep reads the key columns and the stage key column from it, so a stage that is not a table, or that does not declare
     // one of them, is refused by name before anything is sent.
-    private static IGenericMessage? StageProblem(StagedKeySet staged)
+    private static IGenericMessage? StageProblem(StagedKeySet staged, ILogger logger)
     {
         if (staged.Stage.Path is not IDatabasePath)
-            return Inconsistent($"the stage container {staged.Stage.Name} is not a database table");
+            return Inconsistent($"the stage container {staged.Stage.Name} is not a database table", logger);
 
         var unknown = MsSqlLoadColumns.UnknownOrUnsafe(staged.Stage, [.. staged.KeyColumns, staged.StageKeyColumn]);
-        return unknown is null ? null : Inconsistent($"in the stage container {staged.Stage.Name}: {unknown}");
+        return unknown is null ? null : Inconsistent($"in the stage container {staged.Stage.Name}: {unknown}", logger);
     }
 
     // The options' own problems and this container's are the same kind of refusal: the options cannot be used here.
-    private static IGenericMessage Inconsistent(string reason)
-        => CommandOptionsLog.SoftDeleteOptionsInconsistent(NullLogger.Instance, reason);
+    private static IGenericMessage Inconsistent(string reason, ILogger logger)
+        => CommandOptionsLog.SoftDeleteOptionsInconsistent(logger, reason);
 
     /// <summary>
     /// Builds the soft-delete UPDATE for a delete command: flag the rows <paramref name="whereBuilder"/>'s filter matches

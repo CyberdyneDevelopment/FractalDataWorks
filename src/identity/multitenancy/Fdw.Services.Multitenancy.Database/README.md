@@ -6,7 +6,7 @@ The database core of row-level security. A package of database files and MSBuild
 
 - the `security` and `tenant` schemas,
 - the tables the tenancy functions read: `security.VisibilityGroup`, `tenant.TenantOrgAccess` and `tenant.UserTenantsConfiguration` (who belongs to which tenant and which visibility group a row belongs to). None has a foreign key or a policy of its own,
-- `security.fn_TenantFilter` and `security.fn_TenantWriteFilter`, the filter and block predicates that nearly every package's row-level policy calls.
+- `security.fn_TenantFilter` and `security.fn_TenantWriteFilter`, the filter and block predicates that nearly every package's row-level policy calls, and `security.fn_SharedWriteFilter`, the block predicate of a table whose rows are the whole server's (a shared row written by the system context or a member of the global tenant acting in it): `tenant.Tenants` and `settings.ServerSetting` (FDW-9426, FDW-8232). It moved here from `Fdw.Services.Settings` so that the tenant table in this package can use it.
 
 ## Why it is its own package
 

@@ -67,6 +67,6 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
         return GenericResult.Success();
     }
 
-    private static IGenericResult Unavailable(string service) =>
-        GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotifierUnavailable"), ResultDetails.Create().With("Service", service));
+    private IGenericResult Unavailable(string service) =>
+        GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotifierUnavailable"), _logger, ResultDetails.Create().With("Service", service));
 }

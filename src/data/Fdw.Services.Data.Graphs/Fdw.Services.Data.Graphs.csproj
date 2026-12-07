@@ -22,6 +22,8 @@
     <PackageId>Fdw.Services.Data.Graphs</PackageId>
     <Description>Reads a Graph data set (FDW-5286): runs its graph of row components on the engine, in the host that serves the read, with no run record, and answers the rows of its fields out under stated row and time limits. Referencing THIS package registers the runner the Graph kind reaches through the execution context.</Description>
     <IsPackable>true</IsPackable>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
 </Project>

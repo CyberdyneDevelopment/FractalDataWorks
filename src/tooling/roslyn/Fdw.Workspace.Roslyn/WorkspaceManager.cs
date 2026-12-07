@@ -210,13 +210,13 @@ public sealed class WorkspaceManager : IWorkspaceManager
         if (string.IsNullOrEmpty(workspaceId))
         {
             return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+                WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
         }
 
         if (!_workspaces.TryGetValue(workspaceId, out var state))
         {
             return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+                WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
                 ResultDetails.Create().With("WorkspaceId", workspaceId));
         }
 

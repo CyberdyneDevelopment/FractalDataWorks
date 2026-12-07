@@ -55,13 +55,13 @@ public abstract class CreateTransformationEndpointBase : CrudCreateEndpointBase<
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> ValidateCreate(CreateTransformationRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(Prepare(request));
+    protected override async Task<IGenericResult> ValidateCreate(CreateTransformationRequest request, CancellationToken ct)
+        => await Prepare(request, ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<TransformationPayload>> Create(CreateTransformationRequest request, CancellationToken ct)
     {
-        var prepared = Prepare(request);
+        var prepared = await Prepare(request, ct).ConfigureAwait(false);
         if (prepared.IsFailure)
             return prepared.ToNewResult<TransformationPayload>();
 
@@ -79,15 +79,15 @@ public abstract class CreateTransformationEndpointBase : CrudCreateEndpointBase<
                 FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
 
         FieldMappingTransformationEndpointLog.TransformationSaved(Logger, request.Name, request.Implementation);
-        return TransformationEndpointSupport.ToDetail(reread.Value, _context);
+        return await TransformationEndpointSupport.ToDetail(reread.Value, _context, ct).ConfigureAwait(false);
     }
 
     // The kind the request names checks it and builds what is stored.
-    private IGenericResult<ITransformationImplementationConfiguration> Prepare(CreateTransformationRequest request)
+    private async Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(CreateTransformationRequest request, CancellationToken ct)
     {
         var kind = TransformationEndpointSupport.FindKind(request.Implementation, Logger);
         return kind.IsFailure
             ? kind.ToNewResult<ITransformationImplementationConfiguration>()
-            : kind.Value!.Prepare(request, _context);
+            : await kind.Value!.Prepare(request, _context, ct).ConfigureAwait(false);
     }
 }

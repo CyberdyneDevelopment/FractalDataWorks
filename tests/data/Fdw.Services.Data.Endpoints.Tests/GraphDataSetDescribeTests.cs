@@ -39,7 +39,7 @@ public sealed class GraphDataSetDescribeTests
     [Fact]
     public async Task AGraphWithNoDestinationDescribesTheFieldsAtTheSourcesOutput()
     {
-        var graph = GraphPayloadReader.ReadDraft(OneSource(), Guid.Empty, []);
+        var graph = GraphPayloadReader.ReadDraft(OneSource(), Guid.Empty, [], NullLogger.Instance);
         var context = Reading(("Name", "String"), ("FoundedYear", "Int32"));
 
         var described = await GraphDescriber.Describe(graph.Value!, context, NullLogger.Instance, TestContext.Current.CancellationToken);

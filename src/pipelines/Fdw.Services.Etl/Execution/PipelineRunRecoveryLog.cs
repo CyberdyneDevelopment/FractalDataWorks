@@ -37,9 +37,9 @@ public static partial class PipelineRunRecoveryLog
         Message = "Pipeline run {executionId} of '{pipeline}' is taken up again after a restart, {state}")]
     public static partial IGenericMessage RunTakenUp(ILogger logger, Guid executionId, string pipeline, string state);
 
-    /// <summary>Logs that the runs to take up could not be read, so the host starts without them.</summary>
+    /// <summary>Logs that the runs to take up could not be read, so the host does not start (FDW-8827).</summary>
     [MessageLogging(EventId = 22121, Level = LogLevel.Error,
-        Message = "The pipeline runs that were accepted and not started could not be read, so the host starts without them: {reason}")]
+        Message = "The pipeline runs that were accepted and not started could not be read, so the host does not start: {reason}")]
     public static partial IGenericMessage RecoveryFailed(ILogger logger, string? reason);
 
     /// <summary>Logs a stored request whose run is no longer unstarted, removed so it is never started.</summary>
@@ -200,6 +200,16 @@ public static partial class PipelineRunRecoveryLog
     [MessageLogging(EventId = 72129, Level = LogLevel.Warning,
         Message = "The stored request of pipeline run {executionId} could not be removed: {reason}")]
     public static partial IGenericMessage RequestNotRemoved(ILogger logger, Guid executionId, string? reason);
+
+    /// <summary>Logs that a hosted service does its start work, which needs the operational store, in its StartAsync before the host listens (FDW-8827, FDW-9078).</summary>
+    [MessageLogging(EventId = 22728, Level = LogLevel.Information,
+        Message = "The host does its start work before it listens: {work}")]
+    public static partial IGenericMessage StartWorkAsked(ILogger logger, string work);
+
+    /// <summary>Logs that the run executor does not run because its start work failed (FDW-8827): the host should not have started, and it takes no run from the queue.</summary>
+    [MessageLogging(EventId = 22729, Level = LogLevel.Error,
+        Message = "The run executor does not run: the runs that were accepted and not started could not be read when the host started")]
+    public static partial IGenericMessage ExecutorDoesNotRun(ILogger logger);
 
     /// <summary>Error: closing a run's open records needs their result code; an empty code is refused.</summary>
     [MessageLogging(EventId = 21800, Level = LogLevel.Error,

@@ -1,38 +1,29 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Fdw.Results;
-using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Graphs;
-using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
-/// Works out what one pipeline run needs from the scheduler: the tables and files it writes (FDW-3085, FDW-3193).
+/// Works out what one pipeline run needs from the scheduler: the cap of its pipeline and the key its pipeline states (FDW-3117, FDW-8012).
 /// </summary>
 /// <remarks>
 /// <para>
-/// What a run writes is read from the pipeline by <see cref="GraphPipelineUses"/>, the one way the workspace reads it. A destination that
-/// names a container writes that container; a destination that names a data set writes the container of the data set's one source. Both
-/// are resolved by <see cref="LoadTargetResolver"/>, the one rule the load itself uses, and a table is named by its connection, path and
-/// container, so two data stores on one connection that address one table are one key. A test run writes nothing.
-/// </para>
-/// <para>
-/// Every claim of a graph pipeline also carries the pipeline's cap (FDW-3117): how many of its runs may be in flight at once, and whether a
+/// Every claim of a graph pipeline carries the pipeline's cap (FDW-3117): how many of its runs may be in flight at once, and whether a
 /// run past that waits its turn, is refused or is held until a set time (FDW-3129), all read from the pipeline. A pipeline that states neither in a usable way fails the run,
 /// and no number or behavior is assumed.
 /// </para>
 /// <para>
-/// No claim takes the whole host (FDW-8763). What a SQL step writes is not in the pipeline, so a SQL step claims no table, and a pipeline that is not a graph claims none. Uses that
-/// cannot be read for the run's values, and a table or file that does not resolve to one container, fail the claim, and the run does not start: the claim is never replaced by a lock.
+/// Nothing a run writes decides whether it starts or waits (FDW-9066): the tables and files a pipeline writes are not read, resolved or compared for the claim. A person who wants two
+/// runs to take turns states it, with a claim key on the pipeline, a lower cap, or projects and dependencies. No claim takes the whole host (FDW-8763), and a pipeline that is not a graph
+/// states no cap.
 /// </para>
 /// </remarks>
 public static class PipelineRunClaims
@@ -42,22 +33,16 @@ public static class PipelineRunClaims
     /// <summary>Works out the claim of a run.</summary>
     /// <param name="request">The run.</param>
     /// <param name="configuration">The pipeline, read whole; <see langword="null"/> when it could not be read.</param>
-    /// <param name="targets">Resolves a data set or a container to the table it addresses.</param>
     /// <param name="limits">The limits read for the run.</param>
     /// <param name="logger">The logger.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The claim, or the failure naming the pipeline and the value it does not state.</returns>
-    public static async Task<IGenericResult<PipelineRunClaim>> For(
+    public static IGenericResult<PipelineRunClaim> For(
         PipelineExecutionRequest request,
         IPipelineImplementationConfiguration? configuration,
-        LoadTargetResolver targets,
         PipelineRunLimitValues limits,
-        ILogger logger,
-        CancellationToken cancellationToken = default)
+        ILogger logger)
     {
-        // Why outside any run's held containers: a claim is worked out before the run, also for a pipeline a step of a running pipeline starts, and looks nothing up (FDW-7988).
-        using var outside = RunContainers.Outside();
-        var needed = await Needs(request, configuration, targets, limits, logger, cancellationToken).ConfigureAwait(false);
+        var needed = Needs(request, configuration, limits, logger);
         return needed.IsFailure || needed.Value is not { } claim
             ? needed
             : GenericResult<PipelineRunClaim>.Success(claim with { StatedKey = StatedKeyOf(request, configuration, logger) });
@@ -75,59 +60,22 @@ public static class PipelineRunClaims
         return expanded.IsSuccess ? expanded.Value : null;
     }
 
-    private static async Task<IGenericResult<PipelineRunClaim>> Needs(
+    private static IGenericResult<PipelineRunClaim> Needs(
         PipelineExecutionRequest request,
         IPipelineImplementationConfiguration? configuration,
-        LoadTargetResolver targets,
         PipelineRunLimitValues limits,
-        ILogger logger,
-        CancellationToken cancellationToken = default)
+        ILogger logger)
     {
         var run = new PipelineRunIdentity(request.ExecutionId, request.PipelineId, request.PipelineName, request.TenantId, request.ScheduleName, request.ScheduleId);
-        var graph = configuration as GraphPipelineConfiguration;
-        PipelineRunCap? cap = null;
-        if (graph is not null)
+        if (configuration is not GraphPipelineConfiguration graph)
         {
-            var found = CapOf(request, graph, logger);
-            if (found.IsFailure || found.Value is null)
-            {
-                return found.ToNewResult<PipelineRunClaim>();
-            }
-
-            cap = found.Value;
+            return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Of(run, limits, null));
         }
 
-        if (request.TestRowsPerSource is not null)
-        {
-            return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Writing(run, [], limits, cap));
-        }
-
-        // A pipeline that is not a graph has no steps to read, so it claims no table.
-        if (graph is null)
-        {
-            return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Writing(run, [], limits, cap));
-        }
-
-        // A run that was given no parameters reads its uses with none; it is not given values.
-        var uses = GraphPipelineUses.Of(graph, request.Parameters is { } supplied ? supplied : NoParameters, logger);
-        if (uses.IsFailure || uses.Value is null)
-        {
-            return uses.ToNewResult<PipelineRunClaim>();
-        }
-
-        var keys = new List<string>();
-        foreach (var use in uses.Value.Where(use => IsWrite(use)))
-        {
-            var key = await KeyOf(request, use, targets, logger, cancellationToken).ConfigureAwait(false);
-            if (key is null)
-            {
-                return GenericResult<PipelineRunClaim>.Failure(PipelineRunSchedulerLog.WriteTargetUnresolved(logger, request.PipelineName, use.Kind, use.Name));
-            }
-
-            keys.Add(key);
-        }
-
-        return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Writing(run, keys, limits, cap));
+        var cap = CapOf(request, graph, logger);
+        return cap.IsFailure || cap.Value is null
+            ? cap.ToNewResult<PipelineRunClaim>()
+            : GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Of(run, limits, cap.Value));
     }
 
     // The pipeline is named by its id; runs of it count together whatever its name is at the time.
@@ -159,33 +107,4 @@ public static class PipelineRunClaims
 
         return GenericResult<PipelineRunCap>.Success(new PipelineRunCap(string.Concat("pipeline/", request.PipelineId), graph.MaxParallelRuns, behavior.RefusesWhenFull, delay));
     }
-
-    private static bool IsWrite(PipelineUse use) => string.Equals(use.Relation, PipelineUseRelations.Writes, StringComparison.Ordinal);
-
-    private static async Task<string?> KeyOf(
-        PipelineExecutionRequest request, PipelineUse use, LoadTargetResolver targets, ILogger logger, CancellationToken cancellationToken)
-    {
-        var owner = string.Concat("the claim of pipeline '", request.PipelineName, "'");
-        var kind = ClaimUseKinds.ByName(use.Kind);
-        var resolved = ReferenceEquals(kind, ClaimUseKinds.NotFound)
-            ? null
-            : await kind.Resolve(targets, owner, use, cancellationToken).ConfigureAwait(false);
-        if (resolved is not { IsSuccess: true, Value: { } target })
-        {
-            return null;
-        }
-
-        // A destination that writes one file claims that file (FDW-3193); one that writes files split by a field claims the whole container, since the files are
-        // known only when the rows arrive.
-        if (string.IsNullOrWhiteSpace(use.PhysicalPath) && string.IsNullOrWhiteSpace(use.PhysicalName))
-        {
-            return Key(target);
-        }
-
-        var moved = target.Readdressed(owner, logger, use.PhysicalPath, use.PhysicalName);
-        return moved is { IsSuccess: true, Value: { } file } ? string.Concat(Key(file), "@", file.Container.Path.PathValue) : null;
-    }
-
-    // The same table is the same key however it was named: the connection, the path and the container, without regard to case.
-    private static string Key(LoadTarget target) => string.Concat(target.ConnectionId, "/", target.Container.Parent.Name, "/", target.Container.Name);
 }

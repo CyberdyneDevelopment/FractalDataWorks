@@ -36,20 +36,31 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
 
     private readonly IDataGateway _gateway;
     private readonly string? _operationalConnection;
-    private readonly PipelineRunClaimSettings _settings;
+    private readonly PipelineRunClaimSettingsHolder _holder;
     private readonly ILogger _logger;
 
-    /// <summary>Initializes a new instance of the <see cref="PipelineKeyHoldService"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="PipelineKeyHoldService"/> class over the numbers the host reads when it starts.</summary>
+    /// <param name="gateway">The gateway that runs the procedures.</param>
+    /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
+    /// <param name="holder">Holds the settings of the claim, of which the lock wait is used. They are read when a hold is placed or released, not when the service is made: a route builds
+    /// its services while the host maps its routes, before the settings are read at start (FDW-9102).</param>
+    /// <param name="logger">The logger.</param>
+    public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, ILogger<PipelineKeyHoldService>? logger = null)
+    {
+        _gateway = gateway;
+        _operationalConnection = operationalConnection;
+        _holder = holder;
+        _logger = logger ?? NullLogger<PipelineKeyHoldService>.Instance;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PipelineKeyHoldService"/> class over settings already in hand.</summary>
     /// <param name="gateway">The gateway that runs the procedures.</param>
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="settings">The settings of the claim, of which the lock wait is used.</param>
     /// <param name="logger">The logger.</param>
     public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, ILogger<PipelineKeyHoldService>? logger = null)
+        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), logger)
     {
-        _gateway = gateway;
-        _operationalConnection = operationalConnection;
-        _settings = settings;
-        _logger = logger ?? NullLogger<PipelineKeyHoldService>.Instance;
     }
 
     /// <inheritdoc />
@@ -77,7 +88,7 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
                 ["ClaimKey"] = held.ClaimKey,
                 ["HeldBy"] = heldBy,
                 ["Reason"] = reason,
-                ["LockTimeoutMilliseconds"] = _settings.LockTimeoutMilliseconds,
+                ["LockTimeoutMilliseconds"] = _holder.Settings.LockTimeoutMilliseconds,
             },
             cancellationToken).ConfigureAwait(false);
         if (answered.IsFailure || answered.Value is not { } rows)
@@ -112,7 +123,7 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
             {
                 ["TenantId"] = tenantId,
                 ["ClaimKey"] = held.ClaimKey,
-                ["LockTimeoutMilliseconds"] = _settings.LockTimeoutMilliseconds,
+                ["LockTimeoutMilliseconds"] = _holder.Settings.LockTimeoutMilliseconds,
             },
             cancellationToken).ConfigureAwait(false);
         if (answered.IsFailure || answered.Value is not { } rows)

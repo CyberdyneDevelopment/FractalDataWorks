@@ -12,6 +12,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -29,7 +30,7 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         var fields = new[] { CreateField("grade"), CreateField("absences") };
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("Attendance");
@@ -80,7 +81,7 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         query.Setup(q => q.Paging).Returns(paging);
         query.Setup(q => q.Aggregation).Returns(aggregation);
 
-        var result = await _sut.Translate(query.Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         return result.Value!.CommandText;
@@ -183,7 +184,7 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         query.Setup(q => q.Joins).Returns([]);
         query.Setup(q => q.Aggregation).Returns(aggregation);
 
-        var result = await _sut.Translate(query.Object, CreateContainer().Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }

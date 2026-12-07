@@ -56,7 +56,7 @@ public sealed class VariationChainAccessWorkspaceTests
         return new VariationChainAccess(workspaces, policy, accessor);
     }
 
-    private static WorkspaceImplementationConfiguration Workspace() => new WorkspaceImplementationConfiguration { Id = WorkspaceId, Name = "West team" };
+    private static DataWorkspaceConfiguration Workspace() => new DataWorkspaceConfiguration { Id = WorkspaceId, Name = "West team" };
 
     [Fact]
     [Trait("Priority", "P0")]

@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Services.Workspaces;
 
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>
 /// Detailed DTO for a data container, including field information.
 /// </summary>
-public class DataStoreContainerDetailDto : IDataStoreItemOwnerAnswer
+public class DataStoreContainerDetailDto : IDataStoreItemOwnerAnswer, IPromotedFromAnswer
 {
     /// <summary>Gets or sets the container identifier.</summary>
     public Guid Id { get; set; }
@@ -114,4 +115,7 @@ public class DataStoreContainerDetailDto : IDataStoreItemOwnerAnswer
 
     /// <inheritdoc />
     public bool OwnerChangeRecorded { get; set; }
+
+    /// <inheritdoc />
+    public WorkspacePromotedFrom? PromotedFrom { get; set; }
 }

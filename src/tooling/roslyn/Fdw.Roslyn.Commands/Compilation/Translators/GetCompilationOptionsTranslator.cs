@@ -45,18 +45,17 @@ public sealed class GetCompilationOptionsTranslator
 
         if (project is null)
         {
-            GetCompilationOptionsTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return GenericResult<QueryResult<CompilationOptionsData>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            GetCompilationOptionsTranslatorLog.FailedToGetCompilation(Logger, command.ProjectName);
             return GenericResult<QueryResult<CompilationOptionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var options = compilation.Options;

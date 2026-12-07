@@ -7,6 +7,7 @@ using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTyp
 using Fdw.Orchestration.Pipelines.Results;
 using Fdw.Orchestration.Pipelines.TypeCollections.ValidationData;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using ValidationRuleTypesCollection = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleTypes;
 
 namespace Fdw.Orchestration.Pipelines.TypeCollections.ValidationRuleTypes;
@@ -37,6 +38,7 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -44,7 +46,7 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
         if (!parameters.TryGetValue("DataType", out var dataTypeObj) || dataTypeObj is not string dataType)
         {
             return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("DataTypeParameterRequired")));
+                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("DataTypeParameterRequired"), logger));
         }
 
         foreach (var field in fields)

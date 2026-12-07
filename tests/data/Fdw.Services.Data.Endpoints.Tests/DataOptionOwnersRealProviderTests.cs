@@ -63,8 +63,8 @@ public sealed class DataOptionOwnersRealProviderTests
                 NullLogger<WorkspaceConfigurationProvider>.Instance, gateways, RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.StoreName, "workspace", "Workspace",
                 Mock.Of<IDescriptionWriter>(), NoDescriptions()),
             "Workspaces");
-        store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new WorkspaceImplementationConfiguration { Id = Scouting, Name = "Scouting" });
-        store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new WorkspaceImplementationConfiguration { Id = Hidden, Name = "Secret" });
+        store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new DataWorkspaceConfiguration { Id = Scouting, Name = "Scouting" });
+        store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new DataWorkspaceConfiguration { Id = Hidden, Name = "Secret" });
         return store;
     }
 
@@ -72,10 +72,10 @@ public sealed class DataOptionOwnersRealProviderTests
     private static IDescriptionQueries NoDescriptions()
     {
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.OwnText("Workspace", "Id")).Returns(GenericResult<IJoinExpression>.Success(Mock.Of<IJoinExpression>()));
+        queries.Setup(q => q.OwnText("Workspace", "Id", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IJoinExpression>.Success(Mock.Of<IJoinExpression>()));
         queries
-            .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), "Workspace", It.IsAny<Guid>(), It.IsAny<Action<string>>()))
-            .Returns(GenericResult.Success());
+            .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), "Workspace", It.IsAny<Guid>(), It.IsAny<Action<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
         return queries.Object;
     }
 
@@ -235,6 +235,9 @@ public sealed class DataOptionOwnersRealProviderTests
 
     private sealed class PagingSettings(int? ownerReadSize) : IEffectiveSettingsProvider
     {
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

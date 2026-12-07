@@ -366,6 +366,18 @@ public static partial class MsSqlConnectionLogger
     public static partial IGenericMessage SqlServerUnreachable(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
+    /// Logs when the driver failed before SQL Server answered (error number 0): the sign-in or the connection could not be made, such as "Cannot generate SSPI
+    /// context" or a certificate the driver does not trust (FDW-8826). The server refused nothing, so it is a fault of the store's side and not of the request. The
+    /// message carries the command text only; the driver's own words stay on the exception, because they can carry what the connection was given.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The SQL exception the driver raised.</param>
+    /// <param name="commandText">The SQL command text, or the connect text, that was running.</param>
+    /// <returns>A generic message containing the error information.</returns>
+    [MessageLogging(EventId = 71052, Level = LogLevel.Error, Message = "SQL Server could not be signed in to or reached on '{commandText}': the driver failed before the server answered")]
+    public static partial IGenericMessage SqlConnectionNotEstablished(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
     /// Logs when a SQL deadlock occurs (error 1205).
     /// </summary>
     [MessageLogging(EventId = 81000, Level = LogLevel.Error, Message = "SQL deadlock on '{commandText}'")]

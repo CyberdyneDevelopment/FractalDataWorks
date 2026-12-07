@@ -11,6 +11,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -47,47 +48,48 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
     /// </summary>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
     public override Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                ODataDeleteTranslatorLog.ContainerNull(NullLogger<ODataDeleteTranslator>.Instance);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull")));
+                        ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataDeleteTranslatorLog.Translating(NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+            ODataDeleteTranslatorLog.Translating(logger, container.Name);
 
             // A condition on related rows would be left out of the request, and the write would reach rows it was to leave alone (FDW-8143).
-            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name) is { } refused)
+            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name, logger) is { } refused)
                 return Task.FromResult(refused);
 
             // Get filter from metadata (REQUIRED for safety)
             if (command.Metadata == null || !command.Metadata.TryGetValue("Filter", out var filterObj))
             {
                 ODataDeleteTranslatorLog.DeleteFilterRequired(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+                    logger, container.Name);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteFilterRequired")));
+                        ODataResultCodes.ByName("DeleteFilterRequired"), logger));
             }
 
             var filter = filterObj as IFilterExpression;
             if (filter == null || filter.Root == null)
             {
                 ODataDeleteTranslatorLog.DeleteFilterInvalid(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+                    logger, container.Name);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteFilterInvalid")));
+                        ODataResultCodes.ByName("DeleteFilterInvalid"), logger));
             }
 
             // A resource is addressed by one id. A composite primary key is refused rather than matched on its first column, which would
@@ -96,7 +98,7 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
             {
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("CompositePrimaryKeyNotSupported"),
+                        ODataResultCodes.ByName("CompositePrimaryKeyNotSupported"), logger,
                         ResultDetails.Create("Container", container.Name)));
             }
 
@@ -105,10 +107,10 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
             if (resourceId == null)
             {
                 ODataDeleteTranslatorLog.DeleteResourceIdNotFound(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+                    logger, container.Name);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteResourceIdNotFound")));
+                        ODataResultCodes.ByName("DeleteResourceIdNotFound"), logger));
             }
 
             // Build relative path with resource ID
@@ -120,7 +122,7 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
             // Get HTTP DELETE request
             var request = new HttpRequestMessage(HttpMethod.Delete, relativePath);
 
-            ODataDeleteTranslatorLog.Translated(NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+            ODataDeleteTranslatorLog.Translated(logger, container.Name);
 
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Success(request));
@@ -128,10 +130,10 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
         catch (Exception ex)
         {
             ODataDeleteTranslatorLog.DeleteTranslationFailed(
-                NullLogger<ODataDeleteTranslator>.Instance, ex, container.Name, ex.Message);
+                logger, ex, container.Name, ex.Message);
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("DeleteTranslationFailed"),
+                    ODataResultCodes.ByName("DeleteTranslationFailed"), logger,
                     ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

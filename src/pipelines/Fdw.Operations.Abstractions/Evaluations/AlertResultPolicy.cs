@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -16,16 +17,16 @@ public sealed class AlertResultPolicy : ResultPolicyBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (firing.Rule.EscalationPolicy is not { Length: > 0 } policy)
         {
-            return EscalationFailures.PolicyMissing(firing, Name);
+            return EscalationFailures.PolicyMissing(firing, Name, logger);
         }
 
         if (EscalationServices.Find<Escalation.IEscalationAlerts>(services) is not { } alerts)
         {
-            return EscalationFailures.ServiceMissing(firing, Name, nameof(Escalation.IEscalationAlerts));
+            return EscalationFailures.ServiceMissing(firing, Name, nameof(Escalation.IEscalationAlerts), logger);
         }
 
         var opened = await alerts.Open(

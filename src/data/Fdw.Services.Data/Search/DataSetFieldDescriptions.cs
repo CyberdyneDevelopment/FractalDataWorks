@@ -34,8 +34,8 @@ internal sealed class DataSetFieldDescriptions : IRowDescriptions
     }
 
     /// <inheritdoc />
-    public IGenericResult<IFilterNode> DescribedBy(string text)
-        => _queries.Describing(IdField, FieldType, new DomainSearch(text, FilterOperators.ByName("Contains")));
+    public Task<IGenericResult<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default)
+        => _queries.Describing(IdField, FieldType, new DomainSearch(text, FilterOperators.ByName("Contains")), cancellationToken);
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)

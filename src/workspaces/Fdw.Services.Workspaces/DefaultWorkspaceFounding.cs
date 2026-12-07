@@ -20,7 +20,8 @@ public sealed class DefaultWorkspaceFounding : IDefaultWorkspaceFounding
     private const string DomainName = "Workspace";
 
     // The lifecycle values are stated, not defaulted: a project the platform makes for an organization is visible to nobody else
-    // until someone opens it, and a closed workspace auto-approves nobody (FDW-1060, FDW-1070).
+    // until someone opens it, and a closed workspace auto-approves nobody (FDW-1060, FDW-1070). Its type is DataWorkspace (FDW-9443), taken from the
+    // collection's typed member rather than a literal: the main place an organization's finished work lives.
     private const string StatusActive = "Active";
     private const string VisibilityPrivate = "Private";
     private const string JoinPolicyClosed = "Closed";
@@ -78,10 +79,10 @@ public sealed class DefaultWorkspaceFounding : IDefaultWorkspaceFounding
     // The workspace is named after the thing that owns it, exactly: no slug, no 'Default' and no 'Workspace' (FDW-4186, Mike: "workspace adds
     // nothing since we will be dealing with a workspace, and default doesn't help any since they won't have another primary workspace").
     // A name another workspace of the tenant already has is refused by the unique index on (Name, TenantId), not renamed here.
-    private static WorkspaceImplementationConfiguration ToConfiguration(NewDefaultWorkspace workspace) => new()
+    private static DataWorkspaceConfiguration ToConfiguration(NewDefaultWorkspace workspace) => new DataWorkspaceConfiguration
     {
         Id = workspace.WorkspaceId,
-        Implementation = DomainName,
+        Implementation = WorkspaceTypes.DataWorkspace.Name,
         CreateDate = DateTimeOffset.UtcNow,
         OwnerUserId = workspace.OwnerUserId,
         Name = workspace.OwnerName,

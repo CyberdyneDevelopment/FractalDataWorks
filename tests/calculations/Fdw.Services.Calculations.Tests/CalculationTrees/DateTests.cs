@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -18,7 +19,7 @@ public class DateTests
 {
     private static CompiledCalculation Compile(CalculationNode node)
     {
-        var built = CalculationArray.Named("dates").Result("when", node).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("dates").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
         built.IsSuccess.ShouldBeTrue();
         var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true);
         compiled.IsSuccess.ShouldBeTrue();
@@ -91,9 +92,9 @@ public class DateTests
     [Fact]
     public void AResultKindListNamesADateAsADate()
     {
-        var array = CalculationArray.Named("dates").Result("due", AddDate(Field("start"), 1, "Days")).Result("n", Constant(1)).Build(Limits, allowDateTimeResults: true);
+        var array = CalculationArray.Named("dates").Result("due", AddDate(Field("start"), 1, "Days")).Result("n", Constant(1)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        var kinds = CalculationArrayValidator.ResultKinds(array.Value!, Limits);
+        var kinds = CalculationArrayValidator.ResultKinds(array.Value!, Limits, NullLogger.Instance);
 
         kinds.IsSuccess.ShouldBeTrue();
         kinds.Value!["due"].Name.ShouldBe("Date");
@@ -103,8 +104,8 @@ public class DateTests
     [Fact]
     public void ADateMixedWithAMomentIsRefused()
     {
-        var momentInDate = CalculationArray.Named("m1").Result("a", AddDate(Now("UTC"), 1, "Days")).Build(Limits, allowDateTimeResults: true);
-        var dateInMoment = CalculationArray.Named("m2").Result("a", AddTime(AddDate(Field("d"), 1, "Days"), 1, "UTC", "Days")).Build(Limits, allowDateTimeResults: true);
+        var momentInDate = CalculationArray.Named("m1").Result("a", AddDate(Now("UTC"), 1, "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
+        var dateInMoment = CalculationArray.Named("m2").Result("a", AddTime(AddDate(Field("d"), 1, "Days"), 1, "UTC", "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         RefusalOf(momentInDate).ShouldBe("OperandTypeMismatch");
         RefusalOf(dateInMoment).ShouldBe("OperandTypeMismatch");
@@ -113,7 +114,7 @@ public class DateTests
     [Fact]
     public void ADateIsNeverReadAsANumber()
     {
-        var built = CalculationArray.Named("n").Result("a", Add(AddDate(Field("d"), 1, "Days"), 1)).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("n").Result("a", Add(AddDate(Field("d"), 1, "Days"), 1)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         RefusalOf(built).ShouldBe("OperandTypeMismatch");
     }
@@ -121,7 +122,7 @@ public class DateTests
     [Fact]
     public void ACallerThatReadsOnlyNumbersRefusesADateResult()
     {
-        var built = CalculationArray.Named("n").Result("a", AddDate(Field("d"), 1, "Days")).Build(Limits);
+        var built = CalculationArray.Named("n").Result("a", AddDate(Field("d"), 1, "Days")).Build(Limits, NullLogger.Instance);
 
         RefusalOf(built).ShouldBe("OperandTypeMismatch");
     }
@@ -132,7 +133,7 @@ public class DateTests
     [InlineData("Fortnights")]
     public void AUnitThatCannotMoveADateIsRefused(string unit)
     {
-        var built = CalculationArray.Named("u").Result("a", AddDate(Field("d"), 1, unit)).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("u").Result("a", AddDate(Field("d"), 1, unit)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         RefusalOf(built).ShouldBe("NodeMemberInvalid");
     }
@@ -174,10 +175,10 @@ public class DateTests
     [Fact]
     public void ADateTreeRoundTripsThroughItsJson()
     {
-        var array = CalculationArray.Named("j").Result("due", AddDate(Field("start"), 2, "Weeks")).Build(Limits, allowDateTimeResults: true);
+        var array = CalculationArray.Named("j").Result("due", AddDate(Field("start"), 2, "Weeks")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         var json = CalculationTreeJson.Write(array.Value!.Results[0].Expression);
-        var parsed = CalculationTreeJson.Read(json);
+        var parsed = CalculationTreeJson.Read(json, NullLogger.Instance);
 
         parsed.IsSuccess.ShouldBeTrue();
         parsed.Value!.Op.ShouldBe("AddDate");

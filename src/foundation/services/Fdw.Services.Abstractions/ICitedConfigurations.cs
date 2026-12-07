@@ -24,4 +24,14 @@ public interface ICitedConfigurations
     /// registered for the container, two are, a read failed, or the token was cancelled.
     /// </returns>
     Task<IGenericResult<ICitedState>> StateOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>States the tenant of a current member a record cites, so a link can be kept inside one tenant whoever reads it (FDW-8979).</summary>
+    /// <param name="citation">What the citing record says about the member.</param>
+    /// <param name="id">The durable id of the cited member.</param>
+    /// <param name="cancellationToken">A token to cancel the operation: the check then answers <c>CitationCheckCancelled</c>.</param>
+    /// <returns>
+    /// Success with the tenant in the member's domain row. A failure when the citation names no container, no provider is registered for it or two are, no current row has
+    /// the id, the row states no tenant, a read failed, or the token was cancelled.
+    /// </returns>
+    Task<IGenericResult<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
 }

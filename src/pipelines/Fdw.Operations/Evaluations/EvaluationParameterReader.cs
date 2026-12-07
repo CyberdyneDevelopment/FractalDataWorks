@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Configuration;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Evaluations;
 
@@ -17,8 +18,9 @@ public static class EvaluationParameterReader
     /// <param name="type">The evaluation type, which declares the parameters it takes.</param>
     /// <param name="evaluation">The evaluation name, for a failure message.</param>
     /// <param name="stored">The stored parameter rows.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The parameters by name: one value, or the values in order for a list parameter; a failure naming what is wrong.</returns>
-    public static IGenericResult<IReadOnlyDictionary<string, object?>> From(IEvaluation type, string evaluation, IEnumerable<EvaluationParameterConfiguration> stored)
+    public static IGenericResult<IReadOnlyDictionary<string, object?>> From(IEvaluation type, string evaluation, IEnumerable<EvaluationParameterConfiguration> stored, ILogger logger)
     {
         var rows = stored.OrderBy(row => row.Name, StringComparer.Ordinal).ThenBy(row => row.Ordinal).ToList();
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -27,10 +29,10 @@ public static class EvaluationParameterReader
             var declared = type.Parameters.FirstOrDefault(declaration => string.Equals(declaration.Name, group.Key, StringComparison.Ordinal));
             if (declared is null)
             {
-                return Invalid(evaluation, group.Key, $"the type '{type.Name}' declares no such parameter");
+                return Invalid(evaluation, group.Key, $"the type '{type.Name}' declares no such parameter", logger);
             }
 
-            var read = Read(declared, evaluation, group.ToList());
+            var read = Read(declared, evaluation, group.ToList(), logger);
             if (read.IsFailure)
             {
                 return read.ToNewResult<IReadOnlyDictionary<string, object?>>();
@@ -42,14 +44,14 @@ public static class EvaluationParameterReader
         var missing = type.Parameters.FirstOrDefault(declaration => declaration.IsRequired && !parameters.ContainsKey(declaration.Name));
         return missing is null
             ? GenericResult<IReadOnlyDictionary<string, object?>>.Success(parameters)
-            : Invalid(evaluation, missing.Name, "it is required by the type and is not stated");
+            : Invalid(evaluation, missing.Name, "it is required by the type and is not stated", logger);
     }
 
-    private static IGenericResult<object?> Read(EvaluationParameterDeclaration declared, string evaluation, List<EvaluationParameterConfiguration> rows)
+    private static IGenericResult<object?> Read(EvaluationParameterDeclaration declared, string evaluation, List<EvaluationParameterConfiguration> rows, ILogger logger)
     {
         if (!declared.IsList && rows.Count != 1)
         {
-            return InvalidValue(evaluation, declared.Name, "it takes one value and is stated more than once");
+            return InvalidValue(evaluation, declared.Name, "it takes one value and is stated more than once", logger);
         }
 
         var values = new List<object?>();
@@ -58,7 +60,7 @@ public static class EvaluationParameterReader
             var value = row.Value is { } text ? EvaluationValueText.Read(row.DataType, text) : null;
             if (value is null || !declared.ValueType.IsInstanceOfType(value))
             {
-                return InvalidValue(evaluation, declared.Name, $"its value is missing or is not a {declared.ValueType.Name} read as {row.DataType}");
+                return InvalidValue(evaluation, declared.Name, $"its value is missing or is not a {declared.ValueType.Name} read as {row.DataType}", logger);
             }
 
             values.Add(value);
@@ -67,9 +69,9 @@ public static class EvaluationParameterReader
         return GenericResult<object?>.Success(declared.IsList ? values : values[0]);
     }
 
-    private static IGenericResult<IReadOnlyDictionary<string, object?>> Invalid(string evaluation, string parameter, string reason) =>
-        EvaluationRuleFailures.ParameterInvalid(evaluation, parameter, reason).ToNewResult<IReadOnlyDictionary<string, object?>>();
+    private static IGenericResult<IReadOnlyDictionary<string, object?>> Invalid(string evaluation, string parameter, string reason, ILogger logger) =>
+        EvaluationRuleFailures.ParameterInvalid(evaluation, parameter, reason, logger).ToNewResult<IReadOnlyDictionary<string, object?>>();
 
-    private static IGenericResult<object?> InvalidValue(string evaluation, string parameter, string reason) =>
-        EvaluationRuleFailures.ParameterInvalid(evaluation, parameter, reason).ToNewResult<object?>();
+    private static IGenericResult<object?> InvalidValue(string evaluation, string parameter, string reason, ILogger logger) =>
+        EvaluationRuleFailures.ParameterInvalid(evaluation, parameter, reason, logger).ToNewResult<object?>();
 }

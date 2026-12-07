@@ -1,6 +1,8 @@
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Evaluations;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Results;
 
 namespace Fdw.Operations.Tests.Evaluations;
 
@@ -52,9 +54,9 @@ public sealed class EvaluationDefinitionsTests
     [Trait("Category", "Etl")]
     public void AConditionWhoseComparisonTheFieldDoesNotAcceptIsRefusedAndOneItAcceptsIsRead()
     {
-        EvaluationDefinitions.From(WaitsWith("Contains")).IsFailure.ShouldBeTrue();
-        EvaluationDefinitions.From(WaitsWith("IsNull")).IsFailure.ShouldBeTrue();
-        EvaluationDefinitions.From(WaitsWith("GreaterThanOrEqual")).IsSuccess.ShouldBeTrue();
+        EvaluationDefinitions.From(WaitsWith("Contains"), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationDefinitions.From(WaitsWith("IsNull"), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationDefinitions.From(WaitsWith("GreaterThanOrEqual"), NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -62,6 +64,18 @@ public sealed class EvaluationDefinitionsTests
     [Trait("Category", "Etl")]
     public void AnUnknownEvaluationTypeIsRefused()
     {
-        EvaluationDefinitions.From(Stored("NoSuchType", "Pipeline", Rule(1, "Alert", "Ops"))).IsFailure.ShouldBeTrue();
+        EvaluationDefinitions.From(Stored("NoSuchType", "Pipeline", Rule(1, "Alert", "Ops")), NullLogger.Instance).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Logging")]
+    public void AnUnknownEvaluationTypeWritesItsLine()
+    {
+        var logger = new CapturingLogger();
+
+        EvaluationDefinitions.From(Stored("NoSuchType", "Pipeline", Rule(1, "Alert", "Ops")), logger).IsFailure.ShouldBeTrue();
+
+        logger.Entries.ShouldHaveSingleItem().Event.Name.ShouldBe(OperationsResultCodes.ByName("EvaluationTypeUnknown").Code);
     }
 }

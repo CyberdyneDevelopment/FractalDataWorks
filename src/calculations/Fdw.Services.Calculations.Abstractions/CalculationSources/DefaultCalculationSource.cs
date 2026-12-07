@@ -8,6 +8,7 @@ using Fdw.Calculations.Abstractions.CalculationTypeOptions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.ResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.CalculationSources;
 
@@ -50,6 +51,7 @@ public sealed class DefaultCalculationSource : CalculationSourceTypeBase
             return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
                 GenericResult<CalculationCatalogItem>.Failure(
                     CalculationEntityResultCodes.ByName("CalculationNotFound"),
+                    context.LoggerFactory.CreateLogger<DefaultCalculationSource>(),
                     ResultDetails.Create("Name", name)));
         }
 
@@ -66,6 +68,7 @@ public sealed class DefaultCalculationSource : CalculationSourceTypeBase
         return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
             GenericResult<CalculationCatalogItem>.Failure(
                 CalculationEntityResultCodes.ByName("CalculationNotFound"),
+                context.LoggerFactory.CreateLogger<DefaultCalculationSource>(),
                 ResultDetails.Create("Name", id.ToString())));
     }
 

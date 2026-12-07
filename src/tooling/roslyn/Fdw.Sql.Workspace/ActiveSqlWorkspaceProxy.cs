@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.SqlServer.Dac.Model;
 
 namespace Fdw.Sql.Workspace;
@@ -10,12 +11,19 @@ namespace Fdw.Sql.Workspace;
 /// <summary>
 /// Singleton wrapper that the MCP host swaps via <see cref="SetActive"/>
 /// after each successful load_sqlproject. All <see cref="ISqlWorkspace"/>
-/// members delegate to the active instance, or to <see cref="NullSqlWorkspace.Instance"/>
+/// members delegate to the active instance, or to a <see cref="NullSqlWorkspace"/>
 /// when none is loaded.
 /// </summary>
 public sealed class ActiveSqlWorkspaceProxy : ISqlWorkspace
 {
-    private ISqlWorkspace _active = NullSqlWorkspace.Instance;
+    private ISqlWorkspace _active;
+
+    /// <summary>Initializes a new instance of the <see cref="ActiveSqlWorkspaceProxy"/> class.</summary>
+    /// <param name="logger">The logger the refusals of the workspace used while none is loaded are written to.</param>
+    public ActiveSqlWorkspaceProxy(ILogger<ActiveSqlWorkspaceProxy>? logger = null)
+    {
+        _active = new NullSqlWorkspace(logger);
+    }
 
     /// <summary>Swap the active workspace. Returns the previous one for disposal.</summary>
     public ISqlWorkspace SetActive(ISqlWorkspace workspace)

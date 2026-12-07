@@ -175,7 +175,13 @@ public sealed class StageChainLookup
         string? name,
         IGenericResult<ITransformationImplementationConfiguration> found)
     {
-        if (found.IsFailure || found.Value is null)
+        // A read that failed is a problem of its own, with the read's message: a store that cannot be read is not a Transformation that does not exist (FDW-8952).
+        if (found.IsFailure)
+        {
+            return StageChainLog.TransformationNotRead(_logger, mappingName, step.Ordinal, found.FailureReason().Message).Message;
+        }
+
+        if (found.Value is null)
         {
             return name is not null
                 ? StageChainLog.TransformationNotFound(_logger, mappingName, step.Ordinal, name).Message

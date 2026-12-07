@@ -315,7 +315,7 @@ public sealed class PipelineRunAuthority
             return Refuse(logger, reach, roles, $"data set '{dataSet.Name}' is of the kind '{dataSet.Implementation}', which this host does not hold")
                 .ToNewResult<DataSetReach>();
 
-        return writes ? kind.Writes(dataSet) : kind.Reads(dataSet);
+        return writes ? kind.Writes(dataSet, logger) : kind.Reads(dataSet, logger);
     }
 
     // What a run uses through one data set, as its kind states it (FDW-8269): each data store with its connection, each container through the same check as

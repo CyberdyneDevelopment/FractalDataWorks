@@ -1,4 +1,5 @@
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Fluency;
 
@@ -8,7 +9,7 @@ namespace Fdw.Services.Calculations.Abstractions.Fluency;
 /// </summary>
 /// <remarks>
 /// A whole number or decimal literal converts to a Constant, so <c>Divide(60, Field("m"))</c> reads as written. Nothing here
-/// checks a tree: <see cref="CalculationArrayBuilder.Build(CalculationLimits)"/> and the compiler do, and answer with a coded failure.
+/// checks a tree: <see cref="CalculationArrayBuilder.Build(CalculationLimits, ILogger)"/> and the compiler do, and answer with a coded failure.
 /// </remarks>
 public static class Calc
 {

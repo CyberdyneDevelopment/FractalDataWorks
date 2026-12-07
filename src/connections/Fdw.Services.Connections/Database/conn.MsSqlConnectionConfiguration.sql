@@ -88,11 +88,8 @@ CREATE UNIQUE INDEX UX_MsSqlConnectionConfiguration_ConnectionRowId_Current
     WHERE IsCurrent = 1;
 GO
 
--- Why: filtered on IsCurrent so version-on-write can retain the logical Id across versions —
--- an unfiltered UNIQUE(Id) makes the superseded row collide with its own replacement.
--- Why: unfiltered companion to UX_MsSqlConnectionConfiguration_Id_Current, mirroring conn.Connection's pair. The
--- filtered unique index covers only current rows, so point-in-time reads (GetAsOf) that look
--- up a logical Id across versions need this one.
+-- Why: this child is keyed by ConnectionRowId (the connection's own Id lives on conn.Connection; this table states none).
+-- A save retires the row it replaces and adds a new one, so the unique index above is filtered on IsCurrent: one current row per connection.
 CREATE INDEX IX_MsSqlConnectionConfiguration_TenantId
     ON conn.MsSqlConnectionConfiguration(TenantId);
 GO

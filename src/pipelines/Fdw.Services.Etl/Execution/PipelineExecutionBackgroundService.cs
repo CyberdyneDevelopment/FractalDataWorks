@@ -10,7 +10,6 @@ using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
-using Fdw.Data.DataSets.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -19,7 +18,6 @@ using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Logging;
-using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Tracking;
 using Fdw.Services.Pipelines;
@@ -59,6 +57,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
     private readonly CancellationTokenSource _stopRuns = new();
     private readonly ILogger<PipelineExecutionBackgroundService> _logger;
     private readonly IExecutionCompletionSignaler? _completionSignaler;
+    private Task<IGenericResult<IReadOnlyList<PipelineExecutionRequest>>>? _takenUp;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PipelineExecutionBackgroundService"/>.
@@ -95,6 +94,32 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         base.Dispose();
     }
 
+    /// <summary>
+    /// Opens the queue and takes up the runs the host accepted before it last stopped, which needs the operational store, before the host listens (FDW-8827): a host that cannot read them does not start.
+    /// </summary>
+    /// <param name="cancellationToken">The host's start token.</param>
+    /// <returns>A task that ends when the runs are taken up and the executor is started.</returns>
+    /// <exception cref="PipelineStartRefusedException">The queue's size or the stored runs could not be read; their messages were logged where they were made.</exception>
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        PipelineRunRecoveryLog.StartWorkAsked(_logger, nameof(PipelineExecutionBackgroundService));
+
+        // The queue takes its size from a setting, read here and not when the queue is built, because building it cannot await (FDW-9102): a host that cannot read it does not start.
+        var opened = await _queue.Open(_scopeFactory, cancellationToken).ConfigureAwait(false);
+        if (opened.IsFailure)
+        {
+            throw new PipelineStartRefusedException(nameof(PipelineExecutionBackgroundService), opened.Messages);
+        }
+
+        var takenUp = await TakeUp(cancellationToken).ConfigureAwait(false);
+        if (takenUp.IsFailure)
+        {
+            throw new PipelineStartRefusedException(nameof(PipelineExecutionBackgroundService), takenUp.Messages);
+        }
+
+        await base.StartAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -110,9 +135,9 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         List<Task> running = [];
         try
         {
-            foreach (var request in await _storedRuns.TakeUp(stoppingToken).ConfigureAwait(false))
+            if (!await StartStoredRuns(running, stoppingToken).ConfigureAwait(false))
             {
-                running.Add(await StartRun(request, stoppingToken, _stopRuns.Token).ConfigureAwait(false));
+                return;
             }
 
             await foreach (var request in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
@@ -128,6 +153,29 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
 
         _ = await PipelineRunDrain.Wait(running, _grace.Duration, () => _stopRuns.Cancel(), _logger).ConfigureAwait(false);
         EtlLog.BackgroundExecutorStopping(_logger);
+    }
+
+    // The runs the host accepted before it last stopped are taken up once, by whichever of StartAsync (before the host listens) and the run loop asks first, and the other uses that
+    // result (FDW-8827, FDW-9078).
+    private Task<IGenericResult<IReadOnlyList<PipelineExecutionRequest>>> TakeUp(CancellationToken cancellationToken) => _takenUp ??= _storedRuns.TakeUp(cancellationToken);
+
+    // Starts the runs the start work took up, oldest first. False when the start work failed: the host should not have started, and this executor takes nothing from the queue
+    // either, so it never runs as if it had read what it could not read.
+    private async Task<bool> StartStoredRuns(List<Task> running, CancellationToken stoppingToken)
+    {
+        var takenUp = await TakeUp(stoppingToken).ConfigureAwait(false);
+        if (takenUp.IsFailure || takenUp.Value is null)
+        {
+            _ = PipelineRunRecoveryLog.ExecutorDoesNotRun(_logger);
+            return false;
+        }
+
+        foreach (var request in takenUp.Value)
+        {
+            running.Add(await StartRun(request, stoppingToken, _stopRuns.Token).ConfigureAwait(false));
+        }
+
+        return true;
     }
 
     // Queues the run with the scheduler, in the order it came, and leaves it waiting for its turn on a task of its own.
@@ -165,7 +213,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         {
             _processor.EstablishSystemAuthenticationContext(scope.ServiceProvider, request);
 
-            var limits = PipelineRunLimits.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), request.TenantId, _logger);
+            var limits = await PipelineRunLimits.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), request.TenantId, _logger, stoppingToken).ConfigureAwait(false);
             if (limits.IsFailure || limits.Value is null)
             {
                 return new RunAdmission(null, new PipelineRunRefusal("RunLimitRefused", string.Concat(limits.CurrentMessage)), run);
@@ -173,14 +221,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
 
             var pipeline = await scope.ServiceProvider.GetRequiredService<IPipelineConfigurationProvider>()
                 .Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, stoppingToken).ConfigureAwait(false);
-            var claim = await PipelineRunClaims.For(
-                request,
-                pipeline.IsSuccess ? pipeline.Value : null,
-                new LoadTargetResolver(
-                    scope.ServiceProvider.GetService<IDataSetConfigurationProvider>(), scope.ServiceProvider.GetService<IDataStoreProvider>()),
-                limits.Value,
-                _logger,
-                stoppingToken).ConfigureAwait(false);
+            var claim = PipelineRunClaims.For(request, pipeline.IsSuccess ? pipeline.Value : null, limits.Value, _logger);
             if (claim.IsFailure || claim.Value is null)
             {
                 return new RunAdmission(null, new PipelineRunRefusal("RunClaimRefused", string.Concat(claim.CurrentMessage)), run);

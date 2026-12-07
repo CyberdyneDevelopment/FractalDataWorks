@@ -18,6 +18,7 @@ using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
 using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -62,18 +63,18 @@ public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
 
     /// <inheritdoc/>
     /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
-    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc/>
     /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
-    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc />
     public override async Task<IGenericResult<T>> Execute<T>(
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         var sources = ctx.Config.Sources;
         if (sources is null || sources.Count == 0)

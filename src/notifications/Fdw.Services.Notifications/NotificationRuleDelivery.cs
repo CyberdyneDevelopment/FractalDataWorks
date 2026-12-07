@@ -45,9 +45,9 @@ public static class NotificationRuleDelivery
         var serviceResult = await provider.Get(rule.NotificationServiceName, cancellationToken).ConfigureAwait(false);
         if (!serviceResult.IsSuccess || serviceResult.Value is not INotificationService service)
         {
-            RuleNotificationLog.RuleChannelUnresolved(logger, rule.Name, rule.NotificationServiceName);
             return GenericResult.Failure(
                 NotificationResultCodes.ByName("ChannelNotFound"),
+                logger,
                 ResultDetails.Create().With("ChannelName", rule.NotificationServiceName));
         }
 
@@ -76,9 +76,9 @@ public static class NotificationRuleDelivery
                 cancellationToken).ConfigureAwait(false);
         if (sendResult.IsFailure)
         {
-            RuleNotificationLog.RuleNotificationSendFailed(logger, rule.Name, rule.NotificationServiceName, sendResult.CurrentMessage);
             return GenericResult.Failure(
                 NotificationResultCodes.ByName("SendFailed"),
+                logger,
                 ResultDetails.Create().With("Message", sendResult.CurrentMessage));
         }
 

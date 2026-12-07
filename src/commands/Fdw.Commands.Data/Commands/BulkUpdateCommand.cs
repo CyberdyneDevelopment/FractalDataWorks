@@ -65,7 +65,7 @@ public sealed class BulkUpdateCommand<T> : DataCommandBase<int, IEnumerable<T>>,
             if (filter.IsFailure)
                 return filter.ToNewResult<IReadOnlyList<ExpandedCommand>>();
 
-            commands.Add(new ExpandedCommand(new UpdateCommand<T>(row) { Filter = filter.Value, SoftDelete = SoftDelete, Sets = Options.SetColumns }));
+            commands.Add(new ExpandedCommand(new UpdateCommand<T>(row) { Filter = filter.Value, SoftDelete = SoftDelete, Sets = Options.Selection is null ? Options.SetColumns : null, Selection = Options.Selection }));
         }
 
         CommandExpansionLog.Expanded(NullLogger<BulkUpdateCommand<T>>.Instance, CommandType, commands.Count);

@@ -6,12 +6,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -78,20 +80,24 @@ public sealed class SessionActing : ISessionActing
         if (current.IsFailure)
             return current;
 
-        var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-        if (role.IsFailure || role.Value is null)
-            return GenericResult.Failure(SessionLog.ActingRoleUnknown(_logger, roleName));
+        // A failed read is passed up with its own code; only a role that is not there answers ActingRoleUnknown (FDW-8952).
+        var read = (await _roles.Get(roleName, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IRoleImplementationConfiguration>.Failure(SessionLog.ActingRoleUnknown(_logger, roleName)));
+        if (read.IsFailure)
+            return read;
+
+        var role = read.Value!;
 
         // Why the caller is told the role does not exist: a role of another company would otherwise be told apart from an unknown one,
         // and a name could be probed for. The log line keeps both companies for the operator.
-        if (role.Value.IsTenantScoped && role.Value.TenantId != current.Value!.TenantId)
+        if (role.IsTenantScoped && role.TenantId != current.Value!.TenantId)
         {
             SessionLog.ActingRoleOtherTenant(
-                _logger, roleName, role.Value.TenantId?.ToString() ?? LogPlaceholders.None, current.Value.TenantId.ToString());
+                _logger, roleName, role.TenantId?.ToString() ?? LogPlaceholders.None, current.Value.TenantId.ToString());
             return GenericResult.Failure(SessionLog.ActingRoleUnknown(_logger, roleName));
         }
 
-        var carried = await _grants.Get([role.Value.Name], cancellationToken).ConfigureAwait(false);
+        var carried = await _grants.Get([role.Name], cancellationToken).ConfigureAwait(false);
         if (carried.IsFailure)
             return carried;
 
@@ -99,16 +105,16 @@ public sealed class SessionActing : ISessionActing
             ? []
             : ActingGrant.NotCovered(identity.FindAll(ClaimDefinitions.perm.Name).Select(claim => claim.Value), carried.Value!);
         if (refused.Count > 0)
-            return GenericResult.Failure(SessionLog.ActingRightsNotHeld(_logger, role.Value.Name, string.Join(", ", refused)));
+            return GenericResult.Failure(SessionLog.ActingRightsNotHeld(_logger, role.Name, string.Join(", ", refused)));
 
         var narrowed = current.Value! with
         {
             Claims = new Dictionary<string, IReadOnlyList<string>>(current.Value.Claims, StringComparer.Ordinal)
             {
-                [ClaimDefinitions.roles.Name] = [role.Value.Name],
+                [ClaimDefinitions.roles.Name] = [role.Name],
                 [ClaimDefinitions.perm.Name] = [.. carried.Value!],
                 [ClaimDefinitions.actor.Name] = [current.Value.PrincipalId.ToString()],
-                [ClaimDefinitions.actingRole.Name] = [role.Value.Name],
+                [ClaimDefinitions.actingRole.Name] = [role.Name],
             },
         };
 
@@ -123,7 +129,7 @@ public sealed class SessionActing : ISessionActing
         if (delivered.IsFailure)
             return delivered;
 
-        SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Value.Name, parentId);
+        SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Name, parentId);
         return GenericResult.Success();
     }
 

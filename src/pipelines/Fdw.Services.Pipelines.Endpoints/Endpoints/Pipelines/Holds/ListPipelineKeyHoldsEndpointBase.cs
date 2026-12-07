@@ -70,7 +70,7 @@ public abstract class ListPipelineKeyHoldsEndpointBase : Endpoint<ListPipelineKe
             return;
         }
 
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize);
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
         if (paging.IsFailure || paging.Value is not { } page)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);

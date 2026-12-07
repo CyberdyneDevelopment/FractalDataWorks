@@ -140,6 +140,11 @@ internal static class SqlWhereBuilder
                 return $"{columnName} {condition.Operator.SqlOperator} ({string.Join(", ", paramNames)})";
             }
 
+            // A boolean is written as the dialect's literal and takes no parameter: a filtered index declared for IsCurrent = 1 serves only a predicate that states the
+            // literal, so the current-row read of every versioned table finds its one row by its key and locks nothing else (FDW-9273).
+            if (condition.Value is bool flag)
+                return $"{columnName} {condition.Operator.SqlOperator} {context.Dialect.BooleanLiteral(flag)}";
+
             // SQL param name (in SQL text)
             var singleSqlParamName = $"{context.ParameterPrefix}p{context.ParameterCounter}";
             // AddParam key = SQL name without the leading "@"

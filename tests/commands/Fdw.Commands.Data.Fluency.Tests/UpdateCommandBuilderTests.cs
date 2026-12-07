@@ -1,5 +1,6 @@
 using System;
 using Fdw.Commands.Data;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -38,6 +39,26 @@ public sealed class UpdateCommandBuilderTests
         cmd.Data.ShouldBe(entity);
         cmd.Filter.ShouldNotBeNull();
         cmd.Filter!.Root.ShouldBeOfType<FilterCondition>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void SelectingStatesTheFieldSelectionOnTheUpdateAndSetsStaysUnstated()
+    {
+        // FDW-8719: the builder carries the selection to the command as it was stated, and states no Sets of its own.
+        var selection = UpdateFieldSelection.OfDatumTypes(UpdateNullHandlings.ByName("Skip"), "Descriptive");
+
+        var call = Update.In<TestEntity>("Customers")
+            .DataStore("CRM")
+            .Path("sales")
+            .Where("Id", 1)
+            .Selecting(selection)
+            .Value(new TestEntity { Id = 1, Name = "Updated" });
+
+        var cmd = (UpdateCommand<TestEntity>)call.Command;
+        cmd.Selection.ShouldBeSameAs(selection);
+        cmd.Sets.ShouldBeNull();
     }
 
     [Fact]

@@ -12,6 +12,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Sqlite.Translators;
 
@@ -42,37 +43,38 @@ public abstract class SqliteUpsertTranslatorBase : SqliteDataCommandTranslatorBa
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, Name, ex.Message);
             return Task.FromResult(GenericResult<SqliteCommand>.Failure(
-                SqliteDataResultCodes.ByName("InsertTranslationFailed"),
+                SqliteDataResultCodes.ByName("InsertTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<SqliteCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IUpsertCommand upsert)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger);
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedUpsert.Problem(upsert.Options, container, "SQLite");
+        var problem = SetBasedUpsert.Problem(upsert.Options, container, "SQLite", logger);
         return problem is not null
             ? GenericResult<SqliteCommand>.Failure(problem)
             : GenericResult<SqliteCommand>.Success(Statements(upsert.Options, rows, container, path));

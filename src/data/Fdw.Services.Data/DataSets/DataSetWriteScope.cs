@@ -70,7 +70,7 @@ internal static class DataSetWriteScope
 
             var values = row is DataRecord record
                 ? GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(record.ToDictionary(), StringComparer.OrdinalIgnoreCase))
-                : DataSetExecutionHelpers.ObjectToDictionary(row);
+                : DataSetExecutionHelpers.ObjectToDictionary(row, context.Logger);
             if (values.IsFailure)
                 return GenericResult<IDataCommand>.Failure(
                     DataGatewayLogger.FilteredDataSetInsertRowUnreadable(context.Logger, context.Config.Name, index, values.FailureReason().Message));

@@ -32,7 +32,7 @@ public sealed class DescriptionQueriesTests
 
     private DescriptionQueries Queries(string? language = "en-US", bool authorization = true)
     {
-        _writer.Setup(w => w.Language()).Returns(language is null
+        _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(language is null
             ? GenericResult<string>.Failure(new GenericMessage("no language stated"))
             : GenericResult<string>.Success(language));
         var services = new ServiceCollection();
@@ -188,9 +188,9 @@ public sealed class DescriptionQueriesTests
     [InlineData("Contains", false, false)]
     [InlineData("StartsWith", true, false)]
     [InlineData("Equal", true, true)]
-    public void AConditionOnTheOwnDescriptionHoldsThePartRulesAndReadsNoReach(string match, bool firstPartOnly, bool noFurtherPart)
+    public async Task AConditionOnTheOwnDescriptionHoldsThePartRulesAndReadsNoReach(string match, bool firstPartOnly, bool noFurtherPart)
     {
-        var described = Queries(authorization: false).Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName(match)));
+        var described = await Queries(authorization: false).Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName(match)), TestContext.Current.CancellationToken);
 
         var node = described.Value.ShouldBeAssignableTo<IRelatedRowsFilter>().ShouldNotBeNull();
         node.Negated.ShouldBeFalse();
@@ -205,9 +205,9 @@ public sealed class DescriptionQueriesTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void AConditionOnTheOwnDescriptionRefusesAComparisonPartsCannotAnswer()
+    public async Task AConditionOnTheOwnDescriptionRefusesAComparisonPartsCannotAnswer()
     {
-        var described = Queries().Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName("EndsWith")));
+        var described = await Queries().Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName("EndsWith")), TestContext.Current.CancellationToken);
 
         described.IsFailure.ShouldBeTrue();
         described.Messages[^1].Code.ShouldBe("Descriptions-21408");
@@ -215,21 +215,21 @@ public sealed class DescriptionQueriesTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void AConditionOnTheOwnDescriptionFailsWhenNoLanguageIsStated()
+    public async Task AConditionOnTheOwnDescriptionFailsWhenNoLanguageIsStated()
     {
-        var described = Queries(language: null).Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName("Contains")));
+        var described = await Queries(language: null).Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName("Contains")), TestContext.Current.CancellationToken);
 
         described.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void ARowReadWithoutTheGatheredColumnsFailsInPlaceOfShowingNoDescription()
+    public async Task ARowReadWithoutTheGatheredColumnsFailsInPlaceOfShowingNoDescription()
     {
         var queries = Queries();
-        var join = queries.OwnText("DataSet", "Id").Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
 
-        var taken = queries.Take(new Dictionary<string, object?>(StringComparer.Ordinal), join, "DataSet", Guid.NewGuid(), _ => { });
+        var taken = await queries.Take(new Dictionary<string, object?>(StringComparer.Ordinal), join, "DataSet", Guid.NewGuid(), _ => { }, TestContext.Current.CancellationToken);
 
         taken.IsFailure.ShouldBeTrue();
         taken.Messages[^1].Code.ShouldBe("Descriptions-91401");

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -24,12 +25,13 @@ public sealed class ValueCondition : NotificationConditionTypeBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Evaluate(NotificationContext context)
+    public override IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger)
     {
         if (context.Operator is not { Length: > 0 } operatorName)
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger,
                 ResultDetails.Create("Rule", Name, "Setting", "operator"));
         }
 
@@ -37,6 +39,7 @@ public sealed class ValueCondition : NotificationConditionTypeBase
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger,
                 ResultDetails.Create("Rule", Name, "Setting", "comparison value"));
         }
 
@@ -44,6 +47,7 @@ public sealed class ValueCondition : NotificationConditionTypeBase
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                logger,
                 ResultDetails.Create("Rule", Name, "Value", "actual value"));
         }
 
@@ -52,10 +56,11 @@ public sealed class ValueCondition : NotificationConditionTypeBase
         {
             return GenericResult<bool>.Failure(
                 NotificationConditionResultCodes.ByName("ConditionOperatorUnknown"),
+                logger,
                 ResultDetails.Create("Rule", Name, "Operator", operatorName));
         }
 
-        var answer = chosen.Compare(Name, context.ActualValue, context.Value);
+        var answer = chosen.Compare(Name, context.ActualValue, context.Value, logger);
         return answer.IsSuccess && context.IsNegated ? GenericResult<bool>.Success(!answer.Value) : answer;
     }
 }

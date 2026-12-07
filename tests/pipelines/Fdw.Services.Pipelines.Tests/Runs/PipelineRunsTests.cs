@@ -145,15 +145,30 @@ public sealed class PipelineRunsTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public async Task APipelineTheCallerCannotReadIsRefusedNamingIt()
+    public async Task APipelineThatIsNotThereIsRefusedNamingIt()
     {
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
 
         var result = await Sut(_queued.Object).Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Gone");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task APipelineWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndNotAsNotFound()
+    {
+        _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await Sut(_queued.Object).Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        result.CurrentMessage.ShouldBe("the store refused the query");
     }
 
     [Fact]

@@ -101,11 +101,16 @@ internal static class DataSetQueryHelper
             detail.ClassificationId = view.ClassificationId;
             // The detail is the base data set's, under the view's name: the owner it shows is the view's.
             detail.OwnerUserId = view.OwnerUserId;
+            detail.Owner = OwnerPayload(view);
             Describe(detail, view);
         }
 
         return detail;
     }
+
+    // Who owns the data set as the answers state it (FDW-8784): the stored pair of a Simple, Compound, Federated or Graph data set, a variation's own columns in the same shape; null when it has no owner.
+    private static DataSetOwnerPayload? OwnerPayload(IDataSetImplementationConfiguration config)
+        => config.OwnerOrNone() is { } owner ? new DataSetOwnerPayload { Kind = owner.Kind, Id = owner.Id } : null;
 
     // What only a variation has: the kind, what it varies, who owns it and its stored filter. A data set of another kind has none of it.
     private static void Describe(DataSetDetailResponse detail, IDataSetVariationImplementationConfiguration variation)
@@ -144,6 +149,8 @@ internal static class DataSetQueryHelper
         Description = config.Description,
         ClassificationId = config.ClassificationId,
         OwnerUserId = config.OwnerUserId,
+        Owner = OwnerPayload(config),
+        OwnerWorkspaceId = config.WorkspaceOwnerOrNone(),
         Version = config.Version,
         Implementation = config.Implementation,
         FederationStrategy = config.FederationStrategyOrNone(),
@@ -232,6 +239,8 @@ internal static class DataSetQueryHelper
         Description = config.Description,
         ClassificationId = config.ClassificationId,
         OwnerUserId = config.OwnerUserId,
+        Owner = OwnerPayload(config),
+        OwnerWorkspaceId = config.WorkspaceOwnerOrNone(),
         Version = config.Version,
         CreatedAt = config.CreateDate,
         ModifiedAt = config.ModifyDate,

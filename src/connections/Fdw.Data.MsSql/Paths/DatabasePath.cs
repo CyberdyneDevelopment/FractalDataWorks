@@ -5,6 +5,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataStores.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.MsSql;
 
@@ -135,7 +136,7 @@ public sealed class DatabasePath : PathBase, IDataPath<IStorageContainer>, IData
 
     Fdw.Data.DataStores.Abstractions.IDataPath Fdw.Data.DataStores.Abstractions.IDataPath.ResolveParameters(IDictionary<string, object> parameters) => this;
 
-    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters) =>
+    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger) =>
         GenericResult.Success();
 
     Fdw.Data.DataStores.Abstractions.IDataPath? Fdw.Data.DataStores.Abstractions.IDataPath.GetParent() => null;

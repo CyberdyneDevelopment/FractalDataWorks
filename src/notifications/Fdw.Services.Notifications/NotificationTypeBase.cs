@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Results;
 using Fdw.ServiceTypes;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Notifications.Abstractions;
+using Fdw.Services.Notifications.Results;
+using Fdw.Services.Settings;
 using Fdw.Services.Data.Abstractions;
 
 namespace Fdw.Services.Notifications;
@@ -36,6 +40,76 @@ public abstract class NotificationTypeBase<TService, TFactory, TConfiguration>
     /// constructor arguments, which cannot include a delegate; an abstract member is stubbed on the sentinel by the generator.
     /// </remarks>
     public abstract INotificationImplementationConfiguration NewConfiguration();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Narrows to this type's own configuration and asks <see cref="DecideAddressesCalled"/>. A configuration of another type cannot be
+    /// answered for, so it is refused rather than read as "calls nothing".
+    /// </remarks>
+    public IGenericResult<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
+    {
+        if (configuration is TConfiguration typed)
+            return DecideAddressesCalled(typed, logger);
+
+        return GenericResult<IReadOnlyList<Uri>>.Failure(
+            NotificationResultCodes.ByName("NotificationAddressUndetermined"),
+            logger,
+            ResultDetails.Create(
+                "name", configuration.Name,
+                "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which notification type '{Name}' reads"));
+    }
+
+    /// <summary>
+    /// Decides which addresses a channel of this type, configured as <paramref name="configuration"/>, would call.
+    /// </summary>
+    /// <param name="configuration">The channel's configuration, already this type's own.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>The addresses, or a <c>NotificationAddressUndetermined</c> failure stating why they cannot be given.</returns>
+    /// <remarks>
+    /// Abstract so every type states it; a type that calls no address a caller states says so with an empty list (FDW-9245).
+    /// </remarks>
+    protected abstract IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
+
+    /// <summary>
+    /// Reads the address a channel states as an absolute http or https address: none when it states none, a
+    /// <c>NotificationAddressUndetermined</c> failure when what it states is not one (FDW-9245).
+    /// </summary>
+    /// <param name="channelName">The channel's name, which the refusal states.</param>
+    /// <param name="address">The address the channel states, or null or empty when it states none.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>The address as a one-element list, an empty list when none is stated, or the failure.</returns>
+    /// <remarks>The refusal states the reason and never the address, which may carry a token.</remarks>
+    protected static IGenericResult<IReadOnlyList<Uri>> HttpAddressCalled(string channelName, string? address, ILogger logger)
+    {
+        if (string.IsNullOrWhiteSpace(address))
+            return GenericResult<IReadOnlyList<Uri>>.Success([]);
+
+        if (Uri.TryCreate(address, UriKind.Absolute, out var parsed)
+            && (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) || string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)))
+        {
+            return GenericResult<IReadOnlyList<Uri>>.Success([parsed]);
+        }
+
+        return GenericResult<IReadOnlyList<Uri>>.Failure(
+            NotificationResultCodes.ByName("NotificationAddressUndetermined"),
+            logger,
+            ResultDetails.Create("name", channelName, "reason", "the address is not an absolute http or https address"));
+    }
+
+    /// <summary>
+    /// Reads the e-mail server a channel states as the address <c>smtp://host:port</c> (FDW-9245).
+    /// </summary>
+    /// <param name="host">The e-mail server's host.</param>
+    /// <param name="port">The e-mail server's port.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>The address as a one-element list, or the coded <c>OutboundAddressNotAllowed</c> failure when the host and port do not form an address.</returns>
+    protected static IGenericResult<IReadOnlyList<Uri>> SmtpAddressCalled(string? host, int port, ILogger logger)
+    {
+        var address = SmtpAddresses.Of(host, port, logger);
+        return address.IsFailure
+            ? address.ToNewResult<IReadOnlyList<Uri>>()
+            : GenericResult<IReadOnlyList<Uri>>.Success([address.Value!]);
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NotificationTypeBase{TService, TFactory, TConfiguration}"/> class.

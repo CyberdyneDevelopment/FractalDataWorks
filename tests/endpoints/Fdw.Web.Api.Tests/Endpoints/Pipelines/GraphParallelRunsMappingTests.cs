@@ -1,5 +1,6 @@
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
@@ -24,7 +25,7 @@ public sealed class GraphParallelRunsMappingTests
     [Trait("Category", "DataIntegrity")]
     public void TheTwoValuesAreReadIntoTheStoredGraphWrittenBackAndShownInTheDetail()
     {
-        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value!.MaxParallelRuns.ShouldBe(3);
@@ -47,8 +48,8 @@ public sealed class GraphParallelRunsMappingTests
         var blankBehavior = Payload();
         blankBehavior.OverflowBehavior = " ";
 
-        GraphPayloadReader.Read(noLimit, System.Guid.NewGuid()).CurrentMessage.ShouldNotBeNull().ShouldContain("maxParallelRuns");
-        GraphPayloadReader.Read(noBehavior, System.Guid.NewGuid()).CurrentMessage.ShouldNotBeNull().ShouldContain("overflowBehavior");
-        GraphPayloadReader.Read(blankBehavior, System.Guid.NewGuid()).IsFailure.ShouldBeTrue();
+        GraphPayloadReader.Read(noLimit, System.Guid.NewGuid(), NullLogger.Instance).CurrentMessage.ShouldNotBeNull().ShouldContain("maxParallelRuns");
+        GraphPayloadReader.Read(noBehavior, System.Guid.NewGuid(), NullLogger.Instance).CurrentMessage.ShouldNotBeNull().ShouldContain("overflowBehavior");
+        GraphPayloadReader.Read(blankBehavior, System.Guid.NewGuid(), NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 }

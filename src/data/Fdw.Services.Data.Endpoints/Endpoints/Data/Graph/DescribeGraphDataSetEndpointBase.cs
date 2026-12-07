@@ -86,7 +86,7 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
 
         var problems = new List<GraphDataSetProblemPayload>(checkedDraft.Value.Payload.Problems);
         var unread = new List<GraphProblem>();
-        var graph = GraphPayloadReader.ReadDraft(graphPayload, Guid.Empty, unread, await GraphChainLookup.Resolve(_chains, graphPayload, ct).ConfigureAwait(false));
+        var graph = GraphPayloadReader.ReadDraft(graphPayload, Guid.Empty, unread, await GraphChainLookup.Resolve(_chains, graphPayload, ct).ConfigureAwait(false), _logger);
         if (graph.IsFailure || graph.Value is null)
         {
             // The check already says the graph could not be read, with no path; there is nothing to describe.

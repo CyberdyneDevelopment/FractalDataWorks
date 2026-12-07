@@ -33,11 +33,11 @@ public sealed class SqlCommandHandler : ISqlCommandHandler
     public async Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandCannotBeNull);
+            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandCannotBeNull, _logger);
 
         var lookup = _translators.GetTranslator(command.GetType());
         if (!lookup.IsSuccess)
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.TranslatorNotFound,
+            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.TranslatorNotFound, _logger,
                 ResultDetails.Create("Message", lookup.FailureReason().Message));
 
         // CreateSnapshot: handler also calls _workspace.CreateSnapshot() and
@@ -45,7 +45,7 @@ public sealed class SqlCommandHandler : ISqlCommandHandler
         var commandName = command.Name;
         try
         {
-            var result = await lookup.Value!.Execute(command, _workspace, cancellationToken).ConfigureAwait(false);
+            var result = await lookup.Value!.Execute(command, _workspace, _logger, cancellationToken).ConfigureAwait(false);
             if (result.IsSuccess && string.Equals(commandName, "CreateSnapshot", StringComparison.Ordinal))
             {
                 StorePersistedSnapshot(command, result.Value);
@@ -54,13 +54,13 @@ public sealed class SqlCommandHandler : ISqlCommandHandler
         }
         catch (OperationCanceledException ex)
         {
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionCancelled,
+            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionCancelled, _logger,
                 ResultDetails.Create("ErrorMessage", ex.Message));
         }
 #pragma warning disable CA1031 // handler must not throw
         catch (Exception ex)
         {
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionFailed,
+            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionFailed, _logger,
                 ResultDetails.Create("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031

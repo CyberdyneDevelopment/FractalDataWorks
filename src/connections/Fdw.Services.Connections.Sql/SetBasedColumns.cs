@@ -1,12 +1,15 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Deletes;
 using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.Updates;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
-using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -19,8 +22,9 @@ public static class SetBasedColumns
     /// <summary>Describes the first thing wrong with a bulk update's options for the container, or returns <see langword="null"/>.</summary>
     /// <param name="options">The bulk update's options.</param>
     /// <param name="container">The target.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/>.</returns>
-    public static IGenericMessage? Problem(BulkUpdateOptions options, IStorageContainer container)
+    public static IGenericMessage? Problem(BulkUpdateOptions options, IStorageContainer container, ILogger logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
@@ -28,26 +32,72 @@ public static class SetBasedColumns
 
         var unknown = Undeclared(container, options.StagedColumns);
         if (unknown is not null)
-            return CommandOptionsLog.BulkUpdateOptionsInconsistent(NullLogger.Instance, unknown);
+            return CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, unknown);
 
         var unsettable = options.SetColumns.FirstOrDefault(column => Field(container, column) is { } field && (field.IsIdentity || field.IsComputed));
         return unsettable is null
             ? null
-            : CommandOptionsLog.BulkUpdateOptionsInconsistent(NullLogger.Instance, $"column '{unsettable}' is numbered or computed by the database and cannot be written");
+            : CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, $"column '{unsettable}' is numbered or computed by the database and cannot be written");
+    }
+
+    /// <summary>
+    /// Resolves the write columns of a bulk update whose columns a selection chooses (FDW-8719): the column list, datum type list or all, read against the
+    /// container's updatable fields and the first source row, which is every row's shape. Options that list their columns are returned as they are.
+    /// </summary>
+    /// <param name="options">The bulk update's options.</param>
+    /// <param name="container">The target.</param>
+    /// <param name="rows">The source rows.</param>
+    /// <param name="updatable">
+    /// Gives the container's fields an update may set, as the connection's own update translator says. Asked only when a selection is resolved: options that
+    /// list their columns never read the container's keys or fields for it (r846: computing it for every bulk update read the keys a listed update never needs).
+    /// </param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Options that list their columns, or the refusal.</returns>
+    public static IGenericResult<BulkUpdateOptions> Resolved(
+        BulkUpdateOptions options, IStorageContainer container, IEnumerable rows, Func<IStorageContainer, IReadOnlyList<IField>> updatable, ILogger logger)
+    {
+        if (options.Selection is not { } selection)
+            return GenericResult<BulkUpdateOptions>.Success(options);
+
+        var choice = UpdateScope.Chosen(selection, FirstRowOf(rows, container), container.Schema.Fields, updatable(container));
+        return choice.Problem is { } problem
+            ? GenericResult<BulkUpdateOptions>.Failure(CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, problem))
+            : GenericResult<BulkUpdateOptions>.Success(options.WithResolvedColumns([.. choice.Fields.Select(field => field.Name)]));
+    }
+
+    /// <summary>
+    /// Gives the right-hand side of one column's assignment in a set-based update (FDW-8719): the staged value, or the staged value kept only when it is not
+    /// a null when the options skip nulls.
+    /// </summary>
+    /// <param name="options">The bulk update's options, resolved.</param>
+    /// <param name="staged">The staged value, already quoted: <c>s.[Name]</c>.</param>
+    /// <param name="current">The row's own value, already quoted: <c>t.[Name]</c>.</param>
+    /// <returns>The expression the SET writes.</returns>
+    public static string Assigned(BulkUpdateOptions options, string staged, string current)
+        => options.NullHandling is { } handling && !handling.Writes(null) ? $"COALESCE({staged}, {current})" : staged;
+
+    // A table with no row has none to read the columns from: the container's own fields stand for the row, each carried and null.
+    private static object FirstRowOf(IEnumerable rows, IStorageContainer container)
+    {
+        foreach (var row in rows)
+            return row;
+
+        return container.Schema.Fields.ToDictionary(field => field.Name, _ => (object?)null, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Describes the first thing wrong with a bulk delete's options for the container, or returns <see langword="null"/>.</summary>
     /// <param name="options">The bulk delete's options.</param>
     /// <param name="container">The target.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/>.</returns>
-    public static IGenericMessage? Problem(BulkDeleteOptions options, IStorageContainer container)
+    public static IGenericMessage? Problem(BulkDeleteOptions options, IStorageContainer container, ILogger logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
             return general;
 
         var unknown = Undeclared(container, options.KeyColumns);
-        return unknown is null ? null : CommandOptionsLog.BulkDeleteOptionsInconsistent(NullLogger.Instance, unknown);
+        return unknown is null ? null : CommandOptionsLog.BulkDeleteOptionsInconsistent(logger, unknown);
     }
 
     /// <summary>Gives the name the container declares for a column, matched ignoring case.</summary>

@@ -4,6 +4,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Schema.Ddl.Commands;
 using Fdw.Schema.Ddl.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Schema.Ddl.MsSql.CommandHandlers;
 
@@ -19,7 +20,7 @@ public abstract class MsSqlDdlCommandHandlerBase : TypeOptionBase<MsSqlDdlComman
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<string> Generate(IDdlCommand command);
+    public abstract IGenericResult<string> Generate(IDdlCommand command, ILogger logger);
 
     /// <inheritdoc/>
     public abstract IEnumerable<string?> NamesIn(IDdlCommand command);
@@ -39,11 +40,12 @@ public abstract class MsSqlDdlCommandHandlerBase<TCommand> : MsSqlDdlCommandHand
     }
 
     /// <inheritdoc/>
-    public sealed override IGenericResult<string> Generate(IDdlCommand command) =>
+    public sealed override IGenericResult<string> Generate(IDdlCommand command, ILogger logger) =>
         command is TCommand typed
-            ? Write(typed)
+            ? Write(typed, logger)
             : GenericResult<string>.Failure(
                 DdlResultCodes.ByName("CommandGenerationFailed"),
+                logger,
                 ResultDetails.Create("commandType", command.CommandType.ToString(), "error", $"Command type {command.CommandType} is not the type its handler writes"));
 
     /// <inheritdoc/>
@@ -52,8 +54,9 @@ public abstract class MsSqlDdlCommandHandlerBase<TCommand> : MsSqlDdlCommandHand
 
     /// <summary>Writes the statement.</summary>
     /// <param name="command">The command.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The statement, or the refusal.</returns>
-    protected abstract IGenericResult<string> Write(TCommand command);
+    protected abstract IGenericResult<string> Write(TCommand command, ILogger logger);
 
     /// <summary>Lists every name the command writes into SQL.</summary>
     /// <param name="command">The command.</param>

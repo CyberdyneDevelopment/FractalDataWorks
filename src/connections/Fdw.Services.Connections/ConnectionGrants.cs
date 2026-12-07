@@ -161,7 +161,7 @@ public sealed class ConnectionGrants : IConnectionGrants
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderNotTaken(_logger, "grant", purpose, folder));
         }
 
-        var parsed = DocumentPath.Parse(folder);
+        var parsed = DocumentPath.Parse(folder, _logger);
         if (parsed.IsFailure)
         {
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "grant", folder, parsed.CurrentMessage));

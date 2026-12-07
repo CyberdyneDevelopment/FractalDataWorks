@@ -46,18 +46,17 @@ public sealed class EmitAssemblyTranslator
 
         if (project is null)
         {
-            EmitAssemblyTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return GenericResult<QueryResult<EmitAssemblyData>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            EmitAssemblyTranslatorLog.FailedToGetCompilation(Logger, command.ProjectName);
             return GenericResult<QueryResult<EmitAssemblyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);

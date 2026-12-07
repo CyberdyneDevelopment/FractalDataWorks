@@ -68,6 +68,6 @@ public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITr
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<TransformationPayload>.Success(TransformationEndpointSupport.ToSummary(item, _context)));
+    protected override async Task<IGenericResult<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
+        => GenericResult<TransformationPayload>.Success(await TransformationEndpointSupport.ToSummary(item, _context, ct).ConfigureAwait(false));
 }

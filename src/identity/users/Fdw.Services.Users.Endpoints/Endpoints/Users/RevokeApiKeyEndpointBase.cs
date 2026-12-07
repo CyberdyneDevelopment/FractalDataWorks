@@ -61,7 +61,7 @@ public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
     public override async Task HandleAsync(RevokeApiKeyRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {

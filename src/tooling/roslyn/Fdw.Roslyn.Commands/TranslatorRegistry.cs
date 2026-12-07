@@ -52,14 +52,14 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         if (!_translators.TryGetValue(commandType, out var translator))
         {
             return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 
         if (translator is not IRoslynCommandTranslator<TCommand, TResult> typedTranslator)
         {
             return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"Translator for '{commandType.Name}' does not support result type '{typeof(TResult).Name}'"));
         }
 
@@ -72,13 +72,13 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         if (commandType is null)
         {
             return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("CommandTypeCannotBeNull"));
+                RoslynResultCodes.ByName("CommandTypeCannotBeNull"), _logger);
         }
 
         if (!_translators.TryGetValue(commandType, out var translator))
         {
             return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 

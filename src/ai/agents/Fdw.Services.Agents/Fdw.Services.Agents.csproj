@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- AI agent action review service implementation -->
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +23,8 @@
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results.Abstractions\Fdw.Results.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
     <ProjectReference Include="..\..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
+    <ProjectReference Include="..\..\..\identity\authentication\Fdw.Services.Authentication.Abstractions\Fdw.Services.Authentication.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

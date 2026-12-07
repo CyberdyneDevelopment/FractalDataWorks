@@ -5,6 +5,8 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Connections.Configuration;
 using Fdw.Services.Tests.Configuration;
 using Fdw.Services.Tests.Steps;
+using Fdw.Services.Tests.Workspaces;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Validation.Configuration;
 
 namespace Fdw.Services.Tests;
@@ -40,6 +42,9 @@ internal static class TestTypeOptionRegistration
 
         // The connection domain's record, which the map summary scenarios page through the connection provider (FDW-8515).
         PocoMapperCollection.RegisterMember(new ConnectionDomainConfigurationPocoMapper());
+
+        // DataStoreOwnership.feature (FDW-8980): a workspace resource kind that states it cannot be owned.
+        WorkspaceResourceKinds.RegisterMember(new TestUnownedWorkspaceResourceKind());
 
         PocoMapperCollection.RegisterMember(new TestDualConfigPocoMapper());
         PocoMapperCollection.RegisterMember(new TestUncopiedConfigMapper());

@@ -44,26 +44,24 @@ public sealed class GetSyntaxTreeTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetSyntaxTreeTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetSyntaxTreeTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxTree = await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxTree is null)
         {
-            GetSyntaxTreeTranslatorLog.FailedToGetSyntaxTree(Logger, command.FilePath);
             return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxTree"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxTree"), Logger);
         }
 
         var root = await syntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);

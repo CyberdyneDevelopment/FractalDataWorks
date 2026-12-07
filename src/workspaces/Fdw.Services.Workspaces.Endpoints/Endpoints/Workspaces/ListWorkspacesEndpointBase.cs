@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
@@ -58,6 +59,15 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
     /// </remarks>
     protected override Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
+    {
+        // A name that is not a workspace type is refused before any page is read, so a list with no workspace in it is refused too, never answered as empty.
+        var asked = WorkspaceLifecycleValidator.ValidateImplementation("(list)", AskedImplementation(), Logger);
+        return asked.IsFailure
+            ? Task.FromResult(asked.ToNewResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>())
+            : LoadSelected(paging, ct);
+    }
+
+    private Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> LoadSelected(PaginatedListRequest paging, CancellationToken ct)
         => Search.Search is null && Search.Ids.Count == 0 && !Search.IncludeTotal
             ? _provider.Get(paging.Skip, paging.Take, ConfigurationLevels.Children, ct)
             : new WorkspaceListSelection(_provider, _access, Admits, Logger)
@@ -79,10 +89,33 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
         var inOrganization = InOrganization(item);
         if (inOrganization.IsFailure || !inOrganization.Value) return inOrganization;
 
+        var inType = InImplementation(item);
+        if (inType.IsFailure || !inType.Value) return inType;
+
         var views = await _access.MayView(item, ct).ConfigureAwait(false);
         return WorkspaceAccessRefusals.IsUndetermined(views)
             ? views.ToNewResult<bool>()
             : GenericResult<bool>.Success(views.IsSuccess);
+    }
+
+    // The implementation the request asks for, or null when it asks for none (an empty ?implementation= asks for none, as an empty ?organizationId= does).
+    private string? AskedImplementation()
+    {
+        var asked = HttpContext.Request.Query["implementation"].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(asked) ? null : asked;
+    }
+
+    /// <summary>Whether the workspace is of the type the request asks for; with none asked, every workspace is.</summary>
+    /// <remarks>?implementation= lists one type's workspaces (FDW-9443); the name is checked once, before the page is read (<see cref="AskedImplementation"/>). The type read is the one the row's domain row names, so a row naming none that is registered ends the list with its coded failure.</remarks>
+    private IGenericResult<bool> InImplementation(IWorkspaceImplementationConfiguration item)
+    {
+        var asked = AskedImplementation();
+        if (asked is null) return GenericResult<bool>.Success(true);
+
+        var stored = WorkspaceTypeReader.Read(item, Logger);
+        return stored.IsFailure
+            ? stored.ToNewResult<bool>()
+            : GenericResult<bool>.Success(ReferenceEquals(stored.Value, WorkspaceTypes.ByName(asked)));
     }
 
     /// <summary>Whether the workspace belongs to the organization the request asks for; with no organization asked, every workspace does. An organization that is not a Guid is refused.</summary>
@@ -105,6 +138,6 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), item, Logger, ct).ConfigureAwait(false);
         return ownership.IsFailure
             ? ownership.ToNewResult<WorkspaceSummaryResponse>()
-            : GenericResult<WorkspaceSummaryResponse>.Success(WorkspaceResponseMapper.ToSummary(item, ownership.Value!));
+            : WorkspaceResponseMapper.ToSummary(item, ownership.Value!, Logger);
     }
 }

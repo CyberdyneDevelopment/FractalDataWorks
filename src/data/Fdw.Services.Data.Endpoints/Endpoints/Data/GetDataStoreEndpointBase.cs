@@ -7,6 +7,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -81,8 +82,12 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
         detail.ConnectionName = connectionNames.Value!.Of(configResult.Value.ConnectionId, configResult.Value.Name);
         var shown = await DataStoreItemOwnerReads.Show(
             Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(configResult.Value.Id, configResult.Value.Name, detail.Paths), ct).ConfigureAwait(false);
-        return shown.IsFailure
-            ? shown.ToNewResult<DataStoreDetailResponse?>()
+        if (shown.IsFailure) return shown.ToNewResult<DataStoreDetailResponse?>();
+
+        // Where it came from when it was promoted into its workspace (FDW-8984).
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataStoreResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        return promoted.IsFailure
+            ? promoted.ToNewResult<DataStoreDetailResponse?>()
             : GenericResult<DataStoreDetailResponse?>.Success(detail);
     }
 

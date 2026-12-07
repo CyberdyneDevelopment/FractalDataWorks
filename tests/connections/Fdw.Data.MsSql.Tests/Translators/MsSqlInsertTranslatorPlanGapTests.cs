@@ -10,6 +10,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -55,7 +56,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -80,7 +81,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert - succeeds with empty DataTable
         result.IsSuccess.ShouldBeTrue();
@@ -110,7 +111,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -137,7 +138,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -163,7 +164,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -189,7 +190,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -215,7 +216,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -241,7 +242,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -267,7 +268,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -293,7 +294,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -319,7 +320,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -345,7 +346,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -371,7 +372,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -397,7 +398,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -430,7 +431,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -456,7 +457,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -481,7 +482,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();

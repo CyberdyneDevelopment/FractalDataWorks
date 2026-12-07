@@ -9,6 +9,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions;
 
@@ -95,7 +96,7 @@ public abstract class CalculationEntityTypeBase :
     public abstract void Configure(IServiceCollection services, IConfiguration configuration);
 
     /// <inheritdoc />
-    public abstract IGenericResult ValidateConfiguration(IGenericConfiguration configuration);
+    public abstract IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger);
 
     /// <inheritdoc />
     public abstract Task<IGenericResult<string>> Execute(

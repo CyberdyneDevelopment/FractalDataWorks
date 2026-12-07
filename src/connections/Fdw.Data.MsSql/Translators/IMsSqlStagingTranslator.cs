@@ -1,6 +1,7 @@
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.MsSql;
 
@@ -13,6 +14,7 @@ public interface IMsSqlStagingTranslator
     /// <summary>Plans the command's write for staging by bulk copy, or says why it cannot be written.</summary>
     /// <param name="command">The command.</param>
     /// <param name="container">The target.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The staged write, or the coded failure the inline translation would give.</returns>
-    IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container);
+    IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger);
 }

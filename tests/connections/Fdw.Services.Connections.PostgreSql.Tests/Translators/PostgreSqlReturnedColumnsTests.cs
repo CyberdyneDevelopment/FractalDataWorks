@@ -7,6 +7,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -31,7 +32,7 @@ public sealed class PostgreSqlReturnedColumnsTests
         IField[] fields = [Field("id", isIdentity: true).Object, Field("name").Object, Field("email").Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("customers");
         container.Setup(c => c.Path).Returns(new PostgreSqlDatabasePath(null, "public", "customers"));
@@ -63,7 +64,7 @@ public sealed class PostgreSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesColumnsEndsInReturning()
     {
-        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf("id", "email"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf("id", "email"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldContain("VALUES (@p0, @p1) RETURNING \"id\", \"email\";");
@@ -72,7 +73,7 @@ public sealed class PostgreSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesNoColumnsHasNoReturning()
     {
-        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf(), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldNotContain("RETURNING");
@@ -81,7 +82,7 @@ public sealed class PostgreSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesAColumnTheContainerDoesNotDeclareFailsNamingIt()
     {
-        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf("nope"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlInsertTranslator().Translate(InsertOf("nope"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages.ShouldContain(m => m.ToString()!.Contains("nope"));
@@ -90,7 +91,7 @@ public sealed class PostgreSqlReturnedColumnsTests
     [Fact]
     public async Task AnUpdateThatNamesColumnsEndsInReturningAfterWhere()
     {
-        var result = await new PostgreSqlUpdateTranslator().Translate(UpdateOf("id", "name"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlUpdateTranslator().Translate(UpdateOf("id", "name"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         var sql = result.Value!.CommandText;

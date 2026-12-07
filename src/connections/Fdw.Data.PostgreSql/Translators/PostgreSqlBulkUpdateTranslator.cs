@@ -16,6 +16,7 @@ using Fdw.Services.Connections.Sql;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -43,45 +44,50 @@ public sealed class PostgreSqlBulkUpdateTranslator : PostgreSqlDataCommandTransl
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"),
+                PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IBulkUpdateCommand bulk)
             return GenericResult<NpgsqlCommand>.Failure(PostgreSqlTranslatorLog.InvalidCommandType(
-                NullLogger<PostgreSqlBulkUpdateTranslator>.Instance, nameof(PostgreSqlBulkUpdateTranslator), nameof(IBulkUpdateCommand), command.GetType().Name));
+                logger, nameof(PostgreSqlBulkUpdateTranslator), nameof(IBulkUpdateCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedColumns.Problem(bulk.Options, container);
+        var resolved = SetBasedColumns.Resolved(bulk.Options, container, rows, UpdatableFields.Of, logger);
+        if (resolved.IsFailure)
+            return resolved.ToNewResult<NpgsqlCommand>();
+
+        var problem = SetBasedColumns.Problem(resolved.Value!, container, logger);
         if (problem is not null)
             return GenericResult<NpgsqlCommand>.Failure(problem);
 
         RefuseSoftDeleteOnUpdate(command, container);
-        var sample = SetBasedUnmatchedKeys.SampleOf(command);
+        var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
         return sample.IsFailure
             ? sample.ToNewResult<NpgsqlCommand>()
-            : GenericResult<NpgsqlCommand>.Success(Statement(bulk.Options, rows, container, path, sample.Value));
+            : GenericResult<NpgsqlCommand>.Success(Statement(resolved.Value!, rows, container, path, sample.Value));
     }
 
     private static NpgsqlCommand Statement(BulkUpdateOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, int? sample)
@@ -96,7 +102,7 @@ public sealed class PostgreSqlBulkUpdateTranslator : PostgreSqlDataCommandTransl
             ?? throw new InvalidOperationException($"The bulk update of container {container.Name} cannot stage its rows: {problem}");
 
         var target = BuildQualifiedTableName(path);
-        var assignments = string.Join(", ", sets.Select(column => $"{dialect.QuoteIdentifier(column)} = s.{dialect.QuoteIdentifier(column)}"));
+        var assignments = string.Join(", ", sets.Select(column => $"{dialect.QuoteIdentifier(column)} = {SetBasedColumns.Assigned(options, $"s.{dialect.QuoteIdentifier(column)}", $"t.{dialect.QuoteIdentifier(column)}")}"));
         var on = string.Join(" AND ", keys.Select(key => $"t.{dialect.QuoteIdentifier(key)} = s.{dialect.QuoteIdentifier(key)}"));
         var source = $"json_populate_recordset(NULL::{target}, {dialect.ParameterPrefix}{RowsParameter}) AS s";
         var command = CreateCommand(string.Empty);

@@ -7,6 +7,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Builders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -88,7 +89,7 @@ public sealed class DataOperationRuleTests
 
         public string Category => "Test";
 
-        public Task<IGenericResult<ConnectionBaseTests.TestNativeCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken = default)
+        public Task<IGenericResult<ConnectionBaseTests.TestNativeCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
         {
             Translated++;
             return Task.FromResult<IGenericResult<ConnectionBaseTests.TestNativeCommand>>(
@@ -172,7 +173,7 @@ public sealed class DataOperationRuleTests
         var translator = new Mock<IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand>>();
         translator.Setup(t => t.Name).Returns("Query");
         translator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
         var connection = new RuleConnection(translator.Object);
 

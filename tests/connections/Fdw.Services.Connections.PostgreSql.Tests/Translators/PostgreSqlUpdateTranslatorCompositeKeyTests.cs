@@ -8,6 +8,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -32,7 +33,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("order_lines");
@@ -64,6 +65,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", line_no = "L2", status = "shipped" }, filter).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -83,6 +85,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { id = "7", status = "shipped" }, filter).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -100,6 +103,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", line_no = "L2", status = "shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -118,6 +122,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", status = "shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();

@@ -1,4 +1,6 @@
 using Fdw.Operations.Abstractions.Escalation;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Operations.Escalation;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -18,6 +20,9 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
 {
     private sealed class OneSecondSettings : IEffectiveSettingsProvider
     {
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {

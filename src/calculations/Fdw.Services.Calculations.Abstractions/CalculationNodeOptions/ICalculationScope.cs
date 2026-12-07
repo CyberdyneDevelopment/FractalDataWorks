@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.CalculationNodeOptions;
 
@@ -21,4 +22,7 @@ public interface ICalculationScope
     /// <summary>Notes that the array reads an input field.</summary>
     /// <param name="field">The field name.</param>
     void Reads(string field);
+
+    /// <summary>Gets the logger a refusal found while checking is written to.</summary>
+    ILogger Logger { get; }
 }

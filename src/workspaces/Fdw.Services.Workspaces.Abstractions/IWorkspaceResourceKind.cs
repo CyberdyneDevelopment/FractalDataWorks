@@ -38,4 +38,24 @@ public interface IWorkspaceResourceKind : ITypeOption<int, WorkspaceResourceKind
     /// deleting it each take it out of its owner's hands, so each asks the same decision a change of it does. False for what is the workspace's own.
     /// </remarks>
     bool ReleaseIsDecided { get; }
+
+    /// <summary>
+    /// Gets whether a promotion may move a resource of this kind from a Data Development workspace to a Permanent one (FDW-8982).
+    /// </summary>
+    /// <remarks>
+    /// The kind states it, so a promotion asks the kind and never a list of kind names. True for what a finished piece of data work is made of
+    /// (a data set, a data store, a path or a container of a store); false for what stays with the project that built it (a pipeline, a calculation,
+    /// a data view). A kind that can be promoted is moved by the mover its owning package registers; a kind with no mover is refused, not skipped.
+    /// </remarks>
+    bool CanBePromoted { get; }
+
+    /// <summary>
+    /// Gets the kind whose things hold the things of this kind, or none when a thing of this kind is a member of its own domain (FDW-8740).
+    /// </summary>
+    /// <remarks>
+    /// The kind states how its workspace links are found when the thing goes. A kind with no holder has a provider whose delete unplaces it. A kind with a holder is retired
+    /// by the provider of that holder, in the unit of the write that deletes the holder or saves it without the thing. A holder that names a kind that is not registered, or
+    /// states no type, is refused when the host starts.
+    /// </remarks>
+    WorkspaceLinkHolder? HeldBy { get; }
 }

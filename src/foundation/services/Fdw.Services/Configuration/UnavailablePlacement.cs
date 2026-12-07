@@ -40,4 +40,19 @@ public sealed class UnavailablePlacement : IConfigurationPlacement
         DefaultConfigurationProviderLog.UnplacementNotKept(_logger, request.Kind, request.Name);
         return Task.FromResult(GenericResult.Success());
     }
+
+    /// <inheritdoc/>
+    /// <remarks>A host with no placement has no workspace links to write: a workspace owner is refused as a placement is, never written somewhere it guessed.</remarks>
+    public Task<IGenericResult> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.PlacementUnavailable(_logger, request.Kind, request.Name)));
+
+    /// <inheritdoc/>
+    /// <remarks>A host with no placement has no place to write a stated one in: refused as a placement is, never made with no place.</remarks>
+    public Task<IGenericResult<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
+        => Task.FromResult(GenericResult<Guid>.Failure(DefaultConfigurationProviderLog.PlacementUnavailable(_logger, request.Kind, request.Name)));
+
+    /// <inheritdoc/>
+    /// <remarks>A host with no placement has no place to write a stated one in: refused as a placement is, never made with no place.</remarks>
+    public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.PlacementUnavailable(_logger, request.Kind, request.Name)));
 }

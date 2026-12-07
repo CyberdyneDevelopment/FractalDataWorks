@@ -33,16 +33,25 @@ public interface IDomainConfigurationProvider
     /// </returns>
     Task<IGenericResult<ICitedState>> StateOf(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>States the tenant of a current member, read from the tenant column of its domain row (FDW-8979).</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// Success with the tenant of the current row the reader can see. A failure when a read failed, when no current row has the id, or when the row states no tenant:
+    /// none is made up.
+    /// </returns>
+    Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Gets a configured member's implementation configuration by name.</summary>
     /// <param name="name">The member's name.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configuration, or a structured failure.</returns>
+    /// <returns>The implementation configuration; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<IImplementationConfiguration>> Get(string name, CancellationToken ct = default);
 
     /// <summary>Gets a configured member's implementation configuration by durable id.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configuration, or a structured failure.</returns>
+    /// <returns>The implementation configuration; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<IImplementationConfiguration>> Get(Guid id, CancellationToken ct = default);
 
     /// <summary>Writes a configured member: its domain row if there is not one, then its implementation.</summary>
@@ -108,13 +117,13 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// <summary>Gets a configured member by name.</summary>
     /// <param name="name">The member's name.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configured for that member, or a structured failure.</returns>
+    /// <returns>The implementation configured for that member; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<TImplementationConfiguration>> Get(string name, CancellationToken ct = default);
 
     /// <summary>Gets a configured member by the domain row's durable id.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configured for that member, or a structured failure.</returns>
+    /// <returns>The implementation configured for that member; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, CancellationToken ct = default);
 
     /// <summary>Gets a configured member as it stood at an instant.</summary>

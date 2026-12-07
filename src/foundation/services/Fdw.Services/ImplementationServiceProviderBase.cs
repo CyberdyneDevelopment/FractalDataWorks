@@ -6,6 +6,8 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Results;
 using Fdw.Conventions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services;
 
@@ -31,6 +33,15 @@ public abstract class ImplementationServiceProviderBase<TService, TConfiguration
     where TService : IGenericService
     where TConfiguration : IImplementationConfiguration
 {
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="ImplementationServiceProviderBase{TService, TConfiguration}"/> class.</summary>
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    protected ImplementationServiceProviderBase(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
+
     /// <summary>Builds the service from this implementation's configuration.</summary>
     /// <param name="configuration">The implementation configuration the domain provider dispatched.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
@@ -49,6 +60,7 @@ public abstract class ImplementationServiceProviderBase<TService, TConfiguration
         if (configuration is not TConfiguration typed)
             return GenericResult<IGenericService>.Failure(
                 ServicesResultCodes.ByName("InvalidConfigurationType"),
+                _logger,
                 ResultDetails.Create(
                     "Provider", GetType().Name,
                     "ExpectedType", typeof(TConfiguration).Name,

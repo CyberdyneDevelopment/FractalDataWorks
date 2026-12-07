@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -16,11 +17,11 @@ public sealed class PauseScheduleResultPolicy : ResultPolicyBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (EscalationServices.Find<ISchedulePauser>(services) is not { } pauser)
         {
-            return EscalationFailures.ServiceMissing(firing, Name, nameof(ISchedulePauser));
+            return EscalationFailures.ServiceMissing(firing, Name, nameof(ISchedulePauser), logger);
         }
 
         return await pauser.Pause(firing, cancellationToken).ConfigureAwait(false);

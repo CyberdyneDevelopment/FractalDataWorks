@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementations;
 using Fdw.Services.Scheduling.Abstractions.Results;
 
@@ -19,17 +20,17 @@ public sealed class OnceStoredTriggerCheck : StoredTriggerCheckBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Check(IReadOnlyDictionary<string, object> configuration)
+    public override IGenericResult Check(IReadOnlyDictionary<string, object> configuration, ILogger logger)
     {
         if (!configuration.TryGetValue(Once.StartTimeKey, out var executeObj) ||
             executeObj is not System.DateTime executeAtUtc)
         {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtRequired"));
+            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtRequired"), logger);
         }
 
         if (executeAtUtc.Kind != System.DateTimeKind.Utc)
         {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtMustBeUtc"));
+            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtMustBeUtc"), logger);
         }
 
         return GenericResult.Success();

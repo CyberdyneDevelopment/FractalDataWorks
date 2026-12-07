@@ -235,6 +235,7 @@ public sealed class DataCommandTranslatorsTests
         public override Task<IGenericResult<string>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IGenericResult<string>>(
@@ -249,6 +250,7 @@ public sealed class DataCommandTranslatorsTests
         public override Task<IGenericResult<string>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IGenericResult<string>>(

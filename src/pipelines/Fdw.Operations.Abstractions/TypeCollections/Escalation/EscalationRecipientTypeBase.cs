@@ -1,5 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections;
+using Fdw.Operations.Abstractions.Results;
+using Fdw.Results;
+using Fdw.Services.Outbound;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.TypeCollections.Escalation;
 
@@ -26,4 +32,14 @@ public abstract class EscalationRecipientTypeBase : TypeOptionBase<EscalationRec
         : base(name, $"TypeOptions:{name}", name, description, null)
     {
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Every type states how its recipient is judged by overriding this. One that does not (the unknown type the collection answers for a name it
+    /// does not hold included) refuses, so a recipient no type can judge is never sent to (FDW-9245). Not abstract because the collection's
+    /// generated unknown type would otherwise be given a stub that answers nothing.
+    /// </remarks>
+    public virtual Task<IGenericResult> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult>(GenericResult.Failure(
+            OperationsResultCodes.ByName("EscalationRecipientTypeNotAdmitted"), logger, ResultDetails.Create("type", Name)));
 }

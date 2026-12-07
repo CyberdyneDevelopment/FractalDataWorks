@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -48,7 +49,7 @@ public sealed class PipelineRunClaimServiceTests
         new(Tenant, Execution, Pipeline, keys, "FdwReference.Etl.Server", "a");
 
     private static PipelineRunClaimKey Write(string container) =>
-        PipelineRunClaimKeys.Write("NflDb", "dbo", container, NullLogger.Instance).Value.ShouldNotBeNull();
+        new(ClaimKeyTypes.ByName("WriteKey"), $"NflDb/dbo/{container}", null);
 
     [Fact]
     [Trait("Priority", "P0")]

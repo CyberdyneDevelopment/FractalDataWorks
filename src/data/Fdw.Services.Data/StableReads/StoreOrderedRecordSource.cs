@@ -120,6 +120,7 @@ public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
             IncludeMetadata = _query.IncludeMetadata,
             IncludeDescriptions = _query.IncludeDescriptions,
             IncludeKeys = _query.IncludeKeys,
+            IncludePrivileged = _query.IncludePrivileged,
             Ordering = _query.Ordering,
             Paging = new PagingExpression { Skip = skip, Take = _pageSize },
         };

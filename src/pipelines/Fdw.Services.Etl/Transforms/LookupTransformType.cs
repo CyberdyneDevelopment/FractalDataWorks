@@ -298,7 +298,7 @@ public sealed class LookupTransformType : TransformTypeBase
             return GenericResult.Success();
         }
 
-        var batchResult = await PerformBatchLookup(gateway, sample, keysToLookup!, cancellationToken).ConfigureAwait(false);
+        var batchResult = await PerformBatchLookup(gateway, sample, keysToLookup!, context.Logger, cancellationToken).ConfigureAwait(false);
         if (!batchResult.IsSuccess)
         {
             return GenericResult.Failure(EtlLog.LookupPreloadFailed(
@@ -324,6 +324,7 @@ public sealed class LookupTransformType : TransformTypeBase
         IDataGateway gateway,
         PipelineTransformLookupConfiguration lookup,
         List<string> keyValues,
+        ILogger logger,
         CancellationToken cancellationToken)
     {
         try
@@ -369,6 +370,7 @@ public sealed class LookupTransformType : TransformTypeBase
         {
             return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Failure(
                 EtlResultCodes.ByName("BatchLookupOperationFailed"),
+                logger,
                 ResultDetails.Create().With("Message", ex.Message));
         }
     }

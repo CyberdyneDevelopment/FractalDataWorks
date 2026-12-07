@@ -10,6 +10,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -37,7 +38,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var fields = columns.Select(column => Field(column).Object).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("OrderLines");
@@ -73,6 +74,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = "L2", Status = "Shipped" }, StatusIs("Open")).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -89,6 +91,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "7", Status = "Shipped" }, StatusIs("Open")).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -105,6 +108,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "K5", Status = "Shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -122,6 +126,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = "L2", Status = "Shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -141,6 +146,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", Status = "Shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -159,6 +165,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = (string?)null, Status = "Shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -177,6 +184,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "K5", Status = "Shipped" }, filter: null).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();

@@ -113,7 +113,8 @@ public sealed class MsSqlTypesProvider : ITypesProvider
             }
 
             return GenericResult<TypeCollectionMetadata>.Failure(
-                MsSqlTypesResultCodes.ByName("CollectionNotFound"));
+                MsSqlTypesResultCodes.ByName("CollectionNotFound"),
+                _logger);
         }
         catch (SqlException ex)
         {

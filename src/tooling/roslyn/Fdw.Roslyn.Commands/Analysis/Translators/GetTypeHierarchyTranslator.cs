@@ -42,18 +42,17 @@ public sealed class GetTypeHierarchyTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetTypeHierarchyTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetTypeHierarchyTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class GetTypeHierarchyTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetTypeHierarchyTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +71,8 @@ public sealed class GetTypeHierarchyTranslator
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            GetTypeHierarchyTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+                RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var baseTypes = new List<TypeHierarchyEntry>();

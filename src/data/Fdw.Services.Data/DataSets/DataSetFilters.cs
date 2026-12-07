@@ -76,7 +76,7 @@ public static class DataSetFilters
         if (filter.Value is null)
             return Refused("DataSetFilterValueRequired", Described(dataSetName, filter), logger);
 
-        var value = dataType.Convert(filter.Value);
+        var value = dataType.Convert(filter.Value, logger);
         return value.IsSuccess
             ? GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = filter.FieldName, Operator = op, Value = value.Value })
             : Refused("DataSetFilterValueInvalid", Described(dataSetName, filter).With("value", filter.Value).With("dataType", dataType.Name)

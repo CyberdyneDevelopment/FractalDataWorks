@@ -200,7 +200,7 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
         // Why ReferenceEquals: ByName answers an unknown name with the NotFound sentinel, never null.
         return ReferenceEquals(type, ConnectionTypes.NotFound)
             ? GenericResult<IDdlGenerator>.Failure(SchemaEndpointLog.GenerateDdlConnectionTypeUnknown(_logger, connectionType))
-            : type.DdlGenerator();
+            : type.DdlGenerator(_logger);
     }
 
     /// <summary>

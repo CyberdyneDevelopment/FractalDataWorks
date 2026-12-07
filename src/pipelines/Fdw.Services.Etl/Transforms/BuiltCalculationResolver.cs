@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Calculations.Abstractions.Trees;
@@ -99,7 +100,7 @@ public static class BuiltCalculationResolver
 
         if (built.Value!.TableOutputs.Count > 0)
         {
-            return BuiltSetResolver.Resolve(stageName, stage, built.Value!, resolution);
+            return await BuiltSetResolver.Resolve(stageName, stage, built.Value!, resolution, cancellationToken).ConfigureAwait(false);
         }
 
         var members = BuiltSetResolver.CheckRecordMode(stageName, stage, built.Value!, resolution.Logger);
@@ -114,13 +115,13 @@ public static class BuiltCalculationResolver
             return inputs;
         }
 
-        var limits = ReadLimits(stageName, resolution);
+        var limits = await ReadLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits;
         }
 
-        var array = BuiltTransformationConverter.ToArray(built.Value!, limits.Value!);
+        var array = BuiltTransformationConverter.ToArray(built.Value!, limits.Value!, resolution.Logger);
         var compiled = array.IsFailure
             ? array.ToNewResult<CompiledCalculation>()
             : new CalculationCompiler().Compile(array.Value!, limits.Value!, allowDateTimeResults: true);
@@ -150,16 +151,19 @@ public static class BuiltCalculationResolver
             return GenericResult<BuiltTransformationConfiguration>.Failure(ComputeLog.TransformationProviderMissing(resolution.Logger, stageName));
         }
 
-        var found = await resolution.Transformations.Get(id, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+        var read = (await resolution.Transformations.Get(id, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<ITransformationImplementationConfiguration>.Failure(ComputeLog.TransformationMissing(resolution.Logger, stageName, id)));
+        if (read.IsFailure)
         {
-            return GenericResult<BuiltTransformationConfiguration>.Failure(ComputeLog.TransformationMissing(resolution.Logger, stageName, id));
+            return read.ToNewResult<BuiltTransformationConfiguration>();
         }
 
-        return found.Value is BuiltTransformationConfiguration built
+        var found = read.Value!;
+        return found is BuiltTransformationConfiguration built
             ? GenericResult<BuiltTransformationConfiguration>.Success(built)
             : GenericResult<BuiltTransformationConfiguration>.Failure(
-                ComputeLog.TransformationNotBuilt(resolution.Logger, stageName, found.Value.Name, found.Value.Implementation));
+                ComputeLog.TransformationNotBuilt(resolution.Logger, stageName, found.Name, found.Implementation));
     }
 
     // Every input the transformation declares must have a field mapped to it, and every mapping must name a declared input.
@@ -189,7 +193,7 @@ public static class BuiltCalculationResolver
     }
 
     // The limits are stated by the platform's settings. They are read once per run, the first time a Compute stage needs them.
-    internal static IGenericResult<CalculationLimits> ReadLimits(string stageName, BuiltCalculationResolution resolution)
+    internal static async Task<IGenericResult<CalculationLimits>> ReadLimits(string stageName, BuiltCalculationResolution resolution, CancellationToken cancellationToken)
     {
         if (resolution.Limits is not null)
         {
@@ -201,7 +205,7 @@ public static class BuiltCalculationResolver
             return GenericResult<CalculationLimits>.Failure(ComputeLog.SettingsProviderMissing(resolution.Logger, stageName));
         }
 
-        var read = CalculationLimitSettings.Read(resolution.Settings, resolution.Logger);
+        var read = await CalculationLimitSettings.Read(resolution.Settings, resolution.Logger, cancellationToken).ConfigureAwait(false);
         if (read.IsSuccess)
         {
             resolution.Limits = read.Value;
@@ -211,7 +215,7 @@ public static class BuiltCalculationResolver
     }
 
     // The limits on the rows of a calculation set are read like the others: once per run, from settings the platform states.
-    internal static IGenericResult<SetLimits> ReadSetLimits(string stageName, BuiltCalculationResolution resolution)
+    internal static async Task<IGenericResult<SetLimits>> ReadSetLimits(string stageName, BuiltCalculationResolution resolution, CancellationToken cancellationToken)
     {
         if (resolution.SetLimits is not null)
         {
@@ -223,7 +227,7 @@ public static class BuiltCalculationResolver
             return GenericResult<SetLimits>.Failure(ComputeLog.SettingsProviderMissing(resolution.Logger, stageName));
         }
 
-        var read = CalculationLimitSettings.ReadSet(resolution.Settings, resolution.Logger);
+        var read = await CalculationLimitSettings.ReadSet(resolution.Settings, resolution.Logger, cancellationToken).ConfigureAwait(false);
         if (read.IsSuccess)
         {
             resolution.SetLimits = read.Value;

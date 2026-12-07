@@ -5,8 +5,12 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Identity.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Identity.Endpoints.Logging;
+using Fdw.Services.Outbound;
+using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Identity.Endpoints;
@@ -23,7 +27,7 @@ namespace Fdw.Services.Identity.Endpoints;
 /// </remarks>
 public abstract class CreateIdentityEndpointBase<TConfig, TRequest>
     : CrudCreateEndpointBase<TRequest, IdentityDetailResponse>
-    where TConfig : class, IIdentityServiceImplementationConfiguration
+    where TConfig : class, IIdentityServiceImplementationConfiguration, IIdentityTokenAddress, ISecretReference
     where TRequest : CreateIdentityRequest, new()
 {
     private const string IdentityServiceDomain = "IdentityService";
@@ -48,7 +52,12 @@ public abstract class CreateIdentityEndpointBase<TConfig, TRequest>
     /// <inheritdoc />
     protected override async Task<IGenericResult<bool>> CheckExists(TRequest request, CancellationToken ct)
     {
-        var existing = await Identities.Get(request.Name, ct).ConfigureAwait(false);
+        // The name is asked among the tenants the caller reaches: a name another tenant holds is not 'already exists' (FDW-9266).
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<bool>();
+
+        var existing = await reach.Value!.Find(request.Name, ct).ConfigureAwait(false);
         return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
@@ -71,10 +80,34 @@ public abstract class CreateIdentityEndpointBase<TConfig, TRequest>
                 IdentityEndpointLog.CreateRequestIncomplete(Logger, request.Name, nameof(request.SecretKeyName)));
         }
 
+        // Only a platform administrator states which secret an identity reads: whoever could would make the identity send any secret the
+        // platform holds (FDW-9223). The administrator's id is recorded with the reference; a reference without one is not read.
+        var stated = SecretReferenceRoute.Admit(
+            request.Name, before: null, beforeStatedBy: null, new SecretReference(request.SecretManagerName, request.SecretKeyName),
+            User, Resolve<ISystemRoleConfiguration>(), Logger);
+        if (stated.IsFailure)
+        {
+            return stated.ToNewResult<IdentityDetailResponse>();
+        }
+
         var identityId = Guid.CreateVersion7();
         var typedBody = CreateTypedBody(request, identityId);
 
         typedBody.Name = request.Name;
+        typedBody.SecretReferenceStatedBy = stated.Value;
+
+        // The identity posts its credentials to the token address it states, so the address is one the platform administrator allows the host to call (FDW-9226).
+        if (!Uri.TryCreate(typedBody.TokenEndpoint, UriKind.Absolute, out var tokenAddress))
+        {
+            return GenericResult<IdentityDetailResponse>.Failure(
+                IdentityEndpointLog.CreateRequestIncomplete(Logger, request.Name, nameof(IIdentityTokenAddress.TokenEndpoint)));
+        }
+
+        var reachable = await Resolve<IOutboundAddressPolicy>().Check(tokenAddress, ct).ConfigureAwait(false);
+        if (reachable.IsFailure)
+        {
+            return reachable.ToNewResult<IdentityDetailResponse>();
+        }
 
         // The implementation is what is written; the domain provider writes its row alongside and
         // hands the write to the provider registered under the named implementation.

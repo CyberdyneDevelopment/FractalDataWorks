@@ -8,6 +8,7 @@ using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Transforms;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Transforms;
@@ -24,8 +25,21 @@ public sealed class LookupTransformTypeTests
 {
     private readonly LookupTransformType _sut = new();
 
-    private static TransformContext CreateContext(IDataGateway? dataGateway = null) =>
-        new(Guid.NewGuid(), NullLogger.Instance, new Dictionary<string, object?>(), dataGateway: dataGateway);
+    private static TransformContext CreateContext(IDataGateway? dataGateway = null, ILogger? logger = null) =>
+        new(Guid.NewGuid(), logger ?? NullLogger.Instance, new Dictionary<string, object?>(), dataGateway: dataGateway);
+
+    /// <summary>Keeps each line the code under test writes, so a test can read what the log says.</summary>
+    private sealed class LineLogger : ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
 
     private static PipelineTransformConfiguration CreateConfig(params PipelineTransformLookupConfiguration[] lookups) =>
         new() { Id = Guid.NewGuid(), Name = "Lookup1", OperationType = "Lookup", Lookups = [.. lookups] };
@@ -461,6 +475,29 @@ public sealed class LookupTransformTypeTests
         result.Messages[^1].Message.ShouldContain("Batch lookup operation failed");
         result.Messages[^1].Message.ShouldContain("connection refused");
         context.Errors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TransformBatchWritesALineWhenDataGatewayThrows()
+    {
+        // Arrange — FDW-9403: the failure BatchLookupOperationFailed used to be made with no logger, so a thrown gateway call left no line of its own.
+        var gateway = new Mock<IDataGateway>();
+        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("connection refused"));
+        var logger = new LineLogger();
+        var config = CreateConfig(LookupColumn("Name"));
+        var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
+
+        // Act
+        var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object, logger), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        logger.Lines.ShouldContain(line => line.Contains("Batch lookup operation failed", StringComparison.Ordinal)
+            && line.Contains("connection refused", StringComparison.Ordinal));
     }
 
     [Fact]

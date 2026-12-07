@@ -5,6 +5,7 @@ using Fdw.Services.Etl.Scripts;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Scripts;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -20,13 +21,14 @@ public static class ScriptPayloadReader
     /// <summary>Reads the payload as the stored script of the identity given.</summary>
     /// <param name="payload">The script in the request.</param>
     /// <param name="id">The identity the stored script takes: a new one, or the one a save replaces.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored script, or the refusal that names the first problem.</returns>
-    public static IGenericResult<SqlScriptConfiguration> Read(ScriptPayload payload, Guid id)
+    public static IGenericResult<SqlScriptConfiguration> Read(ScriptPayload payload, Guid id, ILogger logger)
     {
         var problems = ScriptChecker.Problems(payload);
         if (problems.Count > 0)
         {
-            return ScriptRefusal.Of<SqlScriptConfiguration>(string.Join("; ", problems.Select(problem => problem.Reason)));
+            return ScriptRefusal.Of<SqlScriptConfiguration>(string.Join("; ", problems.Select(problem => problem.Reason)), logger);
         }
 
         var script = new SqlScriptConfiguration

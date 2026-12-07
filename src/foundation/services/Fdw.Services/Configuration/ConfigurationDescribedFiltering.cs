@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -15,7 +17,7 @@ namespace Fdw.Services.Configuration;
 // condition were not there.
 internal static class ConfigurationDescribedFiltering
 {
-    internal static IGenericResult<DomainQuery> Resolved(DomainQuery query, object provider, string domain, ILogger logger)
+    internal static async Task<IGenericResult<DomainQuery>> Resolved(DomainQuery query, object provider, string domain, ILogger logger, CancellationToken cancellationToken)
     {
         if (query.Filter?.Root is not { } root || !Holds(root))
             return GenericResult<DomainQuery>.Success(query);
@@ -23,7 +25,7 @@ internal static class ConfigurationDescribedFiltering
         if (provider is not IConfigurationListSearch declared)
             return GenericResult<DomainQuery>.Failure(DefaultConfigurationProviderLog.DescriptionFilterNotDeclared(logger, domain));
 
-        var replaced = Replaced(root, declared);
+        var replaced = await Replaced(root, declared, cancellationToken).ConfigureAwait(false);
         if (replaced.IsFailure || replaced.Value is not { } filter)
             return replaced.ToNewResult<DomainQuery>();
 
@@ -39,17 +41,17 @@ internal static class ConfigurationDescribedFiltering
         _ => false,
     };
 
-    private static IGenericResult<IFilterNode> Replaced(IFilterNode node, IConfigurationListSearch declared)
+    private static async Task<IGenericResult<IFilterNode>> Replaced(IFilterNode node, IConfigurationListSearch declared, CancellationToken cancellationToken)
     {
         if (node is OwnDescriptionFilter described)
-            return declared.Descriptions.Describing(nameof(DomainConfiguration.Id), declared.DescriptionType, described.Search);
+            return await declared.Descriptions.Describing(nameof(DomainConfiguration.Id), declared.DescriptionType, described.Search, cancellationToken).ConfigureAwait(false);
         if (node is not FilterGroup group)
             return GenericResult<IFilterNode>.Success(node);
 
         var children = new List<IFilterNode>(group.Nodes.Count);
         foreach (var child in group.Nodes)
         {
-            var replaced = Replaced(child, declared);
+            var replaced = await Replaced(child, declared, cancellationToken).ConfigureAwait(false);
             if (replaced.IsFailure || replaced.Value is not { } kept)
                 return replaced;
             children.Add(kept);

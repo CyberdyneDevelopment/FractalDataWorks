@@ -23,15 +23,15 @@ internal sealed class DescriptionsOfRows : IRowDescriptions
     public int Asked { get; private set; }
 
     // The condition the descriptions table would answer, written as the Ids it holds for so the in-memory store can test it in the query (FDW-8149).
-    public IGenericResult<IFilterNode> DescribedBy(string text)
+    public Task<IGenericResult<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default)
     {
         Asked++;
-        return GenericResult<IFilterNode>.Success(new FilterCondition
+        return Task.FromResult(GenericResult<IFilterNode>.Success(new FilterCondition
         {
             PropertyName = "Id",
             Operator = FilterOperators.ByName("In"),
             Value = _texts.Where(pair => pair.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Select(pair => (object?)pair.Key).ToList(),
-        });
+        }));
     }
 
     public Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)

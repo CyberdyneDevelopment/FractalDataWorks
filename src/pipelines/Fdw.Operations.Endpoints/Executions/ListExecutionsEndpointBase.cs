@@ -64,7 +64,7 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
     /// <inheritdoc/>
     public override async Task HandleAsync(ListExecutionsRequest req, CancellationToken ct)
     {
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize);
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);

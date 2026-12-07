@@ -90,7 +90,7 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
             .ToList();
 
         DataSetEndpointLog.LoadingSources(Logger, dataSetName);
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
         if (rowCap.IsFailure) return rowCap.ToNewResult<PreviewDataSetResponse?>();
 
         var page = await _query.Run(

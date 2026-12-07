@@ -17,10 +17,14 @@ CREATE TABLE conn.Connection
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- Why the last column (FDW-9302): the platform administrator who stated the connection's external credential reference (a secret manager and key the platform did not mint). A stored
+        -- reference with no stamp is refused when the connection is opened; the stamp is written only from an administrator's own create or update. The column is added last so the guarded upgrade
+        -- script (scripts/migrations/FDW-9302.sql) is an ALTER TABLE ... ADD that leaves every existing row as it is.
+        ,SecretReferenceStatedBy UNIQUEIDENTIFIER NULL
         -- Why not SchemaDiscovery/HealthCheck* here (FDW-805): a domain row carries identity and the list fields its domain declares
         -- (see Fdw.Configuration.DomainConfiguration) -- IConnectionImplementationConfiguration reads these from the composed
         -- IMPLEMENTATION object, and the domain provider's generic Save() writes Id/Name/Domain/Implementation onto this table and
-        -- the list fields of ConnectionDomainConfiguration, which is Environment (FDW-8168). The opt-in belongs on each typed body
+        -- the list fields of ConnectionDomainConfiguration, which are Environment (FDW-8168) and SecretReferenceStatedBy (FDW-9302). The opt-in belongs on each typed body
         -- (conn.MsSqlConnectionConfiguration etc.), duplicated across all five since every connection type is health-checked and
         -- discovered the same way.
         ,CONSTRAINT PK_Connection PRIMARY KEY CLUSTERED (RowId)

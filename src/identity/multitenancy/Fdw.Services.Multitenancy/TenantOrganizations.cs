@@ -78,7 +78,7 @@ public static class TenantOrganizations
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var stated = settings.Read<int>(readSizeSetting, tenantId);
+        var stated = await settings.Read<int>(readSizeSetting, tenantId, null, cancellationToken).ConfigureAwait(false);
         if (stated.IsFailure || stated.Value is not { } found)
             return stated.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
 

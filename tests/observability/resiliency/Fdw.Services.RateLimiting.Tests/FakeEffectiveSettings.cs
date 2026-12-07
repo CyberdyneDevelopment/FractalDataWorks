@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Settings;
 
@@ -66,6 +68,9 @@ internal sealed class FakeEffectiveSettings : IEffectiveSettingsProvider
         return this;
     }
 
+
+    public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+        => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
     public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)

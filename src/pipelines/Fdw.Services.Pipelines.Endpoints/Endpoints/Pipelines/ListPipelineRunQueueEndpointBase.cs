@@ -29,7 +29,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// <para>
 /// The route requires <c>pipelines:read</c> and has no anonymous branch for Develop builds. A platform administrator (one who may act on every
 /// tenant) reads every tenant's runs. Anyone else reads their own tenant's runs only, and a request that carries no tenant is refused. For
-/// that caller a run of another tenant that holds one of their runs back is not named, because its id and the table it writes are that
+/// that caller a run of another tenant that holds one of their runs back is not named, because its id is that
 /// tenant's.
 /// </para>
 /// <para>
@@ -88,7 +88,7 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
         // Whether run events reach the hub on this tier is always stated (FDW-5242): a page picks the hub or this list from it, so a setting that cannot be read
         // refuses the request; it is never taken as off.
-        var relay = Resolve<IEffectiveSettingsProvider>().Read<bool>(SettingDefinitions.PipelineEventRelayEnabled);
+        var relay = await Resolve<IEffectiveSettingsProvider>().Read<bool>(SettingDefinitions.PipelineEventRelayEnabled, null, null, ct).ConfigureAwait(false);
         if (relay.IsFailure || relay.Value is not { } relayStated)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(relay, HttpContext)).ConfigureAwait(false);
@@ -102,7 +102,7 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
             return;
         }
 
-        var refresh = RefreshSecondsFor(caller);
+        var refresh = await RefreshSecondsFor(caller, ct).ConfigureAwait(false);
         if (refresh.IsFailure || refresh.Value is not { } refreshStated)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
@@ -142,9 +142,9 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
     // The interval the setting gives the caller's scope; none is assumed, so a setting that is not set or not positive answers null and the page does not read again by itself.
     // A setting that cannot be read answers the read's own failure (FDW-8119); it is not "no interval".
-    private IGenericResult<StatedSetting<int>> RefreshSecondsFor(Guid? tenantId)
+    private async Task<IGenericResult<StatedSetting<int>>> RefreshSecondsFor(Guid? tenantId, CancellationToken cancellationToken)
     {
-        var read = Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LiveViewRefreshSeconds, tenantId);
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LiveViewRefreshSeconds, tenantId, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
         {
             return read;

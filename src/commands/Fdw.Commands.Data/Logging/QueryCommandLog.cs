@@ -83,4 +83,34 @@ public static partial class QueryCommandLog
         Message = "Query on container '{containerName}' gathers joined rows, which '{store}' cannot put together",
         ClientMessage = "The query on '{containerName}' gathers joined rows, which its store cannot put together")]
     public static partial IGenericMessage GatheredJoinNotSupported(ILogger logger, string containerName, string store);
+
+    /// <summary>Logs that a join's target has the name another container of the statement has (FDW-8945): every column is qualified by its container's name, so the two could not be told apart.</summary>
+    [MessageLogging(EventId = 22040, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', whose name the statement already uses for another of its containers; the statement qualifies each column by its container's name and cannot tell them apart",
+        ClientMessage = "The query on '{containerName}' joins container '{target}', whose name the statement already uses for another of its containers; the statement qualifies each column by its container's name and cannot tell them apart")]
+    public static partial IGenericMessage JoinTargetNameCollides(ILogger logger, string containerName, string target);
+
+    /// <summary>Logs that a union states a path that does not hold the container it stacks (FDW-8945).</summary>
+    [MessageLogging(EventId = 22041, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' stacks container '{branch}' in the path '{pathName}', which does not hold it; the paths that hold it are [{paths}]",
+        ClientMessage = "The query on '{containerName}' stacks container '{branch}' in the path '{pathName}', which does not hold it; the paths that hold it are [{paths}]")]
+    public static partial IGenericMessage UnionContainerNotInPath(ILogger logger, string containerName, string branch, string pathName, string paths);
+
+    /// <summary>Logs that a join states a path that does not hold its target container (FDW-8945).</summary>
+    [MessageLogging(EventId = 22042, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}' in the path '{pathName}', which does not hold it; the paths that hold it are [{paths}]",
+        ClientMessage = "The query on '{containerName}' joins container '{target}' in the path '{pathName}', which does not hold it; the paths that hold it are [{paths}]")]
+    public static partial IGenericMessage JoinTargetNotInPath(ILogger logger, string containerName, string target, string pathName, string paths);
+
+    /// <summary>Logs that a join states a path though the queried container is not one of a data store, so there is no store to find the path in (FDW-8945).</summary>
+    [MessageLogging(EventId = 22043, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}' in the path '{pathName}', but the queried container is not one of a data store and holds no paths to find it in",
+        ClientMessage = "The query on '{containerName}' joins container '{target}' in the path '{pathName}', but the queried container is not one of a data store and holds no paths to find it in")]
+    public static partial IGenericMessage JoinTargetPathNeedsStore(ILogger logger, string containerName, string target, string pathName);
+
+    /// <summary>Logs that a join's target container is in a path that is not a database path (FDW-8945).</summary>
+    [MessageLogging(EventId = 22044, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which is not in a database path",
+        ClientMessage = "The query on '{containerName}' joins container '{target}', which is not in a database path")]
+    public static partial IGenericMessage JoinTargetNotDatabasePath(ILogger logger, string containerName, string target);
 }

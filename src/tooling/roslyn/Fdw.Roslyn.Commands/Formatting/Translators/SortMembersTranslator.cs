@@ -42,18 +42,17 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            SortMembersTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult<SortedMembersData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            SortMembersTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +60,8 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
 
         if (syntaxRoot is null)
         {
-            SortMembersTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         // Collect the type declarations to sort. If a position is supplied (Line >= 1),
@@ -81,9 +79,8 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
 
             if (typeDecl is null)
             {
-                SortMembersTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line);
                 return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                    RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                    RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
             }
 
             typeDecls.Add(typeDecl);

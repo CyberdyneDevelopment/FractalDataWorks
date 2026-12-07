@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Scheduling.Abstractions.OptionTypes;
 
@@ -15,5 +16,5 @@ public abstract class StoredTriggerCheckBase : TypeOptionBase<StoredTriggerCheck
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Check(IReadOnlyDictionary<string, object> configuration);
+    public abstract IGenericResult Check(IReadOnlyDictionary<string, object> configuration, ILogger logger);
 }

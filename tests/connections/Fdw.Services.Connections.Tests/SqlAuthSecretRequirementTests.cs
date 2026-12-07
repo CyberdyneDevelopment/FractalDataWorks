@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fdw.Services.Connections.MsSql.Authentication.Types;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Tests;
 
@@ -18,7 +19,7 @@ public sealed class SqlAuthSecretRequirementTests
     [InlineData("")]
     public void ASqlAuthConnectionWithNoSecretKeyIsRefusedAndNeverAnsweredAsNeedingNoSecret(string? key)
     {
-        var requirement = new SqlAuthConfiguration().RequiredSecret(Values(key, "Bootstrap"));
+        var requirement = new SqlAuthConfiguration().RequiredSecret(Values(key, "Bootstrap"), NullLogger.Instance);
 
         requirement.IsFailure.ShouldBeTrue();
         requirement.Code!.Name.ShouldBe("AuthenticationValidationFailed");
@@ -28,7 +29,7 @@ public sealed class SqlAuthSecretRequirementTests
     [Trait("Priority", "P0")]
     public void ASqlAuthConnectionThatNamesAKeyAndAManagerNamesBothInItsRequirement()
     {
-        var requirement = new SqlAuthConfiguration().RequiredSecret(Values("PlatformPassword", "Bootstrap"));
+        var requirement = new SqlAuthConfiguration().RequiredSecret(Values("PlatformPassword", "Bootstrap"), NullLogger.Instance);
 
         requirement.IsSuccess.ShouldBeTrue(requirement.CurrentMessage);
         (requirement.Value.ManagerName, requirement.Value.KeyName).ShouldBe(("Bootstrap", "PlatformPassword"));
@@ -38,6 +39,6 @@ public sealed class SqlAuthSecretRequirementTests
     [Trait("Priority", "P0")]
     public void ASqlAuthConnectionThatNamesAKeyAndNoManagerIsRefused()
     {
-        new SqlAuthConfiguration().RequiredSecret(Values("PlatformPassword", null)).IsFailure.ShouldBeTrue();
+        new SqlAuthConfiguration().RequiredSecret(Values("PlatformPassword", null), NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 }

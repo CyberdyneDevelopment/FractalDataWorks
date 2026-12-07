@@ -15,15 +15,24 @@ namespace Fdw.Services.Data;
 [TypeOption(typeof(WorkspaceResourceKinds), "DataStore")]
 public sealed class DataStoreResourceKind : WorkspaceResourceKindBase
 {
+    /// <summary>The kind's name, which <c>workspace.WorkspaceResource.ResourceType</c> stores.</summary>
+    public const string KindName = "DataStore";
+
     /// <summary>Initializes a new instance of the <see cref="DataStoreResourceKind"/> class.</summary>
     /// <remarks>
-    /// Why <c>canBeOwned: false</c>: a data store is the platform's, not a project's. It is the
-    /// shared place other workspaces read through too, so archiving a workspace must not take it
-    /// along. This is the "uses but does not own" half of the distinction, and the only kind
-    /// declared so far that sits on that side of it.
+    /// <para>
+    /// Why <c>canBeOwned: true</c> (FDW-8980): a data store is placed in a workspace as owned when it is made (<c>DefaultWorkspacePlacement</c> writes an <c>Owns</c> link for it, as for
+    /// every placed kind), a team develops stores in a workspace, and a finished one is promoted into another workspace by moving that link. The kind used to say <c>false</c> while placement
+    /// wrote the link anyway; nothing that decides anything reads a store's own link, so the kind was the statement out of line.
+    /// </para>
+    /// <para>
+    /// Why <c>releasedOnArchive: false</c>: a data store is the shared place other workspaces read through, so archiving the workspace that owns it does not take its link away. Its
+    /// paths and containers are owned one by one (<see cref="DataPathResourceKind"/>, <see cref="DataContainerResourceKind"/>) and are released on archive. Why
+    /// <c>releaseIsDecided: false</c>: releasing a store's link is not decided by who may change what the owner owns.
+    /// </para>
     /// </remarks>
     public DataStoreResourceKind()
-        : base("DataStore", canBeOwned: false, releasedOnArchive: false, releaseIsDecided: false)
+        : base(KindName, canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: true)
     {
     }
 }

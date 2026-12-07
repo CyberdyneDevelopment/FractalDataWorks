@@ -45,9 +45,8 @@ public sealed class RepairMovedReferencesTranslator
     {
         if (command is null)
         {
-            RepairMovedReferencesTranslatorLog.CommandCannotBeNull(Logger);
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
         }
 
         RepairMovedReferencesTranslatorLog.Repairing(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution, command.DryRun);
@@ -58,26 +57,26 @@ public sealed class RepairMovedReferencesTranslator
             var guidePath = ResolveAgainstSolution(solution, command.GuidePath!);
             if (guidePath is null)
             {
-                RepairMovedReferencesTranslatorLog.RelativeOutputPathNeedsSolutionPath(Logger, command.GuidePath!);
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"),
+                    Logger,
                     ResultDetails.Create().With("OutputPath", command.GuidePath!));
             }
 
             if (!File.Exists(guidePath))
             {
-                RepairMovedReferencesTranslatorLog.MigrationGuideNotUsable(Logger, guidePath, "does not exist");
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("MigrationGuideNotUsable"),
+                    Logger,
                     ResultDetails.Create().With("GuidePath", guidePath).With("Problem", "does not exist"));
             }
 
             var moves = MigrationGuideReader.ReadAssemblyMoves(guidePath);
             if (moves.Count == 0)
             {
-                RepairMovedReferencesTranslatorLog.MigrationGuideNotUsable(Logger, guidePath, "records no cross-assembly moves, so it cannot explain a missing type");
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("MigrationGuideNotUsable"),
+                    Logger,
                     ResultDetails.Create().With("GuidePath", guidePath)
                         .With("Problem", "records no cross-assembly moves, so it cannot explain a missing type"));
             }
@@ -88,9 +87,8 @@ public sealed class RepairMovedReferencesTranslator
         {
             if (command.Ledger is null)
             {
-                RepairMovedReferencesTranslatorLog.LedgerNotAvailable(Logger);
                 return GenericResult<IRoslynCommandResult>.Failure(
-                    RoslynResultCodes.ByName("LedgerNotAvailable"));
+                    RoslynResultCodes.ByName("LedgerNotAvailable"), Logger);
             }
 
             index = new LedgerAssemblyIndex(command.Ledger.Entries);
@@ -99,9 +97,9 @@ public sealed class RepairMovedReferencesTranslator
 
         if (errors.Count == 0)
         {
-            RepairMovedReferencesTranslatorLog.NoReferenceErrorsFound(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("NoReferenceErrorsFound"),
+                Logger,
                 ResultDetails.Create().With("Scope", command.Scope ?? RoslynReportPlaceholders.WholeSolution));
         }
 
@@ -118,17 +116,17 @@ public sealed class RepairMovedReferencesTranslator
             var planPath = ResolveAgainstSolution(solution, command.ApplyFromPath!);
             if (planPath is null)
             {
-                RepairMovedReferencesTranslatorLog.RelativeOutputPathNeedsSolutionPath(Logger, command.ApplyFromPath!);
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"),
+                    Logger,
                     ResultDetails.Create().With("OutputPath", command.ApplyFromPath!));
             }
 
             if (!File.Exists(planPath))
             {
-                RepairMovedReferencesTranslatorLog.RepairPlanNotFound(Logger, planPath);
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("RepairPlanNotFound"),
+                    Logger,
                     ResultDetails.Create().With("PlanPath", planPath));
             }
 
@@ -143,9 +141,9 @@ public sealed class RepairMovedReferencesTranslator
             var previewPath = ResolveAgainstSolution(solution, command.PreviewPath!);
             if (previewPath is null)
             {
-                RepairMovedReferencesTranslatorLog.RelativeOutputPathNeedsSolutionPath(Logger, command.PreviewPath!);
                 return GenericResult<IRoslynCommandResult>.Failure(
                     RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"),
+                    Logger,
                     ResultDetails.Create().With("OutputPath", command.PreviewPath!));
             }
 

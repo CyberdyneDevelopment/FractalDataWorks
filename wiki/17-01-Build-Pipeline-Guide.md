@@ -40,7 +40,7 @@ Builds and packs the framework. Two phases:
 
 ## Consumer-Side Build (Reference Repos)
 
-Each reference repo has its own `Directory.Packages.props` centrally pinning the framework version. The version a build restores follows its tier (`FDW_TIER`: `internal`, `develop` or `release`; the pipeline states it from the branch): the first two float on their own tier's builds, `release` restores the hand-set `FdwReleaseVersion`.
+Each reference repo has its own `Directory.Packages.props` centrally pinning the framework version. The version a build restores follows its tier (`FDW_TIER`: `internal`, `develop` or `release`; the pipeline states it from the branch): the first two float on their own tier's builds, `release` restores each `Fdw.*` package at the exact version of the last release, from `FdwReleasePins.props`, which a cut generates from FDW's release record (`releasepins.py`, FDW-9129).
 
 Refer to each reference repo's own README / build scripts for its specific workflow.
 

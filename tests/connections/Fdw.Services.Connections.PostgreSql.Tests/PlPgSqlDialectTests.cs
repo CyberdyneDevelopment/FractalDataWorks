@@ -109,6 +109,16 @@ public sealed class PlPgSqlDialectTests
         Should.Throw<ArgumentException>(() => _sut.BuildPagingClause(paging));
     }
 
+    [Theory]
+    [InlineData(true, "TRUE")]
+    [InlineData(false, "FALSE")]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataGateway")]
+    public void ABooleanIsWrittenAsTrueOrFalse(bool value, string literal)
+    {
+        _sut.BooleanLiteral(value).ShouldBe(literal);
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataGateway")]

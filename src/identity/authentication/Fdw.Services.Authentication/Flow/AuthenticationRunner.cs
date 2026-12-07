@@ -347,7 +347,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         if (issued.IsFailure)
         {
             RunnerLog.IssuanceFailed(_logger, flow.Name, flow.SessionServiceName is null ? "token" : "session");
-            return GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), issued).ToNewResult<IssuedToken>();
+            return GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), issued, _logger).ToNewResult<IssuedToken>();
         }
 
         var current = await _recheck.Confirm(assertion.PrincipalId, accessReadAt, cancellationToken).ConfigureAwait(false);
@@ -356,7 +356,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
 
         return current.CodeChain.Contains(AuthenticationResultCodes.ByName("SignInOvertaken"))
             ? current.ToNewResult<IssuedToken>()
-            : GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), current).ToNewResult<IssuedToken>();
+            : GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), current, _logger).ToNewResult<IssuedToken>();
     }
 
     // I4 — the terminal check. Not a step, so a flow cannot be configured to omit it.

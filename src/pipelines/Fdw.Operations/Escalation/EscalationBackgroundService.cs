@@ -44,7 +44,7 @@ public sealed class EscalationBackgroundService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (ReadInterval() is not { } interval)
+        if (await ReadInterval(stoppingToken).ConfigureAwait(false) is not { } interval)
         {
             return;
         }
@@ -56,12 +56,13 @@ public sealed class EscalationBackgroundService : BackgroundService
         }
     }
 
-    private TimeSpan? ReadInterval()
+    private async Task<TimeSpan?> ReadInterval(CancellationToken cancellationToken)
     {
         using var scope = _scopes.CreateScope();
         using (new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>()))
         {
-            var read = scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds);
+            var read = await scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>()
+                .Read<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds, null, null, cancellationToken).ConfigureAwait(false);
             if (read.IsFailure || read.Value is not { } stated)
             {
                 EscalationAlertLog.AdvanceIntervalUnreadable(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds, string.Concat(read.CurrentMessage));

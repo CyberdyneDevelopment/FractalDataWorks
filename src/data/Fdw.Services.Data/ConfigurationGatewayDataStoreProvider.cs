@@ -412,9 +412,9 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         // Only a row that is not there is "not found" here; a failed read and a row without a name keep their own failure (FDW-5875).
         if (name.IsFailure && FailureCategory.IsMissing(name))
         {
-            DataStoreProviderLog.DataStoreByIdNotFound(_logger, id);
             return GenericResult<IDataStore>.Failure(
                 DataServiceResultCodes.ByName("DataStoreNotFound"),
+                _logger,
                 ResultDetails.Create().With("DataStoreId", id));
         }
 

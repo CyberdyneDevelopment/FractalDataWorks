@@ -23,9 +23,10 @@ public sealed class OwnedStoreItemKindsTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void TheStoreStaysSharedAndADataSetStaysWithItsWorkspace()
+    public void AStoreCanBeOwnedButIsNotReleasedOnArchiveAndADataSetStaysWithItsWorkspace()
     {
-        new DataStoreResourceKind().CanBeOwned.ShouldBeFalse();
+        new DataStoreResourceKind().CanBeOwned.ShouldBeTrue();
+        new DataStoreResourceKind().ReleasedOnArchive.ShouldBeFalse();
         new DataSetResourceKind().ReleasedOnArchive.ShouldBeFalse();
     }
 

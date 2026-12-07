@@ -1,5 +1,6 @@
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
@@ -27,7 +28,7 @@ public sealed class GraphRequireApprovalMappingTests
     [InlineData(false)]
     public void TheSettingIsReadIntoTheStoredGraphAndWrittenBack(bool requireApprovalToRun)
     {
-        var read = GraphPayloadReader.Read(Payload(requireApprovalToRun), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Payload(requireApprovalToRun), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value!.RequireApprovalToRun.ShouldBe(requireApprovalToRun);
@@ -43,6 +44,6 @@ public sealed class GraphRequireApprovalMappingTests
         var payload = new GraphPayload { Implementation = "Graph", Name = "Nightly", IsEnabled = true, LinkCapacity = 4, MaxParallelRuns = 1, OverflowBehavior = "Queue" };
 
         payload.RequireApprovalToRun.ShouldBeFalse();
-        GraphPayloadReader.Read(payload, System.Guid.NewGuid()).Value!.RequireApprovalToRun.ShouldBeFalse();
+        GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance).Value!.RequireApprovalToRun.ShouldBeFalse();
     }
 }

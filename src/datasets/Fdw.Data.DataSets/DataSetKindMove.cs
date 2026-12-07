@@ -78,7 +78,7 @@ public static class DataSetKindMove
         target.SourceDataSetName = stored.SourceDataSetName;
         target.Description = stored.Description;
         target.ClassificationId = stored.ClassificationId;
-        target.OwnerUserId = stored.OwnerUserId;
+        DataSetOwners.Carry(stored, target);
         target.Version = stored.Version;
         target.CategoryId = stored.CategoryId;
         target.RecordTypeName = stored.RecordTypeName;

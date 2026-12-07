@@ -11,6 +11,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Data.Transformations;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
@@ -96,19 +97,21 @@ public sealed class FieldMappingTransformationResolver
             var chain = new List<ResolvedFieldTransformation>();
             foreach (var attachment in attachments.Value!.OrderBy(a => a.Ordinal))
             {
-                var transformation = await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false);
-                if (transformation.IsFailure || transformation.Value is null)
+                // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+                var read = (await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+                    () => GenericResult<ITransformationImplementationConfiguration>.Failure(
+                        FieldMappingTransformationResolverLog.TransformationMissing(_logger, mapping.LogicalFieldName, attachment.TransformationId)));
+                if (read.IsFailure)
                 {
-                    return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Failure(
-                        FieldMappingTransformationResolverLog.TransformationMissing(
-                            _logger, mapping.LogicalFieldName, attachment.TransformationId));
+                    return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
                 }
 
-                if (transformation.Value is not IFieldTransformationConfiguration field)
+                var transformation = read.Value!;
+                if (transformation is not IFieldTransformationConfiguration field)
                 {
                     return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Failure(
                         FieldMappingTransformationResolverLog.TransformationNotFieldLevel(
-                            _logger, mapping.LogicalFieldName, transformation.Value.Name, transformation.Value.Implementation));
+                            _logger, mapping.LogicalFieldName, transformation.Name, transformation.Implementation));
                 }
 
                 if (TransformationTypes.ByName(field.TransformationType) is not FieldTransformationBase operation)
@@ -167,11 +170,13 @@ public sealed class FieldMappingTransformationResolver
             var chain = new List<AttachedFieldTransformation>();
             foreach (var attachment in attachments.Value!.OrderBy(a => a.Ordinal))
             {
-                var transformation = await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false);
-                if (transformation.IsFailure || transformation.Value is null)
-                    return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>.Failure(
-                        FieldMappingTransformationResolverLog.TransformationMissing(_logger, mapping.LogicalFieldName, attachment.TransformationId));
-                chain.Add(new AttachedFieldTransformation(attachment.TransformationId, transformation.Value.Name, attachment.Ordinal));
+                // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+                var transformation = (await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+                    () => GenericResult<ITransformationImplementationConfiguration>.Failure(
+                        FieldMappingTransformationResolverLog.TransformationMissing(_logger, mapping.LogicalFieldName, attachment.TransformationId)));
+                if (transformation.IsFailure)
+                    return transformation.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>();
+                chain.Add(new AttachedFieldTransformation(attachment.TransformationId, transformation.Value!.Name, attachment.Ordinal));
             }
 
             if (chain.Count > 0)

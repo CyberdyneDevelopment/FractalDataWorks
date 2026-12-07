@@ -19,8 +19,9 @@ public interface IRowDescriptions
 {
     /// <summary>Answers the condition on the container's rows that holds when a row's description contains a text (FDW-8149).</summary>
     /// <param name="text">The text to find.</param>
+    /// <param name="cancellationToken">Cancels the read of the description language.</param>
     /// <returns>The condition, or the failure when a description cannot be compared, such as on a host that states no description language.</returns>
-    IGenericResult<IFilterNode> DescribedBy(string text);
+    Task<IGenericResult<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the description of some rows.</summary>
     /// <param name="ids">The logical Ids of the rows.</param>

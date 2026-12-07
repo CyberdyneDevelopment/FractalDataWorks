@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -88,7 +89,7 @@ public sealed class PipelineRunClaimHoldTests
     private static PipelineRunClaimRequest Request(params PipelineRunClaimKey[] keys) =>
         new(Tenant, Execution, Pipeline, keys, "Reference.Api", "b");
 
-    private static PipelineRunClaimKey Write() => PipelineRunClaimKeys.WriteOf("c1/etl/Orders", NullLogger.Instance).Value.ShouldNotBeNull();
+    private static PipelineRunClaimKey Write() => new(ClaimKeyTypes.ByName("WriteKey"), "c1/etl/Orders", null);
 
     private static Task<IGenericResult<PipelineRunClaimHold>> Acquire(ScriptedClaims claims, PipelineRunClaimRequest request, Ticks ticks, ManualTimeProvider? clock = null, CancellationToken cancellationToken = default) =>
         PipelineRunClaimHold.Acquire(claims, request, Settings, clock ?? new ManualTimeProvider(), ticks.Wait, NullLogger.Instance, cancellationToken);

@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -16,8 +17,9 @@ public interface IStandInHandler : ITypeOption<int, StandInHandlerBase>
     /// <param name="dataSetName">The data set the stand-in is for.</param>
     /// <param name="fieldName">The field the stand-in is for.</param>
     /// <param name="request">The request to check.</param>
+    /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>Success, or a failure naming the missing parameters.</returns>
-    IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request);
+    IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
 
     /// <summary>Generates one example value.</summary>
     /// <param name="request">The strategy and its parameters.</param>

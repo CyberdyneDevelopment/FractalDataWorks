@@ -88,7 +88,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
         if (searched.Count == 0)
             return GenericResult<IReadOnlyList<IFilterNode>>.Success([]);
 
-        var comparison = Comparison(search);
+        var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
         if (comparison.IsFailure || comparison.Value is not { } compared)
             return comparison.ToNewResult<IReadOnlyList<IFilterNode>>();
 
@@ -109,7 +109,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
         if (!reached.OwnDescription && through.Count == 0)
             return GenericResult<IReadOnlyList<IFilterNode>>.Success([]);
 
-        var comparison = Comparison(search);
+        var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
         if (comparison.IsFailure || comparison.Value is not { } compared)
             return comparison.ToNewResult<IReadOnlyList<IFilterNode>>();
 
@@ -123,9 +123,9 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     /// <inheritdoc />
-    public IGenericResult<IFilterNode> Describing(string keyField, string descriptionType, DomainSearch search)
+    public async Task<IGenericResult<IFilterNode>> Describing(string keyField, string descriptionType, DomainSearch search, CancellationToken cancellationToken = default)
     {
-        var comparison = Comparison(search);
+        var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
         if (comparison.IsFailure || comparison.Value is not { } compared)
             return comparison.ToNewResult<IFilterNode>();
 
@@ -135,9 +135,9 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     /// <inheritdoc />
-    public IGenericResult<IJoinExpression> OwnText(string descriptionType, string keyField)
+    public async Task<IGenericResult<IJoinExpression>> OwnText(string descriptionType, string keyField, CancellationToken cancellationToken = default)
     {
-        var language = _descriptions.Language();
+        var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag)
             return language.ToNewResult<IJoinExpression>();
 
@@ -167,7 +167,8 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     /// <inheritdoc />
-    public IGenericResult Take(IReadOnlyDictionary<string, object?> row, IJoinExpression join, string descriptionType, Guid thingId, Action<string> take)
+    public async Task<IGenericResult> Take(
+        IReadOnlyDictionary<string, object?> row, IJoinExpression join, string descriptionType, Guid thingId, Action<string> take, CancellationToken cancellationToken = default)
     {
         if (join.Gathered is not { } gathered || !row.TryGetValue(gathered.CountColumn, out var counted))
             return Missing(descriptionType, thingId, join.Gathered?.CountColumn ?? string.Empty);
@@ -176,7 +177,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
         if (counted is null or DBNull)
             return GenericResult.Success();
 
-        var numbered = Numbered(row, gathered, Number(counted), descriptionType, thingId);
+        var numbered = await Numbered(row, gathered, Number(counted), descriptionType, thingId, cancellationToken).ConfigureAwait(false);
         if (numbered.IsFailure)
             return numbered;
 
@@ -188,8 +189,8 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     // Parts are a text only when they are numbered 1 to their count, each once.
-    private IGenericResult Numbered(
-        IReadOnlyDictionary<string, object?> row, IGatheredRows gathered, long parts, string descriptionType, Guid thingId)
+    private async Task<IGenericResult> Numbered(
+        IReadOnlyDictionary<string, object?> row, IGatheredRows gathered, long parts, string descriptionType, Guid thingId, CancellationToken cancellationToken)
     {
         if (!row.TryGetValue(gathered.DistinctColumn, out var distinct) || distinct is null
             || !row.TryGetValue(gathered.FirstColumn, out var first) || first is null
@@ -199,7 +200,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
         }
 
         return Number(first) != FirstPart || Number(distinct) != parts || Number(last) != parts
-            ? Broken(descriptionType, thingId, $"{parts} part(s), {Number(distinct)} distinct, from {Number(first)} to {Number(last)}")
+            ? await Broken(descriptionType, thingId, $"{parts} part(s), {Number(distinct)} distinct, from {Number(first)} to {Number(last)}", cancellationToken).ConfigureAwait(false)
             : GenericResult.Success();
     }
 
@@ -242,7 +243,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
     ];
 
     // A part holds a piece of a text, so a part answers "contains" and, when it is the first, "starts with"; the whole text only when no part follows it.
-    private IGenericResult<Compared> Comparison(DomainSearch search)
+    private async Task<IGenericResult<Compared>> Comparison(DomainSearch search, CancellationToken cancellationToken)
     {
         var match = search.Match;
         var wholeText = !match.IsPatternMatch && string.Equals(match.SqlOperator, "=", StringComparison.Ordinal);
@@ -252,7 +253,7 @@ public sealed class DescriptionQueries : IDescriptionQueries
                 DescriptionsResultCodes.ByName("DescriptionSearchUnsupported"), _logger, ResultDetails.Create("match", match.Name));
         }
 
-        var language = _descriptions.Language();
+        var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
         return language.IsFailure || language.Value is not { } tag
             ? language.ToNewResult<Compared>()
             : GenericResult<Compared>.Success(new Compared(search, tag, wholeText || !match.MatchesAnythingBefore, wholeText));
@@ -367,9 +368,9 @@ public sealed class DescriptionQueries : IDescriptionQueries
             DescriptionsResultCodes.ByName("DescriptionGatheredColumnMissing"), _logger,
             ResultDetails.Create("type", type, "thingId", thingId.ToString("D")).With("column", column));
 
-    private IGenericResult Broken(string type, Guid thingId, string ordinals)
+    private async Task<IGenericResult> Broken(string type, Guid thingId, string ordinals, CancellationToken cancellationToken)
     {
-        var language = _descriptions.Language();
+        var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
         if (language.IsFailure || language.Value is not { } tag)
             return language;
 

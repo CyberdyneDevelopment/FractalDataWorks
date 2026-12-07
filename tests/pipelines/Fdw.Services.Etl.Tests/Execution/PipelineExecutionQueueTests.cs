@@ -49,7 +49,7 @@ public sealed class PipelineExecutionQueueTests
     private static ServiceProvider Host(int capacity, Mock<IAuthenticationContextAccessor>? accessor = null)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
         var context = accessor ?? new Mock<IAuthenticationContextAccessor>();
         context.SetupProperty(a => a.Current);
         return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).AddSingleton(Store().Object).AddSingleton(Stops()).BuildServiceProvider();
@@ -108,13 +108,15 @@ public sealed class PipelineExecutionQueueTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task TheHostBuildsTheQueueFromItsSettingUnderTheSystemContext()
+    public async Task TheHostOpensTheQueueFromItsSettingUnderTheSystemContext()
     {
         var accessor = new Mock<IAuthenticationContextAccessor>();
         await using var host = Host(1, accessor);
-
         var queue = PipelineExecutionQueue.Create(host);
 
+        var opened = await queue.Open(host.GetRequiredService<IServiceScopeFactory>(), TestContext.Current.CancellationToken);
+
+        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
         accessor.Object.Current.ShouldBeAssignableTo<SystemAuthenticationContext>();
         (await queue.Enqueue(Request(), TestContext.Current.CancellationToken)).IsAccepted.ShouldBeTrue();
         (await queue.Enqueue(Request(), TestContext.Current.CancellationToken)).IsAccepted.ShouldBeFalse();
@@ -125,13 +127,47 @@ public sealed class PipelineExecutionQueueTests
     [Trait("Category", "Etl")]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task AHostWhoseSettingIsNotPositiveGetsNoQueueAndTheFailureNamesTheSetting(int capacity)
+    public async Task AHostWhoseSettingIsNotPositiveOpensNoQueueAndTheFailureNamesTheSetting(int capacity)
     {
         await using var host = Host(capacity);
+        var queue = PipelineExecutionQueue.Create(host);
 
-        var failure = Should.Throw<InvalidOperationException>(() => PipelineExecutionQueue.Create(host));
+        var opened = await queue.Open(host.GetRequiredService<IServiceScopeFactory>(), TestContext.Current.CancellationToken);
 
-        failure.Message.ShouldContain("MaxQueuedPipelineTriggers");
+        opened.IsFailure.ShouldBeTrue();
+        opened.CurrentMessage.ShouldNotBeNull().ShouldContain("MaxQueuedPipelineTriggers");
+        var refused = await Should.ThrowAsync<InvalidOperationException>(async () => await queue.Enqueue(Request(), TestContext.Current.CancellationToken));
+        refused.Message.ShouldContain("MaxQueuedPipelineTriggers");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AQueueThatIsNotOpenTakesNoRequestAndTheRefusalNamesTheSetting()
+    {
+        var store = Store();
+        var queue = new PipelineExecutionQueue(store.Object, Stops());
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(async () => await queue.Enqueue(Request(), TestContext.Current.CancellationToken));
+
+        refused.Message.ShouldContain("MaxQueuedPipelineTriggers");
+        store.Verify(s => s.Record(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AQueueThatIsOpenIsNotOpenedAgainAndItsSettingIsNotReadAgain()
+    {
+        await using var host = Host(3);
+        var queue = PipelineExecutionQueue.Create(host);
+        var scopes = host.GetRequiredService<IServiceScopeFactory>();
+
+        (await queue.Open(scopes, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await queue.Open(scopes, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        Mock.Get(host.GetRequiredService<IEffectiveSettingsProvider>()).Verify(
+            s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Fdw.Schema.Ddl.Commands;
 using Fdw.Schema.Ddl.Extensions;
 using Fdw.Schema.Properties;
 using Fdw.Schema.Schemas;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -92,7 +93,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Setup(g => g.GenerateScript(It.IsAny<IReadOnlyList<IDdlCommand>>()))
             .Returns(GenericResult<string>.Success("CREATE SCHEMA dbo;"));
 
-        var result = schema.Object.ToSqlScript(generator.Object, Options);
+        var result = schema.Object.ToSqlScript(generator.Object, Options, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldBe("CREATE SCHEMA dbo;");
@@ -111,7 +112,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Returns(GenericResult<IReadOnlyList<IDdlCommand>>.Failure(
                 Results.DdlResultCodes.ByName("CommandGenerationFailed")));
 
-        var result = schema.Object.ToSqlScript(generator.Object, Options);
+        var result = schema.Object.ToSqlScript(generator.Object, Options, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -129,7 +130,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Returns(GenericResult<IReadOnlyList<IDdlCommand>>.Failure(
                 Results.DdlResultCodes.ByName("CommandGenerationFailed")));
 
-        var result = schema.Object.ToSqlScript(generator.Object, Options);
+        var result = schema.Object.ToSqlScript(generator.Object, Options, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages.Count.ShouldBeGreaterThan(0);
@@ -147,7 +148,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Setup(g => g.GenerateCommands(schema.Object, Options))
             .Returns(GenericResult<IReadOnlyList<IDdlCommand>>.Success(null!));
 
-        var result = schema.Object.ToSqlScript(generator.Object, Options);
+        var result = schema.Object.ToSqlScript(generator.Object, Options, NullLogger.Instance);
 
         result.Messages.Count.ShouldBeGreaterThan(0);
     }
@@ -164,7 +165,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Setup(g => g.GenerateCommands(schema.Object, Options))
             .Returns(GenericResult<IReadOnlyList<IDdlCommand>>.Success(new List<IDdlCommand>()));
 
-        var result = schema.Object.ToSqlScript(generator.Object, Options);
+        var result = schema.Object.ToSqlScript(generator.Object, Options, NullLogger.Instance);
 
         result.Messages.Count.ShouldBeGreaterThan(0);
     }
@@ -187,7 +188,7 @@ public sealed class SchemaDefinitionDdlExtensionsTests
             .Setup(g => g.GenerateScript(It.IsAny<IReadOnlyList<IDdlCommand>>()))
             .Returns(GenericResult<string>.Success("script"));
 
-        var result = schema.Object.ToSqlScript(generator.Object, options);
+        var result = schema.Object.ToSqlScript(generator.Object, options, NullLogger.Instance);
 
         generator.Verify(g => g.GenerateCommands(schema.Object, options), Times.Once);
     }

@@ -1,10 +1,11 @@
 ﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Workspaces.Logging;
 using Fdw.Services.Workspaces.Results;
-using Fdw.Data.DataSets.Abstractions;
 using Fdw.Services.Users;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
@@ -17,15 +18,32 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// without refetching, and with only an id it would have to invent the timestamp and author name
 /// to draw the row it just created — an invented row that would then differ from the one a refresh
 /// shows.
+/// <para>
+/// A note states its kind (Comment, Question or Reply) and a subject kind a workspace can hold; a Reply names the note it answers, and that note is
+/// a current one of this same workspace about the same subject (FDW-8978).
+/// </para>
 /// </remarks>
 public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<CreateWorkspaceNoteRequest, WorkspaceNoteResponse>
 {
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly INoteConfigurationProvider _notes;
-    private readonly IUserConfigurationProvider _users;
     private readonly IAuthenticationContextAccessor _authContext;
-    private readonly IDataSetConfigurationProvider _dataSets;
+    private readonly WorkspaceNoteProjector _projector;
     private readonly IWorkspaceAccessPolicy _access;
+
+    /// <summary>Initializes a new instance of the <see cref="CreateWorkspaceNoteEndpointBase"/> class the way 1.8.0 did, from the data set provider that labelled a data set subject (FDW-9147).</summary>
+    /// <remarks>Labels the two kinds 1.8.0 labelled, a data set and a workspace, and no other. A host that registers label sources of its own uses the constructor that takes <see cref="IWorkspaceSubjectLabels"/>.</remarks>
+    protected CreateWorkspaceNoteEndpointBase(
+        ILogger<CreateWorkspaceNoteEndpointBase> logger,
+        IWorkspaceConfigurationProvider workspaces,
+        INoteConfigurationProvider notes,
+        IUserConfigurationProvider users,
+        IAuthenticationContextAccessor authContext,
+        IDataSetConfigurationProvider dataSets,
+        IWorkspaceAccessPolicy access)
+        : this(logger, workspaces, notes, users, authContext, ReleaseOneEightNoteSubjectLabels.Of(workspaces, dataSets), access)
+    {
+    }
 
     /// <summary>Initializes a new instance of the <see cref="CreateWorkspaceNoteEndpointBase"/> class.</summary>
     protected CreateWorkspaceNoteEndpointBase(
@@ -34,14 +52,13 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
         INoteConfigurationProvider notes,
         IUserConfigurationProvider users,
         IAuthenticationContextAccessor authContext,
-        IDataSetConfigurationProvider dataSets,
+        IWorkspaceSubjectLabels labels,
         IWorkspaceAccessPolicy access) : base(logger)
     {
         _workspaces = workspaces;
         _notes = notes;
-        _users = users;
         _authContext = authContext;
-        _dataSets = dataSets;
+        _projector = new WorkspaceNoteProjector(users, labels, logger);
         _access = access;
     }
 
@@ -51,28 +68,6 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
     /// <inheritdoc />
     /// <remarks>A note changes the workspace everyone in it reads, so <see cref="IWorkspaceAccessPolicy.MayWrite"/> decides: a Consumer, whose role is to read the project and not change it, cannot add one (FDW-936).</remarks>
     protected override bool ResourceDecidesAccess => true;
-
-    /// <summary>Resolves a human label for a subject, for the kinds that cost one lookup.</summary>
-    /// <remarks>Same rule as the list endpoint: present means resolved, absent never claims deletion.</remarks>
-    /// <param name="subjectKind">The subject's kind.</param>
-    /// <param name="subjectId">The subject's identity.</param>
-    /// <param name="ct">Cancellation token.</param>
-    protected async Task<string?> ResolveSubjectLabel(string subjectKind, Guid subjectId, CancellationToken ct)
-    {
-        if (string.Equals(subjectKind, "DataSet", StringComparison.Ordinal))
-        {
-            var dataSet = await _dataSets.Get(subjectId, ct).ConfigureAwait(false);
-            return dataSet.IsSuccess && dataSet.Value is { Name.Length: > 0 } found ? found.Name : null;
-        }
-
-        if (string.Equals(subjectKind, "Workspace", StringComparison.Ordinal))
-        {
-            var workspace = await _workspaces.Get(subjectId, ct).ConfigureAwait(false);
-            return workspace.IsSuccess && workspace.Value is { Name.Length: > 0 } found ? found.Name : null;
-        }
-
-        return null;
-    }
 
     /// <inheritdoc />
     protected override string Route => "/workspaces/{Name}/notes";
@@ -112,12 +107,16 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
                     "reason", $"the note is {request.Body.Length} characters and the limit is {maxBodyLength}"));
         }
 
-        if (string.IsNullOrWhiteSpace(request.SubjectKind))
+        var kind = WorkspaceNoteRules.Kind(request.Name, request.Kind, Logger);
+        if (kind.IsFailure) return kind.ToNewResult<WorkspaceNoteResponse>();
+        if (kind.Value is not { } noteKind)
         {
             return GenericResult<WorkspaceNoteResponse>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceNoteInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "reason", "the note names no subject kind"));
+                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name));
         }
+
+        var subject = WorkspaceNoteSubjects.Validate(request.Name, request.SubjectKind, Logger);
+        if (subject.IsFailure) return subject.ToNewResult<WorkspaceNoteResponse>();
 
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
         if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceNoteResponse>();
@@ -134,6 +133,15 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
                 ResultDetails.Create("name", request.Name, "reason", "the note's author could not be resolved"));
         }
+
+        // The note this one answers is read by its id, and only when the request states one: a comment or a question reads no note at all. It counts only if it is a
+        // current note of this workspace, so a note of another workspace is indistinguishable from none and the refusal says nothing about what another workspace holds.
+        var parent = await ParentNote(workspace.Value.Id, request.ParentNoteId, ct).ConfigureAwait(false);
+        if (parent.IsFailure) return parent.ToNewResult<WorkspaceNoteResponse>();
+
+        var parentRule = WorkspaceNoteRules.Parent(
+            request.Name, noteKind, request.ParentNoteId, parent.Value, request.SubjectKind, request.SubjectKey, Logger);
+        if (parentRule.IsFailure) return parentRule.ToNewResult<WorkspaceNoteResponse>();
 
         var now = DateTimeOffset.UtcNow;
         var config = new NoteImplementationConfiguration
@@ -152,30 +160,36 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
             SubjectId = request.SubjectKey,
             Body = request.Body,
             AuthorUserId = authorUserId,
+            NoteKind = noteKind.Name,
+            ParentNoteId = request.ParentNoteId,
+            // Stated, not defaulted: a note starts unanswered, and the column has no default.
+            IsAnswered = false,
+            AnsweredByUserId = null,
+            AnsweredAt = null,
             CreateDate = now,
         };
 
         var saved = await _notes.Save(config, "Note", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceNoteResponse>();
 
-        var author = await _users.Get(authorUserId, ct).ConfigureAwait(false);
+        WorkspaceNoteLog.NoteWritten(Logger, request.Name, noteKind.Name, config.Id, config.SubjectType, config.SubjectId);
 
-        return GenericResult<WorkspaceNoteResponse>.Success(new WorkspaceNoteResponse
-        {
-            Id = config.Id,
-            Body = config.Body,
-            At = config.CreateDate,
-            AuthorUserId = config.AuthorUserId,
-            AuthorName = author.IsSuccess && author.Value is { Name.Length: > 0 } found ? found.Name : null,
-            SubjectKind = config.SubjectType,
-            SubjectKey = config.SubjectId,
-            // Resolved here too so the row the client appends matches the one a refresh
-            // shows. Sending it on the list and not the create would make the new note the
-            // only one without a label, which reads as an unresolvable subject rather than
-            // as an asymmetry in the API.
-            SubjectLabel = await ResolveSubjectLabel(config.SubjectType, config.SubjectId, ct)
-                .ConfigureAwait(false),
-            PromotedToRequestId = config.PromotedToRequestId,
-        });
+        // Projected as the list projects it, so the row the client appends matches the one a refresh shows.
+        return await _projector.One(workspace.Value.Name, [config], config, ct).ConfigureAwait(false);
+    }
+
+    // The note a reply answers: read by its id, and only when the request states one (a read of every note in the store is not made to find one). Success with no value
+    // when no current note of this workspace has the id, whoever else holds it, so the caller's refusal is the same for a note that is not there and for one that is
+    // another workspace's.
+    private async Task<IGenericResult<INoteImplementationConfiguration?>> ParentNote(Guid workspaceId, Guid? parentNoteId, CancellationToken ct)
+    {
+        if (parentNoteId is not { } parentId)
+            return GenericResult<INoteImplementationConfiguration?>.Success(null);
+
+        var read = await _notes.Get(parentId, ct).ConfigureAwait(false);
+        if (read.IsFailure) return read.ToNewResult<INoteImplementationConfiguration?>();
+
+        return GenericResult<INoteImplementationConfiguration?>.Success(
+            read.Value is { IsCurrent: true, IsDeleted: false } parent && parent.WorkspaceId == workspaceId ? parent : null);
     }
 }

@@ -12,6 +12,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Builders;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -42,12 +43,11 @@ public sealed class MsSqlProcedureTranslator : MsSqlDataCommandTranslatorBase
     public override IReadOnlyList<string> Operations => Performed;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken = default)
-        => Task.FromResult(Build(command, container));
+    public override Task<IGenericResult<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult(Build(command, container, logger));
 
-    private static IGenericResult<SqlCommand> Build(IDataCommand command, IStorageContainer container)
+    private static IGenericResult<SqlCommand> Build(IDataCommand command, IStorageContainer container, ILogger logger)
     {
-        var logger = NullLogger<MsSqlProcedureTranslator>.Instance;
         if (command is not IExecuteProcedureCommand call)
             return GenericResult<SqlCommand>.Failure(MsSqlTranslatorLog.InvalidCommandType(logger, nameof(MsSqlProcedureTranslator), nameof(IExecuteProcedureCommand), command.GetType().Name));
 

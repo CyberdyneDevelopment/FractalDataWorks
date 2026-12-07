@@ -75,9 +75,18 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
 
         OnFetchingExecutionHistory(req.Name);
 
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (reach.IsFailure || reach.Value is not { } scope)
+        {
+            var (reachStatus, reachResponse) = ResultHttpStatusMapper.Map(reach, HttpContext);
+            await Send.ResultAsync(TypedResults.Json(reachResponse, statusCode: reachStatus)).ConfigureAwait(false);
+            return;
+        }
+
         var rows = await PipelineExecutionHistory.Page(
             DataGateway,
             EndpointLogger,
+            scope,
             new FilterExpression
             {
                 Root = new FilterCondition

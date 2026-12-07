@@ -103,6 +103,7 @@ public interface IDescriptionWriter
         string type, string subType, DescriptionOwner owner, IReadOnlyList<OwnedDescription> things, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the language tag the descriptions of today are written in; the same answer as <see cref="IDescriptionService.Language"/>.</summary>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The language tag, or a failure naming the setting when nobody stated one.</returns>
-    IGenericResult<string> Language();
+    Task<IGenericResult<string>> Language(CancellationToken cancellationToken = default);
 }

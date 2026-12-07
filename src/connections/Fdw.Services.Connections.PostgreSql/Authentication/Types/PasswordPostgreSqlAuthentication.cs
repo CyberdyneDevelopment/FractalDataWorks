@@ -1,7 +1,6 @@
 using Fdw.Services.Connections.Abstractions;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
@@ -10,6 +9,8 @@ using Fdw.Services.Connections.PostgreSql.Results;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Fdw.Services.Connections.PostgreSql.Authentication.Types;
 
@@ -33,7 +34,7 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values)
+    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var errors = new List<string>();
         values.TryGetValue("Username", out var username);
@@ -44,25 +45,32 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
             errors.Add("SecretKeyName is required for Password authentication");
 
         return errors.Count == 0
-            ? GenericResult.Success()
+            ? ValidateNames(values, logger)
             : GenericResult.Failure(
-                PostgreSqlResultCodes.ByName("AuthenticationValidationFailed"),
+                PostgreSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    public override IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => ConnectionValueSyntax.RefuseUnlessPlainName(values, "Username", PostgreSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
+
+    /// <inheritdoc/>
+    public override IGenericResult ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
-        var validation = Validate(values);
-        if (!validation.IsSuccess)
-            return validation.ToNewResult<string>();
+        // Only the name is checked here: the key that names the password is set by the server after a save, so a connection asked about before then
+        // has none yet, and the factory validates the whole set before it builds.
+        var names = ValidateNames(values, logger);
+        if (!names.IsSuccess)
+            return names;
 
-        values.TryGetValue("Username", out var username);
-        var fragment = string.Format(CultureInfo.InvariantCulture, "Username={0};", username);
+        // Typed properties: the builder quotes each value, so neither the login nor the password can add a setting.
+        if (values.TryGetValue("Username", out var username) && !string.IsNullOrEmpty(username))
+            builder.Username = username;
         if (!string.IsNullOrEmpty(resolvedPassword))
-            fragment += string.Format(CultureInfo.InvariantCulture, "Password={0};", resolvedPassword);
+            builder.Password = resolvedPassword;
 
-        return GenericResult<string>.Success(fragment);
+        return GenericResult.Success();
     }
 
 
@@ -73,9 +81,9 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
     /// the key belongs here. Naming the manager rather than accepting one is what makes a silent
     /// credential substitution impossible: the provider reads the store this connection declared.
     /// </remarks>
-    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values)
+    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
-        var validation = Validate(values);
+        var validation = Validate(values, logger);
         if (!validation.IsSuccess)
             return validation.ToNewResult<SecretRequirement>();
 
@@ -87,7 +95,7 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
         values.TryGetValue("SecretManagerName", out var managerName);
         return string.IsNullOrEmpty(managerName)
             ? GenericResult<SecretRequirement>.Failure(
-                PostgreSqlResultCodes.ByName("SecretManagerNameMissing"),
+                PostgreSqlResultCodes.ByName("SecretManagerNameMissing"), logger,
                 ResultDetails.Create("AuthenticationType", Name))
             : GenericResult<SecretRequirement>.Success(new SecretRequirement(managerName!, secretKeyName!));
     }

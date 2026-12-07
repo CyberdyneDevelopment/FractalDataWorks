@@ -75,6 +75,13 @@ internal sealed class ConvertedRowsSteps
         "Join",
         ConvertedRowsBodies.Joins("Full", ("K1", "K1")));
 
+    [Given("a Federated data set that unions the left table and the right table into the fields Id, K1, K2 and V")]
+    public Task FederatedUnion() => Make(
+        ConvertedRowsBodies.UnionFields(),
+        [ConvertedRowsBodies.UnionLeft(), ConvertedRowsBodies.UnionRight(RightStoreName())],
+        "Union",
+        []);
+
     [Given("a Graph data set made by hand over the left table whose field LId is fed by the output field Id")]
     public async Task HandMade()
     {
@@ -108,6 +115,9 @@ internal sealed class ConvertedRowsSteps
     [Then("reading the data set answers the two joined rows with the fields of both sides")]
     public Task JoinedRows() => Answers(ConvertedRowsBodies.JoinedRows);
 
+    [Then("reading the data set answers the ten rows of both tables under the names Id, K1, K2 and V")]
+    public Task UnionedRows() => Answers(ConvertedRowsBodies.UnionedRows);
+
     [Then("reading the data set answers the five rows of the left table under the names LId and LV")]
     public Task HandMadeRows() => Answers(ConvertedRowsBodies.HandMadeRows);
 
@@ -128,9 +138,13 @@ internal sealed class ConvertedRowsSteps
     private async Task Make(object[] fields, object[] sources, string? combination, object[] joins, params object[] filters)
     {
         var name = $"ScenarioConvert{Guid.NewGuid():N}"[..28];
-        object body = combination is null
-            ? new { name, version = "1.0", fields, sources, filters }
-            : new { name, version = "1.0", fields, sources, sourceCombination = combination, joins, filters };
+        // A union states no joins (the data set kind scenarios send none), a join states its pairs.
+        object body = combination switch
+        {
+            null => new { name, version = "1.0", fields, sources, filters },
+            "Union" => new { name, version = "1.0", fields, sources, sourceCombination = combination, filters },
+            _ => new { name, version = "1.0", fields, sources, sourceCombination = combination, joins, filters },
+        };
         var answer = await DataSetKindCalls.Create(_state, body, CancellationToken.None).ConfigureAwait(false);
         answer.Status.ShouldBe(201, answer.Body);
         _kinds.Name = name;

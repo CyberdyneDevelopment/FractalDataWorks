@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Collections.Generic;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -132,7 +133,7 @@ public class CalculationEquivalenceTests
             builder.Result("z19", Require(Field("xm")));
         }
 
-        var built = builder.Build(Limits);
+        var built = builder.Build(Limits, NullLogger.Instance);
         built.IsSuccess.ShouldBeTrue();
         return built.Value!;
     }

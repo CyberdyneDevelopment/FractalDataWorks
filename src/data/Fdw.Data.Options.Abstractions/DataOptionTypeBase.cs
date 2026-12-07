@@ -44,9 +44,9 @@ public abstract class DataOptionTypeBase : TypeOptionBase<DataOptionTypeBase>, I
 
         public IGenericResult<DataOptionOutcome> Apply(DataOptionContext context)
         {
-            DataOptionLog.OptionTypeNotFound(context.Logger, context.OptionType);
             return GenericResult<DataOptionOutcome>.Failure(
                 DataOptionResultCodes.ByName("DataOptionTypeNotFound"),
+                context.Logger,
                 ResultDetails.Create("OptionType", context.OptionType));
         }
     }

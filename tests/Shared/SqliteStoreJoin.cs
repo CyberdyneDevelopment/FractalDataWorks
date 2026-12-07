@@ -8,6 +8,7 @@ using Fdw.Data.Sqlite;
 using Fdw.Results;
 using Fdw.Services.Connections.Sqlite;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Tests.Shared;
 
@@ -36,7 +37,7 @@ internal static class SqliteStoreJoin
         {
             Joins = [new JoinExpression { TargetContainerName = "rights", JoinType = "Inner", JoinConditions = [("LeftKey", "RightKey")] }],
         };
-        var translated = await new SqliteQueryTranslator().Translate(join, Lefts(), TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(join, Lefts(), NullLogger.Instance, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
 
         await using var command = translated.Value.ShouldNotBeNull();
@@ -63,7 +64,7 @@ internal static class SqliteStoreJoin
         field.Setup(f => f.Name).Returns("LeftKey");
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([field.Object]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([field.Object]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([field.Object]);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("lefts");

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 
@@ -46,10 +47,10 @@ public class DataSetTypeBaseTests
             => Task.FromResult(GenericResult<T>.Success(default!));
 
         // A test kind no run reads or writes (FDW-8269: every kind states its reads and writes).
-        public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet)
+        public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
             => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
 
-        public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet)
+        public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
             => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
     }
 

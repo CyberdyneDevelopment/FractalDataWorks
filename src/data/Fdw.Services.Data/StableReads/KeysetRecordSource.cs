@@ -136,6 +136,7 @@ public sealed class KeysetRecordSource : IRecordSource<DataRecord>
             IncludeMetadata = _query.IncludeMetadata,
             IncludeDescriptions = _query.IncludeDescriptions,
             IncludeKeys = _query.IncludeKeys || _includeKeys,
+            IncludePrivileged = _query.IncludePrivileged,
             Ordering = KeysetPages.Order(_keyFields),
             Paging = new PagingExpression { Skip = 0, Take = _pageSize },
         };

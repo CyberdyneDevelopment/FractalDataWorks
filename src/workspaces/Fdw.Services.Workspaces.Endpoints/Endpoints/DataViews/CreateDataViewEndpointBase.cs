@@ -11,6 +11,7 @@ using Fdw.Services.Workspaces.Charts;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
@@ -18,8 +19,9 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <remarks>
 /// A data view is a data set variation a user owns (FDW-1032): a view of a data set, or of another view, with its own
 /// filter and a chart to draw it with. It is not a workspace's child and has no workspace owner; membership in a workspace
-/// is by <c>WorkspaceResource</c>, as for a data set (DataView is a registered WorkspaceResourceKinds option), so
-/// attaching a view once created is a separate call to the existing POST /workspaces/{Name}/resources.
+/// is by <c>WorkspaceResource</c>, as for a data set (DataView is a registered WorkspaceResourceKinds option). The create may
+/// state the workspace that owns it (<see cref="CreateDataViewRequest.OwningWorkspace"/>, FDW-9475), and the Owns row is then
+/// written in the unit that makes the view; otherwise attaching it is a separate call to POST /workspaces/{Name}/resources.
 /// <para>
 /// A view whose chart cannot be drawn is refused when it is created, not when someone opens it (FDW-1023): the chart type
 /// must be one of <see cref="ChartTypes"/>, the bindings must fit one way of binding it, every field they name must be a
@@ -136,6 +138,8 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
             CreateDate = DateTimeOffset.UtcNow,
         };
 
+        // A workspace the request states owns the view, in the unit that makes it, as a DataView (FDW-9475); with none stated it is made in no workspace, as before.
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataView");
         var saved = await _variations.Save(view, view.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<DataViewResponse>();
 

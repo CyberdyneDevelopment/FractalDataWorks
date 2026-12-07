@@ -81,18 +81,19 @@ public sealed class NullService : IGenericService
     public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
         => Task.FromResult(GenericResult<T>.Failure(
             ServiceTypeResultCodes.ByName("NoServiceToExecute"),
+            _logger,
             Details(command)));
 
     /// <inheritdoc />
     public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
         => Task.FromResult((IGenericResult)GenericResult.Failure(
             ServiceTypeResultCodes.ByName("NoServiceToExecute"),
+            _logger,
             Details(command)));
 
     private ResultDetails Details(IGenericCommand? command)
     {
         var commandType = command?.GetType().Name ?? LogPlaceholders.NullName;
-        ServiceTypeLog.NoServiceToExecute(_logger, commandType, nameof(NullService));
         return ResultDetails.Create("CommandType", commandType)
             .With("ServiceTypeName", nameof(NullService));
     }

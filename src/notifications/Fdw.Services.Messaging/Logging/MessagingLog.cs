@@ -320,6 +320,14 @@ public static partial class MessagingLog
     [MessageLogging(EventId = 51010, Level = LogLevel.Warning, Message = "Alert {operation} needs a signed-in caller with a user")]
     public static partial IGenericMessage AlertCallerRequired(ILogger logger, string operation);
 
+    /// <summary>The caller has no signed-in user or tenant, so no recipient or tenant to read a message for. An authentication failure (category 5).</summary>
+    [MessageLogging(EventId = 51020, Level = LogLevel.Warning, Message = "Message {operation} needs a signed-in caller with a user and a tenant")]
+    public static partial IGenericMessage MessageCallerRequired(ILogger logger, string operation);
+
+    /// <summary>The caller has no signed-in user or tenant, so no tenant's access requests to reach. An authentication failure (category 5).</summary>
+    [MessageLogging(EventId = 51021, Level = LogLevel.Warning, Message = "Access request {operation} needs a signed-in caller and a tenant to act in")]
+    public static partial IGenericMessage AccessRequestCallerRequired(ILogger logger, string operation);
+
     /// <summary>The store failed an alert operation.</summary>
     [MessageLogging(EventId = 71010, Level = LogLevel.Error, Message = "Alert {operation} failed in the store: {error}")]
     public static partial IGenericMessage AlertStoreFailed(ILogger logger, string operation, string? error);

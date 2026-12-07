@@ -64,7 +64,7 @@ public sealed class ConnectionBaseTests : IDisposable
         // Arrange
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Failure(new GenericMessage("Translation failed")));
 
         var command = new Mock<IDataCommand>();
@@ -85,7 +85,7 @@ public sealed class ConnectionBaseTests : IDisposable
         // Arrange
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Success(null!));
 
         var command = new Mock<IDataCommand>();
@@ -107,7 +107,7 @@ public sealed class ConnectionBaseTests : IDisposable
         var nativeCommand = new TestNativeCommand { Sql = "SELECT 1" };
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Success(nativeCommand));
 
         var command = new Mock<IDataCommand>();
@@ -130,7 +130,7 @@ public sealed class ConnectionBaseTests : IDisposable
         var nativeCommand = new TestNativeCommand { Sql = "INSERT 1" };
         _mockTranslator.Setup(t => t.Name).Returns("Insert");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Success(nativeCommand));
 
         var command = new Mock<IDataCommand>();
@@ -152,7 +152,7 @@ public sealed class ConnectionBaseTests : IDisposable
         var nativeCommand = new TestNativeCommand { Sql = "FAIL" };
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Success(nativeCommand));
 
         var command = new Mock<IDataCommand>();
@@ -229,7 +229,7 @@ public sealed class ConnectionBaseTests : IDisposable
         // Arrange
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var command = new Mock<IDataCommand>();
@@ -251,7 +251,7 @@ public sealed class ConnectionBaseTests : IDisposable
         var nativeCommand = new TestNativeCommand { Sql = "FAIL" };
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Success(nativeCommand));
 
         var command = new Mock<IDataCommand>();
@@ -276,7 +276,7 @@ public sealed class ConnectionBaseTests : IDisposable
         // Arrange - Translation fails WITH messages, so messages should be forwarded
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Failure(new GenericMessage("Specific translation error")));
 
         var command = new Mock<IDataCommand>();
@@ -298,7 +298,7 @@ public sealed class ConnectionBaseTests : IDisposable
         // Arrange - Translation fails without messages, should get TranslationFailed message
         _mockTranslator.Setup(t => t.Name).Returns("Query");
         _mockTranslator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<TestNativeCommand>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var command = new Mock<IDataCommand>();
@@ -414,6 +414,9 @@ public sealed class ConnectionBaseTests : IDisposable
 
     /// <inheritdoc/>
     public string? Environment { get; set; }
+
+    /// <inheritdoc/>
+    public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <inheritdoc/>
     public bool HealthCheckEnabled { get; set; }

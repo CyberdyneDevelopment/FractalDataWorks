@@ -5,6 +5,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Operations.Configuration;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Evaluations;
 
@@ -21,17 +22,18 @@ public static class EvaluationCriteriaReader
     /// <summary>Reads the criteria of a rule.</summary>
     /// <param name="evaluation">The evaluation, for a failure message.</param>
     /// <param name="rule">The stored rule.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The filter node; a failure naming what is wrong with the rows.</returns>
-    public static IGenericResult<IFilterNode> From(string evaluation, EvaluationRuleConfiguration rule)
+    public static IGenericResult<IFilterNode> From(string evaluation, EvaluationRuleConfiguration rule, ILogger logger)
     {
         var roots = rule.FilterGroups.Where(group => group.ParentGroupId is null).ToList();
         if (roots.Count != 1)
         {
-            return Invalid(evaluation, rule, roots.Count == 0 ? "it has no root filter group" : "it has more than one root filter group");
+            return Invalid(evaluation, rule, roots.Count == 0 ? "it has no root filter group" : "it has more than one root filter group", logger);
         }
 
         var visited = new HashSet<Guid>();
-        var criteria = Group(roots[0], rule, visited, evaluation);
+        var criteria = Group(roots[0], rule, visited, evaluation, logger);
         if (criteria.IsFailure)
         {
             return criteria;
@@ -40,7 +42,7 @@ public static class EvaluationCriteriaReader
         // Every group of the rule must be one the root reaches: a group left over hangs from no group of the rule or from a cycle of groups, and
         // rows that are stored but never read are not a criteria to judge by.
         return rule.FilterGroups.FirstOrDefault(group => !visited.Contains(group.Id)) is { } stray
-            ? Invalid(evaluation, rule, MakesCycle(stray, rule) ? "its filter groups make a cycle" : "a filter group hangs from no group of the rule")
+            ? Invalid(evaluation, rule, MakesCycle(stray, rule) ? "its filter groups make a cycle" : "a filter group hangs from no group of the rule", logger)
             : criteria;
     }
 
@@ -62,23 +64,23 @@ public static class EvaluationCriteriaReader
         return group.ParentGroupId is { } parentId ? rule.FilterGroups.FirstOrDefault(candidate => candidate.Id == parentId) : null;
     }
 
-    private static IGenericResult<IFilterNode> Group(EvaluationFilterGroupConfiguration group, EvaluationRuleConfiguration rule, HashSet<Guid> visited, string evaluation)
+    private static IGenericResult<IFilterNode> Group(EvaluationFilterGroupConfiguration group, EvaluationRuleConfiguration rule, HashSet<Guid> visited, string evaluation, ILogger logger)
     {
         if (!visited.Add(group.Id))
         {
-            return Invalid(evaluation, rule, "its filter groups make a cycle");
+            return Invalid(evaluation, rule, "its filter groups make a cycle", logger);
         }
 
         var groupOperator = EvaluationGroupOperators.ByWord(group.Operator);
         if (ReferenceEquals(groupOperator, EvaluationGroupOperators.NotFound))
         {
-            return Invalid(evaluation, rule, $"a filter group has the operator '{group.Operator}', which is neither {AllOperator} nor {AnyOperator}");
+            return Invalid(evaluation, rule, $"a filter group has the operator '{group.Operator}', which is neither {AllOperator} nor {AnyOperator}", logger);
         }
 
         var children = new List<IFilterNode>();
         foreach (var condition in group.Conditions.OrderBy(condition => condition.Ordinal))
         {
-            var node = Condition(condition, rule, evaluation);
+            var node = Condition(condition, rule, evaluation, logger);
             if (node.IsFailure || node.Value is null)
             {
                 return node;
@@ -89,7 +91,7 @@ public static class EvaluationCriteriaReader
 
         foreach (var child in rule.FilterGroups.Where(candidate => candidate.ParentGroupId == group.Id).OrderBy(candidate => candidate.Ordinal))
         {
-            var node = Group(child, rule, visited, evaluation);
+            var node = Group(child, rule, visited, evaluation, logger);
             if (node.IsFailure || node.Value is null)
             {
                 return node;
@@ -99,26 +101,26 @@ public static class EvaluationCriteriaReader
         }
 
         return children.Count == 0
-            ? Invalid(evaluation, rule, "a filter group has no condition and no group in it")
+            ? Invalid(evaluation, rule, "a filter group has no condition and no group in it", logger)
             : GenericResult<IFilterNode>.Success(new FilterGroup { Operator = groupOperator.Logical, Nodes = children });
     }
 
-    private static IGenericResult<IFilterNode> Condition(EvaluationFilterConditionConfiguration condition, EvaluationRuleConfiguration rule, string evaluation)
+    private static IGenericResult<IFilterNode> Condition(EvaluationFilterConditionConfiguration condition, EvaluationRuleConfiguration rule, string evaluation, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(condition.FieldName))
         {
-            return Invalid(evaluation, rule, "a condition names no field");
+            return Invalid(evaluation, rule, "a condition names no field", logger);
         }
 
         var filterOperator = FilterOperators.ByName(condition.Operator);
         if (ReferenceEquals(filterOperator, FilterOperators.NotFound))
         {
-            return Invalid(evaluation, rule, $"'{condition.Operator}' is not a filter operator");
+            return Invalid(evaluation, rule, $"'{condition.Operator}' is not a filter operator", logger);
         }
 
         if (string.Equals(filterOperator.Name, "In", StringComparison.Ordinal))
         {
-            return Invalid(evaluation, rule, "the operator 'In' takes a list and a stored condition holds one value; state the values as conditions in an Any group");
+            return Invalid(evaluation, rule, "the operator 'In' takes a list and a stored condition holds one value; state the values as conditions in an Any group", logger);
         }
 
         if (!filterOperator.RequiresValue)
@@ -128,7 +130,7 @@ public static class EvaluationCriteriaReader
 
         var value = ValueOf(condition);
         return value is null
-            ? Invalid(evaluation, rule, $"the condition on '{condition.FieldName}' has a value that is missing or is not a {condition.DataType}")
+            ? Invalid(evaluation, rule, $"the condition on '{condition.FieldName}' has a value that is missing or is not a {condition.DataType}", logger)
             : GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = condition.FieldName, Operator = filterOperator, Value = value });
     }
 
@@ -137,6 +139,6 @@ public static class EvaluationCriteriaReader
         return condition.Value is { } text ? EvaluationValueText.Read(condition.DataType, text) : null;
     }
 
-    private static IGenericResult<IFilterNode> Invalid(string evaluation, EvaluationRuleConfiguration rule, string reason) =>
-        EvaluationRuleFailures.RuleInvalid(evaluation, rule.Ordinal, reason).ToNewResult<IFilterNode>();
+    private static IGenericResult<IFilterNode> Invalid(string evaluation, EvaluationRuleConfiguration rule, string reason, ILogger logger) =>
+        EvaluationRuleFailures.RuleInvalid(evaluation, rule.Ordinal, reason, logger).ToNewResult<IFilterNode>();
 }

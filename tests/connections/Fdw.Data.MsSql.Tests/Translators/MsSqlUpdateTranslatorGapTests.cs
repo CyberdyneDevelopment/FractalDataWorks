@@ -10,6 +10,7 @@ using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -44,7 +45,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -80,7 +81,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -110,7 +111,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -150,7 +151,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -183,7 +184,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -205,7 +206,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
             CreateField("Value").Object
         };
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var metadata = new Dictionary<string, object>();
         var container = new Mock<IStorageContainer>();
@@ -225,7 +226,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -252,7 +253,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -283,7 +284,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - should still succeed, just skips the missing property parameter
         result.IsSuccess.ShouldBeTrue();
@@ -322,7 +323,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -350,7 +351,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
             primaryKeyFieldName: "CustomerKey");
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(new { Name = "x" }).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(new { Name = "x" }).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -370,7 +371,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -390,7 +391,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["CustomerKey"] = null, ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NullPrimaryKeyValue");
@@ -408,7 +409,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["CustomerKey"] = 42, ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("WHERE [CustomerKey] = @where_pk");

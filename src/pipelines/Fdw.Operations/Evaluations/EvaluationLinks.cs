@@ -62,12 +62,12 @@ public sealed class EvaluationLinks : IEvaluationLinks
 
         if (cited.Value == CitedStates.Absent)
         {
-            return EvaluationRuleFailures.SubjectNotFound(evaluationName, subjectKind, subjectId);
+            return EvaluationRuleFailures.SubjectNotFound(evaluationName, subjectKind, subjectId, _logger);
         }
 
         if (cited.Value == CitedStates.Retired)
         {
-            return EvaluationRuleFailures.SubjectRetired(evaluationName, subjectKind, subjectId);
+            return EvaluationRuleFailures.SubjectRetired(evaluationName, subjectKind, subjectId, _logger);
         }
 
         var current = await Links(found.Kind, found.Gateway, subjectId, cancellationToken).ConfigureAwait(false);
@@ -78,7 +78,7 @@ public sealed class EvaluationLinks : IEvaluationLinks
 
         if (current.Value.Any(link => link.EvaluationId == found.Evaluation.Id))
         {
-            return EvaluationRuleFailures.LinkExists(evaluationName, subjectKind, subjectId);
+            return EvaluationRuleFailures.LinkExists(evaluationName, subjectKind, subjectId, _logger);
         }
 
         var link = new EvaluationLinkConfiguration { Id = Guid.CreateVersion7(), SubjectId = subjectId, EvaluationId = found.Evaluation.Id, CreateDate = DateTimeOffset.UtcNow };
@@ -110,7 +110,7 @@ public sealed class EvaluationLinks : IEvaluationLinks
         var held = current.Value.FirstOrDefault(link => link.EvaluationId == found.Evaluation.Id);
         if (held is null)
         {
-            return EvaluationRuleFailures.LinkAbsent(evaluationName, subjectKind, subjectId);
+            return EvaluationRuleFailures.LinkAbsent(evaluationName, subjectKind, subjectId, _logger);
         }
 
         var retired = await found.Gateway.Execute<ConfigurationWriteResult>(
@@ -129,7 +129,7 @@ public sealed class EvaluationLinks : IEvaluationLinks
         var kind = EvaluationSubjectKinds.ByName(subjectKind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subjectKind).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
         }
 
         var gateway = _gateways.Get(_dataStoreName);
@@ -150,7 +150,7 @@ public sealed class EvaluationLinks : IEvaluationLinks
             var stored = await _evaluations.Get(link.EvaluationId, cancellationToken).ConfigureAwait(false);
             if (stored.IsFailure || stored.Value is null)
             {
-                return stored.IsFailure ? stored.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>() : EvaluationRuleFailures.NotFound(link.EvaluationId.ToString("D")).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+                return stored.IsFailure ? stored.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>() : EvaluationRuleFailures.NotFound(link.EvaluationId.ToString("D"), _logger).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
             }
 
             found.Add(stored.Value);
@@ -169,7 +169,7 @@ public sealed class EvaluationLinks : IEvaluationLinks
         var kind = EvaluationSubjectKinds.ByName(subjectKind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subjectKind).ToNewResult<EvaluationLinkTarget>();
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<EvaluationLinkTarget>();
         }
 
         var stored = await _evaluations.Get(evaluationName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
@@ -177,12 +177,12 @@ public sealed class EvaluationLinks : IEvaluationLinks
         {
             return stored.IsFailure
                 ? stored.ToNewResult<EvaluationLinkTarget>()
-                : EvaluationRuleFailures.NotFound(evaluationName).ToNewResult<EvaluationLinkTarget>();
+                : EvaluationRuleFailures.NotFound(evaluationName, _logger).ToNewResult<EvaluationLinkTarget>();
         }
 
         if (!string.Equals(evaluation.SubjectKind, kind.Name, StringComparison.Ordinal))
         {
-            return EvaluationRuleFailures.KindMismatch(evaluationName, evaluation.SubjectKind, kind.Name).ToNewResult<EvaluationLinkTarget>();
+            return EvaluationRuleFailures.KindMismatch(evaluationName, evaluation.SubjectKind, kind.Name, _logger).ToNewResult<EvaluationLinkTarget>();
         }
 
         var gateway = _gateways.Get(_dataStoreName);

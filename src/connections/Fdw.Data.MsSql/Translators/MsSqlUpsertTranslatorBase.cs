@@ -12,6 +12,7 @@ using Fdw.Data.MsSql.Results;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -45,38 +46,32 @@ public abstract class MsSqlUpsertTranslatorBase : MsSqlDataCommandTranslatorBase
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var logger = NullLogger<MsSqlUpsertTranslatorBase>.Instance;
         var containerName = container is null ? "<null>" : container.Name;
         MsSqlUpsertTranslatorLog.Translating(logger, _translatorName, containerName);
 
         try
         {
-            return Task.FromResult(TranslateCommand(command, container, containerName));
+            return Task.FromResult(TranslateCommand(command, container, containerName, logger));
         }
         catch (Exception ex)
         {
-            MsSqlUpsertTranslatorLog.TranslationFailed(logger, ex, _translatorName, containerName, ex.Message);
-            return Task.FromResult(GenericResult<SqlCommand>.Failure(
-                MsSqlDataResultCodes.ByName("UpsertTranslationFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult(GenericResult<SqlCommand>.Failure(MsSqlUpsertTranslatorLog.TranslationFailed(logger, ex, _translatorName, containerName, ex.Message)));
         }
     }
 
-    private IGenericResult<SqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, string containerName)
+    private IGenericResult<SqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, string containerName, ILogger logger)
     {
-        var logger = NullLogger<MsSqlUpsertTranslatorBase>.Instance;
         if (container is null)
         {
-            MsSqlUpsertTranslatorLog.ContainerNull(logger, _translatorName);
-            return GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<SqlCommand>.Failure(MsSqlUpsertTranslatorLog.ContainerNull(logger, _translatorName));
         }
 
         if (container.Path is not IDatabasePath path)
         {
-            MsSqlUpsertTranslatorLog.InvalidContainerPath(logger, _translatorName, containerName);
-            return GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<SqlCommand>.Failure(MsSqlUpsertTranslatorLog.InvalidContainerPath(logger, _translatorName, containerName));
         }
 
         if (command is not IUpsertCommand upsert)
@@ -89,19 +84,19 @@ public abstract class MsSqlUpsertTranslatorBase : MsSqlDataCommandTranslatorBase
         if (rows is null)
         {
             MsSqlUpsertTranslatorLog.MissingInputData(logger, _translatorName, containerName);
-            return Failed("MissingInputData", "CommandType", _translatorName);
+            return Failed("MissingInputData", "CommandType", _translatorName, logger);
         }
 
         return rows is IEnumerable collection
-            ? Statement(upsert.Options, collection, container, path, containerName)
-            : InvalidRows(rows, containerName);
+            ? Statement(upsert.Options, collection, container, path, containerName, logger)
+            : InvalidRows(rows, containerName, logger);
     }
 
-    private IGenericResult<SqlCommand> InvalidRows(object rows, string containerName)
+    private IGenericResult<SqlCommand> InvalidRows(object rows, string containerName, ILogger logger)
     {
         var actual = rows.GetType().Name;
-        MsSqlUpsertTranslatorLog.InvalidDataType(NullLogger<MsSqlUpsertTranslatorBase>.Instance, _translatorName, containerName, actual);
-        return Failed("InvalidDataType", "ActualType", actual);
+        MsSqlUpsertTranslatorLog.InvalidDataType(logger, _translatorName, containerName, actual);
+        return Failed("InvalidDataType", "ActualType", actual, logger);
     }
 
     private IGenericResult<SqlCommand> Statement(
@@ -109,42 +104,42 @@ public abstract class MsSqlUpsertTranslatorBase : MsSqlDataCommandTranslatorBase
         IEnumerable rows,
         IStorageContainer container,
         IDatabasePath path,
-        string containerName)
+        string containerName,
+        ILogger logger)
     {
-        var batch = Batch(options, rows, container, path, containerName);
+        var batch = Batch(options, rows, container, path, containerName, logger);
         if (batch.IsFailure)
             return batch.ToNewResult<SqlCommand>();
 
         var command = batch.Value!.Inline(out var rowsProblem);
         if (command is null)
-            return Refused(containerName, rowsProblem ?? string.Empty);
+            return Refused(containerName, rowsProblem ?? string.Empty, logger);
 
         MsSqlUpsertTranslatorLog.Translated(
-            NullLogger<MsSqlUpsertTranslatorBase>.Instance, _translatorName, containerName, options.KeyColumns.Count, options.Versioning is not null);
+            logger, _translatorName, containerName, options.KeyColumns.Count, options.Versioning is not null);
         return GenericResult<SqlCommand>.Success(command);
     }
 
     /// <inheritdoc/>
     /// <remarks>The same write as the inline translation, with the rows bulk copied into the temporary table instead of sent as JSON (FDW-4958).</remarks>
-    public IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container)
+    public IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         try
         {
             if (container.Path is not IDatabasePath path)
-                return GenericResult<MsSqlStagedWrite>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"));
+                return GenericResult<MsSqlStagedWrite>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
             if (command is not IUpsertCommand upsert)
                 return GenericResult<MsSqlStagedWrite>.Failure(
-                    MsSqlTranslatorLog.InvalidCommandType(NullLogger<MsSqlUpsertTranslatorBase>.Instance, _translatorName, nameof(IUpsertCommand), command.GetType().Name));
+                    MsSqlTranslatorLog.InvalidCommandType(logger, _translatorName, nameof(IUpsertCommand), command.GetType().Name));
             if (GetCommandData(command) is not IEnumerable rows)
-                return GenericResult<MsSqlStagedWrite>.Failure(MsSqlDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", _translatorName));
+                return GenericResult<MsSqlStagedWrite>.Failure(MsSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", _translatorName));
 
-            var batch = Batch(upsert.Options, rows, container, path, container.Name);
-            return batch.IsFailure ? batch.ToNewResult<MsSqlStagedWrite>() : batch.Value!.AsStaged(container);
+            var batch = Batch(upsert.Options, rows, container, path, container.Name, logger);
+            return batch.IsFailure ? batch.ToNewResult<MsSqlStagedWrite>() : batch.Value!.AsStaged(container, logger);
         }
         catch (Exception ex)
         {
-            MsSqlUpsertTranslatorLog.TranslationFailed(NullLogger<MsSqlUpsertTranslatorBase>.Instance, ex, _translatorName, container.Name, ex.Message);
-            return GenericResult<MsSqlStagedWrite>.Failure(MsSqlDataResultCodes.ByName("UpsertTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
+            return GenericResult<MsSqlStagedWrite>.Failure(MsSqlUpsertTranslatorLog.TranslationFailed(logger, ex, _translatorName, container.Name, ex.Message));
         }
     }
 
@@ -153,31 +148,32 @@ public abstract class MsSqlUpsertTranslatorBase : MsSqlDataCommandTranslatorBase
         IEnumerable rows,
         IStorageContainer container,
         IDatabasePath path,
-        string containerName)
+        string containerName,
+        ILogger logger)
     {
         var dialect = path.Dialect;
-        var problem = MsSqlUpsertStatement.Problem(options, container, dialect);
+        var problem = MsSqlUpsertStatement.Problem(options, container, dialect, logger);
         if (problem is not null)
-            return Refused(containerName, problem.Message).ToNewResult<MsSqlSetBasedBatch>();
+            return Refused(containerName, problem.Message, logger).ToNewResult<MsSqlSetBasedBatch>();
 
         // The rows are read once; a value a date column cannot take is refused here, with MSSQL-21030, not left for the database to fail converting the staged rows (FDW-4726).
         var all = rows.Cast<object>().ToList();
-        var refused = MsSqlDateValues.Refusal(container, options.WriteColumns, all);
+        var refused = MsSqlDateValues.Refusal(container, options.WriteColumns, all, logger);
         if (refused is not null)
             return refused.ToNewResult<MsSqlSetBasedBatch>();
 
         var batch = new MsSqlUpsertStatement(options, container, dialect, BuildQualifiedTableName(path)).Batch(CreateCommand(string.Empty), all);
         return batch is null
-            ? Refused(containerName, "a value source could not be rendered").ToNewResult<MsSqlSetBasedBatch>()
+            ? Refused(containerName, "a value source could not be rendered", logger).ToNewResult<MsSqlSetBasedBatch>()
             : GenericResult<MsSqlSetBasedBatch>.Success(batch);
     }
 
-    private IGenericResult<SqlCommand> Refused(string containerName, string reason)
+    private IGenericResult<SqlCommand> Refused(string containerName, string reason, ILogger logger)
     {
-        MsSqlUpsertTranslatorLog.InvalidOptions(NullLogger<MsSqlUpsertTranslatorBase>.Instance, _translatorName, containerName, reason);
-        return Failed("InvalidUpsertOptions", "Reason", reason);
+        MsSqlUpsertTranslatorLog.InvalidOptions(logger, _translatorName, containerName, reason);
+        return Failed("InvalidUpsertOptions", "Reason", reason, logger);
     }
 
-    private static IGenericResult<SqlCommand> Failed(string code, string detailName, string detail) =>
-        GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName(code), ResultDetails.Create(detailName, detail));
+    private static IGenericResult<SqlCommand> Failed(string code, string detailName, string detail, ILogger logger) =>
+        GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName(code), logger, ResultDetails.Create(detailName, detail));
 }

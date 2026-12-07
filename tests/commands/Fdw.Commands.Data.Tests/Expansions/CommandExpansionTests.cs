@@ -43,6 +43,21 @@ public sealed class CommandExpansionTests
     }
 
     [Fact]
+    public void ABulkUpdateWithASelectionExpandsToUpdatesThatStateThatSelectionAndNoColumnList()
+    {
+        // FDW-8719: bulk and row-by-row follow one rule, so each row's update states the selection the bulk options state.
+        var selection = UpdateFieldSelection.OfDatumTypes(UpdateNullHandlings.ByName("Skip"), "Descriptive");
+        var command = new BulkUpdateCommand<Dictionary<string, object?>>([Row(1, "a"), Row(2, "b")], new BulkUpdateOptions(["Id"], selection));
+
+        var expansion = command.Expand(Container);
+
+        expansion.IsSuccess.ShouldBeTrue();
+        var updates = expansion.Value!.Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()).ToList();
+        updates.Count.ShouldBe(2);
+        updates.ShouldAllBe(update => ReferenceEquals(update.Selection, selection) && update.Sets == null);
+    }
+
+    [Fact]
     public void ABulkUpdateExpandsToOneUpdateForEachRowFilteredOnItsKey()
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>([Row(1, "a"), Row(2, "b")], new BulkUpdateOptions(["Id"], ["Name"]));

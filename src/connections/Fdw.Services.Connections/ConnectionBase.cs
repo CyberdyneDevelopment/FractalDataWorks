@@ -154,7 +154,7 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
             return await ExecuteWithoutTranslator<T>(command, container, cancellationToken).ConfigureAwait(false);
 
         // The container's type states every operation the command performs, or the command is refused here, before anything is built or sent (FDW-6682).
-        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, cancellationToken)).ConfigureAwait(false);
+        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, Logger, cancellationToken)).ConfigureAwait(false);
         if (!translationResult.IsSuccess || translationResult.Value == null)
         {
             return translationResult.Messages.Any()
@@ -349,7 +349,7 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
             return GenericResult<global::System.Collections.Generic.IEnumerable<object>>.Failure(
                 ConnectionLogger.TranslatorNotFound(Logger, command.CommandType));
 
-        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, cancellationToken)).ConfigureAwait(false);
+        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, Logger, cancellationToken)).ConfigureAwait(false);
         if (!translationResult.IsSuccess || translationResult.Value == null)
         {
             return translationResult.Messages.Any()

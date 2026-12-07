@@ -38,7 +38,7 @@ public sealed class DataConfigurationRuleNamesTests
     private void Workspace(Guid id, string? name) =>
         _workspaces.Setup(w => w.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(name is null
             ? GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "Workspace", id.ToString("D")))
-            : GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceImplementationConfiguration { Id = id, Name = name }));
+            : GenericResult<IWorkspaceImplementationConfiguration>.Success(new DataWorkspaceConfiguration { Id = id, Name = name }));
 
     private void User(Guid id, string? name) =>
         _users.Setup(u => u.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(name is null

@@ -62,7 +62,7 @@ public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, A
     public override async Task HandleAsync(CreateApiKeyRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {

@@ -41,14 +41,14 @@ public sealed class MoveTypesToNamespaceTranslator
     {
         if (command is null)
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
 
         MoveCommandLog.MoveStarting(Logger, "MoveTypesToNamespace",
             string.Join(", ", command.FilePaths), command.DryRun);
 
         if (string.IsNullOrWhiteSpace(command.NewNamespace))
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"));
+                RoslynResultCodes.ByName("NamespaceRequired"), Logger);
 
         var generated = new List<string>();
         var selected = await SelectDocuments(solution, command, generated, cancellationToken).ConfigureAwait(false);
@@ -56,16 +56,14 @@ public sealed class MoveTypesToNamespaceTranslator
         MoveCommandLog.SelectionResolved(Logger, "MoveTypesToNamespace", selected.Count, generated.Count);
 
         if (generated.Count > 0)
-            MoveCommandLog.SelectorMatchedGeneratedFile(Logger, generated[0]);
-
-        if (generated.Count > 0)
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("SelectorMatchedGeneratedFile"),
+                Logger,
                 ResultDetails.Create().With("FilePath", generated[0]));
 
         if (selected.Count == 0)
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NoTypesMatchedSelector"),
+                RoslynResultCodes.ByName("NoTypesMatchedSelector"), Logger,
                 ResultDetails.Create().With("Selector", string.Join(", ", command.FilePaths)));
 
         var moving = selected
@@ -74,7 +72,7 @@ public sealed class MoveTypesToNamespaceTranslator
 
         if (moving.Count == 0)
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetSameAsCurrent"),
+                RoslynResultCodes.ByName("TargetSameAsCurrent"), Logger,
                 ResultDetails.Create().With("Namespace", command.NewNamespace));
 
         var outcome = await Rewrite(solution, moving, command, cancellationToken).ConfigureAwait(false);
@@ -100,9 +98,9 @@ public sealed class MoveTypesToNamespaceTranslator
 
         if (!command.DryRun && !command.AcceptUnverified && unverifiable.Count > 0)
         {
-            MoveCommandLog.ChangeCannotBeVerified(Logger, "MoveTypesToNamespace", unverifiable[0].Detail);
             return GenericResult<IRoslynCommandResult>.Failure(
                 RoslynResultCodes.ByName("ChangeCannotBeVerified"),
+                Logger,
                 ResultDetails.Create()
                     .With("ProjectCount", unverifiable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("Detail", unverifiable[0].Detail));
@@ -113,7 +111,7 @@ public sealed class MoveTypesToNamespaceTranslator
 
         if (!command.DryRun && !command.AcceptUnverified && probed.Count > 0)
             return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeWouldNotCompile"),
+                RoslynResultCodes.ByName("ChangeWouldNotCompile"), Logger,
                 ResultDetails.Create()
                     .With("CollisionCount", collisions.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("UnresolvedCount", unresolved.ToString(System.Globalization.CultureInfo.InvariantCulture))

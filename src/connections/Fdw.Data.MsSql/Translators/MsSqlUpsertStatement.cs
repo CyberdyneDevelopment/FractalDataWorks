@@ -10,6 +10,7 @@ using Fdw.Services.Connections.Sql;
 using Microsoft.Data.SqlClient;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -36,7 +37,7 @@ internal sealed class MsSqlUpsertStatement
     }
 
     /// <summary>Describes the first thing wrong with <paramref name="options"/> for <paramref name="container"/>, or returns <see langword="null"/>.</summary>
-    internal static IGenericMessage? Problem(UpsertOptions options, IStorageContainer container, ISqlDialect dialect)
+    internal static IGenericMessage? Problem(UpsertOptions options, IStorageContainer container, ISqlDialect dialect, ILogger logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
@@ -44,14 +45,14 @@ internal sealed class MsSqlUpsertStatement
 
         var unknown = MsSqlLoadColumns.UnknownOrUnsafe(container, ReferencedColumns(options));
         if (unknown is not null)
-            return Inconsistent(unknown);
+            return Inconsistent(unknown, logger);
 
-        return StructureProblem(options, container) ?? ValueSourceProblem(options, dialect);
+        return StructureProblem(options, container, logger) ?? ValueSourceProblem(options, dialect, logger);
     }
 
     // The options' own problems and this container's are the same kind of refusal: the options cannot be used here.
-    private static IGenericMessage Inconsistent(string reason)
-        => CommandOptionsLog.UpsertOptionsInconsistent(NullLogger.Instance, reason);
+    private static IGenericMessage Inconsistent(string reason, ILogger logger)
+        => CommandOptionsLog.UpsertOptionsInconsistent(logger, reason);
 
     private static List<string> ReferencedColumns(UpsertOptions options)
     {
@@ -73,22 +74,22 @@ internal sealed class MsSqlUpsertStatement
         return columns;
     }
 
-    private static IGenericMessage? StructureProblem(UpsertOptions options, IStorageContainer container)
+    private static IGenericMessage? StructureProblem(UpsertOptions options, IStorageContainer container, ILogger logger)
     {
         var key = options.CompareColumns.FirstOrDefault(c => options.KeyColumns.Contains(c, StringComparer.OrdinalIgnoreCase));
         if (key is not null)
-            return Inconsistent($"compare column '{key}' is also a key column");
+            return Inconsistent($"compare column '{key}' is also a key column", logger);
 
         var unmovable = options.CompareColumns.Concat(options.KeyColumns)
             .FirstOrDefault(c => MsSqlLoadColumns.IsComputed(container, c));
         if (unmovable is not null)
-            return Inconsistent($"column '{unmovable}' is computed and cannot be a key or compare column");
+            return Inconsistent($"column '{unmovable}' is computed and cannot be a key or compare column", logger);
 
         var identityCompare = options.CompareColumns.FirstOrDefault(c => MsSqlLoadColumns.IsIdentity(container, c));
-        return identityCompare is null ? null : Inconsistent($"compare column '{identityCompare}' is an identity column");
+        return identityCompare is null ? null : Inconsistent($"compare column '{identityCompare}' is an identity column", logger);
     }
 
-    private static IGenericMessage? ValueSourceProblem(UpsertOptions options, ISqlDialect dialect)
+    private static IGenericMessage? ValueSourceProblem(UpsertOptions options, ISqlDialect dialect, ILogger logger)
     {
         var context = new MsSqlValueSourceContext(new SqlCommand(), dialect, "s");
         var bindings = new List<ColumnValueBinding>();
@@ -98,10 +99,10 @@ internal sealed class MsSqlUpsertStatement
         foreach (var binding in bindings)
         {
             if (Render(binding.Source, context) is null)
-                return Inconsistent($"the value source for column '{binding.Column}' cannot be rendered");
+                return Inconsistent($"the value source for column '{binding.Column}' cannot be rendered", logger);
             if (binding.Source is NextSequenceValueSource sequence
                 && sequence.OrderBy.Any(o => !options.WriteColumns.Contains(o, StringComparer.OrdinalIgnoreCase)))
-                return Inconsistent($"the sequence for column '{binding.Column}' orders by a column that is not a write column");
+                return Inconsistent($"the sequence for column '{binding.Column}' orders by a column that is not a write column", logger);
         }
 
         return null;

@@ -58,7 +58,7 @@ public sealed class DataOptionRowService : IDataOptionRows
     /// <inheritdoc />
     public async Task<IGenericResult<DataOptionRowsPage>> List(DataOptionRowsQuery query, CancellationToken cancellationToken = default)
     {
-        var table = OptionsTable();
+        var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
         if (table.IsFailure || table.Value is null)
             return table.ToNewResult<DataOptionRowsPage>();
 
@@ -80,7 +80,7 @@ public sealed class DataOptionRowService : IDataOptionRows
     /// <inheritdoc />
     public async Task<IGenericResult<DataOptionRow?>> Get(DataOptionRowKey key, CancellationToken cancellationToken = default)
     {
-        var table = OptionsTable();
+        var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
         if (table.IsFailure || table.Value is null)
             return table.ToNewResult<DataOptionRow?>();
 
@@ -93,7 +93,7 @@ public sealed class DataOptionRowService : IDataOptionRows
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<DataOptionRow>>> Add(DataOptionRowsAddition addition, CancellationToken cancellationToken = default)
     {
-        var table = OptionsTable();
+        var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
         if (table.IsFailure || table.Value is null)
             return table.ToNewResult<IReadOnlyList<DataOptionRow>>();
 
@@ -132,7 +132,7 @@ public sealed class DataOptionRowService : IDataOptionRows
         if (ChangeRefusal(change) is { } refused)
             return GenericResult<DataOptionRow>.Failure(refused);
 
-        var table = OptionsTable();
+        var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
         if (table.IsFailure || table.Value is null)
             return table.ToNewResult<DataOptionRow>();
 
@@ -161,7 +161,7 @@ public sealed class DataOptionRowService : IDataOptionRows
         if (removal.Ids.Count == 0)
             return GenericResult<int>.Failure(DataOptionRowsLog.NoIdsToRemove(_logger, target.Container));
 
-        var table = OptionsTable();
+        var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
         if (table.IsFailure || table.Value is null)
             return table.ToNewResult<int>();
 
@@ -217,13 +217,13 @@ public sealed class DataOptionRowService : IDataOptionRows
     }
 
     // The options table the three settings name, as they resolve for the caller's tenant; the first one not set is the refusal.
-    private IGenericResult<DataStoreTarget> OptionsTable()
+    private async Task<IGenericResult<DataStoreTarget>> OptionsTable(CancellationToken cancellationToken)
     {
         string[] names = [SettingDefinitions.DataOptionsDataStore, SettingDefinitions.DataOptionsPath, SettingDefinitions.DataOptionsContainer];
         var values = new List<string>();
         foreach (var name in names)
         {
-            var read = _settings.Read<string>(name, _tenant.TenantId);
+            var read = await _settings.Read<string>(name, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
             if (read.IsFailure || read.Value is not { } found)
                 return read.ToNewResult<DataStoreTarget>();
 

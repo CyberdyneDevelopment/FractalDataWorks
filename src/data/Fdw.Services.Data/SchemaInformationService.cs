@@ -137,28 +137,26 @@ public sealed class SchemaInformationService : ISchemaInformationService
         if (connectionId.IsFailure)
             return connectionId.ToNewResult<DataStoreSchemaImportResult>();
 
-        var config = await _configProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false);
-        if (config.IsFailure || config.Value is not { } connection)
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
+        var config = (await _configProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionId.Value.ToString())));
+        if (config.IsFailure)
         {
-            return GenericResult<DataStoreSchemaImportResult>.Failure(
-                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionId.Value.ToString()));
+            return config.ToNewResult<DataStoreSchemaImportResult>();
         }
 
-        return await DiscoverIntoStore(store, connection, options, refresh, cancellationToken).ConfigureAwait(false);
+        return await DiscoverIntoStore(store, config.Value!, options, refresh, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult<IConnectionImplementationConfiguration>> ResolveConnectionConfig(
         string connectionName,
         CancellationToken cancellationToken)
     {
-        var result = await _configProvider.Get(connectionName, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is null)
-        {
-            return GenericResult<IConnectionImplementationConfiguration>.Failure(
-                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName));
-        }
-
-        return GenericResult<IConnectionImplementationConfiguration>.Success(result.Value);
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
+        return (await _configProvider.Get(connectionName, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName)));
     }
 
     // The store already built for this connection, or none. A failed read is a failure, not "none":
@@ -207,15 +205,17 @@ public sealed class SchemaInformationService : ISchemaInformationService
 
         SchemaDiscoveryLog.PersistCompleted(_logger, target.Name, added.PathsAdded, added.ContainersAdded, added.FieldsAdded);
 
-        var reloaded = await _dataStoreProvider.Get(target.Name, cancellationToken).ConfigureAwait(false);
-        if (!reloaded.IsSuccess || reloaded.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundAfterDiscovery (FDW-8952).
+        var reloaded = (await _dataStoreProvider.Get(target.Name, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                SchemaInformationLog.DataStoreNotFoundAfterDiscovery(_logger, connection.Name)));
+        if (reloaded.IsFailure)
         {
-            return GenericResult<SchemaInformation>.Failure(
-                SchemaInformationLog.DataStoreNotFoundAfterDiscovery(_logger, connection.Name));
+            return reloaded.ToNewResult<SchemaInformation>();
         }
 
-        SchemaInformationLog.DiscoverySucceeded(_logger, connection.Name, reloaded.Value.Name);
-        return DiscoveryWarnings.Carry(new SchemaInformation(reloaded.Value, connection.Id), merged.Messages);
+        SchemaInformationLog.DiscoverySucceeded(_logger, connection.Name, reloaded.Value!.Name);
+        return DiscoveryWarnings.Carry(new SchemaInformation(reloaded.Value!, connection.Id), merged.Messages);
     }
 
     // A store found for the connection is changed, which asks whether the caller's tenant may change it and never brings back a store deleted since it was read; a store

@@ -55,7 +55,8 @@ public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfig
         : base(
             name: "SqlServer",
             description: "Imports schema from SQL Server databases through a configured connection",
-            dataStoreType: "SqlServer")
+            dataStoreType: "SqlServer",
+            logger: logger)
     {
         _logger = logger ?? NullLogger<SqlServerSchemaImporter>.Instance;
     }

@@ -6,6 +6,7 @@ using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Reqnroll;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Operations.Tests.Steps;
 
@@ -24,15 +25,15 @@ internal sealed class TypedEvaluationSteps
 
     [When("it is seen as a pipeline evaluation that stops a run")]
     public void WhenSeenAsAPipelineEvaluationThatStopsARun() =>
-        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new StopRunResultPolicy()));
+        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new StopRunResultPolicy(), NullLogger.Instance));
 
     [When("it is seen as a pipeline evaluation that alerts")]
     public void WhenSeenAsAPipelineEvaluationThatAlerts() =>
-        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new AlertResultPolicy()));
+        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new AlertResultPolicy(), NullLogger.Instance));
 
     [When("it is seen as a pipeline evaluation that continues")]
     public void WhenSeenAsAPipelineEvaluationThatContinues() =>
-        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new ContinueResultPolicy()));
+        Keep(EvaluationDefinitions.As(Definition(), new PipelineEvaluationSubjectKind(), new ContinueResultPolicy(), NullLogger.Instance));
 
     [Then("the Continue policy asks for no escalation policy, no notification rules and does not act on a run")]
     public static void ThenTheContinuePolicyEscalatesNothing()

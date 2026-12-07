@@ -42,7 +42,13 @@ public abstract class GetNotificationEndpointBase : CrudGetEndpointBase<Notifica
 
         var notificationResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        if (!notificationResult.IsSuccess || notificationResult.Value is null)
+        // A failed read is passed up with its own code; only a notification that is not there answers with no value, which is the not-found answer (FDW-8952).
+        if (notificationResult.IsFailure)
+        {
+            return notificationResult.ToNewResult<NotificationDetailDto?>();
+        }
+
+        if (notificationResult.Value is null)
         {
             NotificationEndpointLog.NotificationNotFound(Logger, request.Name);
             return GenericResult<NotificationDetailDto?>.Success(null);

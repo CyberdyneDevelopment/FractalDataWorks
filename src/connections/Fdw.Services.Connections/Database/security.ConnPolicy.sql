@@ -154,6 +154,26 @@ CREATE SECURITY POLICY security.ConnPolicy
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON conn.SqliteConnectionProperty AFTER INSERT,
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON conn.SqliteConnectionProperty AFTER UPDATE,
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON conn.SqliteConnectionProperty BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON conn.SqliteConnectionProperty BEFORE DELETE
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON conn.SqliteConnectionProperty BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignment,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignment AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignment AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignment BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignment BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignmentConfiguration,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignmentConfiguration AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignmentConfiguration AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignmentConfiguration BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionAssignmentConfiguration BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrant,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrant AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrant AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrant BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrant BEFORE DELETE,
+    ADD FILTER PREDICATE security.fn_TenantFilter(GranteeTenantId, VisibilityGroupId) ON tenant.ConnectionGrantConfiguration,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrantConfiguration AFTER INSERT,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrantConfiguration AFTER UPDATE,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrantConfiguration BEFORE UPDATE,
+    ADD BLOCK PREDICATE security.fn_SharedWriteFilter(TenantId, VisibilityGroupId) ON tenant.ConnectionGrantConfiguration BEFORE DELETE
     WITH (STATE = ON);
 GO

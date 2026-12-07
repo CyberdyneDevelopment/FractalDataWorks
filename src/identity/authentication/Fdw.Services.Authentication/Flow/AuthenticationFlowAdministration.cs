@@ -251,7 +251,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         AuthenticationFlowAdministrator administrator)
     {
         if (gate.IsFailure)
-            return GenericResult<bool>.Chain(AuthenticationResultCodes.ByName("FlowCannotBeGated"), gate);
+            return GenericResult<bool>.Chain(AuthenticationResultCodes.ByName("FlowCannotBeGated"), gate, _logger);
 
         var configuration = gate.Value!.ConfigurationRequiring(permission);
         var accepted = gate.Value.ValidateConfiguration(configuration);

@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Configuration;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
@@ -76,12 +77,14 @@ public interface IDataSetType : ITypeOption<int, DataSetTypeBase>
 
     /// <summary>States what a run reads through a data set of this kind (FDW-8269): the data sets, data stores and containers its read uses.</summary>
     /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
-    IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet);
+    IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger);
 
     /// <summary>States what a run writes through a data set of this kind (FDW-8269): what a load of it writes.</summary>
     /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
-    IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet);
+    IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger);
 }
 

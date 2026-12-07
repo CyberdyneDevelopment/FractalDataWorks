@@ -65,7 +65,8 @@ public sealed class ConfigurationWriteCommandTests
     }
 
     // A container of Id, OwnerId, Name, a nullable Value, a NOT NULL Note, and the three versioning columns the database provides.
-    private static IDataContainer Container(IReadOnlyList<ReferencingKeyBinding>? referencing = null, bool logicalKey = true)
+    private static IDataContainer Container(
+        IReadOnlyList<ReferencingKeyBinding>? referencing = null, bool logicalKey = true, IReadOnlyList<IContainerKey>? keys = null)
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new[]
@@ -77,7 +78,7 @@ public sealed class ConfigurationWriteCommandTests
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("Setting");
         container.Setup(c => c.Schema).Returns(schema.Object);
-        container.Setup(c => c.Keys).Returns(logicalKey ? new List<IContainerKey> { Key("PK_Setting_Logical", "Logical", "Id") } : new List<IContainerKey>());
+        container.Setup(c => c.Keys).Returns(keys ?? (logicalKey ? new List<IContainerKey> { Key("PK_Setting_Logical", "Logical", "Id") } : new List<IContainerKey>()));
         container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing ?? []));
         return container.Object;
     }
@@ -338,6 +339,64 @@ public sealed class ConfigurationWriteCommandTests
         var steps = Steps(new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: false).Expand(Container()));
 
         Conditions(steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter).ShouldBe([("Id", (object)RowId), ("IsCurrent", true)]);
+    }
+
+    // FDW-9173: what observes the removal of a child needs the child's durable Id, which a container its children reference by another field
+    // (the physical RowId) never answered, so the retire answers the Logical key beside what children need, whatever the connection.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireAnswersTheLogicalKeyBesideTheFieldItsChildrenReference()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(ReferencedBy("Name"))));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["Name", "Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireNothingReferencesAnswersTheLogicalKeyBesideTheMatchField()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: false).Expand(Container()));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId", "Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireAnswersTheLogicalKeyOnceWhenTheMatchIsTheLogicalKey()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: true).Expand(Container(ReferencedBy("Id"))));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireOfAContainerThatDeclaresNoLogicalKeyAnswersWhatItDid()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(logicalKey: false)));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AKeyThatReferencesAnotherContainerIsNotTheLogicalKeyTheRetireAnswers()
+    {
+        var reference = new Mock<IContainerKey>();
+        reference.Setup(k => k.KeyName).Returns("FK_Setting_Owner");
+        reference.Setup(k => k.KeyType).Returns((KeyTypeBase)KeyTypes.ByName("Logical"));
+        reference.Setup(k => k.ReferencedContainer).Returns(new Mock<IDataContainer>().Object);
+        reference.Setup(k => k.KeyFields).Returns(new List<IContainerKeyField> { new Mock<IContainerKeyField>().Object });
+
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(keys: [reference.Object])));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId"]);
     }
 
     // FDW-8366: the version is compared in the write itself, so only one of two units that read the same version can retire it.

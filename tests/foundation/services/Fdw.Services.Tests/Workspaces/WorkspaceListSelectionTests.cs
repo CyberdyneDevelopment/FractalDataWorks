@@ -59,9 +59,9 @@ public sealed class WorkspaceListSelectionTests
             });
     }
 
-    private static DomainConfiguration Row(Guid id, string name) => new() { Id = id, Name = name, Domain = "Workspace", Implementation = "Workspace" };
+    private static DomainConfiguration Row(Guid id, string name) => new() { Id = id, Name = name, Domain = "Workspace", Implementation = "DataWorkspace" };
 
-    private static WorkspaceImplementationConfiguration Workspace(Guid id) => new() { Id = id, Name = id.ToString() };
+    private static DataWorkspaceConfiguration Workspace(Guid id) => new() { Id = id, Name = id.ToString() };
 
     private static ConfigurationPage<T> Page<T>(List<T> items) => new(0, items.Count, false, _ => Stream(items));
 

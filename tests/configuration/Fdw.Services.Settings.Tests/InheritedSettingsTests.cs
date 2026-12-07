@@ -408,7 +408,7 @@ public sealed class InheritedSettingsTests
         var role = new Mock<IRoleSettingConfigurationProvider>();
         var provider = new DefaultEffectiveSettingsProvider(server.Object, tenant.Object, role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
 
-        var read = provider.Read<int>("MaxRows", Tenant);
+        var read = ReadForTenant(provider, "MaxRows", Tenant);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value!.TryGetValue(out var value).ShouldBeTrue();
         value.ShouldBe(500);
@@ -464,4 +464,8 @@ public sealed class InheritedSettingsTests
 
         inForce.IsFailure.ShouldBeTrue();
     }
+
+    // The 1.8.0 call shapes of the synchronous Read<T> with a tenant and no role, made in methods that are not tests: xUnit1051 asks a test to pass its token to any
+    // member that has an overload taking one, and these calls exist to prove that a call with no token still binds the synchronous member (FDW-9091, r839 CS0121).
+    private static IGenericResult<StatedSetting<int>> ReadForTenant(DefaultEffectiveSettingsProvider provider, string name, Guid tenantId) => provider.Read<int>(name, tenantId);
 }

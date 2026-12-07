@@ -48,7 +48,7 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var read = _settings.Read<int>(SettingDefinitions.PipelineComponentsPublishSeconds);
+        var read = await _settings.Read<int>(SettingDefinitions.PipelineComponentsPublishSeconds, null, null, stoppingToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
         {
             PipelineComponentsPublisherLog.IntervalUnreadable(_logger, SettingDefinitions.PipelineComponentsPublishSeconds, string.Concat(read.CurrentMessage));

@@ -10,6 +10,7 @@ using Fdw.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -34,7 +35,7 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
 
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("OrderLines");
@@ -64,7 +65,7 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["OrderId", "LineNo", "Status"], "OrderId", "LineNo");
 
-        var result = await _sut.Translate(Page().Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("ORDER BY [OrderId], [LineNo] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
@@ -77,7 +78,7 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["Id", "Status"], "Id");
 
-        var result = await _sut.Translate(Page().Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("ORDER BY [Id] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
@@ -90,7 +91,7 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["Id", "Status"]);
 
-        var result = await _sut.Translate(Page().Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }

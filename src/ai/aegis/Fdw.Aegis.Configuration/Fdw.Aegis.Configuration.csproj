@@ -20,6 +20,8 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <Title>Fdw Aegis Configuration</Title>
     <Description>ManagedConfiguration POCOs for the Aegis Gateway approval-policy domain (the AegisCommand domain's PreApproved/AdHoc implementations and their children, plus the ApprovalPolicyTypes collection). Mirrors Fdw.Data.Configuration/Fdw.Services.Connections so Fdw.Services.Data can reference it without a package cycle.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
 </Project>

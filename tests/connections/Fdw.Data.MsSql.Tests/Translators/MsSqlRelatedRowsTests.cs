@@ -11,6 +11,7 @@ using Fdw.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -26,7 +27,7 @@ public sealed class MsSqlRelatedRowsTests
     };
 
     private static async Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Translate(QueryCommand<Dictionary<string, object?>> query) =>
-        await new MsSqlQueryTranslator().Translate(query, DataSets(), TestContext.Current.CancellationToken);
+        await new MsSqlQueryTranslator().Translate(query, DataSets(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -119,7 +120,7 @@ public sealed class MsSqlRelatedRowsTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

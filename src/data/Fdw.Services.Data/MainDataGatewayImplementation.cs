@@ -8,11 +8,13 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Abstractions.DataOptionRows;
 using Fdw.Services.Data.DataConfigurationRules;
+using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.DataOptionRows;
 using Fdw.Services.Data.Abstractions.ColumnValues;
 using Fdw.Services.Data.ColumnValues;
 using Fdw.Services.Data.Limits;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Workspaces.Promotions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +29,7 @@ using Fdw.Services.Data.Logging;
 
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.Data.Commands;
+using Fdw.Services.Data.Promotions;
 using Fdw.Configuration;
 
 namespace Fdw.Services.Data;
@@ -138,6 +141,23 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             builder.Services.TryAddScoped<IDataConfigurationRuleNames, DataConfigurationRuleNames>();
             DataOptionRulesLog.Registered(loggerFactory?.CreateLogger<DataConfigurationRuleService>() ?? NullLogger<DataConfigurationRuleService>.Instance);
 
+            // FDW-8785: the owner a create or an update of a data set states is judged before anything is written. Scoped: it reads the caller and the workspace access policy.
+            builder.Services.TryAddScoped<IDataSetOwnerChecks, DataSetOwnerService>();
+
+            // FDW-8978: what a workspace note about a data set calls its subject. Added beside the workspace's own source, never in place of it.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataSetSubjectLabelSource>(
+                sp => new DataSetSubjectLabelSource(() => sp.GetRequiredService<IDataSetConfigurationProvider>(), sp.GetService<ILogger<DataSetSubjectLabelSource>>())));
+            DataSetSubjectLabelLog.Registered(loggerFactory?.CreateLogger<DataSetSubjectLabelSource>() ?? NullLogger<DataSetSubjectLabelSource>.Instance);
+
+            // FDW-9321: what a workspace resource or note about a data store or a data view calls its subject. The workspace attach route asks the label service for every kind, so an owner that
+            // states no label leaves its kind unattachable; these two are this package's to state.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataStoreSubjectLabelSource>(
+                sp => new DataStoreSubjectLabelSource(() => sp.GetRequiredService<IDataStoreConfigurationProvider>(), sp.GetService<ILogger<DataStoreSubjectLabelSource>>())));
+            DataSetSubjectLabelLog.DataStoreRegistered(loggerFactory?.CreateLogger<DataStoreSubjectLabelSource>() ?? NullLogger<DataStoreSubjectLabelSource>.Instance);
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataViewSubjectLabelSource>(
+                sp => new DataViewSubjectLabelSource(() => sp.GetRequiredService<IDataSetVariationConfigurationProvider>(), sp.GetService<ILogger<DataViewSubjectLabelSource>>())));
+            DataSetSubjectLabelLog.DataViewRegistered(loggerFactory?.CreateLogger<DataViewSubjectLabelSource>() ?? NullLogger<DataViewSubjectLabelSource>.Instance);
+
             // FDW-6967: the owner of a path or a container of a shared store, and whose scope decides a write of one. Scoped: it reads the caller.
             builder.Services.TryAddScoped<IDataStoreItemOwnership, DataStoreItemOwnership>();
             // FDW-6968: the one way to change or delete a data store that exists, each path and container decided at its owner's scope or the store's.
@@ -162,6 +182,22 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
                 new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreOwnedItemGate>>()),
                 sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 sp.GetService<ILogger<DataStoreOwnedItemGate>>()));
+            // FDW-8982: how a promotion moves a data set and a data store from one workspace to another. Each is a seam this package owns the kinds of; the promotion finds the
+            // mover of an item by its kind. Scoped: they read as the caller.
+            builder.Services.AddScoped<IWorkspaceResourceMover>(sp => new DataSetPromotionMover(
+                sp.GetRequiredService<DataSetConfigurationProvider>(),
+                sp.GetRequiredService<IDataStoreConfigurationProvider>(),
+                sp.GetRequiredService<IAuthenticationContextAccessor>(),
+                sp.GetService<ILogger<DataSetPromotionMover>>()));
+            builder.Services.AddScoped<IWorkspaceResourceMover>(sp => new DataStorePromotionMover(
+                sp.GetRequiredService<DataStoreConfigurationProvider>(),
+                sp.GetService<ILogger<DataStorePromotionMover>>()));
+            // FDW-8983: a path and a container are moved by one mover, registered once for each kind.
+            builder.Services.AddScoped(sp => ItemLocator(sp));
+            builder.Services.AddScoped<IWorkspaceResourceMover>(sp => ItemMover(
+                DataPathResourceKind.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindPath, DataStoreItemLocation.ReachedByPath, sp));
+            builder.Services.AddScoped<IWorkspaceResourceMover>(sp => ItemMover(
+                DataContainerResourceKind.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindContainer, DataStoreItemLocation.ReachedByContainer, sp));
             DataStoreItemOwnershipLog.Registered(loggerFactory?.CreateLogger<DataStoreItemOwnership>() ?? NullLogger<DataStoreItemOwnership>.Instance);
 
             // FDW-5666: the column values search reads containers through this gateway, with the page sizes this option declares.
@@ -212,4 +248,27 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
     /// here as this option's own value; a host may change it at registration.
     /// </summary>
     public int ColumnValuesMaximumTake { get; set; }
+
+    // The locator of the items of a shared data store (FDW-8983), one for each scope so every mover of a promotion shares its one read of the stores: it reads every data store
+    // whole, as the caller.
+    private static DataStoreItemLocator ItemLocator(IServiceProvider services)
+    {
+        var stores = services.GetRequiredService<DataStoreConfigurationProvider>();
+        return new DataStoreItemLocator(token => stores.Get(
+            Fdw.Services.Abstractions.ConfigurationLevels.WholeAggregate, Fdw.Services.Abstractions.ConfigurationReadOptions.WithoutFilledMembers, token));
+    }
+
+    // The mover of one kind of item of a shared data store (FDW-8983): it writes the owning link through the data store provider's placement.
+    private static DataStoreItemPromotionMover ItemMover(
+        string kindName,
+        Func<Guid, System.Threading.CancellationToken, System.Threading.Tasks.Task<IGenericResult<DataStoreItemLocation?>>> find,
+        Func<DataStoreItemLocation, Fdw.Services.Workspaces.Promotions.PromotionDependency> reaches,
+        IServiceProvider services) =>
+        new(
+            kindName,
+            find,
+            reaches,
+            services.GetRequiredService<DataStoreConfigurationProvider>().Placement,
+            services.GetRequiredService<IDataStoreItemOwnership>(),
+            services.GetService<ILogger<DataStoreItemPromotionMover>>());
 }

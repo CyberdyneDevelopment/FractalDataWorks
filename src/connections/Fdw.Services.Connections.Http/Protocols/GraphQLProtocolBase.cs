@@ -20,6 +20,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Protocols.GraphQLOperators;
 using Fdw.Services.Connections.Http.Security;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http.Protocols;
 
@@ -82,7 +83,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
             if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
             {
                 return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedRelatedRead"),
+                    HttpResultCodes.ByName("UnsupportedRelatedRead"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                     ResultDetails.Create("Protocol", Name, "Container", other));
             }
 
@@ -91,7 +92,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
                 && FirstUnsupportedNode(filterRoot) is { } unsupported)
             {
                 return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedFilterOperator"),
+                    HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                     unsupported is IFilterCondition unsupportedCondition
                         ? ResultDetails.Create(
                             "Protocol", Name,
@@ -130,7 +131,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("GraphQLRequestBuildFailed"),
+                HttpResultCodes.ByName("GraphQLRequestBuildFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
@@ -152,7 +153,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
             if (!response.IsSuccessStatusCode)
             {
                 return GenericResult<object?>.Failure(
-                    HttpResultCodes.ByName("GraphQLHttpError"),
+                    HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                     ResultDetails.Create()
                         .With("StatusCode", (int)response.StatusCode)
                         .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
@@ -168,13 +169,13 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLResponseParseFailed"),
+                HttpResultCodes.ByName("GraphQLResponseParseFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 
         if (graphqlResponse is null)
         {
-            return GenericResult<object?>.Failure(HttpResultCodes.ByName("GraphQLEmptyResponse"));
+            return GenericResult<object?>.Failure(HttpResultCodes.ByName("GraphQLEmptyResponse"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>());
         }
 
         // Check for GraphQL errors
@@ -187,7 +188,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
                 errorMessages.Add(message);
             }
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLError"),
+                HttpResultCodes.ByName("GraphQLError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", string.Join("; ", errorMessages)));
         }
 
@@ -195,7 +196,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         if (!response.IsSuccessStatusCode)
         {
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLHttpError"),
+                HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
@@ -280,7 +281,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         if (ReferenceEquals(verb, HttpCommandVerbs.NotFound))
         {
             return Task.FromResult(GenericResult<string>.Failure(
-                HttpResultCodes.ByName("CommandTypeUnsupported"),
+                HttpResultCodes.ByName("CommandTypeUnsupported"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create("Protocol", Name, "CommandType", command.CommandType)));
         }
 
@@ -656,7 +657,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLDeserializationFailed"),
+                HttpResultCodes.ByName("GraphQLDeserializationFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

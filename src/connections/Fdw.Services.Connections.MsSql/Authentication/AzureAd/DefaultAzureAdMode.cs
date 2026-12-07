@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Microsoft.Data.SqlClient;
 using Fdw.Services.Connections.MsSql.Authentication.Types;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.AzureAd;
@@ -11,7 +12,7 @@ public sealed class DefaultAzureAdMode : AzureAdModeBase
 {
     /// <summary>Initializes a new instance of the <see cref="DefaultAzureAdMode"/> class.</summary>
     public DefaultAzureAdMode()
-        : base("Default", EntraIdConfiguration.SqlClientDefaultMode, "Authentication=Active Directory Default;")
+        : base("Default", EntraIdConfiguration.SqlClientDefaultMode, SqlAuthenticationMethod.ActiveDirectoryDefault)
     {
     }
 }

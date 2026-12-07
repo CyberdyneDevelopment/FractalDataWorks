@@ -11,6 +11,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -40,7 +41,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Events");
         container.Setup(c => c.Path).Returns(new DatabasePath("", "dbo", "Events"));
@@ -84,7 +85,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Name", typeof(string)).Object, Field("Day", typeof(DateOnly)).Object);
 
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Name = "a", Day = text }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Name = "a", Day = text }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheCodedRefusal(result, "String");
     }
@@ -96,7 +97,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Day", typeof(DateOnly)).Object);
 
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = 42 }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = 42 }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheCodedRefusal(result, "Int32");
     }
@@ -108,7 +109,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Day", typeof(DateOnly)).Object);
 
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = "secret-not-a-date" }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = "secret-not-a-date" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.CurrentMessage.ShouldNotBeNull().ShouldNotContain("secret-not-a-date");
         result.Details!.Data.Values.ShouldNotContain((object?)"secret-not-a-date");
@@ -123,7 +124,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Day", typeof(DateOnly)).Object);
 
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = text }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = text }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }
@@ -135,8 +136,8 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Day", typeof(DateOnly)).Object);
 
-        (await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = new DateOnly(2026, 10, 27) }), container.Object, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = new DateTime(2026, 10, 27) }), container.Object, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = new DateOnly(2026, 10, 27) }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = new DateTime(2026, 10, 27) }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -146,7 +147,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Day", typeof(string)).Object);
 
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = "not a date" }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = "not a date" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }
@@ -158,7 +159,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Id", typeof(int)).Object, Field("Day", typeof(DateOnly)).Object);
 
-        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Day = "not a date" }), container.Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Day = "not a date" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheCodedRefusal(result, "String");
     }
@@ -170,7 +171,7 @@ public sealed class MsSqlSerialDateValueTests
     {
         var container = Container(Field("Id", typeof(int)).Object, Field("Day", typeof(DateOnly)).Object, Field("Note", typeof(string)).Object);
 
-        (await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Day = "10/27/2026" }), container.Object, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Note = "n" }), container.Object, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Day = "10/27/2026" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlUpdateTranslator().Translate(UpdateOf(new { Id = 7, Note = "n" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 }

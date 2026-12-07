@@ -60,7 +60,7 @@ public abstract class DeleteCategoryEndpointBase : CrudDeleteEndpointBase<Catego
 
         if (tree.Value.IsAmbiguous(request.Name))
         {
-            return CategoryRefusal.Of<bool>($"'{request.Name}' is a category of more than one tenant or organisation, so the name alone does not say which");
+            return CategoryRefusal.Of<bool>($"'{request.Name}' is a category of more than one tenant or organisation, so the name alone does not say which", Logger);
         }
 
         if (tree.Value.FindByName(request.Name) is not { } node)

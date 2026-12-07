@@ -7,7 +7,7 @@ using Fdw.Commands.Data.Logging;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Services.Connections.Abstractions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -23,6 +23,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
     /// <param name="container">The query's own container: the first branch.</param>
     /// <param name="dialect">The SQL dialect for quoting and the paging clause.</param>
     /// <param name="addParam">Adds a filter parameter to the command, by its name without the prefix.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>
     /// The statement, or the refusal: <c>UnionWithJoinsOrGrouping</c>, <c>UnionIdentifierInvalid</c> for a name that is not a plain one,
     /// <c>UnionContainerNotDeclaredOnce</c>, <c>UnionBranchesDoNotFit</c> for a branch whose aliases are not the first branch's, in order, and
@@ -34,20 +35,21 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
     /// stacked rows', so all three are written once, outside.
     /// </remarks>
     protected static (IGenericMessage? Refusal, string Sql) BuildUnionStatement(
-        IQueryCommand query, IDataContainer container, ISqlDialect dialect, Action<string, object?> addParam)
+        IQueryCommand query, IDataContainer container, ISqlDialect dialect, Action<string, object?> addParam, ILogger logger)
     {
         if (query.Joins.Count > 0 || query.Aggregation is not null)
-            return (QueryCommandLog.UnionWithJoinsOrGrouping(NullLogger.Instance, container.Name, query.Joins.Count, query.Aggregation is not null), string.Empty);
+            return (QueryCommandLog.UnionWithJoinsOrGrouping(logger, container.Name, query.Joins.Count, query.Aggregation is not null), string.Empty);
 
         IReadOnlyList<ProjectionField> first = query.Projection?.Fields is { } projected ? projected : [];
-        var branches = new List<(string Container, IReadOnlyList<ProjectionField> Fields)> { (container.Name, first) };
-        branches.AddRange(query.Unions.Select(branch => (branch.ContainerName, branch.Fields)));
+        // The first branch is the query's own container, in its own path; each other branch states the path it states, or none (FDW-8945).
+        var branches = new List<UnionSide> { new(container.Name, container.Parent.Name, first) };
+        branches.AddRange(query.Unions.Select(branch => new UnionSide(branch.ContainerName, branch.PathName, branch.Fields)));
 
-        if (UnionRefusal(branches, container) is { } refusal)
+        if (UnionRefusal(branches, container, logger) is { } refusal)
             return (refusal, string.Empty);
 
         if (query.Paging is not null && query.Ordering?.OrderedFields is not { Count: > 0 })
-            return (QueryCommandLog.UnionPagedWithoutOrder(NullLogger.Instance, container.Name), string.Empty);
+            return (QueryCommandLog.UnionPagedWithoutOrder(logger, container.Name), string.Empty);
 
         return (null, StackedSql(query, container, dialect, addParam, branches));
     }
@@ -59,7 +61,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
         IDataContainer container,
         ISqlDialect dialect,
         Action<string, object?> addParam,
-        List<(string Container, IReadOnlyList<ProjectionField> Fields)> branches)
+        List<UnionSide> branches)
     {
         var sql = new StringBuilder("SELECT ");
         sql.Append(string.Join(", ", branches[0].Fields.Select(field => dialect.QuoteIdentifier(field.Alias!))));
@@ -72,7 +74,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
             sql.Append(string.Join(", ", branches[index].Fields.Select(field =>
                 $"{dialect.QuoteIdentifier(field.PropertyName)} AS {dialect.QuoteIdentifier(field.Alias!)}")));
             sql.Append(" FROM ");
-            sql.Append(UnionTable(container, branches[index].Container, dialect));
+            sql.Append(UnionTable(container, branches[index], dialect));
         }
 
         sql.Append(") AS ");
@@ -93,39 +95,48 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
 
     // The first refusal of the branches' names or columns, or null: every name a plain one, every container declared once in the query
     // container's store, and every branch giving the first branch's aliases in its order.
-    private static IGenericMessage? UnionRefusal(List<(string Container, IReadOnlyList<ProjectionField> Fields)> branches, IDataContainer container)
+    private static IGenericMessage? UnionRefusal(List<UnionSide> branches, IDataContainer container, ILogger logger)
     {
         var expected = string.Join(", ", branches[0].Fields.Select(field => field.Alias));
-        foreach (var (name, fields) in branches)
+        foreach (var (name, pathName, fields) in branches)
         {
             var invalid = !IsValidColumnName(name) ? name
                 : fields.SelectMany(field => new[] { field.PropertyName, field.Alias ?? string.Empty }).FirstOrDefault(identifier => !IsValidColumnName(identifier));
             if (invalid is not null)
-                return QueryCommandLog.UnionIdentifierInvalid(NullLogger.Instance, container.Name, invalid);
+                return QueryCommandLog.UnionIdentifierInvalid(logger, container.Name, invalid);
 
-            var declared = UnionContainers(container, name);
-            if (declared.Count != 1)
-                return QueryCommandLog.UnionContainerNotDeclaredOnce(NullLogger.Instance, container.Name, name, declared.Count, string.Join(", ", declared.Select(held => held.Parent.Name)));
+            if (UnionContainerRefusal(container, name, pathName, logger) is { } unheld)
+                return unheld;
 
             var columns = string.Join(", ", fields.Select(field => field.Alias));
             if (fields.Count == 0 || !string.Equals(columns, expected, StringComparison.Ordinal))
-                return QueryCommandLog.UnionBranchesDoNotFit(NullLogger.Instance, container.Name, name, columns, expected);
+                return QueryCommandLog.UnionBranchesDoNotFit(logger, container.Name, name, columns, expected);
         }
 
         return null;
     }
 
-    // The containers of the query container's store that carry this name: one per path that holds it, since a name is unique within a path and not within a store (FDW-8880).
-    private static List<IDataContainer> UnionContainers(IDataContainer container, string name) =>
-        [.. container.Parent.Store.Paths
-            .SelectMany(path => path.Containers)
-            .Where(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))];
+    // The refusal of a branch whose container the store does not hold exactly once in the path it states (FDW-8880, FDW-8945), or null: a stated path that holds none
+    // is told apart from a name that no path, or several paths, hold.
+    private static IGenericMessage? UnionContainerRefusal(IDataContainer container, string name, string? pathName, ILogger logger)
+    {
+        var declared = StoreContainers.Held(container, name, pathName);
+        if (declared.Count == 1)
+            return null;
+
+        return pathName is not null && declared.Count == 0
+            ? QueryCommandLog.UnionContainerNotInPath(logger, container.Name, name, pathName, StoreContainers.PathsHolding(container, name))
+            : QueryCommandLog.UnionContainerNotDeclaredOnce(logger, container.Name, name, declared.Count, StoreContainers.PathsHolding(container, name));
+    }
+
+    // One side of a union: the container's name, the path it states (null states the name only), and its columns.
+    private sealed record UnionSide(string Container, string? Path, IReadOnlyList<ProjectionField> Fields);
 
     // A branch's table, qualified as its own path states it: database and schema where the dialect has them, else the bare name.
-    private static string UnionTable(IDataContainer container, string name, ISqlDialect dialect)
+    private static string UnionTable(IDataContainer container, UnionSide side, ISqlDialect dialect)
     {
-        var quoted = dialect.QuoteIdentifier(name);
-        if (UnionContainers(container, name)[0].Path is not IDatabasePath path || !dialect.SupportsSchemaNamespace || string.IsNullOrEmpty(path.Schema))
+        var quoted = dialect.QuoteIdentifier(side.Container);
+        if (StoreContainers.Held(container, side.Container, side.Path)[0].Path is not IDatabasePath path || !dialect.SupportsSchemaNamespace || string.IsNullOrEmpty(path.Schema))
             return quoted;
 
         var schemaQualified = $"{dialect.QuoteIdentifier(path.Schema)}.{quoted}";

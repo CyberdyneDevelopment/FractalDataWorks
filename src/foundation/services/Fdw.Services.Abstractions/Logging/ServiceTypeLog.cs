@@ -1507,6 +1507,39 @@ public static partial class ServiceTypeLog
         string key,
         string text);
 
+    /// <summary>Logs a type whose declared limit is below zero (FDW-8981); zero is a limit that means none.</summary>
+    [MessageLogging(
+        EventId = 61049,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type's default for the limit {field} is {value}; it must be zero (no limit) or more")]
+    public static partial IGenericMessage DeclaredLimitNegative(
+        ILogger logger,
+        string typeName,
+        string field,
+        long value);
+
+    /// <summary>Logs a host configuration that states a limit below zero (FDW-8981); zero is a limit that means none.</summary>
+    [MessageLogging(
+        EventId = 61050,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as {value} for the {typeName} type; it must be zero (no limit) or more, or left out to take the type's default")]
+    public static partial IGenericMessage StatedLimitNegative(
+        ILogger logger,
+        string typeName,
+        string key,
+        long value);
+
+    /// <summary>Logs a host configuration that states a limit as text that is not a whole number (FDW-8981).</summary>
+    [MessageLogging(
+        EventId = 61051,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be a whole number, zero meaning no limit, or left out to take the type's default")]
+    public static partial IGenericMessage StatedLimitNotANumber(
+        ILogger logger,
+        string typeName,
+        string key,
+        string text);
+
     /// <summary>Logs a host configuration that states a true-or-false setting as text that is neither (FDW-6901).</summary>
     [MessageLogging(
         EventId = 61047,

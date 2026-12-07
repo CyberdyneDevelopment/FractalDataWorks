@@ -54,5 +54,5 @@ public abstract class RowSourceDefinition
     protected static IGenericResult WithinLimit(string output, int count, SetRunScope scope) =>
         count <= scope.Limits.MaxRows
             ? GenericResult.Success()
-            : SetFailure.Of("SetRowLimitExceeded", output, $"{count} rows; the limit is {scope.Limits.MaxRows}");
+            : SetFailure.Of("SetRowLimitExceeded", scope.Logger, output, $"{count} rows; the limit is {scope.Limits.MaxRows}");
 }

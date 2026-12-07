@@ -72,5 +72,5 @@ internal sealed class NoDescriptions : IDescriptionReader, IDescriptionWriter
         => throw new NotSupportedException();
 
     /// <inheritdoc />
-    public IGenericResult<string> Language() => throw new NotSupportedException();
+    public Task<IGenericResult<string>> Language(CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

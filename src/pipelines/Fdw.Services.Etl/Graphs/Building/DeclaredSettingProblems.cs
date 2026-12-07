@@ -53,7 +53,7 @@ public static class DeclaredSettingProblems
     }
 
     private static GraphProblem? ValueProblem(PipelineComponentConfiguration component, StageMember setting, IDataType type, string text) =>
-        type.Convert(text).IsSuccess
+        type.Reads(text)
             ? null
             : Problem(component, setting.Name, $"component '{component.Name}' states '{text}' for its setting '{setting.Name}', which cannot be read as {type.Name}");
 

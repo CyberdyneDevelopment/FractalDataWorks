@@ -8,6 +8,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.DataSets.Results;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -23,7 +24,7 @@ public abstract class StandInHandlerBase : TypeOptionBase<StandInHandlerBase>, I
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request);
+    public abstract IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
 
     /// <inheritdoc />
     public abstract string? Generate(SetDataSetFieldStandInRequest request, Random random, int ordinal, IReadOnlyList<string>? drawFromDataSetCandidates);
@@ -38,11 +39,13 @@ public abstract class StandInHandlerBase : TypeOptionBase<StandInHandlerBase>, I
     /// <param name="fieldName">The field the stand-in is for.</param>
     /// <param name="parameterNames">The parameters this strategy requires.</param>
     /// <param name="present">Whether the request supplies them.</param>
+    /// <param name="logger">The logger the failure is written to.</param>
     /// <returns>The result.</returns>
-    protected static IGenericResult Require(string dataSetName, string fieldName, string parameterNames, bool present) =>
+    protected static IGenericResult Require(string dataSetName, string fieldName, string parameterNames, bool present, ILogger logger) =>
         present
             ? GenericResult.Success()
             : GenericResult.Failure(
                 DataSetsResultCodes.ByName("StandInParameterMissing"),
+                logger,
                 ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "field", parameterNames));
 }

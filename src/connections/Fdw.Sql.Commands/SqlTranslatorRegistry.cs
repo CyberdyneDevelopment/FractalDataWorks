@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Sql.Commands.Abstractions;
 using Fdw.Sql.Commands.Abstractions.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Sql.Commands;
 
@@ -11,6 +13,14 @@ namespace Fdw.Sql.Commands;
 public sealed class SqlTranslatorRegistry : ISqlTranslatorRegistry
 {
     private readonly ConcurrentDictionary<Type, ISqlCommandTranslator> _byCommandType = new();
+    private readonly ILogger<SqlTranslatorRegistry> _logger;
+
+    /// <summary>Initializes the registry.</summary>
+    /// <param name="logger">The logger a lookup that finds no translator writes its line to.</param>
+    public SqlTranslatorRegistry(ILogger<SqlTranslatorRegistry>? logger = null)
+    {
+        _logger = logger ?? NullLogger<SqlTranslatorRegistry>.Instance;
+    }
 
     /// <inheritdoc/>
     public void RegisterAll(IEnumerable<ISqlCommandTranslator> translators)
@@ -28,6 +38,7 @@ public sealed class SqlTranslatorRegistry : ISqlTranslatorRegistry
             return GenericResult<ISqlCommandTranslator>.Success(t);
         return GenericResult<ISqlCommandTranslator>.Failure(
             SqlResultCodes.TranslatorNotFound,
+            _logger,
             ResultDetails.Create("CommandType", commandType.Name));
     }
 }

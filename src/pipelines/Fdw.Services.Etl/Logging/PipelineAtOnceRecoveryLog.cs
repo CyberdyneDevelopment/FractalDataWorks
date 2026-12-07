@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the recovery of runs carried out at once whose durable claim lapsed (FDW-6986, slice 4 of FDW-6141): a run found half-done ends as its pipeline's half-done rule says, and a
-/// run that cannot be judged is left open and reported at every sweep: no rule is assumed for it. EventId range: 60880-60889. These are host and data faults, not a caller's request, so they carry
+/// run that cannot be judged is left open and reported at every sweep: no rule is assumed for it. EventId range: 60880-60890. These are host and data faults, not a caller's request, so they carry
 /// the Configuration category (6).
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERECOVERY")]
@@ -62,6 +62,13 @@ public static partial class PipelineAtOnceRecoveryLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 60885, Level = LogLevel.Error, Message = "The sweep for lapsed claims failed ({reason}); the next sweep asks again")]
     public static partial IGenericMessage SweepFailed(ILogger logger, string? reason);
+
+    /// <summary>The first sweep for lapsed claims, the one the host makes before it listens, failed, so the host does not start (FDW-8827).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="reason">Why.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 60890, Level = LogLevel.Error, Message = "The first sweep for lapsed claims failed ({reason}), so the host does not start")]
+    public static partial IGenericMessage FirstSweepFailed(ILogger logger, string? reason);
 
     /// <summary>The claim procedures handed lapsed claims to the recovery, which judges them at the next settle.</summary>
     /// <param name="logger">The logger.</param>

@@ -49,15 +49,21 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
     /// <inheritdoc />
     protected override bool Searchable => true;
 
-    /// <summary>Reads one page of identities from the identities domain table.</summary>
+    /// <summary>Reads one page of identities from the identities domain table, held to the tenants the caller reaches.</summary>
     /// <param name="paging">The page the caller asked for.</param>
     /// <param name="ct">Propagated cancellation token.</param>
-    /// <returns>The page, or a structured failure when its rows could not be read.</returns>
-    protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
+    /// <returns>The page, or a structured failure when its rows could not be read or the caller reaches no tenant's identities.</returns>
+    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => Identities.Get(
-            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
-            ct);
+    {
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+
+        return await Identities.Get(
+            reach.Value!.Reached(new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search)),
+            ct).ConfigureAwait(false);
+    }
 
     /// <summary>Produces the summary written for one identity.</summary>
     /// <param name="item">The identity, as the identities domain table holds it.</param>

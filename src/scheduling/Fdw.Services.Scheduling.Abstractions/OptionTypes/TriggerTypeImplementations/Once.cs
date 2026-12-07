@@ -45,10 +45,15 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 ///     { "TimeZoneId", "America/New_York" }
 /// };
 /// 
-/// // Validate and calculate next execution
+/// // Validate, then ask for the next run time (null: it has not run); 'trigger' is an IGenericTrigger
+/// // whose Configuration holds onceConfig. A failure means the trigger cannot say, and carries its own code.
 /// var onceTrigger = TriggerTypes.Once;
 /// var validationResult = onceTrigger.ValidateTrigger(trigger);
-/// var nextExecution = onceTrigger.CalculateNextExecution(trigger, null);
+/// var nextRun = onceTrigger.GetNextRunTime(trigger, null);
+/// if (nextRun.IsSuccess)
+/// {
+///     DateTimeOffset nextRunUtc = nextRun.Value;
+/// }
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Once", RestrictToCurrentCompilation = true)]
@@ -203,7 +208,7 @@ public sealed class Once : TriggerTypeBase
         }
         catch (ArgumentException ex)
         {
-            return GenericResult<DateTime>.Failure(SchedulingLogger.InvalidStartTime(_logger, ex.Message));
+            return GenericResult<DateTime>.Failure(SchedulingLogger.InvalidStartTimeWithException(_logger, ex, StartTimeKey, ex.Message));
         }
     }
 
@@ -226,7 +231,7 @@ public sealed class Once : TriggerTypeBase
 
         if (lastExecution.HasValue)
         {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.StartTimeTooFarInPast(_logger,
+            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.OnceTriggerAlreadyRan(_logger,
                 lastExecution.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
         }
 
@@ -252,13 +257,9 @@ public sealed class Once : TriggerTypeBase
             var nextUtc = startTime > DateTime.UtcNow ? startTime : DateTime.UtcNow;
             return GenericResult<DateTimeOffset>.Success(new DateTimeOffset(nextUtc, TimeSpan.Zero));
         }
-        catch (TimeZoneNotFoundException ex)
-        {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidTimezoneIdentifier(_logger, ex.Message));
-        }
         catch (ArgumentException ex)
         {
-            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidStartTime(_logger, ex.Message));
+            return GenericResult<DateTimeOffset>.Failure(SchedulingLogger.InvalidStartTimeWithException(_logger, ex, StartTimeKey, ex.Message));
         }
     }
 

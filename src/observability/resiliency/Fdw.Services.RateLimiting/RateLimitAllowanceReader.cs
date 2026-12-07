@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.RateLimiting.Abstractions;
@@ -23,6 +25,7 @@ internal sealed class RateLimitAllowanceReader
     private readonly IRateLimitPolicy _policy;
     private readonly Guid? _tenantId;
     private readonly ILogger _logger;
+    private readonly CancellationToken _cancellationToken;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RateLimitAllowanceReader"/> class.
@@ -31,8 +34,10 @@ internal sealed class RateLimitAllowanceReader
     /// <param name="policy">The policy whose allowance is read.</param>
     /// <param name="tenantId">The company the request belongs to, or null for a request that belongs to none.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    internal RateLimitAllowanceReader(IEffectiveSettingsProvider settings, IRateLimitPolicy policy, Guid? tenantId, ILogger logger)
+    /// <param name="cancellationToken">Cancels the reads of the settings.</param>
+    internal RateLimitAllowanceReader(IEffectiveSettingsProvider settings, IRateLimitPolicy policy, Guid? tenantId, ILogger logger, CancellationToken cancellationToken)
     {
+        _cancellationToken = cancellationToken;
         _settings = settings;
         _policy = policy;
         _tenantId = tenantId;
@@ -45,22 +50,22 @@ internal sealed class RateLimitAllowanceReader
     /// <summary>Reads a whole number above zero.</summary>
     /// <param name="field">The field.</param>
     /// <returns>The number, or zero when the setting could not be used.</returns>
-    internal int Positive(RateLimitAllowanceField field) => Number(field, 1, "a whole number above zero");
+    internal Task<int> Positive(RateLimitAllowanceField field) => Number(field, 1, "a whole number above zero");
 
     /// <summary>Reads a whole number, zero or more.</summary>
     /// <param name="field">The field.</param>
     /// <returns>The number, or zero when the setting could not be used.</returns>
-    internal int NotNegative(RateLimitAllowanceField field) => Number(field, 0, "a whole number, zero or more");
+    internal Task<int> NotNegative(RateLimitAllowanceField field) => Number(field, 0, "a whole number, zero or more");
 
     /// <summary>Reads a number of seconds above zero.</summary>
     /// <param name="field">The field.</param>
     /// <returns>The time, or zero when the setting could not be used.</returns>
-    internal TimeSpan Seconds(RateLimitAllowanceField field) => TimeSpan.FromSeconds(Positive(field));
+    internal async Task<TimeSpan> Seconds(RateLimitAllowanceField field) => TimeSpan.FromSeconds(await Positive(field).ConfigureAwait(false));
 
     /// <summary>Reads a true or false.</summary>
     /// <param name="field">The field.</param>
     /// <returns>The value, or false when the setting could not be used.</returns>
-    internal bool Flag(RateLimitAllowanceField field) => Read<bool>(field);
+    internal Task<bool> Flag(RateLimitAllowanceField field) => Read<bool>(field);
 
     /// <summary>Reads the name of an option of a collection and resolves it.</summary>
     /// <typeparam name="T">The collection's option type.</typeparam>
@@ -68,10 +73,10 @@ internal sealed class RateLimitAllowanceReader
     /// <param name="lookup">The collection's lookup by name, which answers its not-found option for a name it does not hold.</param>
     /// <param name="notFound">The collection's not-found option.</param>
     /// <returns>The option, or the not-found option when the setting could not be used.</returns>
-    internal T Named<T>(RateLimitAllowanceField field, Func<string, T> lookup, T notFound)
+    internal async Task<T> Named<T>(RateLimitAllowanceField field, Func<string, T> lookup, T notFound)
         where T : class
     {
-        var name = Read<string>(field);
+        var name = await Read<string>(field).ConfigureAwait(false);
         if (Refusal is not null)
         {
             return notFound;
@@ -86,9 +91,9 @@ internal sealed class RateLimitAllowanceReader
         return found;
     }
 
-    private int Number(RateLimitAllowanceField field, int lowest, string rule)
+    private async Task<int> Number(RateLimitAllowanceField field, int lowest, string rule)
     {
-        var value = Read<int>(field);
+        var value = await Read<int>(field).ConfigureAwait(false);
         if (Refusal is null && value < lowest)
         {
             Refuse(field, value.ToString(CultureInfo.InvariantCulture), rule);
@@ -97,14 +102,14 @@ internal sealed class RateLimitAllowanceReader
         return value;
     }
 
-    private T Read<T>(RateLimitAllowanceField field)
+    private async Task<T> Read<T>(RateLimitAllowanceField field)
     {
         if (Refusal is not null)
         {
             return default!;
         }
 
-        var read = _settings.Read<T>(RateLimitAllowanceFields.SettingName(_policy.Name, field), _tenantId);
+        var read = await _settings.Read<T>(RateLimitAllowanceFields.SettingName(_policy.Name, field), _tenantId, null, _cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
             // The read's own failure is what refuses the allowance (FDW-8119); no value stands in for it.

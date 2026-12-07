@@ -12,6 +12,7 @@ using Fdw.Web.RestEndpoints.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Web.RestEndpoints.Security;
 
 namespace Fdw.Services.SecretManagers.Endpoints;
 
@@ -61,6 +62,11 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
         {
             SecretManagerEndpointLog.DeletingSecretManager(_logger, req.Name);
 
+            // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
+            // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
+            var accessor = Resolve<IAuthenticationContextAccessor>();
+            using var platform = PlatformAdministratorScope.Enter(RouteText, User, Resolve<ISystemRoleConfiguration>(), accessor, _logger);
+
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
 
             // A read that failed is passed up with its own failure, never answered as "not found" (FDW-7144).
@@ -78,7 +84,7 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
                 return;
             }
 
-            var deleteResult = await _configProvider.Delete(existing.Id, ct).ConfigureAwait(false);
+            var deleteResult = await Deleted(platform is not null, accessor, existing.Id, ct).ConfigureAwait(false);
             if (deleteResult.IsFailure)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(deleteResult, HttpContext)).ConfigureAwait(false);
@@ -93,5 +99,22 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
             SecretManagerEndpointLog.UnexpectedError(_logger, ex);
             throw;
         }
+    }
+
+    private const string RouteText = "DELETE /secret-managers/{Name}";
+
+    // The delete. A platform administrator's runs in the platform's scope for the tenant the manager belongs to, read from its own row, so the version that marks
+    // it deleted stays that tenant's; every other caller deletes in its own session, where the tenant write rule decides.
+    private async Task<IGenericResult> Deleted(bool platformAdministrator, IAuthenticationContextAccessor accessor, Guid id, CancellationToken ct)
+    {
+        if (!platformAdministrator)
+            return await _configProvider.Delete(id, ct).ConfigureAwait(false);
+
+        var owner = await Resolve<SecretManagerConfigurationProvider>().TenantOf(id, ct).ConfigureAwait(false);
+        if (owner.IsFailure)
+            return owner;
+
+        using (PlatformAdministratorScope.EnterOwnedBy(RouteText, accessor, owner.Value, _logger))
+            return await _configProvider.Delete(id, ct).ConfigureAwait(false);
     }
 }

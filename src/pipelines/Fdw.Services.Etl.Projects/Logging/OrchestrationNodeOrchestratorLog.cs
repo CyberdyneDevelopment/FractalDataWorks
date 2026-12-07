@@ -56,6 +56,11 @@ public static partial class OrchestrationNodeOrchestratorLog
         Message = "OrchestrationNode not found: Id='{nodeId}' — cannot execute")]
     public static partial IGenericMessage NodeNotFound(ILogger logger, Guid nodeId);
 
+    /// <summary>Logs that the node's configuration could not be read, so the run cannot start (FDW-8952).</summary>
+    [MessageLogging(EventId = 91000, Level = LogLevel.Error,
+        Message = "OrchestrationNode could not be read: Id='{nodeId}' ({reason}) — cannot execute")]
+    public static partial IGenericMessage NodeNotRead(ILogger logger, Guid nodeId, string reason);
+
     /// <summary>A run cannot start: its root node's policy inherits from the server defaults, which could not be read (FDW-3580).</summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="executionId">The run that does not start.</param>

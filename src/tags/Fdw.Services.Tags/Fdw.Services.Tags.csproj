@@ -11,6 +11,8 @@
     <Title>Fdw Tags</Title>
     <Description>Tags service domain: one tag table, a factless link table per taggable kind, and the Tags service that links and unlinks them</Description>
     <PackageTags>tags;service-domain</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

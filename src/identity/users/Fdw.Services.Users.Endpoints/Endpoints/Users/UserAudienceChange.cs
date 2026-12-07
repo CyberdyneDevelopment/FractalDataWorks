@@ -50,7 +50,7 @@ internal static class UserAudienceChange
         IUserConfigurationProvider users, ISystemRoleConfiguration roles, ClaimsPrincipal caller, string idOrName, Guid? audience, ILogger logger,
         CancellationToken cancellationToken)
     {
-        var found = await UserRouteTarget.Resolve(users, caller, idOrName, cancellationToken).ConfigureAwait(false);
+        var found = await UserRouteTarget.Resolve(users, caller, idOrName, logger, cancellationToken).ConfigureAwait(false);
         if (found.IsFailure)
             return found;
 

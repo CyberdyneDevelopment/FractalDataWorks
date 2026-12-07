@@ -74,6 +74,12 @@ public sealed class PlPgSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheri
 
     /// <inheritdoc/>
     /// <remarks>
+    /// PostgreSQL: <c>TRUE</c> and <c>FALSE</c>.
+    /// </remarks>
+    public string BooleanLiteral(bool value) => value ? "TRUE" : "FALSE";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Emits PostgreSQL native syntax: <c>LIMIT n OFFSET m</c>.
     /// </remarks>
     /// <exception cref="ArgumentException">

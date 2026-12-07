@@ -47,6 +47,7 @@ public sealed class StateMachine<TState> : IStateMachine<TState>
         {
             return GenericResult.Failure(
                 StateMachineResultCodes.ByName("InvalidTransition"),
+                _logger,
                 ResultDetails.Create().With("Current", _current.Name).With("Target", target.Name));
         }
 

@@ -8,6 +8,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Workspace.Roslyn.Results;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -53,6 +55,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     /// </remarks>
     public IReadOnlyList<string> LoadDiagnostics { get; }
     private readonly Solution _fullSolution;
+    private readonly ILogger _logger;
     private readonly string _solutionPath;
     private readonly ConcurrentDictionary<string, WorkspaceSnapshot> _snapshots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SolutionProjectInfo> _allProjects = new(StringComparer.OrdinalIgnoreCase);
@@ -77,8 +80,9 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     /// Initializes a new instance of the <see cref="RoslynWorkspace"/> class.
     /// </summary>
     /// <param name="initialSolution">The initial solution to manage.</param>
-    public RoslynWorkspace(Solution initialSolution)
-        : this(initialSolution, initialSolution, initialSolution.FilePath ?? string.Empty, [], null)
+    /// <param name="logger">Optional logger the failures of the workspace are written to.</param>
+    public RoslynWorkspace(Solution initialSolution, ILogger? logger = null)
+        : this(initialSolution, initialSolution, initialSolution.FilePath ?? string.Empty, [], null, logger)
     {
     }
 
@@ -90,13 +94,16 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     /// <param name="solutionPath">The path to the solution file.</param>
     /// <param name="excludePatterns">The patterns used to exclude projects.</param>
     /// <param name="loadDiagnostics">The MSBuild failures reported while loading, if any.</param>
+    /// <param name="logger">Optional logger the failures of the workspace are written to.</param>
     internal RoslynWorkspace(
         Solution filteredSolution,
         Solution fullSolution,
         string solutionPath,
         IReadOnlyList<string> excludePatterns,
-        IReadOnlyList<string>? loadDiagnostics = null)
+        IReadOnlyList<string>? loadDiagnostics = null,
+        ILogger? logger = null)
     {
+        _logger = logger ?? NullLogger.Instance;
         LoadDiagnostics = loadDiagnostics ?? [];
         _currentSolution = filteredSolution;
         _fullSolution = fullSolution;
@@ -232,11 +239,11 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     public IGenericResult<Solution> RestoreSnapshot(string snapshotId)
     {
         if (string.IsNullOrEmpty(snapshotId))
-            return GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("SnapshotIdRequired"));
+            return GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("SnapshotIdRequired"), _logger);
 
         if (!_snapshots.TryGetValue(snapshotId, out var snapshot))
             return GenericResult<Solution>.Failure(
-                WorkspaceResultCodes.ByName("SnapshotNotFound"),
+                WorkspaceResultCodes.ByName("SnapshotNotFound"), _logger,
                 ResultDetails.Create("SnapshotId", snapshotId));
 
         _currentSolution = snapshot.Solution;
@@ -442,7 +449,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
         if (errors.Count > 0)
         {
             return GenericResult<IReadOnlyList<string>>.Failure(
-                WorkspaceResultCodes.ByName("ApplyChangesFailed"),
+                WorkspaceResultCodes.ByName("ApplyChangesFailed"), _logger,
                 ResultDetails.Create()
                     .With("WrittenCount", written.Count)
                     .With("ErrorCount", errors.Count)
@@ -489,16 +496,16 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(projectName))
-            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"));
+            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
 
         if (!_allProjects.TryGetValue(projectName, out var projectInfo))
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"),
+                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         if (projectInfo.IsLoaded)
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectAlreadyLoaded"),
+                WorkspaceResultCodes.ByName("ProjectAlreadyLoaded"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         try
@@ -509,7 +516,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
 
             if (fullProject is null)
                 return GenericResult<ProjectInfo>.Failure(
-                    WorkspaceResultCodes.ByName("ProjectNotFoundInFullSolution"),
+                    WorkspaceResultCodes.ByName("ProjectNotFoundInFullSolution"), _logger,
                     ResultDetails.Create("ProjectName", projectName));
 
             // Add the project to the current solution
@@ -575,7 +582,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
         catch (Exception ex)
         {
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectLoadFailed"),
+                WorkspaceResultCodes.ByName("ProjectLoadFailed"), _logger,
                 ResultDetails.Create("ProjectName", projectName, "ErrorMessage", ex.Message));
         }
     }
@@ -584,22 +591,22 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     public IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false)
     {
         if (string.IsNullOrEmpty(projectName))
-            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"));
+            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
 
         if (!_allProjects.TryGetValue(projectName, out var projectInfo))
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"),
+                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         if (!projectInfo.IsLoaded)
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotLoaded"),
+                WorkspaceResultCodes.ByName("ProjectNotLoaded"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         // Check for pending changes
         if (!force && HasPendingChanges(projectName))
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectHasPendingChanges"),
+                WorkspaceResultCodes.ByName("ProjectHasPendingChanges"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         // Check if other loaded projects depend on this one
@@ -610,7 +617,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
 
         if (dependents.Count > 0)
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectHasDependents"),
+                WorkspaceResultCodes.ByName("ProjectHasDependents"), _logger,
                 ResultDetails.Create("ProjectName", projectName, "Dependents", string.Join(", ", dependents)));
 
         // Remove the project from the solution
@@ -619,7 +626,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
 
         if (project is null)
             return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInCurrentSolution"),
+                WorkspaceResultCodes.ByName("ProjectNotFoundInCurrentSolution"), _logger,
                 ResultDetails.Create("ProjectName", projectName));
 
         _currentSolution = _currentSolution.RemoveProject(project.Id);

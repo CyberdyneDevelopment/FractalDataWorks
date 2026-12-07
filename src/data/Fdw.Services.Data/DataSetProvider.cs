@@ -193,9 +193,9 @@ public sealed class DataSetProvider
             return configResult;
         }
 
-        DataSetProviderLog.DataSetNotFound(_logger, name);
         return GenericResult<IDataSetImplementationConfiguration>.Failure(
             DataServiceResultCodes.ByName("DataSetNotFound"),
+            _logger,
             ResultDetails.Create().With("DataSetName", name));
     }
 
@@ -222,9 +222,9 @@ public sealed class DataSetProvider
             return configResult;
         }
 
-        DataSetProviderLog.DataSetByIdNotFound(_logger, id);
         return GenericResult<IDataSetImplementationConfiguration>.Failure(
             DataServiceResultCodes.ByName("DataSetNotFound"),
+            _logger,
             ResultDetails.Create().With("DataSetId", id));
     }
 
@@ -305,7 +305,7 @@ public sealed class DataSetProvider
     private static IGenericResult ValidateKeyFieldsExist(IDataSetImplementationConfiguration configuration)
         => GenericResult.Success();
 
-    private static IGenericResult ValidateDataSetSources(IDataSetImplementationConfiguration configuration)
+    private IGenericResult ValidateDataSetSources(IDataSetImplementationConfiguration configuration)
     {
         foreach (var source in configuration.Sources)
         {
@@ -313,6 +313,7 @@ public sealed class DataSetProvider
             {
                 return GenericResult.Failure(
                     DataServiceResultCodes.ByName("SourceNoFieldMappings"),
+                    _logger,
                     ResultDetails.Create().With("SourceName", source.SourceName));
             }
         }

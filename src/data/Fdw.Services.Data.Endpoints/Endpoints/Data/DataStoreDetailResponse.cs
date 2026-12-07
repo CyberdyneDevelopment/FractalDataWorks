@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
 
 namespace Fdw.Services.Data.Endpoints;
@@ -8,10 +9,13 @@ namespace Fdw.Services.Data.Endpoints;
 /// <summary>
 /// Detailed DTO for a data store, including paths and containers.
 /// </summary>
-public class DataStoreDetailResponse : ResourceDetail
+public class DataStoreDetailResponse : ResourceDetail, IPromotedFromAnswer
 {
     /// <summary>Gets or sets the human-facing display name. Falls back to Name when null.</summary>
     public string? DisplayName { get; set; }
+
+    /// <inheritdoc />
+    public WorkspacePromotedFrom? PromotedFrom { get; set; }
 
     /// <summary>Gets or sets whether this data store is active.</summary>
     public bool IsActive { get; set; }

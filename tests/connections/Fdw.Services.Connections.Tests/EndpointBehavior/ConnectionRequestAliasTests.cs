@@ -8,6 +8,7 @@ using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Tests.EndpointBehavior;
 
@@ -104,7 +105,7 @@ public sealed class ConnectionRequestAliasTests
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(behavior);
         // The test's configuration names no authentication method, so the type cannot say which credential fields it has.
-        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>()))
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
             .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
         var created = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
         var modified = new DateTimeOffset(2026, 4, 2, 9, 30, 0, TimeSpan.Zero);
@@ -136,7 +137,7 @@ public sealed class ConnectionRequestAliasTests
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
-        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>()))
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
             .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
         var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com", Description = "The partner drop", Environment = "Staging" };
 
@@ -156,7 +157,7 @@ public sealed class ConnectionRequestAliasTests
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
-        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>()))
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
             .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
         var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com" };
 

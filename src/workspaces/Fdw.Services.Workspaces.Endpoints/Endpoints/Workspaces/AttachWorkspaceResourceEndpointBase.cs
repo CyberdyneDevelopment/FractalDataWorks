@@ -9,7 +9,9 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Results;
@@ -32,9 +34,10 @@ public abstract class AttachWorkspaceResourceEndpointBase
 {
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IWorkspaceAccessPolicy _access;
-    private readonly IDataSetConfigurationProvider _dataSets;
-    private readonly IDataSetVariationConfigurationProvider _variations;
+    private readonly IWorkspaceSubjectLabels _labels;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly Func<IConfigurationPlacement> _placement;
+    private readonly Func<IWorkspaceResourceOwners> _owners;
 
     // Set by CheckExists when it finds a conflict, read back by DuplicateMessage -- both run within
     // the same request via CrudCreateEndpointBase.HandleAsync, in that order, on a per-request
@@ -42,19 +45,66 @@ public abstract class AttachWorkspaceResourceEndpointBase
     private WorkspaceResourceConfiguration? _conflict;
 
     /// <summary>Initializes a new instance of the <see cref="AttachWorkspaceResourceEndpointBase"/> class.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="workspaces">Reads and saves the workspaces.</param>
+    /// <param name="access">Decides who may change a workspace.</param>
+    /// <param name="labels">States the label of each kind of resource, from the package that owns the kind.</param>
+    /// <param name="authContext">Gives the caller.</param>
+    /// <remarks>
+    /// The placement and the owners an attach as owned needs (FDW-9475) are taken from the request's services when it asks for them, so a host built on this
+    /// constructor attaches as owned with what it registered; the constructor that takes them states them instead.
+    /// </remarks>
+    protected AttachWorkspaceResourceEndpointBase(
+        ILogger<AttachWorkspaceResourceEndpointBase> logger,
+        IWorkspaceConfigurationProvider workspaces,
+        IWorkspaceAccessPolicy access,
+        IWorkspaceSubjectLabels labels,
+        IAuthenticationContextAccessor authContext) : base(logger)
+    {
+        _workspaces = workspaces;
+        _access = access;
+        _labels = labels;
+        _authContext = authContext;
+        _placement = () => Resolve<IConfigurationPlacement>();
+        _owners = () => Resolve<IWorkspaceResourceOwners>();
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="AttachWorkspaceResourceEndpointBase"/> class.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="workspaces">Reads and saves the workspaces.</param>
+    /// <param name="access">Decides who may change a workspace.</param>
+    /// <param name="labels">States the label of each kind of resource, from the package that owns the kind.</param>
+    /// <param name="authContext">Gives the caller.</param>
+    /// <param name="placement">Re-owns a thing attached as owned, in the unit that attaches it, so it has one owner (FDW-9475).</param>
+    /// <param name="owners">Reads the workspaces that own a thing now, so an attach as owned that moves it asks the caller may change each of them.</param>
+    protected AttachWorkspaceResourceEndpointBase(
+        ILogger<AttachWorkspaceResourceEndpointBase> logger,
+        IWorkspaceConfigurationProvider workspaces,
+        IWorkspaceAccessPolicy access,
+        IWorkspaceSubjectLabels labels,
+        IAuthenticationContextAccessor authContext,
+        IConfigurationPlacement placement,
+        IWorkspaceResourceOwners owners) : base(logger)
+    {
+        _workspaces = workspaces;
+        _access = access;
+        _labels = labels;
+        _authContext = authContext;
+        _placement = () => placement;
+        _owners = () => owners;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="AttachWorkspaceResourceEndpointBase"/> class.</summary>
+    /// <remarks>Labels the two kinds 1.8.0 labelled, a data set and a data view, and no other, as the host built on this constructor did; a host that attaches a data store passes the label service instead.</remarks>
     protected AttachWorkspaceResourceEndpointBase(
         ILogger<AttachWorkspaceResourceEndpointBase> logger,
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy access,
         IDataSetConfigurationProvider dataSets,
         IDataSetVariationConfigurationProvider variations,
-        IAuthenticationContextAccessor authContext) : base(logger)
+        IAuthenticationContextAccessor authContext)
+        : this(logger, workspaces, access, ReleaseOneEightResourceLabels.Of(dataSets, variations), authContext)
     {
-        _workspaces = workspaces;
-        _access = access;
-        _dataSets = dataSets;
-        _variations = variations;
-        _authContext = authContext;
     }
 
     /// <summary>Gets the resource name used for policy generation.</summary>
@@ -82,43 +132,38 @@ public abstract class AttachWorkspaceResourceEndpointBase
     /// <inheritdoc />
     protected override string GetResourceName(AttachWorkspaceResourceRequest request) => request.Name;
 
-    /// <summary>Resolves a human label for the attached resource, for the kinds that cost one lookup.</summary>
+    /// <summary>Resolves a human label for the attached resource, from the package that owns its kind.</summary>
     /// <remarks>
-    /// DataSet and DataView are wired. A registered kind that is not wired (DataStore, Pipeline and Calculation
-    /// are declared by packages this one does not reference) refuses with <c>WorkspaceResourceKindNotAttachable</c>,
-    /// which says so, rather than falling back to the raw resource id as a label — a resource genuinely has no name
-    /// yet for kinds this has not been extended to, and inventing one would read as a real label rather than as the
-    /// gap it is.
+    /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view and a
+    /// data store have one. A registered kind whose owner states none (Pipeline and Calculation, today) refuses with <c>WorkspaceResourceKindNotAttachable</c>, which says so, rather than falling back
+    /// to the raw resource id as a label: inventing a name would read as a real label rather than as the gap it is. A resource that is not there, or was retired, refuses with
+    /// <c>WorkspaceChildNotFound</c>.
     /// </remarks>
     protected virtual async Task<IGenericResult<string>> ResolveResourceLabel(
         string workspaceName, string resourceType, Guid resourceId, CancellationToken ct)
     {
-        if (string.Equals(resourceType, "DataSet", StringComparison.Ordinal))
+        var read = await _labels.Of(resourceType, resourceId, ct).ConfigureAwait(false);
+        if (read.IsFailure) return read.ToNewResult<string>();
+
+        if (read.Value is null)
         {
-            var dataSet = await _dataSets.Get(resourceId, ct).ConfigureAwait(false);
-            if (dataSet.IsFailure) return dataSet.ToNewResult<string>();
-            return dataSet.Value is { Name.Length: > 0 } found
-                ? GenericResult<string>.Success(found.Name)
-                : GenericResult<string>.Failure(
-                    WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger,
-                    ResultDetails.Create("name", resourceType, "kind", "resource", "id", resourceId.ToString()));
+            return GenericResult<string>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
+                ResultDetails.Create("name", resourceType));
         }
 
-        if (string.Equals(resourceType, "DataView", StringComparison.Ordinal))
+        if (ReferenceEquals(read.Value.State, WorkspaceSubjectLabelStates.KindStatesNoLabel))
         {
-            // A data view is a variation a user owns; one a workspace owns is not a resource to attach.
-            var dataView = await _variations.Get(resourceId, ct).ConfigureAwait(false);
-            if (dataView.IsFailure) return dataView.ToNewResult<string>();
-            return dataView.Value is { VariationKind: VariationKinds.DataView, Name.Length: > 0 } found
-                ? GenericResult<string>.Success(found.Name)
-                : GenericResult<string>.Failure(
-                    WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger,
-                    ResultDetails.Create("name", resourceType, "kind", "resource", "id", resourceId.ToString()));
+            return GenericResult<string>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceResourceKindNotAttachable"), Logger,
+                ResultDetails.Create("name", workspaceName, "kind", resourceType));
         }
 
-        return GenericResult<string>.Failure(
-            WorkspacesResultCodes.ByName("WorkspaceResourceKindNotAttachable"), Logger,
-            ResultDetails.Create("name", workspaceName, "kind", resourceType));
+        return read.Value is { Label.Length: > 0 } labelled
+            ? GenericResult<string>.Success(labelled.Label)
+            : GenericResult<string>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger,
+                ResultDetails.Create("name", resourceType, "kind", "resource", "id", resourceId.ToString()));
     }
 
     /// <inheritdoc />
@@ -161,11 +206,20 @@ public abstract class AttachWorkspaceResourceEndpointBase
             ? base.DuplicateMessage(request)
             : $"'{_conflict.Name}' is already attached to '{request.Name}' as {_conflict.Relationship}";
 
+    // An attach as owned writes an Owns link, which a kind that states it cannot be owned is refused (FDW-8980), as placement and the owner service refuse it.
+    private IGenericResult NotOwnable(AttachWorkspaceResourceRequest request, IWorkspaceResourceKind kind) =>
+        !kind.CanBeOwned && ReferenceEquals(WorkspaceResourceRelationships.ByName(request.Relationship), WorkspaceResourceRelationships.ByName("Owns"))
+            ? GenericResult.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceResourceKindNotOwnable"), Logger,
+                ResultDetails.Create("name", request.Name, "kind", request.ResourceType, "kinds", OwnableResourceKinds.Names()))
+            : GenericResult.Success();
+
     /// <inheritdoc />
     protected override async Task<IGenericResult<WorkspaceMapNodeDto>> Create(
         AttachWorkspaceResourceRequest request, CancellationToken ct)
     {
-        if (ReferenceEquals(WorkspaceResourceKinds.ByName(request.ResourceType), WorkspaceResourceKinds.NotFound))
+        var kind = WorkspaceResourceKinds.ByName(request.ResourceType);
+        if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
         {
             return GenericResult<WorkspaceMapNodeDto>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown"), Logger,
@@ -182,6 +236,9 @@ public abstract class AttachWorkspaceResourceEndpointBase
                 ResultDetails.Create("name", request.Name, "field", "relationship", "value", request.Relationship ?? string.Empty));
         }
 
+        var notOwnable = NotOwnable(request, kind);
+        if (notOwnable.IsFailure) return notOwnable.ToNewResult<WorkspaceMapNodeDto>();
+
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
         if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMapNodeDto>();
         if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMapNodeDto>(request.Name, Logger);
@@ -191,15 +248,34 @@ public abstract class AttachWorkspaceResourceEndpointBase
             : await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMapNodeDto>();
 
-        var label = await ResolveResourceLabel(request.Name, request.ResourceType, request.ResourceId, ct).ConfigureAwait(false);
-        if (label.IsFailure) return label.ToNewResult<WorkspaceMapNodeDto>();
-
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var addedByUserId))
         {
             return GenericResult<WorkspaceMapNodeDto>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
                 ResultDetails.Create("name", request.Name, "reason", "the caller could not be resolved"));
         }
+
+        return await Attach(request, workspace.Value, caller, addedByUserId, ct).ConfigureAwait(false);
+    }
+
+    // The attach once the request, the workspace and the caller are known: an attach as owned is judged as a move first (FDW-9475), then the thing is labelled and
+    // its row written. Labelled after the move is judged, so a caller who may not take the thing learns nothing of it from the label read.
+    private async Task<IGenericResult<WorkspaceMapNodeDto>> Attach(
+        AttachWorkspaceResourceRequest request, IWorkspaceImplementationConfiguration workspace, IAuthenticationContext caller, Guid addedByUserId, CancellationToken ct)
+    {
+        var owned = ReferenceEquals(WorkspaceResourceRelationships.ByName(request.Relationship), WorkspaceResourceRelationships.ByName("Owns"));
+        var moved = owned
+            ? await OwnersLeft(request, workspace, caller, ct).ConfigureAwait(false)
+            : GenericResult<IReadOnlyList<Guid>>.Success([]);
+        if (moved.IsFailure) return moved.ToNewResult<WorkspaceMapNodeDto>();
+        if (moved.Value is { Count: > 0 } from)
+        {
+            WorkspaceResourceRoutesLog.OwnershipMoving(
+                Logger, request.ResourceType, request.ResourceId, string.Join(", ", from.Select(id => id.ToString("D"))), workspace.Id, addedByUserId);
+        }
+
+        var label = await ResolveResourceLabel(request.Name, request.ResourceType, request.ResourceId, ct).ConfigureAwait(false);
+        if (label.IsFailure) return label.ToNewResult<WorkspaceMapNodeDto>();
 
         var resource = new WorkspaceResourceConfiguration
         {
@@ -217,26 +293,87 @@ public abstract class AttachWorkspaceResourceEndpointBase
             CreateDate = DateTimeOffset.UtcNow,
         };
 
-        // The resource is a child of the workspace aggregate: saving the workspace writes it under the
-        // workspace's current row, and the version it replaces keeps the children it had.
-        workspace.Value.Resources.Add(resource);
-        var saved = await _workspaces.Update(
-            workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMapNodeDto>();
-
-        return GenericResult<WorkspaceMapNodeDto>.Success(new WorkspaceMapNodeDto
-        {
-            Id = resource.Id.ToString(),
-            Label = resource.Name,
-            NodeType = resource.ResourceType,
-            Category = resource.Relationship,
-            X = null,
-            Y = null,
-            Metadata = new System.Collections.Generic.Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                ["resourceId"] = resource.ResourceId.ToString(),
-                ["addedByUserId"] = resource.AddedByUserId.ToString(),
-            },
-        });
+        var saved = await Save(workspace, resource, owned, ct).ConfigureAwait(false);
+        return saved.IsFailure ? saved.ToNewResult<WorkspaceMapNodeDto>() : GenericResult<WorkspaceMapNodeDto>.Success(Node(resource));
     }
+
+    // The resource is a child of the workspace aggregate: saving the workspace writes it under the workspace's current row, and the version it replaces keeps the
+    // children it had. A thing attached as owned has one owner: in the same unit, its owning links in other workspaces (the default placement's, a stated one) are
+    // retired, never left beside this one (FDW-9475, scn4).
+    private Task<IGenericResult> Save(IWorkspaceImplementationConfiguration workspace, WorkspaceResourceConfiguration resource, bool owned, CancellationToken ct)
+    {
+        workspace.Resources.Add(resource);
+        return owned
+            ? _workspaces.UpdateAlongside(
+                workspace, workspace.Domain, workspace.Implementation, workspace.Name,
+                (unit, token) => _placement().Reown(new PlacementRequest(resource.ResourceType, resource.ResourceId, resource.Name), workspace.Id, unit, token),
+                ct)
+            : _workspaces.Update(workspace, workspace.Domain, workspace.Implementation, workspace.Name, ct);
+    }
+
+    // The map node an attach answers: the row it wrote, unplaced.
+    private static WorkspaceMapNodeDto Node(WorkspaceResourceConfiguration resource) => new()
+    {
+        Id = resource.Id.ToString(),
+        Label = resource.Name,
+        NodeType = resource.ResourceType,
+        Category = resource.Relationship,
+        X = null,
+        Y = null,
+        Metadata = new System.Collections.Generic.Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["resourceId"] = resource.ResourceId.ToString(),
+            ["addedByUserId"] = resource.AddedByUserId.ToString(),
+        },
+    };
+
+    // FDW-9475: an attach as owned of a thing another workspace owns MOVES it, so the caller must be able to change every workspace that owns it now, as well as
+    // the one it attaches to. Read and judged before the unit opens, as the caller: an owner the caller cannot see, or may not change, refuses the attach with a
+    // coded 403 and nothing is written. Answers the workspaces it moves from, none when this workspace is the only owner or nobody owns it.
+    private async Task<IGenericResult<IReadOnlyList<Guid>>> OwnersLeft(
+        AttachWorkspaceResourceRequest request, IWorkspaceImplementationConfiguration workspace, IAuthenticationContext caller, CancellationToken ct)
+    {
+        if (caller.ActiveTenantId is not { } tenantId)
+        {
+            return GenericResult<IReadOnlyList<Guid>>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
+                ResultDetails.Create("name", request.Name, "reason", "the caller has no active tenant"));
+        }
+
+        var owners = await _owners().Owners(request.ResourceType, request.ResourceId, tenantId, ct).ConfigureAwait(false);
+        if (owners.IsFailure) return owners.ToNewResult<IReadOnlyList<Guid>>();
+
+        List<Guid> others = [.. (owners.Value ?? []).Select(owner => owner.WorkspaceId).Where(id => id != workspace.Id).Distinct()];
+        WorkspaceResourceRoutesLog.CheckingCurrentOwners(Logger, request.ResourceType, request.ResourceId, others.Count);
+        if (others.Count == 0) return GenericResult<IReadOnlyList<Guid>>.Success(others);
+
+        var read = await _workspaces.GetSet(others, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
+        if (read.IsFailure) return read.ToNewResult<IReadOnlyList<Guid>>();
+
+        var visible = (read.Value ?? []).ToDictionary(owner => owner.Id);
+        foreach (var other in others)
+        {
+            // An owner the caller cannot see is one it may not change; which one it is, is not said to the caller.
+            if (!visible.TryGetValue(other, out var current))
+            {
+                WorkspaceResourceRoutesLog.CurrentOwnerHidden(Logger, request.ResourceType, request.ResourceId, other);
+                return MoveRefused(request);
+            }
+
+            var permitted = await _access.MayWrite(current, ct).ConfigureAwait(false);
+            if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<IReadOnlyList<Guid>>();
+            if (permitted.IsFailure)
+            {
+                WorkspaceResourceRoutesLog.CurrentOwnerNotWritable(Logger, request.ResourceType, request.ResourceId, other);
+                return MoveRefused(request);
+            }
+        }
+
+        return GenericResult<IReadOnlyList<Guid>>.Success(others);
+    }
+
+    private IGenericResult<IReadOnlyList<Guid>> MoveRefused(AttachWorkspaceResourceRequest request) =>
+        GenericResult<IReadOnlyList<Guid>>.Failure(
+            WorkspacesResultCodes.ByName("WorkspaceOwnershipMoveNotPermitted"), Logger,
+            ResultDetails.Create("name", request.Name, "kind", request.ResourceType, "resourceId", request.ResourceId.ToString("D")));
 }

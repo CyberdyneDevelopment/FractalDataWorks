@@ -145,10 +145,9 @@ public sealed class PipelineRuns : IPipelineRuns
             : Found(await _pipelines.Get(start.PipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false), start.PipelineName);
     }
 
+    // A failed read is passed up with its own code; only a pipeline that is not there answers PipelineNotFound (FDW-8952).
     private IGenericResult<IPipelineImplementationConfiguration> Found(IGenericResult<IPipelineImplementationConfiguration> read, string label) =>
-        read.IsFailure || read.Value is null
-            ? GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotFound(_logger, label, read.CurrentMessage))
-            : read;
+        read.WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotFound(_logger, label, null)));
 
     // The person the run acts as (FDW-6137). A start that releases a held run acts as the person who asked for it, kept by the server with the run's request,
     // never as the caller releasing it. A schedule's fire acts as the person its stored grant names, once the server judged the grant (FDW-6144). Any other start acts as its caller, and only its caller: a start that names a person (a start a run makes names its

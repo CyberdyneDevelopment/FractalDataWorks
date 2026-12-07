@@ -59,6 +59,7 @@ public static class CategoryLinks
         {
             return GenericResult<Guid?>.Failure(
                 DataSetsResultCodes.ByName("CategoryInvalid"),
+                logger,
                 ResultDetails.Create("reason", $"'{name}' is a category of more than one tenant or organisation, so the name alone does not say which"));
         }
 
@@ -69,7 +70,7 @@ public static class CategoryLinks
         }
 
         return GenericResult<Guid?>.Failure(
-                DataSetsResultCodes.ByName("CategoryInvalid"), ResultDetails.Create("reason", $"'{name}' is not a category of the {type} type"));
+                DataSetsResultCodes.ByName("CategoryInvalid"), logger, ResultDetails.Create("reason", $"'{name}' is not a category of the {type} type"));
     }
 
     /// <summary>Writes the category a thing cites as the API answers it.</summary>

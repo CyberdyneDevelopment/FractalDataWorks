@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Methods;
 using Fdw.Services.Authentication.Abstractions.Steps;
@@ -322,7 +323,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     {
         var tenantClaim = HttpContext.User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value;
         if (string.IsNullOrEmpty(tenantClaim) || !Guid.TryParse(tenantClaim, out var tenantId))
-            return GenericResult<Guid>.Failure(UserResultCodes.ByName("MissingTenantClaim"));
+            return GenericResult<Guid>.Failure(UserResultCodes.ByName("MissingTenantClaim"), EndpointLogger);
 
         var existing = await _userProvider.Get(username, ct).ConfigureAwait(false);
         if (!existing.IsSuccess)
@@ -330,7 +331,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
 
         return existing.Value is null
             ? GenericResult<Guid>.Success(tenantId)
-            : GenericResult<Guid>.Failure(UserResultCodes.ByName("UserAlreadyExists"));
+            : GenericResult<Guid>.Failure(UserResultCodes.ByName("UserAlreadyExists"), EndpointLogger);
     }
 
     /// <summary>
@@ -373,18 +374,17 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         if (usable.Value)
             return GenericResult.Success();
 
-        UserEndpointLog.PasswordNotUsable(EndpointLogger, "create an account with a password", username);
-        return GenericResult.Failure(UserResultCodes.ByName("PasswordNotUsable"));
+        return GenericResult.Failure(UserResultCodes.ByName("PasswordNotUsable"), EndpointLogger);
     }
 
     private async Task<IGenericResult> MethodsAreUsable(SignInMethodsRequest methods, CancellationToken ct)
     {
         if (methods.Password is null && methods.External is null && methods.ApiKey is null)
-            return GenericResult.Failure(UserResultCodes.ByName("NoSignInMethod"));
+            return GenericResult.Failure(UserResultCodes.ByName("NoSignInMethod"), EndpointLogger);
 
         if (methods.ApiKey is not null && ReferenceEquals(ApiKeyKinds.ByNameInAnyCase(methods.ApiKey.Kind), ApiKeyKinds.NotFound))
         {
-            return GenericResult.Failure(UserResultCodes.ByName("UnknownApiKeyKind"));
+            return GenericResult.Failure(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger);
         }
 
         if (methods.External is null)
@@ -400,8 +400,8 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         // An incomplete set cannot justify "unknown" -- the issuer may live on the one authority
         // that would not answer -- so the answer becomes "cannot determine", which is retryable.
         return issuers.Value.IsComplete
-            ? GenericResult.Failure(UserResultCodes.ByName("UnknownExternalIssuer"))
-            : GenericResult.Failure(UserResultCodes.ByName("ExternalIssuersUnreadable"));
+            ? GenericResult.Failure(UserResultCodes.ByName("UnknownExternalIssuer"), EndpointLogger)
+            : GenericResult.Failure(UserResultCodes.ByName("ExternalIssuersUnreadable"), EndpointLogger);
     }
 
     /// <summary>
@@ -462,9 +462,10 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// transaction to roll back. Saying which step failed, and naming what already landed, is what
     /// lets the caller finish through the per-method routes rather than create the account twice.
     /// </remarks>
-    private static GenericResult<UserCreated> Partial(IGenericMessage reason, UserCreated outcome, string step)
+    private GenericResult<UserCreated> Partial(IGenericMessage reason, UserCreated outcome, string step)
         => (GenericResult<UserCreated>)GenericResult<UserCreated>.Failure(
             UserResultCodes.ByName("UserPartiallyCreated"),
+            EndpointLogger,
             ResultDetails.Create(
                 "userId", outcome.UserId,
                 "created", string.Join(",", outcome.Created),
@@ -494,7 +495,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     {
         var kind = ApiKeyKinds.ByNameInAnyCase(method.Kind);
         return ReferenceEquals(kind, ApiKeyKinds.NotFound)
-            ? GenericResult<ApiKeyIssued>.Failure(UserResultCodes.ByName("UnknownApiKeyKind"))
+            ? GenericResult<ApiKeyIssued>.Failure(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger)
             : await ApiKeyIssuance.Mint(
                 kind, HttpContext.RequestServices,
                 new ApiKeyMint { UserId = userId, UserName = username, Label = method.Label, ExpiresAt = method.ExpiresAt }, ct).ConfigureAwait(false);
@@ -502,11 +503,13 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
 
     private async Task<IGenericResult> AssignRole(Guid userId, string roleName, Guid tenantId, CancellationToken ct)
     {
-        var roleResult = await _roleProvider.Get(roleName, ct).ConfigureAwait(false);
-        if (!roleResult.IsSuccess || roleResult.Value is null)
-            return GenericResult.Failure(UserEndpointLog.RoleNotFoundDuringCreate(EndpointLogger, roleName));
+        // A failed read is passed up with its own code; only a role that is not there answers RoleNotFoundDuringCreate (FDW-8952).
+        var roleResult = (await _roleProvider.Get(roleName, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IRoleImplementationConfiguration>.Failure(UserEndpointLog.RoleNotFoundDuringCreate(EndpointLogger, roleName)));
+        if (roleResult.IsFailure)
+            return roleResult;
 
-        var role = roleResult.Value;
+        var role = roleResult.Value!;
 
         var config = new UserRoleImplementationConfiguration
         {

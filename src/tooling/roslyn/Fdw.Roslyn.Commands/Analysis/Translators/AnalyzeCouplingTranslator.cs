@@ -43,18 +43,17 @@ public sealed class AnalyzeCouplingTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeCouplingTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeCouplingTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +62,8 @@ public sealed class AnalyzeCouplingTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            AnalyzeCouplingTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -74,9 +72,8 @@ public sealed class AnalyzeCouplingTranslator
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            AnalyzeCouplingTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+                RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         // Calculate Efferent Coupling (Ce)

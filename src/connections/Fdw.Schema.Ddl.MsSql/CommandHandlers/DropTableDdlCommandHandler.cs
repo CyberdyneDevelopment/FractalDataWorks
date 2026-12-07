@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Schema.Ddl.Commands;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Schema.Ddl.MsSql.CommandHandlers;
 
@@ -18,7 +19,7 @@ public sealed class DropTableDdlCommandHandler : MsSqlDdlCommandHandlerBase<Drop
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(DropTableCommand command) =>
+    protected override IGenericResult<string> Write(DropTableCommand command, ILogger logger) =>
         GenericResult<string>.Success(MsSqlDdlGenerator.GenerateDropTable(command));
 
     /// <inheritdoc/>

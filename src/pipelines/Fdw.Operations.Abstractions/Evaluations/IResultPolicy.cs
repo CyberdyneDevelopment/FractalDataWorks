@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Abstractions.Evaluations;
 
@@ -24,7 +25,8 @@ public interface IResultPolicy : ITypeOption<int, IResultPolicy>
     /// <summary>Does what the consequence does.</summary>
     /// <param name="firing">The rule that matched and what it matched.</param>
     /// <param name="services">The host services; a handler resolves the one service it acts through and fails loud when the host registered none.</param>
+    /// <param name="logger">The logger a failure of the consequence writes its line to.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>Success, or a failure naming why the consequence could not act.</returns>
-    Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, CancellationToken cancellationToken = default);
+    Task<IGenericResult> Handle(EscalationFiring firing, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
 }

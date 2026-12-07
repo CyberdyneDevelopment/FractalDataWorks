@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Data;
@@ -28,7 +30,8 @@ public sealed class CrossTenantChangePolicyRegistrationTests
 
     private sealed class PermitEverything : ICrossTenantChangePolicy
     {
-        public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId) => GenericResult.Success();
+        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(GenericResult.Success());
     }
 
     [Fact]

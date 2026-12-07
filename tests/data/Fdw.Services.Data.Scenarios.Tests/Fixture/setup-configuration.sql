@@ -116,13 +116,15 @@ SELECT NEWID(), v.SettingName, 'ServerSetting', 'ServerSetting'
 FROM (VALUES ('DataOptionsDataStore'), ('DataOptionsPath'), ('DataOptionsContainer')) v(SettingName)
 WHERE NOT EXISTS (SELECT 1 FROM settings.ServerSetting x WHERE x.[Name] = v.SettingName AND x.IsCurrent = 1 AND x.IsDeleted = 0);
 
-INSERT INTO settings.ServerSettingConfiguration (ServerSettingRowId, SettingValue, DataType, Description, IsActive)
-SELECT d.RowId, v.SettingValue, 'String', v.Description, 1
+-- The data store, the path and the container that is the options table. A setting row holds no description: descriptions are stored by the
+-- descriptions service, and this fixture writes none.
+INSERT INTO settings.ServerSettingConfiguration (ServerSettingRowId, SettingValue, DataType, IsActive)
+SELECT d.RowId, v.SettingValue, 'String', 1
 FROM (VALUES
-     ('DataOptionsDataStore', '$(DataStore)',        'The data store holding the options table (FDW-6365 scenario fixture).')
-    ,('DataOptionsPath',      '$(Path)',             'The path of the options table (FDW-6365 scenario fixture).')
-    ,('DataOptionsContainer', 'ScenarioDataOption',  'The container that is the options table (FDW-6365 scenario fixture).')
-) v(SettingName, SettingValue, Description)
+     ('DataOptionsDataStore', '$(DataStore)')
+    ,('DataOptionsPath',      '$(Path)')
+    ,('DataOptionsContainer', 'ScenarioDataOption')
+) v(SettingName, SettingValue)
 JOIN settings.ServerSetting d ON d.[Name] = v.SettingName AND d.IsCurrent = 1 AND d.IsDeleted = 0
 WHERE NOT EXISTS (SELECT 1 FROM settings.ServerSettingConfiguration i WHERE i.ServerSettingRowId = d.RowId AND i.IsCurrent = 1 AND i.IsDeleted = 0);
 PRINT 'settings added: ' + CAST(@@ROWCOUNT AS VARCHAR(10));

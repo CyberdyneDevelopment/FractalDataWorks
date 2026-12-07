@@ -172,10 +172,11 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
     /// the run may read from a data set input, resolved as <c>/data</c> resolves its cap for the caller's tenant and role.
     /// </summary>
     /// <param name="spec">The spec the request states.</param>
+    /// <param name="cancellationToken">Cancels the read of the row cap setting.</param>
     /// <returns>The parameters, or the failure when the row cap cannot be resolved.</returns>
-    protected IGenericResult<IReadOnlyDictionary<string, object?>> ContextParameters(WindowedCalculationSpec spec)
+    protected async Task<IGenericResult<IReadOnlyDictionary<string, object?>>> ContextParameters(WindowedCalculationSpec spec, CancellationToken cancellationToken = default)
     {
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger, cancellationToken).ConfigureAwait(false);
         if (rowCap.IsFailure)
             return rowCap.ToNewResult<IReadOnlyDictionary<string, object?>>();
 

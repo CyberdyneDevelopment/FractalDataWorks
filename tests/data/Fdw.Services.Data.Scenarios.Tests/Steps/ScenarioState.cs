@@ -31,7 +31,7 @@ internal sealed class ScenarioState : System.IDisposable
     internal void Wrote(string container) => _writtenContainers.Add(container);
 
     internal static string ContainerBase(string container) =>
-        $"/datastores/{ScenarioHost.Required(ScenarioHost.DataStoreVariable)}/paths/{ScenarioHost.Required(ScenarioHost.PathVariable)}/containers/{container}";
+        $"{ListSearchCalls.Routes}/datastores/{ScenarioHost.Required(ScenarioHost.DataStoreVariable)}/paths/{ScenarioHost.Required(ScenarioHost.PathVariable)}/containers/{container}";
 
     internal Task<Answer> SendAsync(HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken) =>
         Person is { } person

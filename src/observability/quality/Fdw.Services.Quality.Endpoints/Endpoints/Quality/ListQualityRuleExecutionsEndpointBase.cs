@@ -70,7 +70,7 @@ public abstract class ListQualityRuleExecutionsEndpointBase : Endpoint<QualityRu
         }
 
         // The largest page is the paging settings' every list is held to (FDW-7106); a take they would cut is refused, never cut short.
-        var page = PaginationQuery.Resolve(HttpContext, Logger, 0, req.Take);
+        var page = await PaginationQuery.Resolve(HttpContext, Logger, 0, req.Take, ct).ConfigureAwait(false);
         if (page.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(page, HttpContext)).ConfigureAwait(false);

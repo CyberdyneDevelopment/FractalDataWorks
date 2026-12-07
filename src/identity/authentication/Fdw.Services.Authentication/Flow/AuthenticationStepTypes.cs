@@ -156,6 +156,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IEncryptionCommandExecutor>(sp =>
                 new AesGcmEncryptionCommandExecutor(
                     sp.GetRequiredService<ISecretManagerProvider>(),
+                    sp.GetRequiredService<IAuthenticationContextAccessor>(),
                     EncryptionKeyCacheLifetime,
                     sp.GetService<ILogger<AesGcmEncryptionCommandExecutor>>()));
 

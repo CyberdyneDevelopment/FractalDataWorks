@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -140,7 +141,7 @@ internal static class ConfigurationListCalls
             transformationType = "Trim",
             parameters = Array.Empty<object>(),
         }),
-        "workspace" => JsonSerializer.Serialize(new { name, description, status = "Active", visibility = "Private", joinPolicy = "Closed" }),
+        "workspace" => JsonSerializer.Serialize(new { name, description, implementation = "DataWorkspace", status = "Active", visibility = "Private", joinPolicy = "Closed" }),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The scenario names a list this run does not know."),
     };
 
@@ -174,6 +175,18 @@ internal static class ConfigurationListCalls
         var body = JsonNode.Parse(File.ReadAllText(path)) as JsonObject
             ?? throw new InvalidOperationException($"The file named by {ConnectionBodyVariable} does not hold a JSON object.");
         body["name"] = name;
+
+        // Nothing defaults the discovery option (Connections-20001): the run's body states the one its connection type offers, or the run is wrong.
+        if (body["schemaDiscovery"] is not JsonValue { } option || !option.TryGetValue<string>(out var offered) || offered.Length == 0)
+            throw new InvalidOperationException($"The file named by {ConnectionBodyVariable} states no schemaDiscovery: the create route takes the name of a discovery option its connection type offers and states no default.");
+
+        // The person who creates the connection is not a platform administrator, so the body names no secret (CredentialReferenceReserved): it lists the credential fields it sends
+        // with no value, and each connection gets a login of its own that nothing opens, stored by the server as it stores any caller's credentials.
+        if (body["credentials"] is JsonObject credentials)
+        {
+            foreach (var field in credentials.Select(pair => pair.Key).ToList())
+                credentials[field] = Guid.NewGuid().ToString("N");
+        }
 
         // The create request has no description of its own: it is a member of the connection's configuration (FDW-8397).
         if (body["configuration"] is not JsonObject configuration)

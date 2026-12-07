@@ -89,14 +89,15 @@ public sealed class ConfigurationRetireCommand
         if (match.IsFailure)
             return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
 
-        var returned = ReferencedFields(dataContainer);
-        if (returned.IsFailure)
-            return returned.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        var referenced = ReferencedFields(dataContainer);
+        if (referenced.IsFailure)
+            return referenced.ToNewResult<IReadOnlyList<ExpandedCommand>>();
 
-        ConfigurationWriteLog.RetirePlanned(log, container.Name, string.Join(", ", match.Value!.Keys), MarkDeleted, string.Join(", ", returned.Value!));
+        var returned = Answered(dataContainer, referenced.Value!, match.Value!);
+        ConfigurationWriteLog.RetirePlanned(log, container.Name, string.Join(", ", match.Value!.Keys), MarkDeleted, string.Join(", ", returned));
         return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(
         [
-            ReadCurrentRows(match.Value, returned.Value!, notDeleted: MarkDeleted),
+            ReadCurrentRows(match.Value, returned, notDeleted: MarkDeleted),
             FlagCurrentRows(match.Value, MarkDeleted ? DeletedColumn : CurrentColumn, flagValue: MarkDeleted),
         ]);
     }
@@ -107,6 +108,17 @@ public sealed class ConfigurationRetireCommand
             ? GenericResult<ConfigurationWriteResult>.Failure(
                 ConfigurationWriteLog.AnswersNotAssemblable(NullLogger<ConfigurationRetireCommand>.Instance, CommandType, answers.Count))
             : Retired(answers[0].Rows!, answers[1].Affected);
+
+    // The fields the retire answers for each row it closes: the ones children are filled from (or the match fields when nothing references the
+    // container), and the container's Logical key, so whatever observes the removal of a row can tell which row went whatever the connection (FDW-9173).
+    private static List<string> Answered(IDataContainer container, IReadOnlyList<string> referenced, IReadOnlyDictionary<string, object?> match)
+    {
+        List<string> fields = referenced.Count > 0 ? [.. referenced] : [.. match.Keys];
+        if (container.LogicalKeyField() is { } logical && !fields.Contains(logical, StringComparer.Ordinal))
+            fields.Add(logical);
+
+        return fields;
+    }
 
     // The count of the step that retires the row decides, never the rows read before it: two units can read the same version, and only
     // one of them can retire it.

@@ -6,7 +6,7 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// A data set of several sources that states how they combine, by its joins or as a union: Compound pushes it into one query, Federated runs it
 /// in memory.
 /// </summary>
-public interface IJoinedDataSetConfiguration : IDataSetImplementationConfiguration
+public interface IJoinedDataSetConfiguration : IOwnedDataSetConfiguration
 {
     /// <summary>Gets or sets the joins between the data set's sources, in the order they run.</summary>
     IList<DataSetJoinConfiguration> Joins { get; set; }

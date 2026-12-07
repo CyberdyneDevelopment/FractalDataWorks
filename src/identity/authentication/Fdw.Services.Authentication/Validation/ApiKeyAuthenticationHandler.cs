@@ -88,6 +88,17 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
         var raw = header[BearerPrefix.Length..].Trim();
 
+        // Everything read from here to the ticket is a platform lookup made before the request has a caller: the key's row, the tenant it acts
+        // in, the service's own row, the owner's claims. One system context covers all of them (FDW-8858), so a read added to this path later
+        // cannot be left to open its connection with no context and write the deny-principal warning for a request that is being let in.
+        if (_context.RequestServices.GetService<IAuthenticationContextAccessor>() is not { } accessor)
+        {
+            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(IAuthenticationContextAccessor), "API key");
+            return AuthenticateResult.Fail("API key validation failed.");
+        }
+
+        using var systemScope = new SystemAuthenticationContextScope(accessor);
+
         // The key's kind is the one whose own format it is (FDW-8372): each kind owns its format, read from its service's configuration
         // (FDW-939), and is asked in turn. A key no kind recognises, or more than one does, is refused; one kind is never assumed because
         // another said no, so whoever reads the log can tell which credential failed.
@@ -257,21 +268,18 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// </summary>
     /// <param name="userId">The owner the credential is bound to.</param>
     /// <remarks>
-    /// A platform lookup made before the request has a caller, so it runs in the system's own context, as the tenant lookup does. Both
-    /// services it takes are registered by their own domains.
+    /// A platform lookup made before the request has a caller, so it runs in the system context <see cref="AuthenticateAsync"/> holds over the
+    /// whole authentication, as the tenant lookup does. The service it takes is registered by its own domain.
     /// </remarks>
     private async Task<List<Claim>?> AudienceClaims(Guid userId)
     {
         var users = _context!.RequestServices.GetService<IUserConfigurationProvider>();
-        var accessor = _context.RequestServices.GetService<IAuthenticationContextAccessor>();
-        if (users is null || accessor is null)
+        if (users is null)
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(
-                _log, users is null ? nameof(IUserConfigurationProvider) : nameof(IAuthenticationContextAccessor), "API key");
+            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(IUserConfigurationProvider), "API key");
             return null;
         }
 
-        using var systemScope = new SystemAuthenticationContextScope(accessor);
         var owner = await users.Get(userId, _context.RequestAborted).ConfigureAwait(false);
         if (owner.IsFailure || owner.Value is null)
         {

@@ -17,11 +17,11 @@ namespace Fdw.Services.Etl.Execution;
 /// <remarks>
 /// <para>
 /// A run may start when fewer runs than its server limit are in flight, fewer runs of its tenant than its tenant limit are in flight,
-/// fewer runs of its own pipeline than that pipeline's limit are in flight (FDW-3117), and no run in flight writes a table it writes. No run takes the whole host (FDW-8763). A run takes every table it writes at once, so two runs can never each hold a table the other waits for.
+/// and fewer runs of its own pipeline than that pipeline's limit are in flight (FDW-3117). No run takes the whole host (FDW-8763), and what a run writes decides nothing here (FDW-9066).
 /// </para>
 /// <para>
 /// Waiting runs are tried in the order they arrived each time a place frees. A later run may start while an earlier one waits, unless it
-/// writes a table the earlier one writes or is a run of the same pipeline: that keeps the order for the runs that share a table or a pipeline.
+/// is a run of the same pipeline: that keeps the order for the runs of one pipeline.
 /// </para>
 /// <para>
 /// A run whose pipeline refuses a run past its limit is not queued when its pipeline already has that many runs in flight or waiting: its
@@ -382,13 +382,7 @@ public sealed class PipelineRunScheduler
             return new PipelineRunBlock(RunWaitReasons.PipelineLimit, cap.Limit, null, null);
         }
 
-        if (_running.FirstOrDefault(place => place.Claim.WriteKeys.Overlaps(claim.WriteKeys)) is { } sharing)
-        {
-            return new PipelineRunBlock(
-                RunWaitReasons.SharedTable, null, sharing.Claim.Run.ExecutionId, sharing.Claim.WriteKeys.First(key => claim.WriteKeys.Contains(key)));
-        }
-
-        return _waiting.Take(index).FirstOrDefault(earlier => earlier.Claim.WriteKeys.Overlaps(claim.WriteKeys) || SamePipeline(earlier, claim)) is { } ahead
+        return _waiting.Take(index).FirstOrDefault(earlier => SamePipeline(earlier, claim)) is { } ahead
             ? new PipelineRunBlock(RunWaitReasons.BehindEarlierRun, null, ahead.Claim.Run.ExecutionId, null)
             : null;
     }

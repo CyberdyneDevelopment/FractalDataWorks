@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -51,7 +50,7 @@ namespace Fdw.Services.Data.Etl;
 /// <remarks>
 /// Limit kinds checked, in order, before a <see cref="DataStoreTarget"/> command dispatches:
 ///   1. RateLimit (token bucket, in-memory)
-///   2. ConcurrencyLimit (SemaphoreSlim per connection; a slot is taken without blocking and held
+///   2. ConcurrencyLimit (SemaphoreSlim per limit of a connection row; a slot is taken without blocking and held
 ///      until the call finishes, or the cursor is disposed, so a full connection refuses at once)
 ///   3. MaxResultSize (cap on Paging.Take if command is IQueryCommand)
 ///   4. QueryTimeout (linked CancellationTokenSource wrapping the caller's)
@@ -88,11 +87,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
 
-    private readonly ConcurrentDictionary<string, TokenBucket> _tokenBuckets =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _concurrencyGates =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConnectionLimitGates _limitGates = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EtlDataGateway"/> class.
@@ -440,7 +435,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         IGenericCommand command, DataStoreTarget target, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(target.DataStore))
-            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"), _logger);
 
         DataGatewayLogger.ExecuteContainerEntering(_logger, target.DataStore, target.Path, target.Container);
 
@@ -451,6 +446,9 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         var dataContainer = containerResult.Value;
         if (dataContainer is null)
             return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
+
+        if (PrivilegedReads.Refusal(command, target.Container, dataContainer.Schema, _authenticationContextAccessor?.Current, _options?.PrivilegedReadPermission, _logger) is { } privilegedRefusal)
+            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(privilegedRefusal);
 
         var connectionResult = await ResolveStoreConnection(target.DataStore, cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value.Connection is null)
@@ -466,15 +464,16 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     {
         // The store's row alone: ConnectionId is a field of it. Reading it whole composed every path,
         // container, field and key under it, a query per collection per row, on every command (FDW-970).
-        var storeResult = await _dataStoreConfigProvider.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundForSource (FDW-8952).
+        var storeResult = (await _dataStoreConfigProvider.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, dataStore)));
+        if (storeResult.IsFailure)
         {
-            return GenericResult<(Guid, IDataConnection)>.Failure(
-                DataGatewayLogger.DataStoreNotFoundForSource(_logger, dataStore));
+            return storeResult.ToNewResult<(Guid, IDataConnection)>();
         }
 
         // An abstract store (FDW-8723) has no connection, so every command on it is refused here by name, before a connection is looked up.
-        var store = storeResult.Value;
+        var store = storeResult.Value!;
         var connectionId = DataStoreConnection.Of(dataStore, store.ConnectionId, store.Implementation, _logger);
         if (connectionId.IsFailure)
             return connectionId.ToNewResult<(Guid, IDataConnection)>();
@@ -526,46 +525,51 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
 
         // Both rows alone: the partition needs the store's ConnectionId and the connection's
         // Implementation, and this runs before every cached command's cache is even checked (FDW-970).
-        var storeResult = await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers CachePartitionUnavailable (FDW-8952).
+        var storeResult = (await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                DataGatewayCacheLog.CachePartitionUnavailable(_logger, target.DataStore, "the DataStore could not be resolved")));
+        if (storeResult.IsFailure)
         {
-            return GenericResult<IConnectionType>.Failure(
-                DataGatewayCacheLog.CachePartitionUnavailable(
-                    _logger, target.DataStore, "the DataStore could not be resolved"));
+            return storeResult.ToNewResult<IConnectionType>();
         }
 
+        var storeFound = storeResult.Value!;
+
         // Before any cache is read: an abstract store (FDW-8723) is refused by name, not as a partition that could not be found.
-        var connectionId = DataStoreConnection.Of(target.DataStore, storeResult.Value.ConnectionId, storeResult.Value.Implementation, _logger);
+        var connectionId = DataStoreConnection.Of(target.DataStore, storeFound.ConnectionId, storeFound.Implementation, _logger);
         if (connectionId.IsFailure)
             return connectionId.ToNewResult<IConnectionType>();
 
-        var connectionResult = await _connectionConfigProvider
-            .Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
+        var connectionResult = (await _connectionConfigProvider
+            .Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                DataGatewayCacheLog.CachePartitionUnavailable(_logger, target.DataStore, "the DataStore's connection configuration could not be resolved")));
+        if (connectionResult.IsFailure)
         {
-            return GenericResult<IConnectionType>.Failure(
-                DataGatewayCacheLog.CachePartitionUnavailable(
-                    _logger, target.DataStore, "the DataStore's connection configuration could not be resolved"));
+            return connectionResult.ToNewResult<IConnectionType>();
         }
 
-        if (string.IsNullOrWhiteSpace(connectionResult.Value.Implementation))
+        var connectionFound = connectionResult.Value!;
+
+        if (string.IsNullOrWhiteSpace(connectionFound.Implementation))
         {
             return GenericResult<IConnectionType>.Failure(
                 DataGatewayCacheLog.CachePartitionUnavailable(
                     _logger, target.DataStore, "the connection declares no Implementation"));
         }
 
-        if (ReferenceEquals(ConnectionTypes.ByName(connectionResult.Value.Implementation), ConnectionTypes.NotFound))
+        if (ReferenceEquals(ConnectionTypes.ByName(connectionFound.Implementation), ConnectionTypes.NotFound))
         {
             return GenericResult<IConnectionType>.Failure(
                 DataGatewayCacheLog.CachePartitionUnavailable(
                     _logger,
                     target.DataStore,
-                    $"connection type '{connectionResult.Value.Implementation}' is not registered"));
+                    $"connection type '{connectionFound.Implementation}' is not registered"));
         }
 
         return GenericResult<IConnectionType>.Success(
-            ConnectionTypes.ByName(connectionResult.Value.Implementation));
+            ConnectionTypes.ByName(connectionFound.Implementation));
     }
 
     /// <inheritdoc/>
@@ -588,10 +592,12 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         if (!resolved.IsSuccess)
             return resolved.ToNewResult<PushdownContainer>();
 
-        var store = await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        return store.IsSuccess && store.Value is { } record
-            ? GenericResult<PushdownContainer>.Success(PushdownContainers.Of(record.Id, resolved.Value.Container, resolved.Value.Connection))
-            : GenericResult<PushdownContainer>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, target.DataStore));
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundForSource (FDW-8952).
+        var store = (await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, target.DataStore)));
+        return store.IsFailure
+            ? store.ToNewResult<PushdownContainer>()
+            : GenericResult<PushdownContainer>.Success(PushdownContainers.Of(store.Value!.Id, resolved.Value.Container, resolved.Value.Connection));
     }
 
     /// <inheritdoc/>
@@ -888,7 +894,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
             return GenericResult<IDataContainer>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
-            return GenericResult<IDataContainer>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+            return GenericResult<IDataContainer>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"), _logger);
 
         if (_dataStoreProvider is null)
             return GenericResult<IDataContainer>.Failure(DataGatewayLogger.DataStoreProviderUnavailable(_logger));
@@ -931,7 +937,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
 
         foreach (var limit in lease.Limits)
         {
-            var refusal = CheckLimit<ConnectionLimitLease>(limit, command, connectionName, lease);
+            var refusal = CheckLimit<ConnectionLimitLease>(limit, command, lease);
             if (refusal is not null)
             {
                 // Slots taken by an earlier limit, or an earlier check of this one, go back.
@@ -946,21 +952,20 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     private IGenericResult<T>? CheckLimit<T>(
         ConnectionLimitConfiguration limit,
         IGenericCommand command,
-        string connectionName,
         ConnectionLimitLease lease)
     {
         var baseCfg = limit;
 
         if (baseCfg.EnforceMaxPerSecond.HasValue)
         {
-            var rateResult = CheckRateLimit<T>(baseCfg, connectionName);
+            var rateResult = CheckRateLimit<T>(baseCfg);
             if (rateResult is not null)
                 return rateResult;
         }
 
         if (baseCfg.EnforceMaxConcurrent.HasValue)
         {
-            var concurrencyResult = CheckConcurrency<T>(baseCfg, connectionName, lease);
+            var concurrencyResult = CheckConcurrency<T>(baseCfg, lease);
             if (concurrencyResult is not null)
                 return concurrencyResult;
         }
@@ -991,17 +996,14 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         return maxPerSecond;
     }
 
-    private IGenericResult<T>? CheckRateLimit<T>(ConnectionLimitConfiguration limit, string connectionName)
+    private IGenericResult<T>? CheckRateLimit<T>(ConnectionLimitConfiguration limit)
     {
         int maxPerSecond = limit.EnforceMaxPerSecond!.Value;
         double burst = BurstSize(limit, maxPerSecond);
-        var bucket = _tokenBuckets.GetOrAdd(connectionName,
-            _ => new TokenBucket(maxPerSecond, burst));
-
-        if (bucket.TryConsume())
+        if (_limitGates.TryTake(limit, maxPerSecond, burst, out var tokensLeft))
             return null;
 
-        double rate = maxPerSecond - bucket.CurrentTokens;
+        double rate = maxPerSecond - tokensLeft;
         return GenericResult<T>.Failure(
             ConnectionLimitLog.RateExceeded(_logger, limit.ConnectionConfigurationId, rate, maxPerSecond));
     }
@@ -1009,11 +1011,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     // Takes a slot and leaves it taken: the lease hands it back when the call finishes or the cursor is
     // disposed. This used to Wait(0) and Release() straight away, which never held a slot and so could
     // never refuse anything (FDW-949).
-    private IGenericResult<T>? CheckConcurrency<T>(ConnectionLimitConfiguration limit, string connectionName, ConnectionLimitLease lease)
+    private IGenericResult<T>? CheckConcurrency<T>(ConnectionLimitConfiguration limit, ConnectionLimitLease lease)
     {
         int maxConcurrent = limit.EnforceMaxConcurrent!.Value;
-        var semaphore = _concurrencyGates.GetOrAdd(connectionName,
-            _ => new SemaphoreSlim(maxConcurrent, maxConcurrent));
+        var semaphore = _limitGates.Gate(limit, maxConcurrent);
 
         if (!semaphore.Wait(0))
         {

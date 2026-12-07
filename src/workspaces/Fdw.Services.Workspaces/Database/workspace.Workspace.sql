@@ -1,5 +1,5 @@
 -- The Workspace domain: Id, Name, Domain and Implementation. Everything a Workspace is lives on
--- workspace.WorkspaceConfiguration, reached through this row.
+-- the workspace implementation tables (workspace.DataWorkspaceConfiguration and workspace.DataDevelopmentWorkspaceConfiguration), reached through this row.
 CREATE TABLE workspace.Workspace
     (
          RowId               INT IDENTITY(1,1) NOT NULL

@@ -1,12 +1,10 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
-using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Hosting;
@@ -23,28 +21,48 @@ namespace Fdw.Services.Etl.Execution.Claims;
 /// <param name="pipelines">Finds the pipeline the run belongs to.</param>
 /// <param name="settings">The effective settings the run limits are read from.</param>
 /// <param name="claims">The claim service.</param>
-/// <param name="claimSettings">The four settings of the claim.</param>
+/// <param name="claimHolder">Holds the four settings of the claim, read when a run is claimed and not when this is made: a route builds its services while the host maps its routes, before the settings are read at start (FDW-9102).</param>
 /// <param name="environment">The host's environment, which names the host.</param>
 /// <param name="slot">The slot of the host's copy.</param>
 /// <param name="clock">The clock the lease and the waits are measured with.</param>
-/// <param name="dataSets">Resolves a data set to the table it writes, or null when the host has none.</param>
-/// <param name="dataStores">Resolves a data store, or null when the host has none.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="scheduler">The scheduler that lists the host's runs, told where each run's claim stands (FDW-8012), or null when the host has none.</param>
 public sealed class PipelineRunClaiming(
     IPipelineConfigurationProvider pipelines,
     IEffectiveSettingsProvider settings,
     IPipelineRunClaimService claims,
-    PipelineRunClaimSettings claimSettings,
+    PipelineRunClaimSettingsHolder claimHolder,
     IHostEnvironment environment,
     ISlotRole slot,
     TimeProvider clock,
-    IDataSetConfigurationProvider? dataSets = null,
-    IDataStoreProvider? dataStores = null,
     ILogger<PipelineRunClaiming>? logger = null,
     PipelineRunScheduler? scheduler = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<PipelineRunClaiming>.Instance;
+
+    /// <summary>Initializes a new instance of the <see cref="PipelineRunClaiming"/> class over settings already in hand.</summary>
+    /// <param name="pipelines">Finds the pipeline the run belongs to.</param>
+    /// <param name="settings">The effective settings the run limits are read from.</param>
+    /// <param name="claims">The claim service.</param>
+    /// <param name="claimSettings">The four settings of the claim.</param>
+    /// <param name="environment">The host's environment, which names the host.</param>
+    /// <param name="slot">The slot of the host's copy.</param>
+    /// <param name="clock">The clock the lease and the waits are measured with.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="scheduler">The scheduler that lists the host's runs, or null when the host has none.</param>
+    public PipelineRunClaiming(
+        IPipelineConfigurationProvider pipelines,
+        IEffectiveSettingsProvider settings,
+        IPipelineRunClaimService claims,
+        PipelineRunClaimSettings claimSettings,
+        IHostEnvironment environment,
+        ISlotRole slot,
+        TimeProvider clock,
+        ILogger<PipelineRunClaiming>? logger = null,
+        PipelineRunScheduler? scheduler = null)
+        : this(pipelines, settings, claims, PipelineRunClaimSettingsHolder.Of(claimSettings), environment, slot, clock, logger, scheduler)
+    {
+    }
 
     /// <summary>Claims what a run needs and waits until it holds it.</summary>
     /// <param name="request">The run.</param>
@@ -52,13 +70,13 @@ public sealed class PipelineRunClaiming(
     /// <returns>The hold, to be disposed when the run ends, or the failure that refuses the run.</returns>
     public async Task<IGenericResult<PipelineRunClaimHold>> Acquire(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
     {
-        var limits = PipelineRunLimits.Read(settings, request.TenantId, _logger);
+        var limits = await PipelineRunLimits.Read(settings, request.TenantId, _logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure || limits.Value is not { } read)
             return limits.ToNewResult<PipelineRunClaimHold>();
 
         var pipeline = await pipelines.Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         var configuration = pipeline.IsSuccess ? pipeline.Value : null;
-        var claim = await PipelineRunClaims.For(request, configuration, new LoadTargetResolver(dataSets, dataStores), read, _logger, cancellationToken).ConfigureAwait(false);
+        var claim = PipelineRunClaims.For(request, configuration, read, _logger);
         if (claim.IsFailure || claim.Value is not { } worked)
             return claim.ToNewResult<PipelineRunClaimHold>();
 
@@ -67,7 +85,7 @@ public sealed class PipelineRunClaiming(
             return made.ToNewResult<PipelineRunClaimHold>();
 
         return await PipelineRunClaimHold.Acquire(
-            scheduler is null ? claims : new ScheduledPipelineRunClaims(claims, scheduler), toClaim, claimSettings, clock, (span, token) => Task.Delay(span, clock, token), _logger,
+            scheduler is null ? claims : new ScheduledPipelineRunClaims(claims, scheduler), toClaim, claimHolder.Settings, clock, (span, token) => Task.Delay(span, clock, token), _logger,
             cancellationToken).ConfigureAwait(false);
     }
 }

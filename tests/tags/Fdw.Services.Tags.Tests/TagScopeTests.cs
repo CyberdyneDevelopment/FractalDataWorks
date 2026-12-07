@@ -23,15 +23,15 @@ public sealed class TagScopeTests
     private static TagDomainConfiguration Tag(string ownerKind, Guid ownerId)
         => new() { Id = Guid.NewGuid(), Name = "finance", OwnerKind = ownerKind, OwnerId = ownerId };
 
-    private static WorkspaceImplementationConfiguration Holding(Guid organizationId, string resourceType, Guid resourceId)
+    private static DataWorkspaceConfiguration Holding(Guid organizationId, string resourceType, Guid resourceId)
         => new() { OrganizationId = organizationId, Resources = [new WorkspaceResourceConfiguration { ResourceType = resourceType, ResourceId = resourceId }] };
 
-    private static TagScope ScopeOver(params WorkspaceImplementationConfiguration[] workspaces)
+    private static TagScope ScopeOver(params DataWorkspaceConfiguration[] workspaces)
     {
         var provider = new Mock<IWorkspaceConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspaces.Length == 0 ? new WorkspaceImplementationConfiguration() : workspaces[0]));
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspaces.Length == 0 ? new DataWorkspaceConfiguration() : workspaces[0]));
         provider
             .Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. workspaces]));

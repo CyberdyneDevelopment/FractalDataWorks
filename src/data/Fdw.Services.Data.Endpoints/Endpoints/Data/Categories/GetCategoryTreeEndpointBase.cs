@@ -65,7 +65,7 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
         if (!string.IsNullOrWhiteSpace(req.Type) && ReferenceEquals(CategoryTypes.ByName(req.Type), CategoryTypes.NotFound))
         {
             var (refusedStatus, refusedBody) = ResultHttpStatusMapper.Map(
-                CategoryRefusal.Of<bool>($"the type '{req.Type}' is not a category type"), HttpContext);
+                CategoryRefusal.Of<bool>($"the type '{req.Type}' is not a category type", _logger), HttpContext);
             await Send.ResultAsync(TypedResults.Json(refusedBody, statusCode: refusedStatus)).ConfigureAwait(false);
             return;
         }
@@ -115,7 +115,7 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
 
     // The categories found and every category above them, as a tree of their own: a found category keeps a child only when the child was found too, or sits
     // above one that was.
-    private static IGenericResult<CategoryTree> Kept(CategoryTree whole, IReadOnlySet<Guid> found)
+    private IGenericResult<CategoryTree> Kept(CategoryTree whole, IReadOnlySet<Guid> found)
     {
         Dictionary<Guid, CategoryNode> kept = [];
         foreach (var id in found)
@@ -127,7 +127,7 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
 
         var tree = CategoryTree.TryBuild(kept.Values, out var problems);
         return tree is null
-            ? CategoryRefusal.Of<CategoryTree>($"the categories found do not make a tree: {string.Join("; ", problems)}")
+            ? CategoryRefusal.Of<CategoryTree>($"the categories found do not make a tree: {string.Join("; ", problems)}", _logger)
             : GenericResult<CategoryTree>.Success(tree);
     }
 }

@@ -611,7 +611,7 @@ public sealed class ConnectionExpansionTests
             var translator = new Mock<IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand>>();
             translator.Setup(t => t.Name).Returns(_handled.Contains(commandType) ? commandType : "NotFound");
             translator
-                .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+                .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
             return translator.Object;
         }
@@ -669,7 +669,7 @@ public sealed class ConnectionExpansionTests
             // Only the step type has a translator, so the assembled command itself has none and expands.
             translator.Setup(t => t.Name).Returns(_inUnitOfWork && string.Equals(commandType, "Close", System.StringComparison.Ordinal) ? commandType : "NotFound");
             translator
-                .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+                .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
             return translator.Object;
         }

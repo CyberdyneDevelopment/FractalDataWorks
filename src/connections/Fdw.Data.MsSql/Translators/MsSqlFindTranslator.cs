@@ -15,6 +15,7 @@ using Fdw.Data.MsSql.Translators;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql;
@@ -54,19 +55,20 @@ public sealed class MsSqlFindTranslator : MsSqlDataCommandTranslatorBase
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is FindCommand<object> ||
             command.GetType().IsGenericType &&
             command.GetType().GetGenericTypeDefinition() == typeof(FindCommand<>))
         {
-            return TranslateFind(command, container);
+            return TranslateFind(command, container, logger);
         }
 
         return Task.FromResult(
             GenericResult<SqlCommand>.Failure(
                 MsSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<MsSqlFindTranslator>.Instance,
+                    logger,
                     "MsSqlFindTranslator",
                     "FindCommand<T>",
                     command.GetType().Name)));
@@ -74,20 +76,21 @@ public sealed class MsSqlFindTranslator : MsSqlDataCommandTranslatorBase
 
     private static Task<IGenericResult<SqlCommand>> TranslateFind(
         IDataCommand command,
-        IStorageContainer container)
+        IStorageContainer container,
+        ILogger logger)
     {
         try
         {
             if (container == null)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // Extract FindCommand properties via reflection (generic type erasure)
@@ -101,7 +104,7 @@ public sealed class MsSqlFindTranslator : MsSqlDataCommandTranslatorBase
             {
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
-                        MsSqlDataResultCodes.ByName("FindTranslationFailed"),
+                        MsSqlDataResultCodes.ByName("FindTranslationFailed"), logger,
                         ResultDetails.Create("ErrorMessage", "SearchTerm cannot be empty")));
             }
 
@@ -119,7 +122,7 @@ public sealed class MsSqlFindTranslator : MsSqlDataCommandTranslatorBase
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("FindTranslationFailed"),
+                    MsSqlDataResultCodes.ByName("FindTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
@@ -163,7 +166,7 @@ public sealed class MsSqlFindTranslator : MsSqlDataCommandTranslatorBase
 
         // A search returns the detail columns: each field's datum type decides, and a search includes no
         // Metadata, Description or DbKey columns (FDW-988).
-        var returnedFields = container.Schema.GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false);
+        var returnedFields = container.Schema.GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false);
         if (returnedFields.Count > 0)
         {
             var fields = string.Join(", ", returnedFields.Select(f => dialect.QuoteIdentifier(f.Name)));

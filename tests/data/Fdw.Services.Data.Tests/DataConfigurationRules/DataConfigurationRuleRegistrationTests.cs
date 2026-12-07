@@ -101,7 +101,11 @@ public sealed class DataConfigurationRuleRegistrationTests
             builder.Services.AddSingleton(contract, StandIn(contract));
 
         if (withWorkspaces)
+        {
             new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+            // The workspaces domain is both collections: the service type and the types, which register the domain provider (FDW-9443).
+            WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+        }
         if (withAuthorization)
             new DefaultAuthorizationServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         if (withDescriptions)

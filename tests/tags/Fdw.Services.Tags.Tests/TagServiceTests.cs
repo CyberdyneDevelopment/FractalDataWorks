@@ -12,6 +12,7 @@ using Fdw.Services.Tags.Abstractions;
 using Fdw.Services.Tags.Configuration;
 using Fdw.Services.Tags.Links;
 using Fdw.Services.Tags.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -33,7 +34,9 @@ public sealed class TagServiceTests
     private readonly Mock<ICitedConfigurations> _cited = new();
     private readonly List<IDataCommand> _written = [];
 
-    private TagService Service()
+    private TagService Service() => Service(NullLogger<TagService>.Instance);
+
+    private TagService Service(ILogger<TagService> logger)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
@@ -47,7 +50,41 @@ public sealed class TagServiceTests
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Current));
-        return new TagService(_tags.Object, gateways.Object, _scope.Object, _cited.Object, Store, NullLogger<TagService>.Instance);
+        return new TagService(_tags.Object, gateways.Object, _scope.Object, _cited.Object, Store, logger);
+    }
+
+    // What the service wrote to its log, with the level each line was written at (FDW-8856).
+    private sealed class CapturingLogger : ILogger<TagService>
+    {
+        public List<LogLevel> Levels { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Levels.Add(logLevel);
+    }
+
+    private void NoTagNamed(string name)
+        => _tags
+            .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(null!));
+
+    private void TheStoreIsDownReadingTheTag(string name)
+        => _tags
+            .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+
+    private void TheStoreIsDownReadingTheDomainRow(string name)
+    {
+        _tags
+            .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(new TagImplementationConfiguration { Id = TagId, Name = name }));
+        _tags
+            .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
     }
 
     private void TagExists(string name, string ownerKind = "Tenant")
@@ -282,6 +319,178 @@ public sealed class TagServiceTests
 
         created.IsFailure.ShouldBeTrue();
         _tags.Verify(t => t.Save(It.IsAny<ITagImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-8856: asking whether a name is free is not a refusal, so it writes no line; the save that follows is the only thing the create does.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task CreateOfANewNameSavesAndWritesNoWarningOrErrorLine()
+    {
+        var logged = new CapturingLogger();
+        var tag = new TagImplementationConfiguration { Id = TagId, Name = "rl-tag" };
+        _tags
+            .SetupSequence(t => t.Get("rl-tag", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(null!))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(tag));
+        _tags
+            .Setup(t => t.Save(It.IsAny<ITagImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), "rl-tag", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        _tags
+            .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Success(
+                [new TagDomainConfiguration { Id = TagId, Name = "rl-tag", OwnerKind = "Tenant", OwnerId = Guid.NewGuid() }]));
+
+        var created = await Service(logged).Create("rl-tag", "Tenant", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
+
+        created.IsSuccess.ShouldBeTrue();
+        logged.Levels.ShouldAllBe(level => level < LogLevel.Warning);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task CreatePassesUpAFailedReadOfTheNameAndSavesNothing()
+    {
+        _tags
+            .Setup(t => t.Get("rl-tag", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+
+        var created = await Service().Create("rl-tag", "Tenant", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
+
+        created.IsFailure.ShouldBeTrue();
+        created.CurrentMessage.ShouldBe("the store is down");
+        _tags.Verify(t => t.Save(It.IsAny<ITagImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task CreateOfAHeldNameAnswersNameTakenAndWritesItsLine()
+    {
+        var logged = new CapturingLogger();
+        TagExists("finance", "Organization");
+
+        var created = await Service(logged).Create("finance", "Workspace", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
+
+        created.Code!.Name.ShouldBe("TagNameTaken");
+        logged.Levels.ShouldNotBeEmpty();
+    }
+
+    // FDW-8856: where a missing tag is a refusal, it is still TagNotFound and its Error line is still written.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task GetOfAMissingTagAnswersNotFoundAndWritesItsErrorLine()
+    {
+        var logged = new CapturingLogger();
+        NoTagNamed("finance");
+
+        var found = await Service(logged).Get("finance", TestContext.Current.CancellationToken);
+
+        found.Code!.Name.ShouldBe("TagNotFound");
+        logged.Levels.ShouldContain(LogLevel.Error);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task LinkOfAMissingTagAnswersNotFoundAndWritesItsErrorLine()
+    {
+        var logged = new CapturingLogger();
+        NoTagNamed("finance");
+
+        var linked = await Service(logged).Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
+
+        linked.Code!.Name.ShouldBe("TagNotFound");
+        logged.Levels.ShouldContain(LogLevel.Error);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task DeleteOfAMissingTagAnswersNotFoundAndWritesItsErrorLine()
+    {
+        var logged = new CapturingLogger();
+        NoTagNamed("finance");
+
+        var deleted = await Service(logged).Delete("finance", TestContext.Current.CancellationToken);
+
+        deleted.Code!.Name.ShouldBe("TagNotFound");
+        logged.Levels.ShouldContain(LogLevel.Error);
+    }
+
+    // FDW-8951: a read that failed is the read's own failure, never "no tag of that name is visible".
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task GetPassesUpAFailedReadOfTheTagAndDoesNotAnswerNotFound()
+    {
+        var logged = new CapturingLogger();
+        TheStoreIsDownReadingTheTag("finance");
+
+        var found = await Service(logged).Get("finance", TestContext.Current.CancellationToken);
+
+        found.IsFailure.ShouldBeTrue();
+        found.CurrentMessage.ShouldBe("the store is down");
+        logged.Levels.ShouldNotContain(LogLevel.Error);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task GetPassesUpAFailedReadOfTheDomainRowAndDoesNotAnswerNotFound()
+    {
+        TheStoreIsDownReadingTheDomainRow("finance");
+
+        var found = await Service().Get("finance", TestContext.Current.CancellationToken);
+
+        found.IsFailure.ShouldBeTrue();
+        found.CurrentMessage.ShouldBe("the store is down");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task LinkPassesUpAFailedReadOfTheTagAndWritesNothing()
+    {
+        TheStoreIsDownReadingTheTag("finance");
+
+        var linked = await Service().Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
+
+        linked.IsFailure.ShouldBeTrue();
+        linked.CurrentMessage.ShouldBe("the store is down");
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task UnlinkPassesUpAFailedReadOfTheTagAndWritesNothing()
+    {
+        TheStoreIsDownReadingTheTag("finance");
+
+        var unlinked = await Service().Unlink("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
+
+        unlinked.IsFailure.ShouldBeTrue();
+        unlinked.CurrentMessage.ShouldBe("the store is down");
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task DeletePassesUpAFailedReadOfTheTagAndDeletesNothing()
+    {
+        TheStoreIsDownReadingTheTag("finance");
+
+        var deleted = await Service().Delete("finance", TestContext.Current.CancellationToken);
+
+        deleted.IsFailure.ShouldBeTrue();
+        deleted.CurrentMessage.ShouldBe("the store is down");
+        _tags.Verify(t => t.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ThingsOfPassesUpAFailedReadOfTheTag()
+    {
+        TheStoreIsDownReadingTheTag("finance");
+
+        var things = await Service().ThingsOf("DataSet", ["finance"], TestContext.Current.CancellationToken);
+
+        things.IsFailure.ShouldBeTrue();
+        things.CurrentMessage.ShouldBe("the store is down");
     }
 
     [Fact]

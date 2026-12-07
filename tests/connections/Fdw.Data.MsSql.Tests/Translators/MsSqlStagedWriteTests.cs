@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Upserts;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Data.MsSql.Translators;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -53,7 +54,7 @@ public sealed class MsSqlStagedWriteTests
     public void ABulkUpdateStagesItsRowsAndUpdatesFromTheIndexedTable()
     {
         var staged = new MsSqlBulkUpdateTranslator().Stage(
-            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(5000), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object);
+            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(5000), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object, NullLogger.Instance);
 
         staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
         ShouldBeStaged(staged.Value!, 5000, "Code", "Name");
@@ -67,7 +68,7 @@ public sealed class MsSqlStagedWriteTests
     {
         var keys = Rows(5000).Select(row => new Dictionary<string, object?> { ["Code"] = row["Code"] }).ToList();
 
-        var staged = new MsSqlBulkDeleteTranslator().Stage(new BulkDeleteCommand<Dictionary<string, object?>>(keys, new BulkDeleteOptions(["Code"])), Customers().Object);
+        var staged = new MsSqlBulkDeleteTranslator().Stage(new BulkDeleteCommand<Dictionary<string, object?>>(keys, new BulkDeleteOptions(["Code"])), Customers().Object, NullLogger.Instance);
 
         staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
         ShouldBeStaged(staged.Value!, 5000, "Code");
@@ -80,7 +81,7 @@ public sealed class MsSqlStagedWriteTests
     public void AnUpsertStagesItsRowsThenUpdatesAndInsertsFromTheIndexedTable()
     {
         var staged = new MsSqlBulkUpsertTranslator().Stage(
-            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(5000), new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])), Customers().Object);
+            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(5000), new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])), Customers().Object, NullLogger.Instance);
 
         staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
         ShouldBeStaged(staged.Value!, 5000, "Code", "Name");
@@ -94,7 +95,7 @@ public sealed class MsSqlStagedWriteTests
     public void AStagedWriteIsRefusedForTheSameReasonsAsTheInlineOne()
     {
         var staged = new MsSqlBulkUpdateTranslator().Stage(
-            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(10), new BulkUpdateOptions(["Code"], ["Missing"])), Customers().Object);
+            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(10), new BulkUpdateOptions(["Code"], ["Missing"])), Customers().Object, NullLogger.Instance);
 
         staged.IsSuccess.ShouldBeFalse();
         staged.CurrentMessage.ShouldNotBeNull().ShouldContain("Missing");
@@ -106,7 +107,7 @@ public sealed class MsSqlStagedWriteTests
     public async System.Threading.Tasks.Task TheInlineFormOfASmallBatchStillSendsOneJsonParameter()
     {
         var translated = await new MsSqlBulkUpdateTranslator().Translate(
-            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object, TestContext.Current.CancellationToken);
+            new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
         translated.Value!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");

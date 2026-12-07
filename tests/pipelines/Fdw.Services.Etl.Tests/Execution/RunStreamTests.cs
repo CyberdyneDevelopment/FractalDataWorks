@@ -77,14 +77,14 @@ public sealed class RunStreamTests : IDisposable
 
     private void SettingIs(string name, int value)
     {
-        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
     }
 
     private void SettingMissing(string name)
     {
-        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
+        _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
     }
 
     private RunStream Sut()

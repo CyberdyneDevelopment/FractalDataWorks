@@ -45,6 +45,33 @@ internal static class AbstractDataStoreCalls
     internal static Task<Answer> Create(ScenarioState state, object body, CancellationToken cancellationToken) =>
         state.SendAsync(HttpMethod.Post, $"{Routes}/datastores", JsonSerializer.Serialize(body), cancellationToken);
 
+    // A tree save: PATCH carries the whole collection of paths the store ends up with, so a path left out is a path removed (UpdateDataStoreRequest.Paths).
+    internal static Task<Answer> SavePaths(ScenarioState state, string name, string[] pathNames, CancellationToken cancellationToken) =>
+        state.SendAsync(
+            HttpMethod.Patch,
+            $"{Routes}/datastores/{name}",
+            JsonSerializer.Serialize(new
+            {
+                paths = pathNames.Select(pathName => new
+                {
+                    name = pathName,
+                    physicalPath = "dbo",
+                    containers = new[]
+                    {
+                        new
+                        {
+                            name = "PlannedOrders",
+                            containerType = "Table",
+                            fields = new[] { new { name = "Id", dataType = "int", frameworkDataType = "Int32", isNullable = false, ordinal = 1 } },
+                        },
+                    },
+                }).ToArray(),
+            }),
+            cancellationToken);
+
+    internal static Task<Answer> Delete(ScenarioState state, string name, CancellationToken cancellationToken) =>
+        state.SendAsync(HttpMethod.Delete, $"{Routes}/datastores/{name}", null, cancellationToken);
+
     internal static Task<Answer> Connect(ScenarioState state, string name, string connectionName, CancellationToken cancellationToken) =>
         state.SendAsync(HttpMethod.Patch, $"{Routes}/datastores/{name}/connect", JsonSerializer.Serialize(new { connectionName }), cancellationToken);
 
@@ -75,6 +102,10 @@ internal static class AbstractDataStoreCalls
             ? throw new InvalidOperationException("The scenario data store's answer gives no connection name. It is given only to a person who may read connections (connections:read).")
             : connectionName;
     }
+
+    internal static bool HoldsPathNamed(JsonDocument store, string pathName) =>
+        store.RootElement.GetProperty("paths").EnumerateArray()
+            .Any(path => string.Equals(path.GetProperty("name").GetString(), pathName, StringComparison.Ordinal));
 
     internal static bool HoldsPath(JsonDocument store) =>
         store.RootElement.GetProperty("paths").EnumerateArray()

@@ -306,13 +306,13 @@ public sealed class GraphPipeline : EtlPipelineBase
             return scope;
         }
 
-        var commitReportInterval = CommitReportInterval();
+        var commitReportInterval = await CommitReportInterval(cancellationToken).ConfigureAwait(false);
         if (commitReportInterval.IsFailure)
         {
             return commitReportInterval;
         }
 
-        var unmatchedKeySample = UnmatchedKeySampleSize();
+        var unmatchedKeySample = await UnmatchedKeySampleSize(cancellationToken).ConfigureAwait(false);
         if (unmatchedKeySample.IsFailure)
         {
             return unmatchedKeySample;
@@ -486,14 +486,14 @@ public sealed class GraphPipeline : EtlPipelineBase
 
     // How many unmatched keys a report of this run carries (FDW-4988): the installation's setting when one is stated, else the type's declared default. Read once
     // per run; a stated value below zero refuses the run.
-    private IGenericResult<int> UnmatchedKeySampleSize()
+    private async Task<IGenericResult<int>> UnmatchedKeySampleSize(CancellationToken cancellationToken)
     {
         if (_settings is null)
         {
             return GenericResult<int>.Success(UnmatchedKeySample);
         }
 
-        var read = _settings.Read<int>(SettingDefinitions.PipelineUnmatchedKeySample);
+        var read = await _settings.Read<int>(SettingDefinitions.PipelineUnmatchedKeySample, null, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
         {
             return read.ToNewResult<int>();
@@ -511,14 +511,14 @@ public sealed class GraphPipeline : EtlPipelineBase
 
     // The interval a destination of this run writes what it has committed at (FDW-4957): the installation's setting when one is stated, else the
     // type's declared default. Read once per run; a stated value below zero refuses the run.
-    private IGenericResult<TimeSpan> CommitReportInterval()
+    private async Task<IGenericResult<TimeSpan>> CommitReportInterval(CancellationToken cancellationToken)
     {
         if (_settings is null)
         {
             return GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(CommittedReportSeconds));
         }
 
-        var read = _settings.Read<int>(SettingDefinitions.PipelineCommittedReportSeconds);
+        var read = await _settings.Read<int>(SettingDefinitions.PipelineCommittedReportSeconds, null, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
         {
             return read.ToNewResult<TimeSpan>();

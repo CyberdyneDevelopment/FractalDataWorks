@@ -38,8 +38,9 @@ public interface IContainerSchema : ISchemaDefinition<IField>
     /// <param name="includeMetadata">Whether the command includes Metadata columns.</param>
     /// <param name="includeDescriptions">Whether the command includes Descriptive columns.</param>
     /// <param name="includeKeys">Whether the command includes DbKey columns (server-side reads only).</param>
+    /// <param name="includePrivileged">Whether the command includes Privileged columns (the tenant; admitted by the data gateway for a permitted caller only).</param>
     /// <returns>The fields whose datum type says they are returned.</returns>
-    IReadOnlyList<IField> GetReturnedFields(bool includeMetadata, bool includeDescriptions, bool includeKeys);
+    IReadOnlyList<IField> GetReturnedFields(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged);
 
     /// <summary>
     /// Get fields with Attribute role (descriptive, dimensional).

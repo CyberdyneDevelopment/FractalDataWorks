@@ -6,6 +6,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.MsSql.Translators;
 
@@ -55,12 +56,13 @@ internal sealed record MsSqlSetBasedBatch(
 
     /// <summary>Renders the staged form: create the temporary table, bulk copy the rows into it, index it on the keys, apply the body.</summary>
     /// <param name="container">The target, whose field types the copied rows take.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The staged write, or the coded failure of a row a column cannot take.</returns>
-    internal IGenericResult<MsSqlStagedWrite> AsStaged(IStorageContainer container)
+    internal IGenericResult<MsSqlStagedWrite> AsStaged(IStorageContainer container, ILogger logger)
     {
         var fields = Staged.Select(column => MsSqlLoadColumns.Find(container, column)
             ?? throw new InvalidOperationException($"Container {container.Name} does not declare column '{column}'")).ToList();
-        var table = MsSqlInsertTranslator.ConvertToDataTable(Rows, fields, container.Name);
+        var table = MsSqlInsertTranslator.ConvertToDataTable(Rows, fields, container.Name, logger);
         if (table.IsFailure)
             return table.ToNewResult<MsSqlStagedWrite>();
 

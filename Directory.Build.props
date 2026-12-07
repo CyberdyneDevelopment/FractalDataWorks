@@ -81,6 +81,8 @@
     <CompilerVisibleProperty Include="FDW_MaxMethodLines" />
     <CompilerVisibleProperty Include="FDW_MaxCyclomaticComplexity" />
     <CompilerVisibleProperty Include="FDW_DefaultStringComparison" />
+    <!-- FDW-8839: a project states FDW_RequireFailureLogger=true when its sweep is merged; FDW083 then refuses a code-based Failure or Chain with no logger there -->
+    <CompilerVisibleProperty Include="FDW_RequireFailureLogger" />
   </ItemGroup>
 
   <!--
@@ -185,7 +187,7 @@
        revision away. A release sets both per assembly: FileVersion from the package's x.y.z, AssemblyVersion never below the floor
        the baseline release recorded (a dll that is not rebuilt asks for its dependencies at the version it was built against). -->
   <PropertyGroup>
-    <VersionPrefix>1.8.0</VersionPrefix>
+    <VersionPrefix>1.8.1</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
     <FileVersion>$(VersionPrefix).0</FileVersion>

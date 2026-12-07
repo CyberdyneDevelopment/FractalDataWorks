@@ -63,6 +63,11 @@ public static class PipelineExecutionRegistration
         // no alerts to time, and it cannot read the store it does not name, so these services would only log that.
         var hostsRuns = PipelineTypes.OperationalConnection is { Length: > 0 };
 
+        // The numbers of the durable claim are read when the host starts (FDW-9102), by a hosted service registered ahead of every service that claims, so it starts first: hosted services start
+        // in the order they are registered, and the stored runs the executor takes up at start are claimed.
+        services.TryAddSingleton<PipelineRunClaimSettingsHolder>();
+        services.AddHostedService(provider => provider.GetRequiredService<PipelineRunClaimSettingsHolder>());
+
         // What the host keeps of each run it accepts, so a restart can take the runs that were held or waiting up again (FDW-3216). The queue takes the
         // request of every run it accepts into it.
         services.TryAddSingleton<IPipelineRunRequestStore, PipelineRunRequestStore>();
@@ -87,7 +92,7 @@ public static class PipelineExecutionRegistration
             services.AddHostedService(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
         }
 
-        // The number of triggers the queue holds is a setting (FDW-3155), read when the host first needs the queue.
+        // The number of triggers the queue holds is a setting (FDW-3155), read when the host starts: the executor opens the queue in its StartAsync (FDW-9102), so a queue is closed until then.
         services.AddSingleton(PipelineExecutionQueue.Create);
         services.TryAddSingleton<PipelineRunScheduler>();
 
@@ -108,11 +113,10 @@ public static class PipelineExecutionRegistration
             provider => new EvaluationRunStopper(provider.GetRequiredService<PipelineRunControl>()));
         services.AddSingleton<IPipelineExecutionQueue>(provider => provider.GetRequiredService<PipelineExecutionQueue>());
 
-        // How long a stopping host lets the runs in flight finish is a setting (FDW-3786), read when the host first needs it; the host's shutdown timeout
+        // How long a stopping host lets the runs in flight finish is a setting (FDW-3786), read as the host starts (FDW-9091); the host's shutdown timeout
         // follows it, since the default of the generic host (30 seconds) would end the host before the runs have had their time.
         services.AddSingleton(PipelineStopGrace.Create);
-        services.AddOptions<Microsoft.Extensions.Hosting.HostOptions>()
-            .Configure<PipelineStopGrace>((options, grace) => options.ShutdownTimeout = grace.ShutdownTimeout);
+        services.AddHostedService(provider => provider.GetRequiredService<PipelineStopGrace>());
         if (hostsRuns)
         {
             services.AddHostedService<PipelineExecutionBackgroundService>();
@@ -214,28 +218,34 @@ public static class PipelineExecutionRegistration
     private static void RegisterRunClaims(IServiceCollection services)
     {
         // The durable claim of runs (FDW-6629): the three OpsDb procedures called through the data gateway, with the four settings. A host that runs pipelines judges them when it
-        // initializes (FDW-6939, PipelineRunClaimSettings.Gaps), so a setting that is not usable stops the host at start; they are then read once, when first needed, and held. A host that does
-        // not run pipelines is not judged and does not claim.
-        services.TryAddSingleton(provider =>
-        {
-            var read = PipelineRunClaimSettings.Read(
-                provider.GetRequiredService<IEffectiveSettingsProvider>(), provider.GetRequiredService<ILoggerFactory>().CreateLogger<PipelineRunClaimService>());
-            return read.IsSuccess && read.Value is { } settings ? settings : throw new InvalidOperationException(string.Concat(read.CurrentMessage));
-        });
+        // starts (FDW-6939), so a setting that is not usable stops the host at start. They are read once, when the host starts, by the holder (FDW-9102): a singleton factory cannot await the
+        // read, and the holder starts ahead of the services that use the numbers. Every host that registers the claims reads them, the ones that run no pipelines included, since the key
+        // hold routes read them too.
+        // No registration hands out the numbers themselves: a factory that reads the holder's Settings when the container resolves it fails when a route's endpoint is built while the host maps its
+        // routes, before the hosted service has read the settings at start (hs876, FDW-9172). A service takes the holder and reads Settings when it is used.
         services.TryAddScoped<IPipelineKeyHolds>(provider => new PipelineKeyHoldService(
             provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
             PipelineTypes.OperationalConnection,
-            provider.GetRequiredService<PipelineRunClaimSettings>(),
+            provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
             provider.GetService<ILogger<PipelineKeyHoldService>>()));
         services.TryAddScoped<IPipelineRunClaimService>(provider => new PipelineRunClaimService(
             provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
             PipelineTypes.OperationalConnection,
-            provider.GetRequiredService<PipelineRunClaimSettings>(),
+            provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
             provider.GetService<ILogger<PipelineRunClaimService>>(),
             provider.GetService<IPipelineLapsedClaims>()));
 
         // What the run code claims before a run starts, for both run modes (FDW-6939); scoped, because it reads through the run's own scope.
-        services.TryAddScoped<PipelineRunClaiming>();
+        services.TryAddScoped(provider => new PipelineRunClaiming(
+            provider.GetRequiredService<IPipelineConfigurationProvider>(),
+            provider.GetRequiredService<IEffectiveSettingsProvider>(),
+            provider.GetRequiredService<IPipelineRunClaimService>(),
+            provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+            provider.GetRequiredService<IHostEnvironment>(),
+            provider.GetRequiredService<ISlotRole>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetService<ILogger<PipelineRunClaiming>>(),
+            provider.GetService<PipelineRunScheduler>()));
 
         // What ends the runs carried out at once whose claim lapsed (FDW-6986): the claim service gives it every lapsed claim a procedure answers, and a host that runs pipelines sweeps for the rest.
         services.TryAddSingleton<IHalfDoneRunRecords, PipelineHalfDoneRunRecords>();

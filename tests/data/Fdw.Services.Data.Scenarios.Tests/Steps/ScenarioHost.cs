@@ -33,8 +33,10 @@ internal static class ScenarioHost
         Permission.Lists => "FDW_SCENARIO_TOKEN_LISTS",
         Permission.OtherTenantLists => "FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS",
         Permission.Secrets => "FDW_SCENARIO_TOKEN_SECRETS",
+        Permission.TenantAdministrator => "FDW_SCENARIO_TOKEN_TENANT_ADMIN",
         Permission.Containers => "FDW_SCENARIO_TOKEN_CONTAINERS",
         Permission.Configure => "FDW_SCENARIO_TOKEN_CONFIGURATION",
+        Permission.Promote => "FDW_SCENARIO_TOKEN_PROMOTION",
         _ => throw new ArgumentOutOfRangeException(nameof(permission), permission, "The scenario names a permission this run does not know."),
     };
 }

@@ -29,6 +29,12 @@ public sealed class UpdateGraphDataSetRequest
     /// <summary>Gets or sets the category name; empty takes the data set out of its category.</summary>
     public string? Category { get; set; }
 
+    /// <summary>
+    /// Gets or sets who owns the data set (FDW-8785): a kind (User, Workspace or Organization) and an id. Left out, the stored owner stays; stated, the owner is checked (a kind that is not an owner kind of
+    /// a data set, a user or workspace that is not there, a workspace the caller may not view or write) and refused with its own code before anything is written.
+    /// </summary>
+    public DataSetOwnerPayload? Owner { get; set; }
+
     /// <summary>Gets or sets the version.</summary>
     public string? Version { get; set; }
 

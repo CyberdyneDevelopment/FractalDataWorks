@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
@@ -18,16 +20,27 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// </remarks>
 public static class GraphRunLimitJudgment
 {
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>Judge</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult Judge(GraphPipelineConfiguration graph, IEffectiveSettingsProvider settings, Guid? tenantId, ILogger logger)
+        => Judge(graph, settings, tenantId, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Judges the limits a graph states.</summary>
     /// <param name="graph">The graph as read from the request.</param>
     /// <param name="settings">The effective settings the ceilings are read from.</param>
     /// <param name="tenantId">The tenant the caller acts in, or null when it acts in none.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A success, or a failure for each value above its ceiling (PIPELINERUN-20841), for a ceiling that is not set (PIPELINERUN-20844), or for a caller with no tenant.</returns>
-    public static IGenericResult Judge(GraphPipelineConfiguration graph, IEffectiveSettingsProvider settings, Guid? tenantId, ILogger logger)
+    public static async Task<IGenericResult> Judge(GraphPipelineConfiguration graph, IEffectiveSettingsProvider settings, Guid? tenantId, ILogger logger, CancellationToken cancellationToken = default)
     {
         // Why first (FDW-6134): how deep components nest is judged for every graph pipeline, whatever its type; the run limits below only for one that runs at once.
-        var depth = GraphContainerDepthJudgment.Judge(graph, settings, tenantId, logger);
+        var depth = await GraphContainerDepthJudgment.Judge(graph, settings, tenantId, logger, cancellationToken).ConfigureAwait(false);
         if (depth.IsFailure)
             return depth;
 
@@ -41,7 +54,7 @@ public static class GraphRunLimitJudgment
         if (tenantId is not { } tenant)
             return GenericResult.Failure(GraphImplementationLog.LimitsNeedATenant(logger, graph.Name));
 
-        var ceilings = PipelineRunLimitCeilings.Read(settings, tenant, logger);
+        var ceilings = await PipelineRunLimitCeilings.Read(settings, tenant, logger, cancellationToken).ConfigureAwait(false);
         if (ceilings.IsFailure || ceilings.Value is not { } inForce)
             return ceilings;
 

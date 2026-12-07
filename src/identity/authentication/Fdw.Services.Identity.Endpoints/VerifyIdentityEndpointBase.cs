@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.ServiceTypes;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Identity.Abstractions;
 using Fdw.Services.Identity.Endpoints.Logging;
 using FastEndpoints;
@@ -85,7 +86,32 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
 
         IdentityEndpointLog.VerifyingIdentity(Logger, req.Name, req.Audience);
 
-        var identity = await Identities.Get(req.Name, ct).ConfigureAwait(false);
+        // The identity is looked for among the tenants the caller reaches (FDW-9266): one of another tenant answers as a name that is not here, and
+        // its credential is not used. The service is then composed from the row found, so a name two tenants hold cannot pick the other's.
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+        if (reach.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var held = await reach.Value!.Find(req.Name, ct).ConfigureAwait(false);
+        if (held.IsSuccess && held.Value is null)
+        {
+            var absent = IdentityEndpointLog.IdentityNotInReach(Logger, req.Name);
+            await Send.ResponseAsync(
+                new VerifyIdentityResponse
+                {
+                    Succeeded = false,
+                    Name = req.Name,
+                    Audience = req.Audience,
+                    Failure = absent.Message,
+                },
+                404, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var identity = held.IsFailure ? held.ToNewResult<IIdentityService>() : await Identities.Get(held.Value!.Id, ct).ConfigureAwait(false);
         if (!identity.IsSuccess || identity.Value is not { } service)
         {
             IdentityEndpointLog.IdentityVerificationFailed(Logger, req.Name, req.Audience, identity.CurrentMessage);

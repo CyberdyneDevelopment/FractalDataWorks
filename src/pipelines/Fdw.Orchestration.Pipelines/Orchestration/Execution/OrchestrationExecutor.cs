@@ -12,6 +12,7 @@ using Fdw.Orchestration.Abstractions.Results;
 using Fdw.Orchestration.Abstractions.TypeCollections.BackoffStrategyOptions;
 using Fdw.Orchestration.Abstractions.TypeCollections.ErrorHandlingModeOptions;
 using Fdw.Orchestration.Abstractions.TypeCollections.ExecutionStatusOptions;
+using Fdw.Orchestration.Caching;
 using Fdw.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -172,6 +173,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
 
         return GenericResult<IOrchestrationResult>.Failure(
             OrchestrationResultCodes.ByName("ExecutionFailed"),
+            _logger,
             ResultDetails.Create().With("ErrorMessage", ex.Message));
     }
 
@@ -183,15 +185,9 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         var validationResult = await orchestration.Validate(cancellationToken).ConfigureAwait(false);
         if (!validationResult.IsSuccess)
         {
-            OrchestrationLogger.OrchestrationFailed(
-                _logger,
-                null,
-                context.ExecutionId.ToString(),
-                orchestration.OrchestrationId,
-                null,
-                $"Validation failed: {validationResult.CurrentMessage}");
             return GenericResult<IOrchestrationResult>.Failure(
                 OrchestrationResultCodes.ByName("ValidationFailed"),
+                _logger,
                 ResultDetails.Create().With("ValidationMessage", validationResult.CurrentMessage));
         }
 
@@ -572,7 +568,10 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         if (!step.IsCacheable || _cache == null)
             return null;
 
-        var cacheKey = BuildStepCacheKey(context.ExecutionId.ToString(), step.StepId, stepContext.InputData);
+        var key = OrchestrationStepCacheKey.Build(context, step.StepId, stepContext.InputData, _logger);
+        if (key.IsFailure || key.Value is not { } cacheKey)
+            return null;
+
         var cachedResult = await _cache.Get<IOrchestrationStepResult>(cacheKey, cancellationToken)
             .ConfigureAwait(false);
 
@@ -785,7 +784,10 @@ public class OrchestrationExecutor : IOrchestrationExecutor
             return;
         }
 
-        var cacheKey = BuildStepCacheKey(context.ExecutionId.ToString(), step.StepId, stepContext.InputData);
+        var key = OrchestrationStepCacheKey.Build(context, step.StepId, stepContext.InputData, _logger);
+        if (key.IsFailure || key.Value is not { } cacheKey)
+            return;
+
         var cacheDuration = context.Policy.ResultCacheDuration ?? DefaultResultCacheDuration;
 
         await _cache.Set(
@@ -793,19 +795,6 @@ public class OrchestrationExecutor : IOrchestrationExecutor
             result,
             CacheEntryOptions.AbsoluteExpiring(cacheDuration),
             cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Builds a cache key for a step result.
-    /// </summary>
-    private static string BuildStepCacheKey(
-        string executionId,
-        string stepId,
-        IReadOnlyDictionary<string, object?> inputData)
-    {
-        // Create a simple hash of input data for cache key
-        var inputHash = inputData.GetHashCode();
-        return $"orchestration:step:{stepId}:input:{inputHash}";
     }
 
     /// <summary>

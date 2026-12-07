@@ -13,6 +13,8 @@
     <PackageId>Fdw.Services.Connections.RoslynWorkspace.Registration</PackageId>
     <Description>The Roslyn workspace connection service-type registration: the [Implementation] only. References the implementation, so referencing THIS package brings the implementation with it and registers the option.</Description>
     <IsPackable>true</IsPackable>
+    <!-- FDW083 (FDW-8839, FDW-9012): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

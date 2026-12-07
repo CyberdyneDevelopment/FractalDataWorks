@@ -35,7 +35,8 @@ public sealed class ApiClientBaseUrlResolutionTests
     private const string ClientName = "SchemaClient";
 
     /// <summary>Answers for one connection name and nothing else.</summary>
-    private sealed class StubConnections(string? connectionName, string? baseUrl) : IConnectionConfigurationProvider
+    internal sealed class StubConnections(string? connectionName, string? baseUrl)
+        : IConnectionConfigurationProvider, IPlatformOwnedReader<IConnectionImplementationConfiguration>
     {
         // A read through the domain is already dispatched, so what comes back IS the implementation --
         // the caller reads BaseUrl straight off it, with no domain record to unwrap.
@@ -86,6 +87,10 @@ public sealed class ApiClientBaseUrlResolutionTests
 
         public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
+
+        // The stub holds the platform's one row and no tenant's, so the platform's own read answers as the read by name does.
+        public Task<IGenericResult<IConnectionImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default)
+            => Get(name, ct);
 
         public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");

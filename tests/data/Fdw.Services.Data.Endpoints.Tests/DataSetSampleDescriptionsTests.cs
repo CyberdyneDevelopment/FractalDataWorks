@@ -72,7 +72,7 @@ public sealed class DataSetSampleDescriptionsTests
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>())));
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language()).Returns(GenericResult<string>.Failure(new GenericMessage("language not stated")));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Failure(new GenericMessage("language not stated")));
         var provider = new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, Store, Path, "DataSet", new UnavailablePlacement(),
             writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,

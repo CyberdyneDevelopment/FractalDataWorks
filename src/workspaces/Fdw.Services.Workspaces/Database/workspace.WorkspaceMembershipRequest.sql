@@ -80,9 +80,9 @@ CREATE INDEX IX_WorkspaceMembershipRequest_Pending
     WHERE [Status] = 'Pending' AND IsCurrent = 1;
 GO
 
--- FDW-4239: the column holds the Id of workspace.WorkspaceConfiguration, not its RowId. No FOREIGN KEY: that Id is unique only through a filtered
+-- FDW-4239: the column holds the Id of the workspace (the Id of its row in workspace.DataWorkspaceConfiguration or workspace.DataDevelopmentWorkspaceConfiguration), not a RowId. No FOREIGN KEY: that Id is unique only through a filtered
 -- index, which a foreign key cannot reference. The property FdwOwner is how the datastore generator declares that the referenced row owns this one (DATASTORE-REPRESENTATION.md).
-EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.WorkspaceConfiguration',
+EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.DataWorkspaceConfiguration,workspace.DataDevelopmentWorkspaceConfiguration',
     @level0type = N'SCHEMA', @level0name = N'workspace',
     @level1type = N'TABLE',  @level1name = N'WorkspaceMembershipRequest',
     @level2type = N'COLUMN', @level2name = N'WorkspaceConfigurationId';

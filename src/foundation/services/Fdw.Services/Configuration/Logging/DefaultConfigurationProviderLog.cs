@@ -278,6 +278,39 @@ public static partial class DefaultConfigurationProviderLog
         Message = "Placed {typeName} '{name}' as a {kind}")]
     public static partial IGenericMessage MemberPlaced(ILogger logger, string typeName, string name, string kind);
 
+    /// <summary>A newly made member was placed in the place its write stated, in the same unit of work that made it (FDW-9475).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="typeName">The domain's implementation contract.</param>
+    /// <param name="name">The member's name.</param>
+    /// <param name="kind">What the member was placed as.</param>
+    /// <param name="place">The place the write stated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11713, Level = LogLevel.Information,
+        Message = "Placed {typeName} '{name}' as a {kind} in '{place}', the place its write stated")]
+    public static partial IGenericMessage MemberPlacedAsStated(ILogger logger, string typeName, string name, string kind, string place);
+
+    /// <summary>A member's write states a place, and the member states an owner of its own besides, so it is not made (FDW-9475).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="kind">What the member is.</param>
+    /// <param name="name">The member's name.</param>
+    /// <param name="place">The place the write stated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 21712, Level = LogLevel.Warning,
+        Message = "{kind} '{name}' was not made: its write states the owning workspace '{place}' and the {kind} states an owner of its own besides; state one",
+        ClientMessage = "{name} was not made: it states an owner and an owning workspace; state one of them.")]
+    public static partial IGenericMessage PlacementStatedTwice(ILogger logger, string kind, string name, string place);
+
+    /// <summary>A member was not made: its write states a place, and the write reached the unit without the place having been read before the unit opened.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="kind">The placement kind the member is placed as.</param>
+    /// <param name="name">The member's name.</param>
+    /// <param name="place">The place the write stated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 91714, Level = LogLevel.Error,
+        Message = "{kind} '{name}' was not made: its write states the workspace '{place}', which is read before the unit of work opens, and this write reached a unit its caller opened without that read; the place is never read inside a unit (FDW-9475)",
+        ClientMessage = "{name} was not made: this server cannot place it in a stated workspace on this route.")]
+    public static partial IGenericMessage StatedPlaceNotResolved(ILogger logger, string kind, string name, string place);
+
     /// <summary>A domain row and its implementation were deleted.</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="typeName">The implementation contract this provider composes.</param>
@@ -1391,4 +1424,14 @@ public static partial class DefaultConfigurationProviderLog
     [MessageLogging(EventId = 11958, Level = LogLevel.Debug,
         Message = "The {typeName} '{name}' ({id}) was deleted while its list page was read and is left out")]
     public static partial IGenericMessage ListedMemberGone(ILogger logger, string typeName, string name, Guid id);
+
+    /// <summary>The tenant column of a cited member's row holds something that is not an identifier (FDW-8979).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="exception">The exception the row reader threw; its text may carry the stored value, so it is only logged.</param>
+    /// <param name="container">The container the row lives in.</param>
+    /// <param name="id">The member's durable id.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 91102, Level = LogLevel.Error,
+        Message = "The TenantId of the member {id} of '{container}' is not an identifier")]
+    public static partial IGenericMessage DomainTenantNotAnIdentifier(ILogger logger, Exception exception, string container, Guid id);
 }

@@ -4,6 +4,8 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions.Discovery;
 using Fdw.Services.Data.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Discovery;
 
@@ -15,6 +17,14 @@ namespace Fdw.Services.Data.Discovery;
 public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
 {
     private readonly ConcurrentDictionary<Type, ISchemaDiscoverer> _byConnectionType = new();
+    private readonly ILogger<DefaultSchemaDiscoveryFactory> _logger;
+
+    /// <summary>Initializes the factory.</summary>
+    /// <param name="logger">The logger a lookup that finds no discoverer writes its line to.</param>
+    public DefaultSchemaDiscoveryFactory(ILogger<DefaultSchemaDiscoveryFactory>? logger = null)
+    {
+        _logger = logger ?? NullLogger<DefaultSchemaDiscoveryFactory>.Instance;
+    }
 
     /// <summary>
     /// Registers the schema discoverer for the supplied connection runtime type.
@@ -41,7 +51,8 @@ public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
     {
         if (connection is null)
             return GenericResult<ISchemaDiscoverer>.Failure(
-                DataServiceResultCodes.ByName("DiscovererNotFound"));
+                DataServiceResultCodes.ByName("DiscovererNotFound"),
+                _logger);
 
         // Walk the runtime type hierarchy so derived connection classes resolve
         // against a base-type registration if the derived itself isn't registered.
@@ -60,6 +71,7 @@ public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
 
         return GenericResult<ISchemaDiscoverer>.Failure(
             DataServiceResultCodes.ByName("DiscovererNotFound"),
+            _logger,
             ResultDetails.Create().With("ConnectionType", connection.GetType().Name));
     }
 }

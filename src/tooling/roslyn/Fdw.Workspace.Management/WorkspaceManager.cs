@@ -55,11 +55,11 @@ public sealed class WorkspaceManager : IWorkspaceManager
     public async Task<IGenericResult<Guid>> LoadWorkspace(string solutionPath, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(solutionPath))
-            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("SolutionPathRequired"));
+            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("SolutionPathRequired"), _logger);
 
         if (!File.Exists(solutionPath))
             return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create("SolutionPath", solutionPath));
 
         await _loadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -83,7 +83,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             if (!_workspaces.TryAdd(workspaceId, managed))
             {
                 (workspace as IDisposable)?.Dispose();
-                return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRegistrationFailed"));
+                return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRegistrationFailed"), _logger);
             }
 
             WorkspaceManagementLog.WorkspaceLoaded(_logger, workspaceId, managed.Name, workspace.CurrentSolution.ProjectIds.Count);
@@ -92,10 +92,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.WorkspaceLoadFailed(_logger, ex, solutionPath);
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceLoadFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return GenericResult<Guid>.Failure(WorkspaceManagementLog.WorkspaceLoadFailed(_logger, ex, solutionPath));
         }
         finally
         {
@@ -112,7 +109,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         }
 
         return Task.FromResult(GenericResult<IRoslynWorkspace>.Failure(
-            WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+            WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
             ResultDetails.Create("WorkspaceId", workspaceId)));
     }
 
@@ -128,7 +125,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         }
 
         return Task.FromResult(GenericResult<bool>.Failure(
-            WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+            WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
             ResultDetails.Create("WorkspaceId", workspaceId)));
     }
 
@@ -137,7 +134,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
     {
         if (!_workspaces.TryGetValue(workspaceId, out var managed))
             return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+                WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
                 ResultDetails.Create("WorkspaceId", workspaceId));
 
         var workspace = managed.Workspace;
@@ -193,7 +190,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         var result = await _sessionStore.Save(session, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess)
             return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
+                WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger,
                 ResultDetails.Create("ErrorMessage", result.CurrentMessage));
 
         WorkspaceManagementLog.SessionSaved(_logger, sessionId, workspaceId, managed.Name, session.Snapshots.Count);
@@ -207,14 +204,14 @@ public sealed class WorkspaceManager : IWorkspaceManager
         var sessionResult = await _sessionStore.Load(sessionId, cancellationToken).ConfigureAwait(false);
         if (!sessionResult.IsSuccess)
             return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SessionLoadFailed"),
+                WorkspaceResultCodes.ByName("SessionLoadFailed"), _logger,
                 ResultDetails.Create("ErrorMessage", sessionResult.CurrentMessage));
 
         var session = sessionResult.Value!;
 
         if (!File.Exists(session.SolutionPath))
             return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create("SolutionPath", session.SolutionPath));
 
         WorkspaceManagementLog.SessionResuming(_logger, sessionId, session.Name, session.SolutionPath);
@@ -226,7 +223,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
         var workspaceId = loadResult.Value;
         if (!_workspaces.TryGetValue(workspaceId, out var managed))
-            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRetrievalFailed"));
+            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRetrievalFailed"), _logger);
 
         var workspace = managed.Workspace;
 

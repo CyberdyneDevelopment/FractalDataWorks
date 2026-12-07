@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions.Handlers;
 using Fdw.Services.SecretManagers.Results;
@@ -74,17 +75,18 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
         CancellationToken cancellationToken);
 
     /// <inheritdoc />
-    public override IGenericResult Validate(ISecretManagerCommand command)
+    public override IGenericResult Validate(ISecretManagerCommand command, ILogger logger)
     {
         if (command is null)
         {
-            return GenericResult.Failure(SecretManagerResultCodes.ByName("CommandNull"));
+            return GenericResult.Failure(SecretManagerResultCodes.ByName("CommandNull"), logger);
         }
 
         if (command is not TCommand)
         {
             return GenericResult.Failure(
                 SecretManagerResultCodes.ByName("CommandTypeMismatch"),
+                logger,
                 ResultDetails.Create()
                     .With("ExpectedType", typeof(TCommand).Name)
                     .With("ActualType", command.GetType().Name));
@@ -94,20 +96,22 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
         {
             return GenericResult.Failure(
                 SecretManagerResultCodes.ByName("CommandTypeNameMismatch"),
+                logger,
                 ResultDetails.Create()
                     .With("ExpectedType", CommandType)
                     .With("ActualType", command.CommandType));
         }
 
-        return ValidateTypedCommand((TCommand)command);
+        return ValidateTypedCommand((TCommand)command, logger);
     }
 
     /// <summary>
     /// Validates the strongly-typed command. Override to add command-specific validation.
     /// </summary>
     /// <param name="command">The command to validate.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Validation result.</returns>
-    protected virtual IGenericResult ValidateTypedCommand(TCommand command)
+    protected virtual IGenericResult ValidateTypedCommand(TCommand command, ILogger logger)
     {
         return GenericResult.Success();
     }

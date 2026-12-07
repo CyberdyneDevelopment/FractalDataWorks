@@ -12,6 +12,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -40,8 +41,8 @@ public sealed class WorkspaceDescriptionsTests
             NullLogger<WorkspaceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "workspace", "Workspace",
             _writer.Object, _queries.Object);
 
-    private static WorkspaceImplementationConfiguration Workspace(Guid id, string name, string? description = null)
-        => new() { Id = id, Name = name, Description = description, OrganizationId = Guid.Parse("00000000-0000-0000-0000-0000000000e1") };
+    private static DataWorkspaceConfiguration Workspace(Guid id, string name, string? description = null)
+        => new() { Id = id, Name = name, Implementation = "DataWorkspace", Description = description, OrganizationId = Guid.Parse("00000000-0000-0000-0000-0000000000e1") };
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -61,12 +62,12 @@ public sealed class WorkspaceDescriptionsTests
     [Trait("Priority", "P0")]
     public void TheImplementationProviderDeclaresTheDisplayNameAndPurposeOfItsTableForTheListSearch()
     {
-        var declared = new WorkspaceImplementationConfigurationProvider(
-                NullLogger<WorkspaceImplementationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "workspace",
-                "WorkspaceConfiguration")
+        var declared = new WorkspaceImplementationConfigurationProvider<DataWorkspaceConfiguration>(
+                NullLogger<WorkspaceImplementationConfigurationProvider<DataWorkspaceConfiguration>>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "workspace",
+                "DataWorkspaceConfiguration")
             .ShouldBeAssignableTo<IImplementationListSearch>().ShouldNotBeNull();
 
-        declared.ContainerName.ShouldBe("WorkspaceConfiguration");
+        declared.ContainerName.ShouldBe("DataWorkspaceConfiguration");
         declared.SearchedFields.ShouldBe(["DisplayName", "Purpose"]);
     }
 
@@ -102,7 +103,7 @@ public sealed class WorkspaceDescriptionsTests
     }
 
     // A real provider over a store that holds one domain row, and the implementation read that answers its record: the read the base makes for one member by id.
-    private WorkspaceConfigurationProvider Holding(WorkspaceImplementationConfiguration record)
+    private WorkspaceConfigurationProvider Holding(DataWorkspaceConfiguration record)
     {
         PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
         var gateway = new Mock<IConfigurationGateway>();
@@ -170,7 +171,7 @@ public sealed class WorkspaceDescriptionsTests
         var filled = Workspace(Quakes, "Quakes", "Where the earthquake data lives");
         var ownership = new WorkspaceOwnership(Guid.Parse("00000000-0000-0000-0000-0000000000f1"), null);
 
-        WorkspaceResponseMapper.ToSummary(filled, ownership).Description.ShouldBe("Where the earthquake data lives");
-        WorkspaceResponseMapper.ToDetail(filled, ownership).Description.ShouldBe("Where the earthquake data lives");
+        WorkspaceResponseMapper.ToSummary(filled, ownership, NullLogger.Instance).Value.ShouldNotBeNull().Description.ShouldBe("Where the earthquake data lives");
+        WorkspaceResponseMapper.ToDetail(filled, ownership, NullLogger.Instance).Value.ShouldNotBeNull().Description.ShouldBe("Where the earthquake data lives");
     }
 }

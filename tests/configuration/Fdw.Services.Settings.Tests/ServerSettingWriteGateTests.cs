@@ -40,11 +40,11 @@ public sealed class ServerSettingWriteGateTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Settings.FDW8232")]
-    public async System.Threading.Tasks.Task ARemovalByACallerActingInANamedTenantIsRefusedWithItsCode()
+    public void ARemovalByACallerActingInANamedTenantIsRefusedWithItsCode()
     {
         var provider = Provider(Caller(globalTenant: false, system: false, tenant: NamedTenant));
 
-        var removed = await provider.Delete(Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+        var removed = provider.AdmitsRemoval(Guid.CreateVersion7(), "MaxRows");
 
         removed.IsFailure.ShouldBeTrue();
         removed.Messages.ShouldContain(message => message.Code == "SETTINGS-102950");
@@ -62,7 +62,7 @@ public sealed class ServerSettingWriteGateTests
         var provider = Provider(Caller(globalTenant, system, forATenant ? NamedTenant : null));
 
         provider.Admits(Row()).IsSuccess.ShouldBe(admitted);
-        provider.AdmitsRemoval(Guid.CreateVersion7()).IsSuccess.ShouldBe(admitted);
+        provider.AdmitsRemoval(Guid.CreateVersion7(), "MaxRows").IsSuccess.ShouldBe(admitted);
     }
 
     [Fact]
@@ -102,6 +102,42 @@ public sealed class ServerSettingWriteGateTests
                 judged.Messages[^1].Code.ShouldBe("SETTINGS-102951");
         }
     }
+
+    // FDW-9293: a removal is asked of the name the id's stored row has, so a setting only the platform administrator writes is removed only by the platform administrator.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW9293")]
+    [MemberData(nameof(PlatformOnlySettings))]
+    public void AllowedAndReachSettingsAreRemovedOnlyByThePlatformAdministrator(string setting)
+    {
+        SettingDefinitions.TryGet(setting, out var definition).ShouldBeTrue();
+        definition.PlatformAdministratorOnly.ShouldBeTrue();
+        var id = Guid.CreateVersion7();
+
+        var refused = Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Operator"), AdminIs("Admin")).AdmitsRemoval(id, setting);
+        var admitted = Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Admin"), AdminIs("Admin")).AdmitsRemoval(id, setting);
+
+        refused.IsFailure.ShouldBeTrue();
+        refused.Messages[^1].Code.ShouldBe("SETTINGS-102951");
+        admitted.IsSuccess.ShouldBeTrue(admitted.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Settings.FDW9293")]
+    public void AnotherServerSettingIsRemovedByAnyCallerActingInTheGlobalTenant()
+        => Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Operator"), AdminIs("Admin")).AdmitsRemoval(Guid.CreateVersion7(), "MaxRows").IsSuccess.ShouldBeTrue();
+
+    public static TheoryData<string> PlatformOnlySettings() =>
+    [
+        SettingDefinitions.AllowedOutboundAddresses,
+        SettingDefinitions.AllowedRecipientDomains,
+        SettingDefinitions.GlobalWorkloadReachesEveryTenant,
+        SettingDefinitions.GlobalRunReachesSystemTenant,
+        SettingDefinitions.ManualTriggerRecordsTenantOf,
+        SettingDefinitions.GlobalCallerReachesSystemTenant,
+        SettingDefinitions.RecheckAccessAfterIssue,
+    ];
 
     [Fact]
     [Trait("Priority", "P0")]

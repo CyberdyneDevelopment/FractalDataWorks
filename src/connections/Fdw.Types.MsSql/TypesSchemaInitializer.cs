@@ -9,6 +9,7 @@ using Fdw.Conventions;
 using Fdw.Results;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Types.MsSql;
 
@@ -32,9 +33,10 @@ public static class TypesSchemaInitializer
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
+        var log = logger ?? NullLogger.Instance;
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            return GenericResult.Failure(MsSqlTypesResultCodes.InvalidConnectionString);
+            return GenericResult.Failure(MsSqlTypesResultCodes.InvalidConnectionString, log);
         }
 
         try
@@ -45,7 +47,7 @@ public static class TypesSchemaInitializer
             if (string.IsNullOrWhiteSpace(ddl))
             {
                 logger?.LogError("Failed to load embedded DDL resource");
-                return GenericResult.Failure(MsSqlTypesResultCodes.DdlResourceNotFound);
+                return GenericResult.Failure(MsSqlTypesResultCodes.DdlResourceNotFound, log);
             }
 
             using var connection = new SqlConnection(connectionString);
@@ -72,12 +74,12 @@ public static class TypesSchemaInitializer
         catch (SqlException ex)
         {
             logger?.LogError(ex, "SQL error ensuring types schema: {Message}", ex.Message);
-            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed);
+            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed, log);
         }
         catch (Exception ex)
         {
             logger?.LogError(ex, "Unexpected error ensuring types schema: {Message}", ex.Message);
-            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed);
+            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed, log);
         }
     }
 

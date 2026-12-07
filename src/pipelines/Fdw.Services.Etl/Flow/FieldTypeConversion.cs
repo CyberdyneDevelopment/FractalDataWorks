@@ -53,14 +53,13 @@ public static class FieldTypeConversion
             return false;
         }
 
-        var read = target.Convert(text);
-        if (read.IsFailure || read.Value is null)
+        if (!target.Reads(text, out var read))
         {
             reason = $"'{text}' is not a value of {target.Name}";
             return false;
         }
 
-        converted = read.Value;
+        converted = read;
         return true;
     }
 

@@ -27,4 +27,9 @@ public class GraphFromTemplatePayload
 
     /// <summary>Gets or sets the values for the template's parameters. A parameter with no value stays a run parameter of the new pipeline.</summary>
     public IList<TemplateValuePayload> Values { get; set; } = [];
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new pipeline (FDW-9475): its Owns row is written there in the same unit as the pipeline, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before.</summary>
+    public string? OwningWorkspace { get; set; }
 }

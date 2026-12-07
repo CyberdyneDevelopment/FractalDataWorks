@@ -61,7 +61,7 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
         if (request.Kind is not { } kind)
             return GenericResult<PaginatedResponse<DataOptionOwnerChoicePayload>>.Failure(DataOptionRulesEndpointLog.RuleFieldMissing(EndpointLogger, RouteName, "kind"));
 
-        var window = Window(request.Page, request.PageSize);
+        var window = await Window(request.Page, request.PageSize, cancellationToken).ConfigureAwait(false);
         if (!window.IsSuccess || window.Value is null)
             return window.ToNewResult<PaginatedResponse<DataOptionOwnerChoicePayload>>();
 
@@ -100,7 +100,7 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
 
         if (!string.Equals(kind, DataOptionOwnerKinds.Workspace.Name, StringComparison.Ordinal))
             return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
-                DataOptionRulesLog.OwnerKindNotFound(EndpointLogger, kind, string.Join(", ", DataOptionOwnerKinds.All().Select(known => known.Name))));
+                DataOptionRulesLog.OwnerKindNotFound(EndpointLogger, kind, string.Join(", ", DataOptionOwnerKinds.ForRules().Select(known => known.Name))));
 
         var ids = await ViewableWorkspaceIds(cancellationToken).ConfigureAwait(false);
         return ids.IsSuccess && ids.Value is { } viewable

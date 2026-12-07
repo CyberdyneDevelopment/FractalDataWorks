@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Threading;
 using Fdw.Results;
 using Fdw.Schema.Clients;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Http;
 using Fdw.Services.Data.Abstractions;
@@ -54,8 +55,10 @@ internal sealed class ApiClientSlotValuesSteps : IDisposable
     [When("the client {string} is created")]
     public void Create(string name)
     {
+        // The registration asks the connection provider for the platform's own row (FDW-9322), so the double is the reader too, as every provider of the framework is.
         var connections = new Mock<IConnectionConfigurationProvider>();
-        connections.Setup(c => c.Get(name, It.IsAny<CancellationToken>()))
+        connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>()
+            .Setup(c => c.GetPlatformOwned(name, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(Stored()));
 
         var builder = Host.CreateApplicationBuilder();

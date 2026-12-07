@@ -77,4 +77,17 @@ public static partial class IdentityEndpointLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 11004, Level = LogLevel.Information, Message = "Identity '{name}' created, backed by '{mechanism}'")]
     public static partial IGenericMessage IdentityCreated(ILogger logger, string name, string mechanism);
+
+    /// <summary>Logs that an identity route was refused: the caller reaches no tenant's identities.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 100020, Level = LogLevel.Warning, Message = "The request was refused: the caller reaches no tenant's identities", ClientMessage = "You do not reach the identities of any tenant")]
+    public static partial IGenericMessage CallerReachesNoIdentity(ILogger logger);
+
+    /// <summary>Logs that no identity of a name is held by a tenant the caller reaches (one that is not here at all, or one of another tenant, answers the same).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The name that was asked for.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 31000, Level = LogLevel.Warning, Message = "Identity '{name}' was not found", ClientMessage = "The identity was not found")]
+    public static partial IGenericMessage IdentityNotInReach(ILogger logger, string name);
 }

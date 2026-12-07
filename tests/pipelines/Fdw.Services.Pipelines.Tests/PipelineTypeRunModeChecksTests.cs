@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Linq;
 using Fdw.Results;
@@ -127,7 +128,7 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
         // host), and the effective settings, of which the graph pipeline type's run services read the stop grace when the host is built.
         builder.Services.AddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(30)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(30)));
         builder.Services.AddSingleton(settings.Object);
 
         // The test double's pipeline types register their row providers at Initialize, which builds the pipe.Pipeline domain provider; it holds a

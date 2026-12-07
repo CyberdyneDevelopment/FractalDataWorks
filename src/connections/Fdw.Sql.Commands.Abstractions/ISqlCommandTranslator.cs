@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Sql.Workspace;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Sql.Commands.Abstractions;
 
@@ -13,7 +14,12 @@ public interface ISqlCommandTranslator
     Type CommandType { get; }
 
     /// <summary>Executes the command against the workspace.</summary>
-    Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default);
+    /// <param name="command">The command.</param>
+    /// <param name="workspace">The workspace it runs against.</param>
+    /// <param name="logger">The logger a failure this translator makes writes its line to.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The command's result, or its failure.</returns>
+    Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Typed SQL command translator surface.</summary>

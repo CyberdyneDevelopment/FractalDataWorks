@@ -65,7 +65,7 @@ public sealed class PipelineComponentsPublisherTests
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var run = Run();
-        await scheduler.Enter(PipelineRunClaim.Writing(run, ["store//t"], Limits, null), TestContext.Current.CancellationToken);
+        await scheduler.Enter(PipelineRunClaim.Of(run, Limits, null), TestContext.Current.CancellationToken);
         return (scheduler, run);
     }
 

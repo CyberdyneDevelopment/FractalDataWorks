@@ -36,13 +36,12 @@ public static class GraphRunOutputs
                 continue;
             }
 
-            var converted = type.Convert(held);
-            if (converted.IsFailure || converted.Value is null)
+            if (!type.Reads(held, out var converted))
             {
                 return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.OutputInvalid(logger, graph.Name, output.Name, output.DataType));
             }
 
-            values.Add(new PipelineOutputValue(output.Name, output.DataType, type.Format(converted.Value)));
+            values.Add(new PipelineOutputValue(output.Name, output.DataType, type.Format(converted)));
         }
 
         return GenericResult<IReadOnlyList<PipelineOutputValue>>.Success(values);

@@ -8,6 +8,7 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
+using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Workspaces;
@@ -86,9 +87,8 @@ public sealed class DataConfigurationRuleNames : IDataConfigurationRuleNames
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Owners(string ownerKind, IEnumerable<Guid> ownerIds, CancellationToken cancellationToken = default)
     {
-        if (ReferenceEquals(DataOptionOwnerKinds.ByName(ownerKind), DataOptionOwnerKinds.NotFound))
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
-                DataOptionRulesLog.OwnerKindNotFound(_logger, ownerKind, string.Join(", ", DataOptionOwnerKinds.All().Select(known => known.Name))));
+        if (DataOwnerChecks.KindRefusal(_logger, DataOptionOwnerKinds.ForRules(), ownerKind) is { } refused)
+            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(refused);
 
         var names = new Dictionary<Guid, string>();
         foreach (var id in ownerIds.Distinct())

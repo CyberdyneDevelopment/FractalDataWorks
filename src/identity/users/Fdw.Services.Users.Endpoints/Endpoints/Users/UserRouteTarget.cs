@@ -6,6 +6,7 @@ using Fdw.Results;
 using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Results;
 using Fdw.Claims.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Users.Endpoints;
 
@@ -29,16 +30,17 @@ public static class UserRouteTarget
     /// <param name="provider">Reads accounts.</param>
     /// <param name="caller">The calling principal.</param>
     /// <param name="idOrName">The route segment: a Guid id, a username, or <c>me</c>.</param>
+    /// <param name="logger">The logger a refusal this method makes writes its line to.</param>
     /// <param name="ct">Propagated cancellation token.</param>
     public static Task<IGenericResult<IUserImplementationConfiguration>> Resolve(
-        IUserConfigurationProvider provider, ClaimsPrincipal caller, string idOrName, CancellationToken ct)
+        IUserConfigurationProvider provider, ClaimsPrincipal caller, string idOrName, ILogger logger, CancellationToken ct)
     {
         if (string.Equals(idOrName, Self, StringComparison.OrdinalIgnoreCase))
         {
             return CallerClaims.TryGetUserId(caller, out var callerId)
                 ? provider.Get(callerId, ct)
                 : Task.FromResult(GenericResult<IUserImplementationConfiguration>.Failure(
-                    UserResultCodes.ByName("UserNotFound")));
+                    UserResultCodes.ByName("UserNotFound"), logger));
         }
 
         return Guid.TryParse(idOrName, out var requestedId)

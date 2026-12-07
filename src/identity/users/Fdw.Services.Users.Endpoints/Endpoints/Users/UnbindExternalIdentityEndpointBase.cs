@@ -64,7 +64,7 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
     public override async Task HandleAsync(UnbindExternalIdentityRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {
@@ -92,7 +92,14 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
         var bindings = await _externalIdentities
             .Find<ExternalIdentityConfiguration>(b => b.UserId == user.Id && b.Id == req.BindingId, ct)
             .ConfigureAwait(false);
-        if (bindings.IsFailure || bindings.Value is null || !bindings.Value.Any())
+        // A failed read is answered with its own code; only no binding of this account answers not found (FDW-8952).
+        if (bindings.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(bindings, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (bindings.Value is null || !bindings.Value.Any())
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;

@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Endpoints.Logging;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -69,6 +71,10 @@ public abstract class GetDataSetEndpointBase : CrudGetEndpointBase<DataSetNameRe
 
         var described = DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(result.Value), tree.Value, result.Value.DataSet.CategoryId, Logger);
         if (described.IsFailure) return described.ToNewResult<DataSetDetailResponse?>();
+
+        // Where it came from when it was promoted into its workspace (FDW-8984); a variation's Id was never promoted, so it answers none.
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataSetResourceKind.KindName, described.Value!, ct).ConfigureAwait(false);
+        if (promoted.IsFailure) return promoted.ToNewResult<DataSetDetailResponse?>();
 
         var shown = await ShowChainToOwner(_chainAccess, result.Value, described.Value!, ct).ConfigureAwait(false);
         return shown.IsFailure

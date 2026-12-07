@@ -43,9 +43,9 @@ public sealed class GetDiagnosticsTranslator
         if (level is null)
         {
             var accepted = string.Join(", ", DiagnosticSeverityLevels.All().Select(option => option.Name));
-            GetDiagnosticsTranslatorLog.SeverityNotKnown(Logger, command.Severity, accepted);
             return GenericResult<QueryResult<DiagnosticsData>>.Failure(
                 RoslynResultCodes.ByName("SeverityNotKnown"),
+                Logger,
                 ResultDetails.Create().With("Severity", command.Severity).With("Accepted", accepted));
         }
 
@@ -60,18 +60,17 @@ public sealed class GetDiagnosticsTranslator
             var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
             if (documentId is null)
             {
-                GetDiagnosticsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
                 return GenericResult<QueryResult<DiagnosticsData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
             var document = solution.GetDocument(documentId);
             if (document is null)
             {
-                GetDiagnosticsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
                 return GenericResult<QueryResult<DiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
             }
 
             var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);

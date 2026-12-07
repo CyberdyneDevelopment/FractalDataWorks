@@ -73,4 +73,20 @@ public static class DataContainerOwnership
 
         return null;
     }
+
+    /// <summary>The first field of the Logical key that identifies the container's own rows across their versions: the durable Id (FDW-9173).</summary>
+    /// <param name="container">The container to inspect.</param>
+    /// <returns>The field's name, or <see langword="null"/> when the container declares no Logical key of its own.</returns>
+    /// <remarks>A Logical key that references another container is a Foreign key to that container's durable Id, not this container's identity.</remarks>
+    public static string? LogicalKeyField(this IDataContainer container)
+    {
+        for (var i = 0; i < container.Keys.Count; i++)
+        {
+            var key = container.Keys[i];
+            if (key.KeyType is LogicalKeyType && key.ReferencedContainer is null && key.KeyFields.Count > 0)
+                return key.KeyFields[0].LocalField.Name;
+        }
+
+        return null;
+    }
 }

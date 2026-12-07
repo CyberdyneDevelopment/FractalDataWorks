@@ -10,7 +10,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http;
 
@@ -74,6 +74,7 @@ public sealed class HttpProtocolTranslatorAdapter : IDataCommandTranslator<HttpR
     public Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand delete
@@ -81,14 +82,14 @@ public sealed class HttpProtocolTranslatorAdapter : IDataCommandTranslator<HttpR
             && DeleteScope.Problem(delete) is { } problem)
         {
             return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                DeleteScopeLog.Refused(NullLogger<HttpProtocolTranslatorAdapter>.Instance, container.Name, problem)));
+                DeleteScopeLog.Refused(logger, container.Name, problem)));
         }
 
         // A protocol sends the whole record, so an update that states only some fields is refused, never sent as if it stated none (FDW-8698).
         if (string.Equals(command.CommandType, "Update", StringComparison.Ordinal) && UpdateScope.WholeRecordProblem(command) is { } wholeRecord)
         {
             return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                UpdateScopeLog.Refused(NullLogger<HttpProtocolTranslatorAdapter>.Instance, container.Name, wholeRecord)));
+                UpdateScopeLog.Refused(logger, container.Name, wholeRecord)));
         }
 
         return _protocol.Translate(command, container, _context, cancellationToken);

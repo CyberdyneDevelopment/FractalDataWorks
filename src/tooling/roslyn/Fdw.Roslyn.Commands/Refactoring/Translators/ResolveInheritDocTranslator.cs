@@ -52,7 +52,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
 
         var scope = SelectScope(command, solution);
         if (!scope.IsSuccess)
-            return GenericResult<MutationResult<ResolveInheritDocResult>>.Failure(scope.Code!, scope.Details);
+            return GenericResult<MutationResult<ResolveInheritDocResult>>.Failure(scope.Code!, Logger, scope.Details);
 
         var filesScanned = 0;
         var sitesResolved = 0;

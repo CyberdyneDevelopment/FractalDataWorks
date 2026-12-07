@@ -63,6 +63,38 @@ public sealed class CitedConfigurations : ICitedConfigurations
     }
 
     // The coded answer to a cancelled token: nothing was asked or the answer was not waited for, so nothing is said about the member.
+    /// <inheritdoc />
+    public async Task<IGenericResult<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default)
+    {
+        if (citation.Container is not { } container)
+            return GenericResult<Guid>.Failure(
+                ServicesResultCodes.ByName("CitedMemberTenantUnavailable"), _logger,
+                ResultDetails.Create("id", id, "container", string.Empty, "reason", "the citation names no container"));
+
+        var named = _providers.Where(provider => string.Equals(provider.Container, container, StringComparison.Ordinal)).ToList();
+        if (named.Count == 0)
+            return GenericResult<Guid>.Failure(
+                ServicesResultCodes.ByName("CitedContainerNotRegistered"), _logger,
+                ResultDetails.Create("container", container, "registered", string.Join(", ", _providers.Select(provider => provider.Container).Distinct(StringComparer.Ordinal).OrderBy(registered => registered, StringComparer.Ordinal))));
+
+        if (named.Count > 1)
+            return GenericResult<Guid>.Failure(
+                ServicesResultCodes.ByName("CitedContainerAmbiguous"), _logger,
+                ResultDetails.Create("container", container, "count", named.Count));
+
+        if (cancellationToken.IsCancellationRequested)
+            return GenericResult<Guid>.Failure(ServicesResultCodes.ByName("CitationCheckCancelled"), _logger, ResultDetails.Create("container", container));
+
+        try
+        {
+            return await named[0].TenantOf(id, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return GenericResult<Guid>.Failure(ServicesResultCodes.ByName("CitationCheckCancelled"), _logger, ResultDetails.Create("container", container));
+        }
+    }
+
     private IGenericResult<ICitedState> Cancelled(string container) =>
         GenericResult<ICitedState>.Failure(ServicesResultCodes.ByName("CitationCheckCancelled"), _logger, ResultDetails.Create("container", container));
 }

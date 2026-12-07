@@ -208,9 +208,7 @@ public static class PipelineRunParameterValues
 
     private static bool TryReadSingle(IDataType type, string text, out object? value)
     {
-        var converted = type.Convert(text);
-        value = converted.IsFailure ? null : converted.Value;
-        return converted.IsSuccess;
+        return type.Reads(text, out value);
     }
 
     // A list arrives as the text of a JSON array of items (a schedule keeps every parameter as text). Each item is converted to the
@@ -226,10 +224,9 @@ public static class PipelineRunParameterValues
         var typed = new List<object>(items.Count);
         foreach (var item in items)
         {
-            var converted = type.Convert(item);
-            if (converted.IsFailure || converted.Value is null)
+            if (!type.Reads(item, out var read))
                 return false;
-            typed.Add(converted.Value);
+            typed.Add(read);
         }
 
         value = typed;

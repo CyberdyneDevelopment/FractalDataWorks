@@ -61,7 +61,7 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
     /// <inheritdoc/>
     public async Task<IGenericResult<IDataSetStatusView>> Read(CancellationToken cancellationToken = default)
     {
-        var window = _settings.Read<int>(SettingDefinitions.DataSetStatusWindowHours, _tenant.TenantId);
+        var window = await _settings.Read<int>(SettingDefinitions.DataSetStatusWindowHours, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
         if (window.IsFailure || window.Value is not { } windowRead)
         {
             return window.ToNewResult<IDataSetStatusView>();

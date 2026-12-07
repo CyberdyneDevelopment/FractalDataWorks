@@ -146,6 +146,13 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                 sp => sp.GetRequiredService<DataStoreConfigurationProvider>());
             builder.Services.TryAddSingleton<IDataStoreConfigurationProvider>(
                 sp => sp.GetRequiredService<DataStoreConfigurationProvider>());
+            // A cited domain (FDW-8979): a document link names a data store's durable id, and the link target check asks this provider whether it is current. One line per cited
+            // domain, in the two-type form TryAddEnumerable needs; the factory hands out the one provider instance the rest of the host reads through.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, DataStoreConfigurationProvider>(sp => sp.GetRequiredService<DataStoreConfigurationProvider>()));
+            // The paths and containers of a store are children, not domains, so a link to one is answered by the store provider itself (FDW-8979). It is a second source beside the
+            // cited one; a kind both claim is refused at Initialize.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource, DataStoreItemLinkTargetSource>(sp =>
+                new DataStoreItemLinkTargetSource(sp.GetRequiredService<IDataStoreConfigurationProvider>(), sp.GetService<ILogger<DataStoreItemLinkTargetSource>>())));
 
             // Each kind of data set is its own implementation with its own table and provider (FDW-1031); the
             // domain row says which kind a data set is, and the domain provider reads that kind's table.

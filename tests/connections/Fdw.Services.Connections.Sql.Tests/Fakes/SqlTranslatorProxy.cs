@@ -7,6 +7,7 @@ using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql.Tests.Fakes;
 
@@ -30,6 +31,7 @@ internal sealed class SqlTranslatorProxy : SqlDataCommandTranslatorBase<object>
     public override Task<IGenericResult<object>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
         => Task.FromResult(GenericResult<object>.Success(new object()));
 
@@ -62,8 +64,9 @@ internal sealed class SqlTranslatorProxy : SqlDataCommandTranslatorBase<object>
         IStorageContainer container,
         string now,
         string? filterPredicate,
-        Action<string, object?> addParameter)
-        => BuildSoftDeleteUpdate(table, dialect, options, container, now, filterPredicate, addParameter);
+        Action<string, object?> addParameter,
+        ILogger logger)
+        => BuildSoftDeleteUpdate(table, dialect, options, container, now, filterPredicate, addParameter, logger);
 
     public static void ExposeRefuseSoftDeleteOnUpdate(IDataCommand command, IStorageContainer container)
         => RefuseSoftDeleteOnUpdate(command, container);

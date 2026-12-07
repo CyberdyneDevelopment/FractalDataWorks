@@ -17,8 +17,9 @@ namespace Fdw.Services.Descriptions.Abstractions;
 public interface IDescriptionService
 {
     /// <summary>Gets the language tag the descriptions of today are written in: the setting <c>DescriptionLanguage</c> as it resolves for the caller's tenant.</summary>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The language tag, or a failure naming the setting when nobody stated one.</returns>
-    IGenericResult<string> Language();
+    Task<IGenericResult<string>> Language(CancellationToken cancellationToken = default);
 
     /// <summary>Saves the text of one description, replacing the text it holds under the same key.</summary>
     /// <param name="key">What names the description.</param>

@@ -29,6 +29,14 @@ The intended-flow steps (add and remove a flow) call the **ETL host** itself, at
 
 Each scenario makes its own pipeline (`scn-abstract-<id>`) as the person above and removes it afterwards, abstract or real. They need `FDW_SCENARIO_HOST`, `FDW_SCENARIO_TOKEN`, `FDW_SCENARIO_ORGANIZATION` and `FDW_SCENARIO_DATASTORE` (the one component a real pipeline holds is a SQL source reading it); nothing is run, and the data store and data set the flows name need not exist. The start scenario calls `POST /etl/trigger/pipeline` and expects 400 with `PIPELINERUNS-20833`. **Their author has not run them.**
 
+## A host that cannot sign in to its store (FDW-8826: `Features/UnreachableStore.feature`)
+
+`GET /etl/pipelines/{name}/history` is called on an **ETL host in the standby role whose connection to its operational store (OpsDb) cannot sign in**, `FDW_SCENARIO_ETL_HOST_NO_SIGN_IN` (a live copy with that store does not start, FDW-8827; a standby copy does no start work), for a pipeline that host holds, `FDW_SCENARIO_PIPELINE` (the person of `FDW_SCENARIO_TOKEN` needs `pipelines:read`). The host's configuration store signs in, so the person is known and the pipeline is read; the proof rig's WindowsAuth connection against a SQL Server that takes no Kerberos is one such host. The scenario expects 502 with `MSSQL-71052`, no `MSSQL-22007`, and no connection string in the answer. Nothing is written. Two more scenarios (FDW-8827) ask `GET /health` of the live ETL host `FDW_SCENARIO_ETL_HOST` (200) and of a live-role ETL host the run started with its OpsDb unreachable, `FDW_SCENARIO_ETL_HOST_STORE_DOWN`, which must refuse the connection: nothing listens. **Their author has not run them.**
+
+## A workflow started through its route (FDW-9167: `Features/WorkflowTrigger.feature`)
+
+`POST /workflows/{Name}/execute` is called on the **ETL host**, `FDW_SCENARIO_ETL_HOST` (the API host forwards no such route), as the person of `FDW_SCENARIO_TOKEN`, who holds `pipelines:execute`. The route looks up no workflow by name: it records an execution item for the name it is given and answers 201 with its id and the code `OPS-11005` (`TriggerAccepted`) in `message`, so the scenario starts a workflow of a made-up name (`scn-workflow-<id>`) and reads the record back at `GET /etl/executions/{id}` on `FDW_SCENARIO_HOST`. The record stays: an execution is history. Needs `FDW_SCENARIO_HOST`, `FDW_SCENARIO_ETL_HOST`, `FDW_SCENARIO_TOKEN`, `FDW_SCENARIO_WAIT_SECONDS` and `FDW_SCENARIO_POLL_SECONDS`.
+
 ## What the person may do
 
 `pipelines:write`, `pipelines:read`, `pipelines:execute`, `pipelines:delete`, `scripts:write` (a SQL source holds a script), `evaluations:write`,

@@ -48,13 +48,13 @@ public abstract class CreateEvaluationEndpointBase : CrudCreateEndpointBase<Eval
     /// <inheritdoc />
     protected override async Task<IGenericResult<EvaluationPayload>> Create(EvaluationPayload request, CancellationToken ct)
     {
-        var built = EvaluationMapper.ToConfiguration(request, Guid.CreateVersion7());
+        var built = EvaluationMapper.ToConfiguration(request, Guid.CreateVersion7(), Logger);
         if (built.IsFailure || built.Value is null)
         {
             return built.ToNewResult<EvaluationPayload>();
         }
 
-        var judged = EvaluationDefinitions.From(built.Value);
+        var judged = EvaluationDefinitions.From(built.Value, Logger);
         if (judged.IsFailure)
         {
             return judged.ToNewResult<EvaluationPayload>();

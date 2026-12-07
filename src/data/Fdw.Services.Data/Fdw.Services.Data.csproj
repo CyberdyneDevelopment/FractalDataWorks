@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- Federated dataset implementation with predicate pushdown and hash join -->
+    <!-- FDW083 (FDW-8839, FDW-9012, FDW-9079, FDW-9054): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -45,6 +47,7 @@
     <ProjectReference Include="..\..\pipelines\Fdw.Operations.Abstractions\Fdw.Operations.Abstractions.csproj" />
     <ProjectReference Include="..\..\workspaces\Fdw.Services.Workspaces\Fdw.Services.Workspaces.csproj" />
     <ProjectReference Include="..\..\identity\authorization\Fdw.Services.Authorization.Abstractions\Fdw.Services.Authorization.Abstractions.csproj" />
+    <ProjectReference Include="..\..\documents\Fdw.Documents.Records.Abstractions\Fdw.Documents.Records.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

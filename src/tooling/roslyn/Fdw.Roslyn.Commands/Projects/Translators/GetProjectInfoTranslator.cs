@@ -44,10 +44,10 @@ public sealed class GetProjectInfoTranslator : RoslynCommandTranslatorBase<GetPr
 
         if (project is null)
         {
-            GetProjectInfoTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<QueryResult<ProjectInfoResult>>>(
                 GenericResult<QueryResult<ProjectInfoResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 

@@ -41,9 +41,9 @@ public abstract class SelectListOptionBase : TypeOptionBase<SelectListOptionBase
     /// </remarks>
     public virtual IGenericResult<DataOptionOutcome> Apply(DataOptionContext context)
     {
-        DataOptionLog.OptionNotFound(context.Logger, context.OptionType, context.Option);
         return GenericResult<DataOptionOutcome>.Failure(
             DataOptionResultCodes.ByName("DataOptionNotFound"),
+            context.Logger,
             ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option));
     }
 
@@ -66,9 +66,9 @@ public abstract class SelectListOptionBase : TypeOptionBase<SelectListOptionBase
 
         if (string.IsNullOrWhiteSpace(context.Value))
         {
-            DataOptionLog.ValueRequired(context.Logger, context.OptionType, context.Option, context.ColumnName, context.ContainerName);
             return GenericResult<DataOptionOutcome>.Failure(
                 DataOptionResultCodes.ByName("DataOptionValueRequired"),
+                context.Logger,
                 ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option, "Column", context.ColumnName).With("Container", context.ContainerName));
         }
 

@@ -1,5 +1,7 @@
 using System;
+using System.Threading.Tasks;
 using System.Security.Claims;
+using System.Threading;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Settings;
@@ -27,14 +29,14 @@ public sealed class PaginationQueryApiKeyTests
         if (tenantId is null && roleName is null)
         {
             settings
-                .Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>()))
-                .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+                .Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
             return;
         }
 
         settings
-            .Setup(s => s.Read<int>(name, tenantId, roleName))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+            .Setup(s => s.Read<int>(name, tenantId, roleName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
     }
 
     // The interactive settings are declared for every test: the caller either never reads the ApiKey ones, or never reads these.
@@ -42,11 +44,11 @@ public sealed class PaginationQueryApiKeyTests
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
-            .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
+            .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
         settings
-            .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+            .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
         if (apiKeyDefault is { } defaultSize)
             Declare(settings, SettingDefinitions.ApiKeyDefaultPaginationSize, defaultSize);
         if (apiKeyMax is { } maxSize)
@@ -80,9 +82,9 @@ public sealed class PaginationQueryApiKeyTests
     }
 
     [Fact]
-    public void AnApiKeyWithNoTakeAndNoLimitIsUnlimited()
+    public async Task AnApiKeyWithNoTakeAndNoLimitIsUnlimited()
     {
-        var paging = PaginationQuery.Parse(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.IsSuccess.ShouldBeTrue();
         paging.Value!.IsUnlimited.ShouldBeTrue();
@@ -91,21 +93,21 @@ public sealed class PaginationQueryApiKeyTests
     }
 
     [Fact]
-    public void AnApiKeyWithATakeOf5000AndNoLimitGetsExactlyThat()
+    public async Task AnApiKeyWithATakeOf5000AndNoLimitGetsExactlyThat()
     {
-        var paging = PaginationQuery.Parse(Context("?take=5000", Settings(0, 0).Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("?take=5000", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.Value!.Take.ShouldBe(5000);
         paging.Value.IsUnlimited.ShouldBeFalse();
     }
 
     [Fact]
-    public void ASignedInUserKeepsTheDefaultPageAndTheCap()
+    public async Task ASignedInUserKeepsTheDefaultPageAndTheCap()
     {
         var settings = Settings(0, 0).Object;
 
-        var byDefault = PaginationQuery.Parse(Context("", settings, SignedIn()), NullLogger.Instance);
-        var capped = PaginationQuery.Parse(Context("?take=5000", settings, SignedIn()), NullLogger.Instance);
+        var byDefault = await PaginationQuery.Parse(Context("", settings, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var capped = await PaginationQuery.Parse(Context("?take=5000", settings, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         byDefault.Value!.Take.ShouldBe(100);
         byDefault.Value.IsUnlimited.ShouldBeFalse();
@@ -122,12 +124,12 @@ public sealed class PaginationQueryApiKeyTests
     }
 
     [Fact]
-    public void ANonZeroApiKeyDefaultAndMaxStillBoundTheRequest()
+    public async Task ANonZeroApiKeyDefaultAndMaxStillBoundTheRequest()
     {
         var settings = Settings(50, 200).Object;
 
-        var byDefault = PaginationQuery.Parse(Context("", settings, ApiKey()), NullLogger.Instance);
-        var capped = PaginationQuery.Parse(Context("?take=900", settings, ApiKey()), NullLogger.Instance);
+        var byDefault = await PaginationQuery.Parse(Context("", settings, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var capped = await PaginationQuery.Parse(Context("?take=900", settings, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         byDefault.Value!.Take.ShouldBe(50);
         byDefault.Value.IsUnlimited.ShouldBeFalse();
@@ -135,45 +137,45 @@ public sealed class PaginationQueryApiKeyTests
     }
 
     [Fact]
-    public void ANoLimitDefaultUnderANonZeroMaxIsCutAtTheMax()
+    public async Task ANoLimitDefaultUnderANonZeroMaxIsCutAtTheMax()
     {
-        var paging = PaginationQuery.Parse(Context("", Settings(0, 200).Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, 200).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.Value!.Take.ShouldBe(200);
         paging.Value.IsUnlimited.ShouldBeFalse();
     }
 
     [Fact]
-    public void ATenantOverrideOfTheApiKeySettingsIsHonoured()
+    public async Task ATenantOverrideOfTheApiKeySettingsIsHonoured()
     {
         var settings = Settings(0, 0);
         Declare(settings, SettingDefinitions.ApiKeyMaxPaginationSize, 50, TenantId);
 
-        var paging = PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.Value!.Take.ShouldBe(50);
     }
 
     [Fact]
-    public void ARoleOverrideOfTheApiKeySettingsIsHonoured()
+    public async Task ARoleOverrideOfTheApiKeySettingsIsHonoured()
     {
         var settings = Settings(0, 0);
         Declare(settings, SettingDefinitions.ApiKeyMaxPaginationSize, 20, TenantId, "Auditor");
 
-        var paging = PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey("Auditor")), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey("Auditor")), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.Value!.Take.ShouldBe(20);
     }
 
     [Fact]
-    public void TheApiKeySettingsAreResolvedForTheCallersTenantAndRole()
+    public async Task TheApiKeySettingsAreResolvedForTheCallersTenantAndRole()
     {
         var settings = Settings(0, 0);
 
-        PaginationQuery.Parse(Context("", settings.Object, ApiKey("Auditor")), NullLogger.Instance);
+        await PaginationQuery.Parse(Context("", settings.Object, ApiKey("Auditor")), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize, TenantId, "Auditor"), Times.Once);
-        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyDefaultPaginationSize, TenantId, "Auditor"), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize, TenantId, "Auditor", It.IsAny<CancellationToken>()), Times.Once);
+        settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyDefaultPaginationSize, TenantId, "Auditor", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // Why an absent setting fails instead of reading as 0: 0 is how an operator says no limit, so a setting nobody declared
@@ -181,39 +183,39 @@ public sealed class PaginationQueryApiKeyTests
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public void AnAbsentApiKeySettingFailsTheRequestInsteadOfBeingUnlimited(bool maxDeclared, bool defaultDeclared)
+    public async Task AnAbsentApiKeySettingFailsTheRequestInsteadOfBeingUnlimited(bool maxDeclared, bool defaultDeclared)
     {
         var settings = Settings(defaultDeclared ? 0 : null, maxDeclared ? 0 : null);
 
-        var paging = PaginationQuery.Parse(Context("", settings.Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("", settings.Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
-    public void ANegativeApiKeySettingFailsTheRequest()
+    public async Task ANegativeApiKeySettingFailsTheRequest()
     {
-        var paging = PaginationQuery.Parse(Context("", Settings(0, -1).Object, ApiKey()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, -1).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
-    public void TheApiKeySettingsAreNotNeededByASignedInUser()
+    public async Task TheApiKeySettingsAreNotNeededByASignedInUser()
     {
-        var paging = PaginationQuery.Parse(Context("", Settings(null, null).Object, SignedIn()), NullLogger.Instance);
+        var paging = await PaginationQuery.Parse(Context("", Settings(null, null).Object, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         paging.IsSuccess.ShouldBeTrue();
         paging.Value!.Take.ShouldBe(100);
     }
 
     [Fact]
-    public void AnUnlimitedApiKeyIsTheWholeListAsPageOne()
+    public async Task AnUnlimitedApiKeyIsTheWholeListAsPageOne()
     {
         var context = Context("", Settings(0, 0).Object, ApiKey());
 
-        var first = PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 1, requestedPageSize: null);
-        var second = PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 2, requestedPageSize: null);
+        var first = await PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 1, requestedPageSize: null, TestContext.Current.CancellationToken);
+        var second = await PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 2, requestedPageSize: null, TestContext.Current.CancellationToken);
 
         first.Value!.IsUnlimited.ShouldBeTrue();
         first.Value.Skip.ShouldBe(0);
@@ -221,9 +223,9 @@ public sealed class PaginationQueryApiKeyTests
     }
 
     [Fact]
-    public void TheBatchSizeOfAnUnlimitedReadIsTheDefaultPaginationSize()
+    public async Task TheBatchSizeOfAnUnlimitedReadIsTheDefaultPaginationSize()
     {
-        var batch = PaginationQuery.ResolveBatchSize(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance);
+        var batch = await PaginationQuery.ResolveBatchSize(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         batch.Value.ShouldBe(100);
     }

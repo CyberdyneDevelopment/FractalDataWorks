@@ -1,0 +1,57 @@
+[
+  {
+    "hash": "c9e92fdbf2a7f8b488c19fc72541aaa1b1cff685574b4ac91ccdef9071a917a4",
+    "item": "FDW-8484",
+    "reason": "FDW-8883 corrects the example code of FDW-8484's 1.8.0 line (MSSQL-81010, the command timeout, is the first failure message): a documentation fix made after 1.8.0"
+  },
+  {
+    "hash": "899edcd3b2dc2372a2fb16bc414428067cf2d3e11e8b1ce1e3435134be08ed83",
+    "item": "FDW-8880",
+    "reason": "FDW-8945 adds the path of each container to a join and a union, a change made after 1.8.0; FDW-8880's 1.8.0 line is cited as what it builds on"
+  },
+  {
+    "hash": "bbff4c4365dd07847c5ce6167a6a3cbd814659d8831434a26c459eecae71c31f",
+    "item": "FDW-8698",
+    "reason": "FDW-8719 adds UpdateFieldSelection and UpdateNullHandlings, a change made after 1.8.0; FDW-8698's rule is cited and stays"
+  },
+  {
+    "hash": "4fe69f4b2db826f08513d473f8b6161f6ad3cb41bbaadc0f88cd0c598021ee56",
+    "item": "FDW-8763",
+    "reason": "FDW-9066 removes the table claim and PIPELINERUN-22108 that FDW-8763's 1.8.0 line described: a change made after 1.8.0"
+  },
+  {
+    "hash": "4b5e5f7c5a6cb8435a4ba5aed9fde6d97670868183d8f4df95d8b329b7d56e5a",
+    "item": "FDW-8360",
+    "reason": "FDW-8961 makes ApiClientBase.GetList read every page, a change made after 1.8.0; FDW-8360's left-out members are cited as carried on the success"
+  },
+  {
+    "hash": "52149f4661c4f2a9957fec64bfd68d0919452745bea230c427aa6f9a7cc6ab13",
+    "item": "FDW-8150",
+    "reason": "FDW-9026 makes an Interval trigger read no time zone, a change made after 1.8.0; FDW-8150 is cited as where the zone came from"
+  },
+  {
+    "hash": "258ca088c4588f148f246c3fa8d5e83f1bbadcb630179652d79100ac1e4e2c26",
+    "item": "FDW-8470",
+    "reason": "FDW-8740 retires the workspace links that remain once a delete has committed, a change made after FDW-8470's 1.8.0 line"
+  },
+  {
+    "hash": "8f1f2835f37bc74c09ebf7475f094cc972d4bf094643ad73d2a94f70590875d1",
+    "item": "FDW-8150",
+    "reason": "FDW-8974 corrects the doc examples that still called CalculateNextExecution, which FDW-8150 removed: a documentation fix made after 1.8.0"
+  },
+  {
+    "hash": "c03e2a9375aefd8112fd05c5d425950b600a75add7ff4f64e75f675a65f7dc22",
+    "item": "FDW-8831",
+    "reason": "FDW-8831 here is the pipeline client's ListTemplates reading every page, a change made after 1.8.0; the 1.8.0 line of FDW-8810 only mentions the item"
+  },
+  {
+    "hash": "d45dec306e87987321301dc3b231276084fbd45d8a7470e3f6dacb762c9c8238",
+    "item": "FDW-8411",
+    "reason": "FDW-9431 fixes, in 1.8.1, the system-owned description write that FDW-8411 shipped in 1.8.0 (the row policy hid the owning row): a fix made after 1.8.0"
+  },
+  {
+    "hash": "46522cbbd2760cbeb3021d2655112364d6d130c28abe455603fbf38b44045219",
+    "item": "FDW-8410",
+    "reason": "FDW-9246 fixes, in 1.8.1, the platform administrator's secret manager routes that FDW-8410 shipped in 1.8.0 (the row policy hid the system tenant's rows): a fix made after 1.8.0"
+  }
+]

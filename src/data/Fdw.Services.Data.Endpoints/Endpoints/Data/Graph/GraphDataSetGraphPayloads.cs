@@ -69,6 +69,7 @@ internal static class GraphDataSetGraphPayloads
         Abbreviation = graph.Abbreviation,
         ClassificationId = header.ClassificationId,
         Category = header.Category,
+        Owner = header.Owner,
         Version = header.Version,
         RecordTypeName = header.RecordTypeName ?? string.Empty,
         Caching = header.Caching,

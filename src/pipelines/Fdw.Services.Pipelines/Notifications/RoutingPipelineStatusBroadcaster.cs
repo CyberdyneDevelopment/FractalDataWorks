@@ -113,7 +113,7 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
             return;
         }
 
-        var on = _relaySwitch.IsOn();
+        var on = await _relaySwitch.IsOn(cancellationToken).ConfigureAwait(false);
         if (on.IsFailure)
         {
             // The event is dropped and says why; a setting that cannot be read is not taken as off (FDW-8119).

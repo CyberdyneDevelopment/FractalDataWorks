@@ -131,7 +131,7 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
     // A row with no value in the field is skipped, as an aggregate skips it; a value that is not a number is refused.
     private async Task<IGenericResult<IReadOnlyList<decimal>>> ProjectFromDataSet(ExecuteCalculationRequest req, CancellationToken ct)
     {
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger, ct).ConfigureAwait(false);
         if (rowCap.IsFailure)
             return rowCap.ToNewResult<IReadOnlyList<decimal>>();
 

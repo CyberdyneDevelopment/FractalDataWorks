@@ -17,6 +17,7 @@ using Fdw.Services.Connections.Sql;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -42,47 +43,48 @@ public sealed class PostgreSqlBulkDeleteTranslator : PostgreSqlDataCommandTransl
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container));
+            return Task.FromResult(TranslateCommand(command, container, logger));
         }
         catch (Exception ex)
         {
             return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"),
+                PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IBulkDeleteCommand bulk)
             return GenericResult<NpgsqlCommand>.Failure(PostgreSqlTranslatorLog.InvalidCommandType(
-                NullLogger<PostgreSqlBulkDeleteTranslator>.Instance, nameof(PostgreSqlBulkDeleteTranslator), nameof(IBulkDeleteCommand), command.GetType().Name));
+                logger, nameof(PostgreSqlBulkDeleteTranslator), nameof(IBulkDeleteCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), ResultDetails.Create("CommandType", command.CommandType));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), ResultDetails.Create("ActualType", data.GetType().Name));
+            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
-        var problem = SetBasedColumns.Problem(bulk.Options, container);
+        var problem = SetBasedColumns.Problem(bulk.Options, container, logger);
         if (problem is not null)
             return GenericResult<NpgsqlCommand>.Failure(problem);
 
-        var sample = SetBasedUnmatchedKeys.SampleOf(command);
+        var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
         return sample.IsFailure
             ? sample.ToNewResult<NpgsqlCommand>()
-            : GenericResult<NpgsqlCommand>.Success(Statement(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sample.Value));
+            : GenericResult<NpgsqlCommand>.Success(Statement(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sample.Value, logger));
     }
 
-    private static NpgsqlCommand Statement(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample)
+    private static NpgsqlCommand Statement(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample, ILogger logger)
     {
         var dialect = path.Dialect;
         var keys = SetBasedColumns.Declared(container, options.KeyColumns);
@@ -96,7 +98,7 @@ public sealed class PostgreSqlBulkDeleteTranslator : PostgreSqlDataCommandTransl
         var command = CreateCommand(string.Empty);
         var write = soft is null
             ? $"DELETE FROM {target} AS t USING {source} WHERE {on}"
-            : BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "now()", $"EXISTS (SELECT 1 FROM {source} WHERE {on})", (name, value) => AddParameter(command, name, value));
+            : BuildSoftDeleteUpdate($"{target} AS t", dialect, soft, container, "now()", $"EXISTS (SELECT 1 FROM {source} WHERE {on})", (name, value) => AddParameter(command, name, value), logger);
         command.CommandText = ReportingUnmatched(write, sample, target, source, keys, dialect, command);
         AddParameter(command, RowsParameter, json, NpgsqlDbType.Json);
         return command;

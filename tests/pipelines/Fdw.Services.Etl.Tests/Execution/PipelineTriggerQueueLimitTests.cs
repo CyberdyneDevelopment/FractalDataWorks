@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
@@ -15,16 +17,16 @@ public sealed class PipelineTriggerQueueLimitTests
     private static Mock<IEffectiveSettingsProvider> Settings(int capacity)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
         return settings;
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void TheNumberIsTheSettingAsItIsStated()
+    public async Task TheNumberIsTheSettingAsItIsStated()
     {
-        var read = PipelineTriggerQueueLimit.Read(Settings(250).Object, NullLogger.Instance);
+        var read = await PipelineTriggerQueueLimit.Read(Settings(250).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value.ShouldBe(250);
@@ -35,9 +37,9 @@ public sealed class PipelineTriggerQueueLimitTests
     [Trait("Category", "Etl")]
     [InlineData(0)]
     [InlineData(-3)]
-    public void ANumberThatIsNotPositiveFailsNamingTheSetting(int capacity)
+    public async Task ANumberThatIsNotPositiveFailsNamingTheSetting(int capacity)
     {
-        var read = PipelineTriggerQueueLimit.Read(Settings(capacity).Object, NullLogger.Instance);
+        var read = await PipelineTriggerQueueLimit.Read(Settings(capacity).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("MaxQueuedPipelineTriggers");

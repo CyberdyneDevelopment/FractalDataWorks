@@ -1,5 +1,6 @@
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -18,5 +19,5 @@ public abstract class NotificationValueOperatorBase : TypeOptionBase<Notificatio
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue);
+    public abstract IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
 }

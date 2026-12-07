@@ -108,6 +108,9 @@ public sealed partial class DescriptionServiceTests
     // A server that writes today's descriptions in en-US and states this length limit; null states none.
     private sealed class StatedLimit(string? maximum) : IEffectiveSettingsProvider
     {
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
             var held = settingName == SettingDefinitions.DescriptionMaximumLength ? maximum : "en-US";

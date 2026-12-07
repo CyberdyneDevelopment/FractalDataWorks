@@ -83,7 +83,7 @@ internal sealed class DataStoreContainerPages : IDataStoreContainerPages
             return selected.ToNewResult<DataStoreContainerPage>();
         }
 
-        var join = OwnText(descriptions);
+        var join = await OwnText(descriptions, cancellationToken).ConfigureAwait(false);
         if (join.IsFailure)
         {
             return join.ToNewResult<DataStoreContainerPage>();
@@ -216,14 +216,14 @@ internal sealed class DataStoreContainerPages : IDataStoreContainerPages
     }
 
     // The join that reads each container's own description with its row; no join when the page is read without descriptions.
-    private IGenericResult<IJoinExpression?> OwnText(bool descriptions)
+    private async Task<IGenericResult<IJoinExpression?>> OwnText(bool descriptions, CancellationToken cancellationToken)
     {
         if (!descriptions)
         {
             return GenericResult<IJoinExpression?>.Success(null);
         }
 
-        var join = _descriptions.OwnText(DataContainerDescriptionType.OptionName, IdColumn);
+        var join = await _descriptions.OwnText(DataContainerDescriptionType.OptionName, IdColumn, cancellationToken).ConfigureAwait(false);
         return join.IsFailure || join.Value is not { } stated
             ? join.ToNewResult<IJoinExpression?>()
             : GenericResult<IJoinExpression?>.Success(stated);
@@ -301,7 +301,7 @@ internal sealed class DataStoreContainerPages : IDataStoreContainerPages
             if (ownText is not null)
             {
                 string? text = null;
-                var taken = _descriptions.Take(row.Columns, ownText, DataContainerDescriptionType.OptionName, entry.Id, read => text = read);
+                var taken = await _descriptions.Take(row.Columns, ownText, DataContainerDescriptionType.OptionName, entry.Id, read => text = read, cancellationToken).ConfigureAwait(false);
                 if (taken.IsFailure)
                 {
                     return taken.ToNewResult<List<DataStoreContainerEntry>>();

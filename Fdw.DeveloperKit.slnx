@@ -247,6 +247,7 @@
     <Project Path="src/documents/Fdw.Documents.Abstractions/Fdw.Documents.Abstractions.csproj" />
     <Project Path="src/documents/Fdw.Documents.Records.Abstractions/Fdw.Documents.Records.Abstractions.csproj" />
     <Project Path="src/documents/Fdw.Documents.Records/Fdw.Documents.Records.csproj" />
+    <Project Path="src/documents/Fdw.Documents.Records.Endpoints/Fdw.Documents.Records.Endpoints.csproj" />
   </Folder>
   <Folder Name="/src/endpoints/">
     <Project Path="src/endpoints/Fdw.Web.Api/Fdw.Web.Api.csproj" />
@@ -553,6 +554,10 @@
   </Folder>
   <Folder Name="/tests/ai/agents/">
     <Project Path="tests/ai/agents/Fdw.Aui.Tests/Fdw.Aui.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/ai/agents/Fdw.Services.Agents.Tests/Fdw.Services.Agents.Tests.csproj">
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
     </Project>

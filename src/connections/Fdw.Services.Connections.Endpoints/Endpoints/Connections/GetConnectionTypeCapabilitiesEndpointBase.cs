@@ -69,7 +69,13 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
         if (Guid.TryParse(request.Name, out var connectionId))
         {
             var connResult = await _configProvider.Get(connectionId, ct).ConfigureAwait(false);
-            if (!connResult.IsSuccess || connResult.Value is null)
+            // A failed read is passed up with its own code; only a connection that is not there answers with no value, the not-found answer (FDW-8952).
+            if (connResult.IsFailure)
+            {
+                return connResult.ToNewResult<ConnectionTypeCapabilitiesResponse?>();
+            }
+
+            if (connResult.Value is null)
             {
                 ConnectionEndpointLog.ConnectionTypeNotFound(_logger, request.Name);
                 return GenericResult<ConnectionTypeCapabilitiesResponse?>.Success(null);

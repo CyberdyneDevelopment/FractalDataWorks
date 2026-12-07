@@ -10,6 +10,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -28,7 +29,7 @@ internal static class DataSetFieldStandInWriter
 {
     public static async Task<IGenericResult<DataSetFieldStandInResponse>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
-        Guid dataSetFieldId, string fieldName, SetDataSetFieldStandInRequest request, CancellationToken ct)
+        Guid dataSetFieldId, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var standInTarget = new DataStoreTarget(dataStoreName, pathName, "DataSetFieldStandIn");
@@ -50,7 +51,7 @@ internal static class DataSetFieldStandInWriter
             new ConfigurationSaveCommand<DataSetFieldStandInConfiguration>(standIn, replacesCurrent: true), standInTarget, ct).ConfigureAwait(false);
         if (standInResult.IsFailure) return standInResult.ToNewResult<DataSetFieldStandInResponse>();
 
-        var childResult = await WriteChild(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);
+        var childResult = await WriteChild(gateway, dataStoreName, pathName, standIn, request, now, logger, ct).ConfigureAwait(false);
         if (childResult.IsFailure) return childResult.ToNewResult<DataSetFieldStandInResponse>();
 
         return GenericResult<DataSetFieldStandInResponse>.Success(new DataSetFieldStandInResponse
@@ -66,9 +67,9 @@ internal static class DataSetFieldStandInWriter
 
     private static async Task<IGenericResult<Dictionary<string, object?>>> WriteChild(
         IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
+        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, ILogger logger, CancellationToken ct)
     {
-        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy);
+        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
         return handler.IsFailure
             ? handler.ToNewResult<Dictionary<string, object?>>()
             : await handler.Value!.Write(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Security.Claims;
+using System.Threading;
 using Fdw.Claims.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Logging;
@@ -11,25 +12,33 @@ using Microsoft.Extensions.Options;
 namespace Fdw.Services.Authorization.SystemRoleConfiguration;
 
 /// <summary>
-/// Reads system role name configuration from <see cref="SystemRoleMappingConfiguration"/> (read from
-/// the <c>authz:SystemRoleMapping</c> section in appsettings.json) and exposes the names as the
+/// Reads system role name configuration from <see cref="SystemRoleMappingConfiguration"/> (the <c>SystemRoleMapping</c> row of the authorization store) and exposes the names as the
 /// <see cref="ISystemRoleConfiguration"/> contract.
 /// </summary>
 /// <remarks>
-/// Registration: singleton via <c>DefaultAuthorizationServiceType.Register</c>.
-/// The host must call <c>services.Configure&lt;SystemRoleMappingOptions&gt;(config.GetSection("authz:SystemRoleMapping"))</c>
-/// during Phase 1 (Configure) so that this class has a non-empty <see cref="AdminRoleName"/> at
-/// Initialize time (after Build).
+/// <para>
+/// Registration: singleton via <c>DefaultAuthorizationServiceType.Register</c>, built with the read of the row, not with the row: resolving the singleton reads nothing, because a
+/// host's container is built and resolved before the store is there (a composition test, the Endpoints phase mapping its routes), and the row is the store's. The row is read the first
+/// time a name is asked for, and once more nowhere: a read that fails is not remembered, so the next ask reads again, and no name is assumed while there is none.
+/// <c>DefaultAuthorizationServiceType.Initialize</c> asks for the administrator role once, so a host whose store has no mapping stops at start, as it always did, and not at the first
+/// authorization check.
+/// </para>
+/// <para>
+/// Constructed with the row itself (direct construction, a test that states the names), it validates at once.
+/// </para>
 /// </remarks>
 public sealed class DefaultSystemRoleConfiguration : ISystemRoleConfiguration
 {
-    private readonly string _adminRoleName;
-    private readonly string? _operatorRoleName;
-    private readonly string? _viewerRoleName;
+    private readonly Func<SystemRoleMappingConfiguration> _read;
+    private readonly ILogger<DefaultSystemRoleConfiguration> _log;
+    private readonly Lock _gate = new();
+    private volatile Names? _names;
 
     /// <summary>
-    /// Initializes a new instance of <see cref="DefaultSystemRoleConfiguration"/>.
+    /// Initializes a new instance of <see cref="DefaultSystemRoleConfiguration"/> over a mapping that is already known.
     /// </summary>
+    /// <param name="configuration">The mapping.</param>
+    /// <param name="logger">The logger.</param>
     /// <exception cref="InvalidOperationException">
     /// Thrown if <paramref name="configuration"/> contains an empty or missing <c>AdminRoleName</c>.
     /// The app must not start without a valid admin role name — there is no fallback.
@@ -37,42 +46,42 @@ public sealed class DefaultSystemRoleConfiguration : ISystemRoleConfiguration
     public DefaultSystemRoleConfiguration(
         SystemRoleMappingConfiguration configuration,
         ILogger<DefaultSystemRoleConfiguration>? logger)
+        : this(() => configuration, logger)
     {
-        var log = logger ?? NullLogger<DefaultSystemRoleConfiguration>.Instance;
-        var cfg = configuration;
+        _ = Current;
+    }
 
-        if (cfg.AdminRoleName is null || cfg.AdminRoleName.Trim().Length == 0)
-        {
-            SystemRoleConfigurationLog.AdminRoleNameMissing(log);
-            throw new InvalidOperationException(
-                "SystemRoleMapping.AdminRoleName is required and must not be empty. " +
-                "Add the row to the authorization store; there is no default administrator role.");
-        }
-
-        _adminRoleName = cfg.AdminRoleName!;
-        _operatorRoleName = string.IsNullOrWhiteSpace(cfg.OperatorRoleName) ? null : cfg.OperatorRoleName;
-        _viewerRoleName = string.IsNullOrWhiteSpace(cfg.ViewerRoleName) ? null : cfg.ViewerRoleName;
-
-        SystemRoleConfigurationLog.Initialized(log, _adminRoleName, _operatorRoleName, _viewerRoleName);
+    /// <summary>
+    /// Initializes a new instance of <see cref="DefaultSystemRoleConfiguration"/> over the read of a mapping, which is made the first time a name is asked for.
+    /// </summary>
+    /// <param name="read">Reads the mapping from where it is kept; it throws when it is not there, and that is not remembered.</param>
+    /// <param name="logger">The logger.</param>
+    public DefaultSystemRoleConfiguration(
+        Func<SystemRoleMappingConfiguration> read,
+        ILogger<DefaultSystemRoleConfiguration>? logger)
+    {
+        _read = read;
+        _log = logger ?? NullLogger<DefaultSystemRoleConfiguration>.Instance;
     }
 
     /// <inheritdoc />
-    public string AdminRoleName => _adminRoleName;
+    public string AdminRoleName => Current.Admin;
 
     /// <inheritdoc />
-    public string? OperatorRoleName => _operatorRoleName;
+    public string? OperatorRoleName => Current.Operator;
 
     /// <inheritdoc />
-    public string? ViewerRoleName => _viewerRoleName;
+    public string? ViewerRoleName => Current.Viewer;
 
     /// <inheritdoc />
     public bool IsSystemRole(string roleName)
     {
-        if (string.Equals(roleName, _adminRoleName, StringComparison.OrdinalIgnoreCase))
+        var names = Current;
+        if (string.Equals(roleName, names.Admin, StringComparison.OrdinalIgnoreCase))
             return true;
-        if (_operatorRoleName is not null && string.Equals(roleName, _operatorRoleName, StringComparison.OrdinalIgnoreCase))
+        if (names.Operator is not null && string.Equals(roleName, names.Operator, StringComparison.OrdinalIgnoreCase))
             return true;
-        if (_viewerRoleName is not null && string.Equals(roleName, _viewerRoleName, StringComparison.OrdinalIgnoreCase))
+        if (names.Viewer is not null && string.Equals(roleName, names.Viewer, StringComparison.OrdinalIgnoreCase))
             return true;
         return false;
     }
@@ -83,6 +92,45 @@ public sealed class DefaultSystemRoleConfiguration : ISystemRoleConfiguration
 
     /// <inheritdoc />
     public bool IsPlatformAdmin(ClaimsPrincipal user)
-        => user.IsInRole(_adminRoleName)
+        => user.IsInRole(Current.Admin)
            && string.Equals(user.FindFirst(ClaimDefinitions.globalTenant.Name)?.Value, "true", StringComparison.OrdinalIgnoreCase);
+
+    private Names Current
+    {
+        get
+        {
+            if (_names is { } known)
+                return known;
+
+            return Load();
+        }
+    }
+
+    private Names Load()
+    {
+        lock (_gate)
+        {
+            if (_names is { } known)
+                return known;
+
+            var cfg = _read();
+            if (cfg.AdminRoleName is null || cfg.AdminRoleName.Trim().Length == 0)
+            {
+                SystemRoleConfigurationLog.AdminRoleNameMissing(_log);
+                throw new InvalidOperationException(
+                    "SystemRoleMapping.AdminRoleName is required and must not be empty. " +
+                    "Add the row to the authorization store; there is no default administrator role.");
+            }
+
+            var loaded = new Names(
+                cfg.AdminRoleName,
+                string.IsNullOrWhiteSpace(cfg.OperatorRoleName) ? null : cfg.OperatorRoleName,
+                string.IsNullOrWhiteSpace(cfg.ViewerRoleName) ? null : cfg.ViewerRoleName);
+            SystemRoleConfigurationLog.Initialized(_log, loaded.Admin, loaded.Operator, loaded.Viewer);
+            _names = loaded;
+            return loaded;
+        }
+    }
+
+    private sealed record Names(string Admin, string? Operator, string? Viewer);
 }

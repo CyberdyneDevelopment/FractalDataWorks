@@ -33,7 +33,7 @@ public static class HostIdentityGate
         bool callerIsPlatformAdmin,
         ILogger logger)
     {
-        var actsAsHost = connectionType.UsesHostIdentity(connection);
+        var actsAsHost = connectionType.UsesHostIdentity(connection, logger);
         if (actsAsHost.IsFailure)
             return actsAsHost;
 

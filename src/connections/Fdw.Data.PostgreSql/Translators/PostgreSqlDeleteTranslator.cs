@@ -54,17 +54,18 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
         }
 
         return Task.FromResult(
             GenericResult<NpgsqlCommand>.Failure(
                 PostgreSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<PostgreSqlDeleteTranslator>.Instance,
+                    logger,
                     "PostgreSqlDeleteTranslator",
                     "IFilterableCommand",
                     command.GetType().Name)));
@@ -77,6 +78,7 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
     public Task<IGenericResult<NpgsqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -84,21 +86,21 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
             if (container == null)
             {
                 return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull")));
+                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
                 return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath")));
+                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // A delete states its rows: a filter, soft-delete options, or AllRows. One with none is never sent (FDW-3660).
             if (DeleteScope.Problem(command) is { } problem)
-                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(DeleteScopeLog.Refused(NullLogger<PostgreSqlDeleteTranslator>.Instance, container.Name, problem)));
+                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(DeleteScopeLog.Refused(logger, container.Name, problem)));
 
             if (command is ISoftDeletableCommand { SoftDelete: { } soft })
-                return Task.FromResult(GenericResult<NpgsqlCommand>.Success(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter)));
+                return Task.FromResult(GenericResult<NpgsqlCommand>.Success(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter, logger)));
 
             return Task.FromResult(GenericResult<NpgsqlCommand>.Success(
                 command.Filter is { Root: not null } filter
@@ -109,7 +111,7 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
         {
             return Task.FromResult(
                 GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"),
+                    PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
@@ -121,7 +123,8 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
         IDatabasePath dbPath,
         IStorageContainer container,
         SoftDeleteOptions soft,
-        IFilterExpression? filter)
+        IFilterExpression? filter,
+        ILogger logger)
     {
         var command = CreateCommand(string.Empty);
         command.CommandText = BuildSoftDeleteUpdate(
@@ -131,7 +134,8 @@ public sealed class PostgreSqlDeleteTranslator : PostgreSqlDataCommandTranslator
             container,
             "now()",
             filter is { Root: not null } ? BuildWhereClause(filter, dbPath.Dialect, (n, v) => AddParameter(command, n, v)) : null,
-            (n, v) => AddParameter(command, n, v));
+            (n, v) => AddParameter(command, n, v),
+            logger);
         return command;
     }
 

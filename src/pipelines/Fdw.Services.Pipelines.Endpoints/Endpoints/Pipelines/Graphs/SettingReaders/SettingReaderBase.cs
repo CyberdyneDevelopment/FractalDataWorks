@@ -6,6 +6,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -26,5 +27,5 @@ public abstract class SettingReaderBase : TypeOptionBase<SettingReaderBase>, ISe
     public string Kind { get; }
 
     /// <inheritdoc />
-    public abstract IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds);
+    public abstract IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
 }

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.SecretManagers.Abstractions;
@@ -22,12 +23,13 @@ public class WebMcpHostSettingsReaderTests
 {
     private readonly Mock<IWebMcpConfigurationProvider> _configurations = new();
     private readonly Mock<ISecretManagerProvider> _secretManagers = new();
+    private readonly AuthenticationContextAccessor _accessor = new();
     private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
 
     public WebMcpHostSettingsReaderTests()
     {
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(WebMcpCompositeCatalog.MaxDepth)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(WebMcpCompositeCatalog.MaxDepth)));
     }
 
     [Fact]
@@ -60,6 +62,33 @@ public class WebMcpHostSettingsReaderTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.ClientApiKey.ShouldBe("the-key");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task TheSecretManagerTheRowNamesIsResolvedInThePlatformsScope()
+    {
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.IsSystemContext).Returns(false);
+        _accessor.Current = caller.Object;
+        var sawSystem = false;
+        var sawSystemOnRead = false;
+        var manager = new Mock<ISecretManager>();
+        manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sawSystemOnRead = _accessor.Current?.IsSystemContext ?? false)
+            .ReturnsAsync(GenericResult<SecretValue>.Success(new SecretValue("webmcp-client-key", "the-key")));
+        _secretManagers.Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
+            .Callback(() => sawSystem = _accessor.Current?.IsSystemContext ?? false)
+            .ReturnsAsync(GenericResult<ISecretManager>.Success(manager.Object));
+
+        var result = await Reader(new WebMcpRow { SecretManagerName = "Main", SecretKeyName = "webmcp-client-key" })
+            .Read(TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        sawSystem.ShouldBeTrue("the lookup of the manager the row names runs in the platform's scope");
+        sawSystemOnRead.ShouldBeTrue("the read of the key the row names runs in the platform's scope");
+        _accessor.Current.ShouldBeSameAs(caller.Object);
     }
 
     [Fact]
@@ -107,7 +136,7 @@ public class WebMcpHostSettingsReaderTests
     {
         _configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWebMcpImplementationConfiguration>.Failure(new GenericMessage("no row")));
-        var reader = new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
+        var reader = new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _accessor, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
 
         var result = await reader.Read(TestContext.Current.CancellationToken);
 
@@ -222,8 +251,8 @@ public class WebMcpHostSettingsReaderTests
     [Trait("Category", "Api")]
     public async Task ADepthThatIsNotSetIsRefusedNamingTheSettingNotReadAsNoLimit()
     {
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
@@ -239,8 +268,8 @@ public class WebMcpHostSettingsReaderTests
     [InlineData(-3)]
     public async Task ADepthThatIsNotPositiveIsRefused(int stated)
     {
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null))
-            .Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(stated)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(stated)));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
@@ -252,6 +281,6 @@ public class WebMcpHostSettingsReaderTests
     {
         _configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWebMcpImplementationConfiguration>.Success(row));
-        return new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
+        return new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _accessor, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
     }
 }

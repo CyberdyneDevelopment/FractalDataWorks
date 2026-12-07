@@ -43,7 +43,7 @@ public sealed class ComputeTransformTypeTests
             .Result("energy", Divide(Field("quantity"), Ref("hours")), emit: false)
             .Result("amount", When(NotEqual(Field("share"), 0), Multiply(Ref("energy"), Field("price"), Field("share")), 0))
             .Result("total", Add(Ref("amount"), Field("fee")))
-            .Build(Limits)
+            .Build(Limits, NullLogger.Instance)
             .Value!;
         var built = BuiltTransformationConverter.ToConfiguration("Settlement", array, Declared);
         built.Id = BuiltId;
@@ -58,16 +58,16 @@ public sealed class ComputeTransformTypeTests
             .ReturnsAsync((Guid id, CancellationToken _) =>
                 known.FirstOrDefault(item => item.Id == id) is { } found
                     ? GenericResult<ITransformationImplementationConfiguration>.Success(found)
-                    : GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found")));
+                    : GenericResult<ITransformationImplementationConfiguration>.Success(null!));
         return provider;
     }
 
     private static Mock<IEffectiveSettingsProvider> Settings(int results, int nodes, int depth)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(results)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(nodes)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(results)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(nodes)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
         return settings;
     }
 
@@ -131,7 +131,7 @@ public sealed class ComputeTransformTypeTests
     {
         var array = CalculationArray.Named("Due")
             .Result("due", AddDate(Field("start"), 30, "Days"))
-            .Build(Limits, allowDateTimeResults: true)
+            .Build(Limits, NullLogger.Instance, allowDateTimeResults: true)
             .Value!;
         var built = BuiltTransformationConverter.ToConfiguration(
             "Due", array, [new BuiltTransformationInputConfiguration { Name = "start", ValueType = "Date", ExecutionOrder = 0 }]);
@@ -165,7 +165,7 @@ public sealed class ComputeTransformTypeTests
     [Trait("Category", "Etl")]
     public async Task ADateFieldWithATimeOfDayFailsTheRecordInsteadOfTruncating()
     {
-        var array = CalculationArray.Named("Due").Result("due", AddDate(Field("start"), 1, "Days")).Build(Limits, allowDateTimeResults: true).Value!;
+        var array = CalculationArray.Named("Due").Result("due", AddDate(Field("start"), 1, "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true).Value!;
         var built = BuiltTransformationConverter.ToConfiguration(
             "Due", array, [new BuiltTransformationInputConfiguration { Name = "start", ValueType = "Date", ExecutionOrder = 0 }]);
         built.Id = BuiltId;
@@ -189,7 +189,7 @@ public sealed class ComputeTransformTypeTests
 
     private static async Task<(TransformContext Context, PipelineTransformConfiguration Stage)> NowRun(TimeProvider? clock)
     {
-        var array = CalculationArray.Named("Stamp").Result("stamp", Now("UTC")).Build(Limits, allowDateTimeResults: true).Value!;
+        var array = CalculationArray.Named("Stamp").Result("stamp", Now("UTC")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true).Value!;
         var built = BuiltTransformationConverter.ToConfiguration("Stamp", array, []);
         built.Id = BuiltId;
         var stage = new PipelineTransformConfiguration

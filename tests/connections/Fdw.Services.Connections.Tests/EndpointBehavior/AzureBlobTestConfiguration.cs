@@ -18,6 +18,9 @@ public sealed class AzureBlobTestConfiguration : IConnectionImplementationConfig
 
     public DateTimeOffset ModifyDate { get; set; }
     public string? Environment { get; set; }
+
+    /// <inheritdoc/>
+    public Guid? SecretReferenceStatedBy { get; set; }
     public bool HealthCheckEnabled { get; set; }
     public bool HealthCheckOnStartup { get; set; }
     public int? HealthCheckIntervalSeconds { get; set; }

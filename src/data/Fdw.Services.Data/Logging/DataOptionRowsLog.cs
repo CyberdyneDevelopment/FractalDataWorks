@@ -45,11 +45,13 @@ public static partial class DataOptionRowsLog
     public static partial IGenericMessage NoRowsToAdd(ILogger logger, string container);
 
     /// <summary>A row to add whose value is empty.</summary>
-    [MessageLogging(EventId = 21671, Level = LogLevel.Warning, Message = "Row {position} of the add has no value; an option row applies to a value")]
+    [MessageLogging(EventId = 21671, Level = LogLevel.Warning, Message = "Row {position} of the add has no value; an option row applies to a value",
+        ClientMessage = "Row {position} has no value; an option row applies to a value.")]
     public static partial IGenericMessage ValueEmpty(ILogger logger, int position);
 
     /// <summary>A column and value an add names twice.</summary>
-    [MessageLogging(EventId = 21672, Level = LogLevel.Warning, Message = "Row {position} of the add names column '{column}' and value '{value}' again; a column has one row for a value")]
+    [MessageLogging(EventId = 21672, Level = LogLevel.Warning, Message = "Row {position} of the add names column '{column}' and value '{value}' again; a column has one row for a value",
+        ClientMessage = "Row {position} names column '{column}' and value '{value}' again; a column has one row for a value.")]
     public static partial IGenericMessage PairTwiceInAdd(ILogger logger, int position, string column, string value);
 
     /// <summary>A change that states nothing to change.</summary>
@@ -65,19 +67,23 @@ public static partial class DataOptionRowsLog
     public static partial IGenericMessage NoIdsToRemove(ILogger logger, string container);
 
     /// <summary>A row to add that does not say whether it is active.</summary>
-    [MessageLogging(EventId = 21677, Level = LogLevel.Warning, Message = "Row {position} of the add does not say whether it is active")]
+    [MessageLogging(EventId = 21677, Level = LogLevel.Warning, Message = "Row {position} of the add does not say whether it is active",
+        ClientMessage = "Row {position} does not say whether it is active.")]
     public static partial IGenericMessage ActiveNotStated(ILogger logger, int position);
 
     /// <summary>Says which row of an add a refusal is about; it follows the refusal's own message.</summary>
-    [MessageLogging(EventId = 21676, Level = LogLevel.Warning, Message = "Row {position} of the add is refused, so no row is added")]
+    [MessageLogging(EventId = 21676, Level = LogLevel.Warning, Message = "Row {position} of the add is refused, so no row is added",
+        ClientMessage = "Row {position} of the add is refused, so no row is added.")]
     public static partial IGenericMessage RowRefused(ILogger logger, int position);
 
     /// <summary>A column that is not one of the container's discovered fields.</summary>
-    [MessageLogging(EventId = 31670, Level = LogLevel.Warning, Message = "Container '{container}' of data store '{dataStore}' has no discovered field '{column}'")]
+    [MessageLogging(EventId = 31670, Level = LogLevel.Warning, Message = "Container '{container}' of data store '{dataStore}' has no discovered field '{column}'",
+        ClientMessage = "Container '{container}' has no discovered column '{column}'.")]
     public static partial IGenericMessage ColumnNotDiscovered(ILogger logger, string column, string container, string dataStore);
 
     /// <summary>A row id the container does not have.</summary>
-    [MessageLogging(EventId = 31671, Level = LogLevel.Warning, Message = "Container '{container}' has no option row {id}")]
+    [MessageLogging(EventId = 31671, Level = LogLevel.Warning, Message = "Container '{container}' has no option row {id}",
+        ClientMessage = "Container '{container}' has no option row {id}.")]
     public static partial IGenericMessage RowNotFound(ILogger logger, Guid id, string container);
 
     /// <summary>Ids a remove names that are not the container's rows.</summary>

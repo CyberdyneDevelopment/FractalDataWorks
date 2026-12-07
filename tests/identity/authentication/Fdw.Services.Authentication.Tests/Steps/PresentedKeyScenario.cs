@@ -76,6 +76,12 @@ internal sealed class PresentedKeyScenario
     /// <summary>Gets a value indicating whether the owner was read in the system's own context; null when it was not read.</summary>
     public bool? ReadAsSystem { get; private set; }
 
+    /// <summary>
+    /// Gets, for each read the handler made before the request had a caller (the tenant, the service's own row, the owner), whether it ran in
+    /// the system's own context (FDW-8858). A read that is not listed was not made.
+    /// </summary>
+    public Dictionary<string, bool> ReadsBeforeSignIn { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Gets the caller in place after the request was authenticated.</summary>
     public IAuthenticationContext? CallerAfter => _accessor.Current;
 
@@ -104,8 +110,12 @@ internal sealed class PresentedKeyScenario
 
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(c => c.Get("ApiKey", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(
-                new ApiKeyAuthenticationConfiguration { Name = "ApiKey", Enabled = true }));
+            .ReturnsAsync(() =>
+            {
+                Read("the service's own row");
+                return GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(
+                    new ApiKeyAuthenticationConfiguration { Name = "ApiKey", Enabled = true });
+            });
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(UserId.ToString(), OwnTenant, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(Permissions, Array.Empty<string>(), validUntil: null)));
@@ -130,12 +140,15 @@ internal sealed class PresentedKeyScenario
     public IReadOnlyList<string> Carried(string type)
         => Result?.Principal is { } principal ? [.. principal.FindAll(type).Select(claim => claim.Value)] : [];
 
+    private void Read(string what) => ReadsBeforeSignIn[what] = _accessor.Current is { IsSystemContext: true };
+
     private ServiceProvider Services()
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             ReadAsSystem = _accessor.Current is { IsSystemContext: true };
+            Read("the owner");
             return UsersUnreadable
                 ? GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the users store did not answer"))
                 : GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = UserId, AudienceTenantId = Audience });
@@ -147,7 +160,11 @@ internal sealed class PresentedKeyScenario
         tenant.SetupGet(t => t.Id).Returns(OwnTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(p => p.GetTenant(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        tenants.Setup(p => p.GetTenant(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        {
+            Read("the tenant");
+            return GenericResult<ITenant>.Success(tenant.Object);
+        });
 
         return new ServiceCollection()
             .AddSingleton(AgentKeys.Object)

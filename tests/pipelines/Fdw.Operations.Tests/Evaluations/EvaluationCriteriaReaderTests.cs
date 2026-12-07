@@ -3,6 +3,8 @@ using Fdw.Data.Abstractions;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Evaluations;
 using Fdw.Web.RestEndpoints.Query;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Results;
 
 namespace Fdw.Operations.Tests.Evaluations;
 
@@ -30,7 +32,7 @@ public sealed class EvaluationCriteriaReaderTests
     [Trait("Category", "Etl")]
     public void RowsMakeTheNestedFilterModel()
     {
-        var read = EvaluationCriteriaReader.From("FailureRule", Nested());
+        var read = EvaluationCriteriaReader.From("FailureRule", Nested(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         var root = read.Value.ShouldBeOfType<FilterGroup>();
@@ -45,7 +47,7 @@ public sealed class EvaluationCriteriaReaderTests
     [Trait("Category", "Etl")]
     public void TheModelIsJudgedByTheFilterModelsOwnLogicWithTypedValues()
     {
-        var criteria = EvaluationCriteriaReader.From("FailureRule", Nested()).Value!;
+        var criteria = EvaluationCriteriaReader.From("FailureRule", Nested(), NullLogger.Instance).Value!;
 
         InMemoryQuery.Matches(new Dictionary<string, object?> { ["consecutiveFailures"] = 3L, ["rejected"] = 0L, ["runTime"] = TimeSpan.Zero }, criteria).ShouldBeTrue();
         InMemoryQuery.Matches(new Dictionary<string, object?> { ["consecutiveFailures"] = 1L, ["rejected"] = 11L, ["runTime"] = TimeSpan.FromMinutes(6) }, criteria).ShouldBeTrue();
@@ -57,7 +59,7 @@ public sealed class EvaluationCriteriaReaderTests
     [Trait("Category", "Etl")]
     public void AConditionWithoutAValueOperatorNeedsNoValue()
     {
-        var read = EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "state", "IsNull", null, "String"))));
+        var read = EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "state", "IsNull", null, "String"))), NullLogger.Instance);
 
         read.Value.ShouldBeOfType<FilterGroup>().Nodes.ShouldHaveSingleItem().ShouldBeOfType<FilterCondition>().Value.ShouldBeNull();
     }
@@ -74,16 +76,16 @@ public sealed class EvaluationCriteriaReaderTests
         var cycleB = new EvaluationFilterGroupConfiguration { Id = Guid.NewGuid(), ParentGroupId = cycleA.Id, Operator = "All", Ordinal = 1, Conditions = [Condition(1, "x", "Equal", "1", "Int64")] };
         cycleA.ParentGroupId = cycleB.Id;
 
-        EvaluationCriteriaReader.From("T", Rule()).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "1", "Int64")), Group("All", null, 2, Condition(1, "x", "Equal", "1", "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("Maybe", null, 1, Condition(1, "x", "Equal", "1", "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "NoSuchOperator", "1", "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "one", "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", null, "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "1", "Decimal")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "In", "1", "Int64")))).IsFailure.ShouldBeTrue();
-        EvaluationCriteriaReader.From("T", Rule(cycleRoot, cycleA, cycleB)).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "1", "Int64")), Group("All", null, 2, Condition(1, "x", "Equal", "1", "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("Maybe", null, 1, Condition(1, "x", "Equal", "1", "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1)), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "NoSuchOperator", "1", "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "one", "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", null, "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "Equal", "1", "Decimal"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(Group("All", null, 1, Condition(1, "x", "In", "1", "Int64"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationCriteriaReader.From("T", Rule(cycleRoot, cycleA, cycleB), NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public sealed class EvaluationCriteriaReaderTests
         var root = Group("All", null, 1, Condition(1, "x", "Equal", "1", "Int64"));
         var stray = new EvaluationFilterGroupConfiguration { Id = Guid.NewGuid(), ParentGroupId = Guid.NewGuid(), Operator = "All", Ordinal = 2, Conditions = [Condition(1, "x", "Equal", "1", "Int64")] };
 
-        var result = EvaluationCriteriaReader.From("T", Rule(root, stray));
+        var result = EvaluationCriteriaReader.From("T", Rule(root, stray), NullLogger.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("hangs from no group of the rule");
@@ -110,9 +112,21 @@ public sealed class EvaluationCriteriaReaderTests
         var b = new EvaluationFilterGroupConfiguration { Id = Guid.NewGuid(), ParentGroupId = a.Id, Operator = "All", Ordinal = 3, Conditions = [Condition(1, "x", "Equal", "1", "Int64")] };
         a.ParentGroupId = b.Id;
 
-        var result = EvaluationCriteriaReader.From("T", Rule(root, a, b));
+        var result = EvaluationCriteriaReader.From("T", Rule(root, a, b), NullLogger.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("make a cycle");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Logging")]
+    public void ARuleWithoutACriteriaWritesItsLine()
+    {
+        var logger = new CapturingLogger();
+
+        EvaluationCriteriaReader.From("T", Rule(), logger).IsFailure.ShouldBeTrue();
+
+        logger.Entries.ShouldHaveSingleItem().Event.Name.ShouldBe(OperationsResultCodes.ByName("EvaluationRuleInvalid").Code);
     }
 }

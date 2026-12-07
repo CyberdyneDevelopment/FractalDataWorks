@@ -67,7 +67,7 @@ public sealed class DetachReleasesOwnershipTests
         stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
         stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
-        var vendorTeam = new WorkspaceImplementationConfiguration { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = Guid.CreateVersion7(), TenantId = TenantId };
+        var vendorTeam = new DataWorkspaceConfiguration { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = Guid.CreateVersion7(), TenantId = TenantId };
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(vendorTeam));

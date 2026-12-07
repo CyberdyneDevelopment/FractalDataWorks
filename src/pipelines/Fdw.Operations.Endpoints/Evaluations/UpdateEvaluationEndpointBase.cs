@@ -37,14 +37,14 @@ public abstract class UpdateEvaluationEndpointBase : CrudUpdateEndpointBase<Eval
 
     /// <inheritdoc />
     protected override Task<IGenericResult<EvaluationPayload?>> FindForUpdate(EvaluationPayload request, CancellationToken ct) =>
-        EvaluationReads.Find(_evaluations, request.Name, ct);
+        EvaluationReads.Find(_evaluations, request.Name, Logger, ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<EvaluationPayload>> Update(EvaluationPayload request, EvaluationPayload existing, CancellationToken ct)
     {
         if (!string.Equals(request.Type, existing.Type, StringComparison.Ordinal))
         {
-            return EvaluationRefusal.Of<EvaluationPayload>(request.Name, $"its type is '{existing.Type}' and cannot become '{request.Type}'; make another evaluation");
+            return EvaluationRefusal.Of<EvaluationPayload>(request.Name, $"its type is '{existing.Type}' and cannot become '{request.Type}'; make another evaluation", Logger);
         }
 
         var stored = await _evaluations.Get(request.Name, ct).ConfigureAwait(false);
@@ -52,16 +52,16 @@ public abstract class UpdateEvaluationEndpointBase : CrudUpdateEndpointBase<Eval
         {
             return stored.IsFailure
                 ? stored.ToNewResult<EvaluationPayload>()
-                : EvaluationRefusal.Of<EvaluationPayload>(request.Name, "it was deleted while the request was handled");
+                : EvaluationRefusal.Of<EvaluationPayload>(request.Name, "it was deleted while the request was handled", Logger);
         }
 
-        var built = EvaluationMapper.ToConfiguration(request, stored.Value.Id);
+        var built = EvaluationMapper.ToConfiguration(request, stored.Value.Id, Logger);
         if (built.IsFailure || built.Value is null)
         {
             return built.ToNewResult<EvaluationPayload>();
         }
 
-        var judged = EvaluationDefinitions.From(built.Value);
+        var judged = EvaluationDefinitions.From(built.Value, Logger);
         if (judged.IsFailure)
         {
             return judged.ToNewResult<EvaluationPayload>();

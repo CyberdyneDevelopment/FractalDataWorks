@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Results;
 using Fdw.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataStores.Abstractions;
 
@@ -100,11 +101,12 @@ public interface IDataPath
     /// Validates whether the provided parameters satisfy this path's requirements.
     /// </summary>
     /// <param name="parameters">The parameter values to validate.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// A result indicating whether the parameters are valid, with specific
     /// error messages for any validation failures.
     /// </returns>
-    IGenericResult ValidateParameters(IDictionary<string, object> parameters);
+    IGenericResult ValidateParameters(IDictionary<string, object> parameters, ILogger logger);
 
     /// <summary>
     /// Gets the parent path if this path is hierarchical.

@@ -59,17 +59,18 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
         }
 
         return Task.FromResult(
             GenericResult<SqlCommand>.Failure(
                 MsSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<MsSqlUpdateTranslator>.Instance,
+                    logger,
                     "MsSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -83,6 +84,7 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     public Task<IGenericResult<SqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -90,14 +92,14 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
             if (container == null)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             // Validate container path is a database path
             if (container.Path is not IDatabasePath dbPath)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // Get entity data from command
@@ -106,26 +108,26 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
             {
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
-                        MsSqlDataResultCodes.ByName("MissingInputData"),
+                        MsSqlDataResultCodes.ByName("MissingInputData"), logger,
                         ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
             // A soft-deleting update also flags the matching rows deleted (FDW-1107).
-            var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: false);
+            var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: false, logger);
             if (soft.Problem is not null)
-                return Task.FromResult(MsSqlSoftDeleteSql.Refusal(soft));
+                return Task.FromResult(MsSqlSoftDeleteSql.Refusal(soft, logger));
 
             // A value a date column cannot take is refused here, with its own code, not left for SQL Server (FDW-4726).
-            var refused = MsSqlDateValues.Refusal(container.Name, UpdatableFields(container), new[] { dataObj })
-                ?? MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter);
+            var refused = MsSqlDateValues.Refusal(container.Name, UpdatableFields.Of(container), new[] { dataObj }, logger)
+                ?? MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
             if (refused is not null)
                 return Task.FromResult(refused.ToNewResult<SqlCommand>());
 
             // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
             // its default is refused, never sent (FDW-8698).
-            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields(container));
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
             if (choice.Problem is { } problem)
-                return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(NullLogger<MsSqlUpdateTranslator>.Instance, container.Name, problem)));
+                return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
 
             // Build UPDATE statement with strongly-typed Filter property (no reflection!)
             var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields);
@@ -136,45 +138,23 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"),
+                    MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
                     ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"),
+                    MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
                     ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("UpdateTranslationFailed"),
+                    MsSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
-    }
-
-    /// <summary>
-    /// The columns an update may set: the container's fields without the primary key's columns and without the identity, computed and
-    /// system-provided columns. System-provided columns (e.g. RowId via
-    /// newsequentialid(), audit CreateDate/ModifyDate, IsCurrent/IsDeleted version flags) must not appear in SET: including RowId there violates child FK constraints
-    /// (FK_*_RowId) on version-on-write parents.
-    /// </summary>
-    /// <remarks>
-    /// The primary key's columns are never in SET, with a filter or without one (FDW-6309): without a filter the key is the WHERE, and
-    /// with one a record that carries its key would write that one key value onto every row the filter matches.
-    /// </remarks>
-    private static List<IField> UpdatableFields(IStorageContainer container)
-    {
-        var keyColumns = container.PrimaryKeyFieldNames();
-        return container.Schema.Fields
-            .Where(f =>
-                !keyColumns.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
-                && !f.IsIdentity
-                && !f.IsComputed
-                && !f.IsSystemProvided)
-            .ToList();
     }
 
     /// <summary>

@@ -160,7 +160,7 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
         _registry.Clear();
     }
 
-    private static IGenericResult<T> CastResult<T>(IGenericResult<IGenericConnection> result)
+    private IGenericResult<T> CastResult<T>(IGenericResult<IGenericConnection> result)
     {
         if (!result.IsSuccess)
             return result.ToNewResult<T>();
@@ -172,6 +172,7 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
         var actualType = result.Value?.GetType().Name ?? ConnectionPlaceholders.NoValue;
         return GenericResult<T>.Failure(
             ServicesResultCodes.ByName("ServiceCastFailed"),
+            _logger,
             ResultDetails.Create("ExpectedType", expectedType, "ActualType", actualType));
     }
 }

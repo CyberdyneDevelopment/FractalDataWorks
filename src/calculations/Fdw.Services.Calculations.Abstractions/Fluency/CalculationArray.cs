@@ -1,7 +1,7 @@
 namespace Fdw.Services.Calculations.Abstractions.Fluency;
 
 /// <summary>
-/// The entry point of the calculation array builder: <c>CalculationArray.Named("Settlement").Result("z1", ...).Build(limits)</c>.
+/// The entry point of the calculation array builder: <c>CalculationArray.Named("Settlement").Result("z1", ...).Build(limits, logger)</c>.
 /// </summary>
 public static class CalculationArray
 {

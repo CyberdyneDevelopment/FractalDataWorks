@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,20 +41,21 @@ internal static class TransformationEndpointSupport
     }
 
     /// <summary>Describes a stored transformation as the summary a list shows, with the value type of each result its kind can name.</summary>
-    internal static TransformationPayload ToSummary(ITransformationImplementationConfiguration transformation, TransformationKindContext context)
+    internal static async Task<TransformationPayload> ToSummary(
+        ITransformationImplementationConfiguration transformation, TransformationKindContext context, CancellationToken cancellationToken)
     {
         var payload = ToPayload(transformation);
         if (KindOf(transformation.Implementation) is { } kind)
         {
-            kind.AddValueTypes(transformation, payload, context);
+            await kind.AddValueTypes(transformation, payload, context, cancellationToken).ConfigureAwait(false);
         }
 
         return payload;
     }
 
     /// <summary>Describes a stored transformation as the read of one shows it, formulas included.</summary>
-    internal static IGenericResult<TransformationPayload> ToDetail(
-        ITransformationImplementationConfiguration transformation, TransformationKindContext context)
+    internal static async Task<IGenericResult<TransformationPayload>> ToDetail(
+        ITransformationImplementationConfiguration transformation, TransformationKindContext context, CancellationToken cancellationToken)
     {
         var payload = ToPayload(transformation);
         if (KindOf(transformation.Implementation) is not { } kind)
@@ -60,7 +63,7 @@ internal static class TransformationEndpointSupport
             return GenericResult<TransformationPayload>.Success(payload);
         }
 
-        var detailed = kind.Detail(transformation, payload, context);
+        var detailed = await kind.Detail(transformation, payload, context, cancellationToken).ConfigureAwait(false);
         return detailed.IsFailure
             ? detailed.ToNewResult<TransformationPayload>()
             : GenericResult<TransformationPayload>.Success(payload);

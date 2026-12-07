@@ -11,6 +11,9 @@ Feature: A data set converted to a Graph data set reads the same rows
   (DATA-20004). Its scenario compares the rows after the conversion with the rows the fixture holds, which are the same rows a Compound data set over the same two
   tables answers before it.
 
+  The union scenario (FDW-8882): the Federated union of the two tables answers the ten rows of both, each under the names Id, K1, K2 and V. Before FDW-8882 the
+  conversion was refused 400 DATA-21414 because it gave the union component a batch size its component type does not take.
+
   The stored filters scenario (FDW-8657): the store leaves out a row whose K2 is null for "K2 is not 'a'" (SQL's <> is unknown for a null), so the left rows
   kept are 2 and 5, and "K1 is not 4" leaves row 2. Before FDW-8657 the converted data set also answered row 4, whose K2 is null.
 
@@ -52,6 +55,15 @@ Feature: A data set converted to a Graph data set reads the same rows
     Then the answer status is 200
     And the data set is a "Graph" data set
     And reading the data set answers the two joined rows with the fields of both sides
+
+  @FDW-8882
+  Scenario: A Federated data set that unions two data stores reads the rows of both after it is converted
+    Given a second data store over the same connection holds the right table
+    And a Federated data set that unions the left table and the right table into the fields Id, K1, K2 and V
+    When the person converts the data set to a Graph data set
+    Then the answer status is 200
+    And the data set is a "Graph" data set
+    And reading the data set answers the ten rows of both tables under the names Id, K1, K2 and V
 
   Scenario: A Federated Full join whose two sides map the same field is refused and the data set stays as it was
     Given a second data store over the same connection holds the right table

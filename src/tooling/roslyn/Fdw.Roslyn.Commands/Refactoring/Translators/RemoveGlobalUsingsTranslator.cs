@@ -156,8 +156,7 @@ public sealed class RemoveGlobalUsingsTranslator
 
     private IGenericResult<IRoslynCommandResult> Fail(string code, ResultDetails details)
     {
-        RemoveGlobalUsingsTranslatorLog.Failed(Logger, code);
-        return GenericResult<IRoslynCommandResult>.Failure(RoslynResultCodes.ByName(code), details);
+        return GenericResult<IRoslynCommandResult>.Failure(RoslynResultCodes.ByName(code), Logger, details);
     }
 
     /// <summary>

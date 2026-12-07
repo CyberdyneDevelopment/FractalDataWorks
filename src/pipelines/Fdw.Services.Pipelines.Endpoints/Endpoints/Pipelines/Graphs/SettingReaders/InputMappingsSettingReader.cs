@@ -7,6 +7,7 @@ using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -22,6 +23,6 @@ public sealed class InputMappingsSettingReader : SettingReaderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds)
-        => GraphFieldMapReader.Read(component, setting, value, transformationIds);
+    public override IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
+        => GraphFieldMapReader.Read(component, setting, value, transformationIds, logger);
 }

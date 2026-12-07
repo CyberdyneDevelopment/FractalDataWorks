@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataContainers.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataContainers.Abstractions;
 
@@ -83,8 +84,9 @@ public class SchemaField : ISchemaField
     /// Validates a value for this field.
     /// </summary>
     /// <param name="value">The value to validate.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result indicating whether the value is valid.</returns>
-    public IGenericResult ValidateValue(object? value)
+    public IGenericResult ValidateValue(object? value, ILogger logger)
     {
         // Basic validation
         if (value == null)
@@ -92,6 +94,7 @@ public class SchemaField : ISchemaField
             return IsRequired
                 ? GenericResult.Failure(
                     DataContainerResultCodes.ByName("FieldRequired"),
+                    logger,
                     ResultDetails.Create("FieldName", Name))
                 : GenericResult.Success();
         }
@@ -100,6 +103,7 @@ public class SchemaField : ISchemaField
         {
             return GenericResult.Failure(
                 DataContainerResultCodes.ByName("FieldTypeMismatch"),
+                logger,
                 ResultDetails.Create("FieldName", Name, "ExpectedType", DataType.Name, "ActualType", value.GetType().Name));
         }
 
@@ -110,14 +114,16 @@ public class SchemaField : ISchemaField
     /// Attempts to convert a value to the field's data type.
     /// </summary>
     /// <param name="value">The value to convert.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result containing the converted value or failure.</returns>
-    public IGenericResult<object?> ConvertValue(object? value)
+    public IGenericResult<object?> ConvertValue(object? value, ILogger logger)
     {
         if (value == null)
         {
             return IsRequired
                 ? GenericResult<object?>.Failure(
                     DataContainerResultCodes.ByName("FieldRequired"),
+                    logger,
                     ResultDetails.Create("FieldName", Name))
                 : GenericResult<object?>.Success(null);
         }
@@ -134,6 +140,7 @@ public class SchemaField : ISchemaField
         {
             return GenericResult<object?>.Failure(
                 DataContainerResultCodes.ByName("FieldConversionFailed"),
+                logger,
                 ResultDetails.Create("TargetType", DataType.Name, "ErrorMessage", ex.Message));
         }
     }

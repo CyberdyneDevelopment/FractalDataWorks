@@ -48,4 +48,12 @@ public class WorkspaceReadinessResponse
 
     /// <summary>Gets or sets the names of the data sets preventing materialization.</summary>
     public IList<string> BlockedBy { get; set; } = [];
+
+    /// <summary>Gets or sets how many questions raised in the workspace are not answered yet (FDW-8984).</summary>
+    /// <remarks>The workspace's own: a question raised in a workspace a thing was promoted out of is counted there, not here.</remarks>
+    public int OpenQuestions { get; set; }
+
+    /// <summary>Gets or sets how many documents are linked to the workspace (FDW-8984); null when the caller may view the workspace but may not read its documents.</summary>
+    /// <remarks>Null is not zero and not a refusal: a count the caller may not see is not stated, never invented, which is a different answer from a workspace that holds none. A client shows null as not shown, never as 0.</remarks>
+    public int? Documents { get; set; }
 }

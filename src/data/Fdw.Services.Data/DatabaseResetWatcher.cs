@@ -38,7 +38,8 @@ public sealed class DatabaseResetWatcher : BackgroundService
 {
     private readonly IDatabaseGenerationCatalog _catalog;
     private readonly ICacheInvalidator? _invalidator;
-    private readonly TimeSpan? _interval;
+    private readonly Func<CancellationToken, Task<IGenericResult<TimeSpan>>>? _intervalRead;
+    private TimeSpan? _interval;
     private readonly ILogger<DatabaseResetWatcher> _logger;
 
     private readonly Dictionary<string, Seen> _seen = new(StringComparer.OrdinalIgnoreCase);
@@ -66,16 +67,29 @@ public sealed class DatabaseResetWatcher : BackgroundService
         _logger = logger ?? NullLogger<DatabaseResetWatcher>.Instance;
     }
 
-    /// <summary>Gets how often the databases are looked at, or null when this watcher watches nothing.</summary>
+    // A watcher whose interval is read from the settings as the host starts (StartAsync), where the read can be awaited.
+    private DatabaseResetWatcher(
+        IDatabaseGenerationCatalog catalog,
+        ICacheInvalidator invalidator,
+        ILogger<DatabaseResetWatcher> logger,
+        Func<CancellationToken, Task<IGenericResult<TimeSpan>>> intervalRead)
+    {
+        _catalog = catalog;
+        _invalidator = invalidator;
+        _logger = logger;
+        _intervalRead = intervalRead;
+    }
+
+    /// <summary>Gets how often the databases are looked at, or null when this watcher watches nothing; a watcher that reads it from the settings has it once it has started.</summary>
     public TimeSpan? Interval => _interval;
 
     /// <summary>
     /// Builds the watcher the host starts with: the interval is the setting <see cref="SettingDefinitions.ResetWatchIntervalSeconds"/>, read once
-    /// for the host under the system context, since no request is in flight when the host starts.
+    /// for the host under the system context as the watcher starts (<see cref="StartAsync"/>), since no request is in flight when the host starts.
     /// </summary>
     /// <param name="services">The host's services.</param>
     /// <returns>The watcher; one that watches nothing when the host keeps no result cache, or registers no settings to read the interval from.</returns>
-    /// <exception cref="InvalidOperationException">The host has settings and the setting is missing or not positive; the host does not start without it.</exception>
+    /// <exception cref="InvalidOperationException">Thrown by <see cref="StartAsync"/> when the host has settings and the setting is missing or not positive; the host does not start without it.</exception>
     public static DatabaseResetWatcher Create(IServiceProvider services)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<DatabaseResetWatcher>();
@@ -90,12 +104,25 @@ public sealed class DatabaseResetWatcher : BackgroundService
             return new DatabaseResetWatcher(catalog, invalidator, null, logger);
         }
 
-        using var scope = services.CreateScope();
-        using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
-        var interval = DatabaseResetWatchInterval.Read(settings, logger);
-        return interval.IsSuccess
-            ? new DatabaseResetWatcher(catalog, invalidator, interval.Value, logger)
-            : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+        return new DatabaseResetWatcher(catalog, invalidator, logger, async cancellationToken =>
+        {
+            using var scope = services.CreateScope();
+            using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
+            return await DatabaseResetWatchInterval.Read(settings, logger, cancellationToken).ConfigureAwait(false);
+        });
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The interval setting is missing or not positive; the host does not start without it.</exception>
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (_intervalRead is { } read)
+        {
+            var interval = await read(cancellationToken).ConfigureAwait(false);
+            _interval = interval.IsSuccess ? interval.Value : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+        }
+
+        await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -67,7 +67,7 @@ public abstract class DescribeGraphEndpointBase : Endpoint<GraphPayload, GraphDe
     {
         var unread = new List<GraphProblem>();
         var notes = new List<Fdw.Messages.IGenericMessage>();
-        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false));
+        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false), _logger);
         if (graph.IsFailure || graph.Value is null)
         {
             await Send.OkAsync(

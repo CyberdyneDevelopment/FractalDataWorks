@@ -21,7 +21,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 internal static class IntendedFlowEdits
 {
     /// <summary>Reads the graph pipeline the route names, whole.</summary>
-    internal static async Task<IGenericResult<GraphPipelineConfiguration>> Read(IPipelineConfigurationProvider provider, string name, CancellationToken ct)
+    internal static async Task<IGenericResult<GraphPipelineConfiguration>> Read(IPipelineConfigurationProvider provider, string name, ILogger logger, CancellationToken ct)
     {
         var read = await provider.Get(name, ct).ConfigureAwait(false);
         if (read.IsFailure)
@@ -31,9 +31,9 @@ internal static class IntendedFlowEdits
 
         return read.Value switch
         {
-            null => GenericResult<GraphPipelineConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")),
+            null => GenericResult<GraphPipelineConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), logger),
             GraphPipelineConfiguration graph => GenericResult<GraphPipelineConfiguration>.Success(graph),
-            var other => GraphRefusal.Of<GraphPipelineConfiguration>($"the pipeline '{name}' is a {other.Implementation} pipeline, not a graph"),
+            var other => GraphRefusal.Of<GraphPipelineConfiguration>($"the pipeline '{name}' is a {other.Implementation} pipeline, not a graph", logger),
         };
     }
 

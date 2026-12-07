@@ -3,6 +3,8 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Abstractions;
 using Fdw.Conventions;
 using Fdw.Results;
@@ -27,6 +29,16 @@ namespace Fdw.Services.Settings;
 /// </remarks>
 public static class ConfigurationCreateDefaults
 {
+    /// <summary>
+    /// The 1.8.0 synchronous form of <c>Fill</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult<JsonObject> Fill(JsonObject body, Type configurationType, IServiceType? option, Func<string, bool> isStated, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger logger)
+        => Fill(body, configurationType, option, isStated, settings, tenantId, ownerKind, ownerName, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Fills the omitted defaultable members of <paramref name="body"/> in place.</summary>
     /// <param name="body">The create request's configuration body.</param>
     /// <param name="configurationType">The configuration type the body binds to; its properties carry the attributes.</param>
@@ -38,8 +50,9 @@ public static class ConfigurationCreateDefaults
     /// <param name="ownerKind">What is being created, as a person says it ("connection", "secret manager").</param>
     /// <param name="ownerName">The name of what is being created, for the messages.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the settings.</param>
     /// <returns>The body with every defaultable member stated, or the first refusal.</returns>
-    public static IGenericResult<JsonObject> Fill(
+    public static async Task<IGenericResult<JsonObject>> Fill(
         JsonObject body,
         Type configurationType,
         IServiceType? option,
@@ -48,7 +61,8 @@ public static class ConfigurationCreateDefaults
         Guid? tenantId,
         string ownerKind,
         string ownerName,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken = default)
     {
         foreach (var property in configurationType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
@@ -79,7 +93,7 @@ public static class ConfigurationCreateDefaults
             if (property.GetCustomAttribute<DefaultSettingAttribute>() is not { } declared)
                 continue;
 
-            var value = Read(property, declared.Setting, option?.Name, settings, tenantId, ownerKind, ownerName, logger);
+            var value = await Read(property, declared.Setting, option?.Name, settings, tenantId, ownerKind, ownerName, logger, cancellationToken).ConfigureAwait(false);
             if (value.IsFailure)
                 return value.ToNewResult<JsonObject>();
 
@@ -99,25 +113,26 @@ public static class ConfigurationCreateDefaults
         return body.Any(member => member.Value is not null && string.Equals(member.Key, property, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static IGenericResult<JsonNode?> Read(
-        PropertyInfo property, string setting, string? typeName, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger logger)
+    private static async Task<IGenericResult<JsonNode?>> Read(
+        PropertyInfo property, string setting, string? typeName, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger logger,
+        CancellationToken cancellationToken)
     {
         var type = property.PropertyType.WithoutNullable();
         if (type == typeof(string))
         {
-            var text = InstanceDefault.ResolveTextForType(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger);
+            var text = await InstanceDefault.ResolveTextForType(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
             return text.IsFailure ? text.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(text.Value));
         }
 
         if (type == typeof(int))
         {
-            var number = InstanceDefault.ResolveForType<int>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger);
+            var number = await InstanceDefault.ResolveForType<int>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
             return number.IsFailure ? number.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(number.Value));
         }
 
         if (type == typeof(bool))
         {
-            var flag = InstanceDefault.ResolveForType<bool>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger);
+            var flag = await InstanceDefault.ResolveForType<bool>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
             return flag.IsFailure ? flag.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(flag.Value));
         }
 

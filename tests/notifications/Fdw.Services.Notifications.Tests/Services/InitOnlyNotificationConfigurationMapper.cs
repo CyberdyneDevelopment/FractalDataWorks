@@ -7,6 +7,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Tests.Services;
 
@@ -30,10 +31,10 @@ public sealed class InitOnlyNotificationConfigurationMapper : PocoMapperBase
     public override IReadOnlyList<string> InitOnlyPropertyNames => [nameof(InitOnlyNotificationConfiguration.Channel)];
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container) => throw new NotSupportedException();
+    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data) => throw new NotSupportedException();
+    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
     public override IReadOnlyList<string> GetPropertyNames() => [nameof(InitOnlyNotificationConfiguration.Channel), nameof(InitOnlyNotificationConfiguration.Severity)];

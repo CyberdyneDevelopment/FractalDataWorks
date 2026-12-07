@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Security.Encryption.Logging;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
@@ -41,6 +42,7 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
     private const int KeySizeBytes = 32;
 
     private readonly ISecretManagerProvider _secrets;
+    private readonly IAuthenticationContextAccessor _authenticationContext;
     private readonly TimeSpan _cacheLifetime;
     private readonly ILogger<AesGcmEncryptionCommandExecutor> _logger;
     private readonly ConcurrentDictionary<string, CachedKey> _cache = new(StringComparer.Ordinal);
@@ -48,14 +50,17 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
 
     /// <summary>Initializes a new instance of the <see cref="AesGcmEncryptionCommandExecutor"/> class.</summary>
     /// <param name="secrets">Resolves the configured secret manager.</param>
+    /// <param name="authenticationContext">The ambient caller, set to the platform's scope for the lookup of the configured manager (FDW-9246).</param>
     /// <param name="cacheLifetime">How long a resolved key is reused before it is fetched again.</param>
     /// <param name="logger">The logger.</param>
     public AesGcmEncryptionCommandExecutor(
         ISecretManagerProvider secrets,
+        IAuthenticationContextAccessor authenticationContext,
         TimeSpan cacheLifetime,
         ILogger<AesGcmEncryptionCommandExecutor>? logger = null)
     {
         _secrets = secrets;
+        _authenticationContext = authenticationContext;
 
         // Why a throw here and a result everywhere else: a constructor cannot return a result, and a
         // zero or negative lifetime would silently mean "never cache" — a secret-manager round trip
@@ -170,12 +175,13 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
             if (_cache.TryGetValue(cacheKey, out hit) && hit.LoadedAt.Add(_cacheLifetime) > DateTimeOffset.UtcNow)
                 return GenericResult<byte[]>.Success(hit.Key);
 
-            var manager = await _secrets.Get(secretManagerName, cancellationToken).ConfigureAwait(false);
+            // The manager is the one the platform's own option names (the stores that encrypt state state it), so it is resolved, and the key read, in the platform's scope (FDW-9246).
+            var manager = await _secrets.Resolve(_authenticationContext, secretManagerName, cancellationToken).ConfigureAwait(false);
             if (manager.IsFailure || manager.Value is null)
                 return GenericResult<byte[]>.Failure(EncryptionLog.SecretManagerUnresolved(_logger, secretManagerName));
 
             var secret = await manager.Value
-                .Execute<SecretValue>(new GetSecretManagerCommand(container: null, secretKey: keyName), cancellationToken)
+                .ExecuteInPlatformScope(_authenticationContext, new GetSecretManagerCommand(container: null, secretKey: keyName), cancellationToken)
                 .ConfigureAwait(false);
             if (secret.IsFailure || secret.Value is null)
                 return GenericResult<byte[]>.Failure(EncryptionLog.KeyUnreadable(_logger, keyName));

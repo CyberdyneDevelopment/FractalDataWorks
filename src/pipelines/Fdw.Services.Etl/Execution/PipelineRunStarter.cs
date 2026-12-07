@@ -38,6 +38,9 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 public sealed class PipelineRunStarter : IPipelineRunStarter
 {
+    // The provider answers a pipeline it cannot find with an empty success and no message; the refusal says what that means.
+    private const string PipelineAbsent = "no pipeline of that name is visible to the run";
+
     private readonly IPipelineConfigurationProvider _pipelines;
     private readonly IPipelineOffers? _offers;
     private readonly IPipelineRunOutputs? _outputs;
@@ -180,9 +183,11 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         if (string.IsNullOrWhiteSpace(pipelineName))
             return GenericResult.Failure(PipelineRunStartLog.CheckedPipelineNameRequired(_logger));
 
-        var found = await _pipelines.Get(pipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineNotStartable(_logger, pipelineName, NotFoundReason(found)));
+        // A failed read is passed up with its own code; only a pipeline that is not there is not startable for that reason (FDW-8952).
+        var found = (await _pipelines.Get(pipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+            .WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunStartLog.PipelineNotStartable(_logger, pipelineName, PipelineAbsent)));
+        if (found.IsFailure)
+            return found;
 
         var declared = (found.Value as IDeclaresRunParameters)?.DeclaredRunParameters;
         return PipelineRunParameterValues.VerifyNames(declared, parameterNames, _logger);
@@ -243,17 +248,9 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         var found = start.PipelineId is { } id
             ? await _pipelines.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false)
             : await _pipelines.Get(start.PipelineName ?? string.Empty, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
-        {
-            var label = start.PipelineName is { } named ? named : start.PipelineId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty;
-            return GenericResult<IPipelineImplementationConfiguration>.Failure(
-                PipelineRunStartLog.PipelineNotStartable(_logger, label, NotFoundReason(found)));
-        }
 
-        return found;
+        // A failed read is passed up with its own code; only a pipeline that is not there is not startable for that reason (FDW-8952).
+        return found.WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(
+            PipelineRunStartLog.PipelineNotStartable(_logger, Label(start), PipelineAbsent)));
     }
-
-    // The provider answers a pipeline it cannot find with no message; the refusal says what that means.
-    private static string NotFoundReason(IGenericResult found) =>
-        found.CurrentMessage is { Length: > 0 } message ? message : "no pipeline of that name is visible to the run";
 }

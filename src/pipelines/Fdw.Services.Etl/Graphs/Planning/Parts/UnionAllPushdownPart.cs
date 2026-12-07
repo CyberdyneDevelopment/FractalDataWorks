@@ -107,6 +107,7 @@ public sealed class UnionAllPushdownPart : PushdownPartBase
             [.. sides.Skip(1).Select(side => new UnionBranch
             {
                 ContainerName = side.Primary.Container,
+                PathName = side.Primary.Path,
                 Fields = [.. side.Fields.Select(field => new ProjectionField { PropertyName = field.Column, Alias = field.Name })],
             })]);
     }

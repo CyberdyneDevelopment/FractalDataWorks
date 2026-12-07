@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Etl.Webhooks;
 using Fdw.Services.Pipelines.Abstractions;
@@ -25,14 +26,15 @@ public static class WebhookPayloadReader
     /// <param name="pipeline">The pipeline the trigger starts, as stored.</param>
     /// <param name="roles">The run roles, already judged against what the caller holds.</param>
     /// <param name="secret">What is stored of the secret: the new one, or the one a save keeps.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored trigger, or the refusal that names each problem.</returns>
     public static IGenericResult<WebhookTriggerConfiguration> Read(
-        WebhookPayload payload, Guid id, IPipelineImplementationConfiguration pipeline, IReadOnlyList<string> roles, WebhookSecretHash secret)
+        WebhookPayload payload, Guid id, IPipelineImplementationConfiguration pipeline, IReadOnlyList<string> roles, WebhookSecretHash secret, ILogger logger)
     {
         var problems = WebhookChecker.Problems(payload, DeclaredNames(pipeline));
         if (problems.Count > 0 || payload.Enabled is not { } enabled)
         {
-            return WebhookRefusal.Of<WebhookTriggerConfiguration>(string.Join("; ", problems));
+            return WebhookRefusal.Of<WebhookTriggerConfiguration>(string.Join("; ", problems), logger);
         }
 
         var trigger = new WebhookTriggerConfiguration

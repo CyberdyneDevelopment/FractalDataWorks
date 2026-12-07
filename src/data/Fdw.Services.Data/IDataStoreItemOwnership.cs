@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Services.Connections;
 using Fdw.Results;
 using Fdw.Services.Workspaces;
 
@@ -100,4 +101,22 @@ public interface IDataStoreItemOwnership
     /// <returns>Success; a refusal when the item is not there, has no owner of its own, or the caller may not change it at its owner's scope or by
     /// the override; a failure when a write past an owner cannot be recorded.</returns>
     Task<IGenericResult> Release(DataStoreItemAddress item, CancellationToken cancellationToken = default);
+
+    /// <summary>Records, as <see cref="Assign"/> does before it writes, that the caller lends an item to a workspace past its owner's scope (FDW-8983).</summary>
+    /// <remarks>
+    /// For a write that is not an <see cref="Assign"/> but gives the item to a workspace as one does, such as a promotion, which writes the owning link in a unit of its
+    /// own. A permit that records nothing records nothing here. The record is written first, so a lend past an owner is never unrecorded; it is not taken back if the unit
+    /// that follows fails, because the promotion's unit is not this method's to settle.
+    /// </remarks>
+    /// <param name="storeId">The data store's durable Id.</param>
+    /// <param name="item">The path or container by name.</param>
+    /// <param name="path">The path, or the path the container sits in.</param>
+    /// <param name="container">The container; null when the item is the path.</param>
+    /// <param name="workspace">The workspace the item is lent to.</param>
+    /// <param name="permit">What allowed the change of the item, from <see cref="MayWrite"/>.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success, also when nothing needed recording; a failure when the record cannot be written.</returns>
+    Task<IGenericResult> RecordLend(
+        Guid storeId, DataStoreItemAddress item, DataPathConfiguration path, DataContainerConfiguration? container,
+        IWorkspaceImplementationConfiguration workspace, DataStoreWritePermit permit, CancellationToken cancellationToken = default);
 }

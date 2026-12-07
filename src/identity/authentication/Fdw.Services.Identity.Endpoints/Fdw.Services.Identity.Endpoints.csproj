@@ -12,6 +12,8 @@
     <Description>Endpoint base classes and DTOs for managing and verifying managed identities via FastEndpoints. Never exposes credentials or issued tokens.</Description>
     <Authors>Fdw</Authors>
     <PackageTags>fdw;endpoints;identity;api;fastendpoints</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +27,10 @@
     <ProjectReference Include="..\..\..\commands\Fdw.Commands.Data\Fdw.Commands.Data.csproj" />
     <ProjectReference Include="..\..\..\foundation\validation\Fdw.Validation.FastEndpoints\Fdw.Validation.FastEndpoints.csproj" />
     <ProjectReference Include="..\..\..\endpoints\Fdw.Web.RestEndpoints\Fdw.Web.RestEndpoints.csproj" />
+    <ProjectReference Include="..\..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.Abstractions\Fdw.Services.SecretManagers.Abstractions.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Authentication.Abstractions\Fdw.Services.Authentication.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
+    <ProjectReference Include="..\..\..\data\Fdw.Data\Fdw.Data.csproj" />
   </ItemGroup>
 
   <ItemGroup>

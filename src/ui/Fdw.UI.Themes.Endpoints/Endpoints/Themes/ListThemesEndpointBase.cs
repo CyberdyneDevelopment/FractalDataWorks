@@ -55,7 +55,7 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
     /// <summary>Returns a list of all available themes.</summary>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        var paging = PaginationQuery.Parse(HttpContext, Logger);
+        var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);

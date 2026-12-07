@@ -12,6 +12,8 @@
     <Description>Generic endpoint base classes for the pipeline designer API — visual graph CRUD, task type discovery, and server-side validation via FastEndpoints.</Description>
     <Authors>Fdw</Authors>
     <PackageTags>fdw;endpoints;pipelines;designer;ui;api;fastendpoints</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

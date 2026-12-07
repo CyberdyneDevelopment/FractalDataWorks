@@ -42,7 +42,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         {
             Id = Guid.CreateVersion7(), Name = $"User:{CallerId}", SubjectType = "User", SubjectId = CallerId, MemberRole = "Contributor", State = "Active",
         };
-        var workspace = new WorkspaceImplementationConfiguration
+        var workspace = new DataWorkspaceConfiguration
         {
             Id = Guid.CreateVersion7(), Name = "VendorTeam", OwnerUserId = Guid.CreateVersion7(), TenantId = TenantId,
             OrganizationId = Guid.CreateVersion7(), Status = "Active", Visibility = "Private", Members = [member],
@@ -75,7 +75,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
 
     // The ownership decision over the real workspace access policy. The caller holds no platform permission and no store permission: whatever
     // they may write in the container comes from their membership of its owner.
-    private static DataStoreItemOwnership Ownership(WorkspaceImplementationConfiguration workspace)
+    private static DataStoreItemOwnership Ownership(DataWorkspaceConfiguration workspace)
     {
         var caller = new Mock<IAuthenticationContext>();
         caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());

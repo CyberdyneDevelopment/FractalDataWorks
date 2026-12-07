@@ -10,10 +10,10 @@ using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Tests;
 
@@ -53,7 +53,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         CancellationToken cancellationToken)
         => base.ExtractResult(content, response, resultType, context, cancellationToken);
 
-    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container);
+    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 }
 
 public class HttpProtocolBaseTests
@@ -62,7 +62,6 @@ public class HttpProtocolBaseTests
     private readonly Mock<IDataCommand> _mockCommand;
     private readonly Mock<IStorageContainer> _mockContainer;
     private readonly Mock<IGenericConfiguration> _mockConfiguration;
-    private readonly Mock<ILoggerFactory> _mockLoggerFactory;
     private readonly HttpProtocolContext _context;
 
     public HttpProtocolBaseTests()
@@ -71,10 +70,9 @@ public class HttpProtocolBaseTests
         _mockCommand = new Mock<IDataCommand>();
         _mockContainer = new Mock<IStorageContainer>();
         _mockConfiguration = new Mock<IGenericConfiguration>();
-        _mockLoggerFactory = new Mock<ILoggerFactory>();
         _context = new HttpProtocolContext(
             _mockConfiguration.Object,
-            _mockLoggerFactory.Object,
+            NullLoggerFactory.Instance,
             null,
             null,
             null);

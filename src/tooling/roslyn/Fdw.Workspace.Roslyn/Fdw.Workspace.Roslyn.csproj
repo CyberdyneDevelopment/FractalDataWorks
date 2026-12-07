@@ -16,6 +16,8 @@
     <!-- Package Properties -->
     <PackageDescription>Roslyn workspace management with snapshot/rollback capabilities for Fdw development tools.</PackageDescription>
     <PackageTags>roslyn;workspace;solution;msbuild;code-analysis</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

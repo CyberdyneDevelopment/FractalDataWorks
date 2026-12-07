@@ -125,7 +125,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
         if (!await PasswordUsable(user.Id, req.IdOrName, ct).ConfigureAwait(false))
             return;
 
-        var read = ReadSettings();
+        var read = await ReadSettings(ct).ConfigureAwait(false);
         if (read.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
@@ -195,11 +195,11 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
 
     // The two settings a link needs. Neither has a default: a missing one is named in the log and the
     // request is refused, and one that cannot be read is answered with the read's own failure (FDW-8119).
-    private IGenericResult<(int LifetimeMinutes, string Url)> ReadSettings()
+    private async Task<IGenericResult<(int LifetimeMinutes, string Url)>> ReadSettings(CancellationToken ct)
     {
         var settings = Resolve<IEffectiveSettingsProvider>();
 
-        var lifetime = settings.Read<int>(SettingDefinitions.PasswordLinkLifetimeMinutes);
+        var lifetime = await settings.Read<int>(SettingDefinitions.PasswordLinkLifetimeMinutes, null, null, ct).ConfigureAwait(false);
         if (lifetime.IsFailure || lifetime.Value is not { } lifetimeStated)
         {
             return lifetime.ToNewResult<(int LifetimeMinutes, string Url)>();
@@ -211,7 +211,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
             return GenericResult<(int LifetimeMinutes, string Url)>.Failure(UserEndpointLog.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger));
         }
 
-        var address = settings.Read<string>(SettingDefinitions.PasswordLinkUrl);
+        var address = await settings.Read<string>(SettingDefinitions.PasswordLinkUrl, null, null, ct).ConfigureAwait(false);
         if (address.IsFailure || address.Value is not { } addressStated)
         {
             return address.ToNewResult<(int LifetimeMinutes, string Url)>();
@@ -248,7 +248,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
             return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the user has no email address"));
 
         // Why a setting: the channel is configured data, as a notification rule's is; no name is assumed.
-        var read = Resolve<IEffectiveSettingsProvider>().Read<string>(SettingDefinitions.PasswordLinkNotificationChannel);
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<string>(SettingDefinitions.PasswordLinkNotificationChannel, null, null, ct).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<string>();
 

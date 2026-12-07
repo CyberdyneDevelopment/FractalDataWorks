@@ -478,7 +478,7 @@ public sealed class ODataSchemaImporterTests
     {
         var method = typeof(ODataSchemaImporter).GetMethod("DetectEdmNamespace", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("DetectEdmNamespace not found");
-        return (Fdw.Results.IGenericResult<XNamespace>)method.Invoke(null, [edmx])!;
+        return (Fdw.Results.IGenericResult<XNamespace>)method.Invoke(null, [edmx, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance])!;
     }
 
     private static bool InvokeShouldExclude(string containerName, SchemaImporterOptions? options)

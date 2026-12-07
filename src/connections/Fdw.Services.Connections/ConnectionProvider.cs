@@ -17,7 +17,7 @@ using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Connections.Abstractions.DocumentRecords;
 using Fdw.Services.Results;
-using Fdw.Services.Connections.Logging;
+using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.Connections.Results;
 using Fdw.ServiceTypes;
 
@@ -91,29 +91,53 @@ public sealed class ConnectionProvider
 
         if (state.Value is not { } disabled)
         {
+            return AttestedReference(configuration);
+        }
+
+        return GenericResult.Failure(
+            ConnectionsResultCodes.ByName("ConnectionDisabled"),
+            _logger,
+            ResultDetails.Create()
+                .With("name", configuration.Name)
+                .With("id", configuration.Id)
+                .With("disabledAt", disabled.DisabledAt.ToString("O", CultureInfo.InvariantCulture))
+                .With("reason", disabled.Reason));
+    }
+
+    // A reference to a secret the platform did not mint (a manager and key a person named) is read when the connection is opened only when a platform
+    // administrator stated it (FDW-9302). Here, where every stored connection passes before a factory is chosen or a secret is fetched, so no provider
+    // reads an unattested reference; a row carries no record of who wrote it, so an unstamped reference is refused, never stamped on the way past. A
+    // connection that reads no secret, or whose secrets the platform minted, names nothing to attest.
+    private IGenericResult AttestedReference(IConnectionImplementationConfiguration configuration)
+    {
+        var connectionType = ConnectionTypes.ByName(configuration.Implementation);
+        if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
+        {
+            // No type is registered for the implementation, so no factory can be chosen and the build refuses it by name.
             return GenericResult.Success();
         }
 
-        ConnectionDisabledLog.Refused(
-            _logger, configuration.Name, configuration.Id, disabled.DisabledAt.ToString("O", CultureInfo.InvariantCulture), disabled.Reason);
-        return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("ConnectionDisabled"),
-            ResultDetails.Create(
-                "name", configuration.Name,
-                "disabledAt", disabled.DisabledAt.ToString("O", CultureInfo.InvariantCulture),
-                "reason", disabled.Reason));
+        var slots = connectionType.CredentialSlots(configuration, _logger);
+        if (slots.IsFailure)
+        {
+            return slots;
+        }
+
+        return ConnectionCredentialSecretName.IsExternal(slots.Value!)
+            ? SecretReferenceReservation.RefuseAtUse(configuration.Name, configuration.SecretReferenceStatedBy, _logger)
+            : GenericResult.Success();
     }
 
     // IDataConnectionProvider — every Get, cast to IDataConnection
 
     async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(string name, CancellationToken cancellationToken)
-        => Cast<IDataConnection>(await Get(name, cancellationToken).ConfigureAwait(false));
+        => Cast<IDataConnection>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
-        => Cast<IDataConnection>(await Get(configuration, cancellationToken).ConfigureAwait(false));
+        => Cast<IDataConnection>(await Get(configuration, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
-        => Cast<IDataConnection>(await Get(id, cancellationToken).ConfigureAwait(false));
+        => Cast<IDataConnection>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IReadOnlyList<IDataConnection>>> IDataConnectionProvider.Get(CancellationToken cancellationToken)
     {
@@ -123,15 +147,15 @@ public sealed class ConnectionProvider
     }
 
     async Task<IGenericResult<T>> IDataConnectionProvider.Get<T>(string name, CancellationToken cancellationToken)
-        => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false));
+        => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
     // IDocumentConnectionProvider: every Get, cast to IDocumentConnection (FDW-1496)
 
     async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(string name, CancellationToken cancellationToken)
-        => Cast<IDocumentConnection>(await Get(name, cancellationToken).ConfigureAwait(false));
+        => Cast<IDocumentConnection>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
-        => Cast<IDocumentConnection>(await Get(id, cancellationToken).ConfigureAwait(false));
+        => Cast<IDocumentConnection>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IReadOnlyList<IDocumentConnection>>> IDocumentConnectionProvider.Get(CancellationToken cancellationToken)
     {
@@ -148,7 +172,7 @@ public sealed class ConnectionProvider
     async Task<IGenericResult<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => AsDocumentRecordConnection(await Get(id, cancellationToken).ConfigureAwait(false));
 
-    private static IGenericResult<IDocumentRecordConnection> AsDocumentRecordConnection(IGenericResult<IGenericConnection> result)
+    private IGenericResult<IDocumentRecordConnection> AsDocumentRecordConnection(IGenericResult<IGenericConnection> result)
     {
         if (result.IsFailure || result.Value is not { } connection)
         {
@@ -159,6 +183,7 @@ public sealed class ConnectionProvider
             ? GenericResult<IDocumentRecordConnection>.Success(records)
             : GenericResult<IDocumentRecordConnection>.Failure(
                 ServicesResultCodes.ByName("ServiceCastFailed"),
+                _logger,
                 ResultDetails.Create("ExpectedType", nameof(IDocumentRecordConnection), "ActualType", connection.GetType().Name));
     }
 }

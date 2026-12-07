@@ -12,6 +12,7 @@ using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Notifications.Abstractions;
+using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -138,9 +139,13 @@ public sealed class FlowAskStep : IFlowDecision
     private async Task<IGenericResult> Ask(
         FlowRunIdentity identity, Guid person, int iteration, Words words, AnswerPolicyJudgment judgment, Guid? grant, CancellationToken cancellationToken)
     {
-        var continuation = await _services.Pipelines.Get(_settings.ContinuationName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (continuation.IsFailure || continuation.Value is not { } target)
-            return GenericResult.Failure(AnswerRequestLog.ContinuationNotFound(_logger, Name, _settings.ContinuationName, continuation.CurrentMessage));
+        // A failed read is passed up with its own code; only a continuation that is not there answers ContinuationNotFound (FDW-8952).
+        var continuation = (await _services.Pipelines.Get(_settings.ContinuationName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IPipelineImplementationConfiguration>.Failure(AnswerRequestLog.ContinuationNotFound(_logger, Name, _settings.ContinuationName, null)));
+        if (continuation.IsFailure)
+            return continuation;
+
+        var target = continuation.Value!;
 
         if (string.Equals(target.Name, _run.PipelineName, StringComparison.OrdinalIgnoreCase))
             return GenericResult.Failure(AnswerRequestLog.ContinuationIsTheAskingPipeline(_logger, Name, target.Name));

@@ -126,7 +126,7 @@ public static class QualityMeasures
 
     private static IGenericResult<IReadOnlyDictionary<string, object?>> Failed(QualityMeasureInput input, string reason) =>
         GenericResult.Failure(
-            OperationsResultCodes.ByName("QualityMeasureFailed"), ResultDetails.Create().With("Evaluation", input.EvaluationName).With("Reason", reason))
+            OperationsResultCodes.ByName("QualityMeasureFailed"), input.Logger, ResultDetails.Create().With("Evaluation", input.EvaluationName).With("Reason", reason))
             .ToNewResult<IReadOnlyDictionary<string, object?>>();
 
     private static bool IsBlank(IReadOnlyDictionary<string, object?> row, string field) =>
@@ -141,7 +141,7 @@ public static class QualityMeasures
 
         return double.TryParse(stated.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? GenericResult<double?>.Success(number)
-            : GenericResult.Failure(OperationsResultCodes.ByName("QualityMeasureFailed"), ResultDetails.Create().With("Evaluation", input.EvaluationName).With("Reason", name + " is not a number")).ToNewResult<double?>();
+            : GenericResult.Failure(OperationsResultCodes.ByName("QualityMeasureFailed"), input.Logger, ResultDetails.Create().With("Evaluation", input.EvaluationName).With("Reason", name + " is not a number")).ToNewResult<double?>();
     }
 
     private static bool OutsideRange(IReadOnlyDictionary<string, object?> row, string field, double? min, double? max) =>

@@ -53,7 +53,7 @@ public abstract class RemovePipelineIntendedFlowEndpointBase : CrudDeleteEndpoin
     /// <inheritdoc />
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
     {
-        var graph = await IntendedFlowEdits.Read(_provider, request.Name, ct).ConfigureAwait(false);
+        var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
         return graph.IsFailure || graph.Value is not { } read
             ? graph.ToNewResult<bool>()
             : GenericResult<bool>.Success(read.IntendedFlows.Any(flow => flow.Id == request.FlowId));
@@ -62,7 +62,7 @@ public abstract class RemovePipelineIntendedFlowEndpointBase : CrudDeleteEndpoin
     /// <inheritdoc />
     protected override async Task<IGenericResult> Delete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
     {
-        var graph = await IntendedFlowEdits.Read(_provider, request.Name, ct).ConfigureAwait(false);
+        var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
         if (graph.IsFailure || graph.Value is not { } read)
         {
             return graph;

@@ -5,6 +5,8 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataContainers.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.ServiceTypes;
 using Fdw.Data.Builders.Results;
 
@@ -46,6 +48,16 @@ public sealed class DataSetConfigurationBuilder
     private CachingConfiguration? _caching;
     // What a call was given that it cannot use; Build refuses with the first (FDW-7937).
     private readonly List<BuilderProblem> _problems = new();
+    private readonly ILogger _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DataSetConfigurationBuilder"/> class.
+    /// </summary>
+    /// <param name="logger">The logger the refusals of <see cref="Build"/> are written to, and handed to the field builders it makes.</param>
+    public DataSetConfigurationBuilder(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
 
     /// <summary>
     /// Gets the source configurations created by this builder.
@@ -179,7 +191,7 @@ public sealed class DataSetConfigurationBuilder
             return this;
         }
 
-        var result = builderFunc(new DataSetFieldConfigurationBuilder());
+        var result = builderFunc(new DataSetFieldConfigurationBuilder(_logger));
         if (result.IsSuccess && result.Value is { } built)
         {
             return AddField(built);
@@ -501,6 +513,7 @@ public sealed class DataSetConfigurationBuilder
             {
                 return GenericResult<SimpleDataSetConfiguration>.Failure(
                     BuilderResultCodes.ByName("DatasetKeyTypeNotAllowed"),
+                    _logger,
                     ResultDetails.Create()
                         .With("DatasetName", dataSetName)
                         .With("KeyField", key)
@@ -519,23 +532,24 @@ public sealed class DataSetConfigurationBuilder
 
         if (_problems.Count > 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(_problems[0].Code, _problems[0].Details);
+            return GenericResult<SimpleDataSetConfiguration>.Failure(_problems[0].Code, _logger, _problems[0].Details);
         }
 
         if (string.IsNullOrWhiteSpace(_dataSetName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("DatasetNameRequired"));
+            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("DatasetNameRequired"), _logger);
         }
 
         if (string.IsNullOrWhiteSpace(_recordTypeName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("RecordTypeNameRequired"));
+            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("RecordTypeNameRequired"), _logger);
         }
 
         if (VersionToBuild() is null)
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetVersionRequired"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -543,6 +557,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetMissingFields"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -550,6 +565,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetMissingKeyFields"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -563,6 +579,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetDuplicateFields"),
+                _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("DuplicateFields", string.Join(", ", duplicateFields)));
@@ -573,6 +590,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetInvalidKeyFields"),
+                _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("InvalidKeyFields", string.Join(", ", invalidKeyFields)));

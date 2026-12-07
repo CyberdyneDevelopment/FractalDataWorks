@@ -22,7 +22,7 @@ internal static class PlatformHostServices
     {
         services.AddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(StopGraceSeconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(StopGraceSeconds)));
         services.AddSingleton(settings.Object);
     }
 }

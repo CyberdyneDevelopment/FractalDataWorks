@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Workspace.Roslyn.Results;
 
 namespace Fdw.Workspace.Management;
@@ -16,6 +18,16 @@ namespace Fdw.Workspace.Management;
 public sealed class InMemorySessionStore : IWorkspaceSessionStore
 {
     private readonly ConcurrentDictionary<Guid, WorkspaceSession> _sessions = new();
+    private readonly ILogger<InMemorySessionStore> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InMemorySessionStore"/> class.
+    /// </summary>
+    /// <param name="logger">Optional logger the failure of a lookup is written to.</param>
+    public InMemorySessionStore(ILogger<InMemorySessionStore>? logger = null)
+    {
+        _logger = logger ?? NullLogger<InMemorySessionStore>.Instance;
+    }
 
     /// <inheritdoc/>
     public Task<IGenericResult<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
@@ -32,6 +44,7 @@ public sealed class InMemorySessionStore : IWorkspaceSessionStore
 
         return Task.FromResult(GenericResult<WorkspaceSession>.Failure(
             WorkspaceResultCodes.ByName("SessionNotFound"),
+            _logger,
             ResultDetails.Create("SessionId", sessionId)));
     }
 

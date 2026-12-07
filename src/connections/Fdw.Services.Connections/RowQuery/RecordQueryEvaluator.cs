@@ -115,6 +115,10 @@ public static class RecordQueryEvaluator
         var resolved = new List<JoinResolution>(joins.Count);
         foreach (var join in joins)
         {
+            // The loader reads the join target by name in the path it reads, which is the queried container's; a join that states another path is refused, never read from this one (FDW-8945).
+            if (join.TargetPathName is { } pathName && !string.Equals(pathName, primaryContainer.Parent.Name, StringComparison.Ordinal))
+                return GenericResult<List<JoinResolution>>.Failure(RecordQueryLog.JoinTargetPathNotRead(logger, join.TargetContainerName, pathName, primaryContainer.Parent.Name));
+
             var joinedResult = await loadJoinedRows(join.TargetContainerName, cancellationToken).ConfigureAwait(false);
             if (!joinedResult.IsSuccess)
                 return joinedResult.ToNewResult<List<JoinResolution>>();

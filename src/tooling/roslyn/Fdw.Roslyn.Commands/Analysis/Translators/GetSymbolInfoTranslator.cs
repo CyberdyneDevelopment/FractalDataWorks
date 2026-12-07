@@ -42,18 +42,17 @@ public sealed class GetSymbolInfoTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetSymbolInfoTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<SymbolInfoData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetSymbolInfoTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class GetSymbolInfoTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetSymbolInfoTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +71,9 @@ public sealed class GetSymbolInfoTranslator
 
         if (symbol is null)
         {
-            GetSymbolInfoTranslatorLog.NoSymbolFoundAtLineColumn(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<SymbolInfoData>>.Failure(
                 RoslynResultCodes.ByName("NoSymbolFoundAtLineColumn"),
+                Logger,
                 ResultDetails.Create().With("Line", command.Line).With("Column", command.Column));
         }
 

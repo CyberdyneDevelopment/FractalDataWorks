@@ -20,8 +20,10 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Users;
 using Fdw.Services.Users.Configuration;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Configuration;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +87,79 @@ public sealed class OwnedWorkspaceWorld
 
     /// <summary>Gets what was recorded in the administrative audit.</summary>
     public List<AdministrativeChangeEntry> Recorded { get; } = [];
+
+    /// <summary>Gets or sets the implementation the workspace row names (FDW-9443); null when the row names none.</summary>
+    public string? StoredImplementation { get; set; } = WorkspaceTypes.DataWorkspace.Name;
+
+    /// <summary>Gets what an update that states an implementation answered; null until one was made (FDW-9443).</summary>
+    public IGenericResult<WorkspaceDetailResponse>? ImplementationAnswer { get; private set; }
+
+    /// <summary>Gets the HTTP status the host answers <see cref="ImplementationAnswer"/> with; 0 until one was made (FDW-8977).</summary>
+    public int ImplementationStatus { get; private set; }
+
+    /// <summary>Makes an update as a caller that states an implementation (or leaves it out), and keeps what it answered (FDW-9443).</summary>
+    /// <param name="who">The caller.</param>
+    /// <param name="stated">The implementation the update states; null leaves it out.</param>
+    public async Task ChangeImplementation(OwnedWorkspaceCaller who, string? stated)
+    {
+        ImplementationAnswer = await Compose(who).Updating().Change(
+            new UpdateWorkspaceRequest { Name = WorkspaceName, Implementation = stated }, TestContext.Current.CancellationToken);
+        ImplementationStatus = ImplementationAnswer.IsFailure ? ResultHttpStatusMapper.Map(ImplementationAnswer, new DefaultHttpContext()).StatusCode : 200;
+    }
+
+    /// <summary>Gets or sets a value indicating whether the workspaces listed are a Data Development one and a Permanent one (FDW-8977).</summary>
+    public bool ListsTwoTypes { get; set; }
+
+    /// <summary>Gets what a create that states an implementation answered; null until one was made (FDW-9443).</summary>
+    public IGenericResult<WorkspaceDetailResponse>? CreateAnswer { get; private set; }
+
+    /// <summary>Gets the HTTP status the host answers <see cref="CreateAnswer"/> with; 0 until one was made (FDW-8977).</summary>
+    public int CreateStatus { get; private set; }
+
+    /// <summary>Gets the workspace the create saved; null until one was saved (FDW-8977).</summary>
+    public IWorkspaceImplementationConfiguration? Created { get; private set; }
+
+    /// <summary>Gets what a list answered, the workspaces it names in the order it names them; null until one was made (FDW-8977).</summary>
+    public IGenericResult<IReadOnlyList<string>>? ListAnswer { get; private set; }
+
+    /// <summary>Gets the HTTP status the host answers <see cref="ListAnswer"/> with; 0 until one was made (FDW-8977).</summary>
+    public int ListStatus { get; private set; }
+
+    /// <summary>Makes a create as a caller that states an implementation, and keeps what it answered and what it saved (FDW-9443).</summary>
+    /// <param name="who">The caller.</param>
+    /// <param name="stated">The implementation the create states; an empty string states none.</param>
+    public async Task CreateWithImplementation(OwnedWorkspaceCaller who, string stated)
+    {
+        CreateAnswer = await Compose(who).Creating().Make(
+            new CreateWorkspaceRequest { Name = "Quakes", Implementation = stated, Status = "Active", Visibility = "Private", JoinPolicy = "Closed" },
+            TestContext.Current.CancellationToken);
+        CreateStatus = CreateAnswer.IsFailure ? ResultHttpStatusMapper.Map(CreateAnswer, new DefaultHttpContext()).StatusCode : 200;
+    }
+
+    /// <summary>Lists the workspaces as a caller, of one implementation or of every one, and keeps what it answered (FDW-9443).</summary>
+    /// <param name="who">The caller.</param>
+    /// <param name="kind">The implementation the list asks for; null asks for none.</param>
+    public async Task ListOfImplementation(OwnedWorkspaceCaller who, string? implementation)
+    {
+        ListAnswer = await Compose(who, http => http.Request.QueryString = implementation is null ? QueryString.Empty : QueryString.Create("implementation", implementation))
+            .Listing().Names(TestContext.Current.CancellationToken);
+        ListStatus = ListAnswer.IsFailure ? ResultHttpStatusMapper.Map(ListAnswer, new DefaultHttpContext()).StatusCode : 200;
+    }
+
+    // What the list reads: the workspace of the scenario, or a development workspace and a data workspace the caller may view as well.
+    private List<IWorkspaceImplementationConfiguration> Listed(bool callerIsMember) => ListsTwoTypes
+        ?
+        [
+            Workspace(callerIsMember, Guid.CreateVersion7(), "Sketch", WorkspaceTypes.DataDevelopmentWorkspace.Name),
+            Workspace(callerIsMember, Guid.CreateVersion7(), "Reporting", WorkspaceTypes.DataWorkspace.Name),
+        ]
+        : [Workspace(callerIsMember)];
+
+    private static async IAsyncEnumerable<T> Yield<T>(IEnumerable<T> items)
+    {
+        foreach (var item in items) yield return item;
+        await Task.CompletedTask;
+    }
 
     /// <summary>Gets what the route a scenario asked for its answer answered; null until one was asked.</summary>
     public OwnedWorkspaceAnswer? Answered { get; private set; }
@@ -167,13 +242,15 @@ public sealed class OwnedWorkspaceWorld
     };
 
     // A fresh copy at each read, as a read of the workspace gives: what a route changes in memory is not what the next read answers.
-    private static WorkspaceImplementationConfiguration Workspace(bool callerIsMember)
+    private DataWorkspaceConfiguration Workspace(bool callerIsMember) => Workspace(callerIsMember, WorkspaceId, WorkspaceName, StoredImplementation);
+
+    private static DataWorkspaceConfiguration Workspace(bool callerIsMember, Guid id, string name, string? implementation)
     {
         List<WorkspaceMemberConfiguration> members = [Row(ConsumerRowId, OtherUserId, "Consumer")];
         if (callerIsMember) members.Add(Row(Guid.CreateVersion7(), CallerId, "Steward"));
-        return new WorkspaceImplementationConfiguration
+        return new DataWorkspaceConfiguration
         {
-            Id = WorkspaceId, Name = WorkspaceName, Domain = "Workspace", Implementation = "Workspace", OwnerUserId = Guid.CreateVersion7(),
+            Id = id, Name = name, Domain = "Workspace", Implementation = implementation!, OwnerUserId = Guid.CreateVersion7(),
             TenantId = TenantId, OrganizationId = OrganizationId, Status = "Active", Visibility = "Private", JoinPolicy = "Closed",
             Members = members, Resources = [Owns()],
             MembershipRequests =
@@ -209,6 +286,7 @@ public sealed class OwnedWorkspaceWorld
             .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(new Mock<IUserImplementationConfiguration>().Object));
         var permissions = new Mock<IWorkspacePermissions>();
         permissions.Setup(p => p.Remove(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
         Action<DefaultHttpContext> context = http =>
         {
@@ -239,6 +317,23 @@ public sealed class OwnedWorkspaceWorld
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Write("save"));
         workspaces.Setup(w => w.Delete(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Write("delete"));
+        workspaces.Setup(w => w.Get(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Success(
+                new ConfigurationPage<IWorkspaceImplementationConfiguration>(0, 50, false, _ => Yield(Listed(callerIsMember)))));
+        workspaces.Setup(w => w.Save(
+                It.IsAny<IWorkspaceImplementationConfiguration>(), "Workspace", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IWorkspaceImplementationConfiguration saved, string _, string _, string _, CancellationToken _) =>
+            {
+                Created = saved;
+                return Write("save");
+            });
+        workspaces.Setup(w => w.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                // The owning tenant is the one the database stamps from the session, so a read after the save carries it.
+                Created!.TenantId = TenantId;
+                return GenericResult<IWorkspaceImplementationConfiguration>.Success(Created);
+            });
         workspaces.Setup(w => w.UpdateAlongside(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
@@ -321,7 +416,7 @@ public sealed class OwnedWorkspaceWorld
         stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
         stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        stores.Setup(s => s.PermitWriteOf(TenantId)).Returns(GenericResult.Success());
+        stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         return stores.Object;
     }
 
@@ -364,6 +459,8 @@ public sealed class OwnedWorkspaceWorld
         var organization = new OrganizationConfiguration { Id = OrganizationId, Name = "Acme" };
         var organizations = new Mock<IOrganizationProvider>();
         organizations.Setup(o => o.Get(OrganizationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(organization));
+        organizations.Setup(o => o.GetDefault(TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(organization));
         organizations.Setup(o => o.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<OrganizationConfiguration>>.Success([organization]));

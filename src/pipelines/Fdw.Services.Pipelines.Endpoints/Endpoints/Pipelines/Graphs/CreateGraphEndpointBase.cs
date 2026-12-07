@@ -14,6 +14,7 @@ using Fdw.Services.Data;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Pipelines.Runs;
 using Fdw.Services.Settings;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -70,18 +71,20 @@ public abstract class CreateGraphEndpointBase : CrudCreateEndpointBase<GraphPayl
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload>> Create(GraphPayload request, CancellationToken ct)
     {
-        var graph = GraphPayloadReader.Read(request, Guid.CreateVersion7(), await GraphChainLookup.Resolve(_chains, request, ct).ConfigureAwait(false));
+        var graph = GraphPayloadReader.Read(request, Guid.CreateVersion7(), await GraphChainLookup.Resolve(_chains, request, ct).ConfigureAwait(false), Logger);
         if (graph.IsFailure || graph.Value is null)
         {
             return graph.ToNewResult<GraphPayload>();
         }
 
-        var limits = GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger);
+        var limits = await GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<GraphPayload>();
         }
 
+        // A workspace the request states owns the pipeline instead of the default one, in the unit that makes it; a data set the save writes is placed as before (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "Pipeline");
         return await GraphSave.Save(_provider, graph.Value, _owner, request.OrgId, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
     }
 

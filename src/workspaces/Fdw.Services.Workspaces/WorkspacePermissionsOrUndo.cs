@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -36,7 +35,7 @@ public static class WorkspacePermissionsOrUndo
         var created = await permissions.Create(workspaceId, workspaceName, cancellationToken).ConfigureAwait(false);
         if (created.IsSuccess) return created;
 
-        WorkspaceLifecycleLog.UndoingCreate(logger, workspaceName, string.Join(" <- ", created.CodeChain.Select(code => code.Name)));
+        WorkspaceLifecycleLog.UndoingCreate(logger, workspaceName, created.FailureReason().Message);
         var retired = await permissions.Remove(workspaceId, cancellationToken).ConfigureAwait(false);
         var deleted = await workspaces.Delete(workspaceId, cancellationToken).ConfigureAwait(false);
         if (retired.IsSuccess && deleted.IsSuccess)

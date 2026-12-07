@@ -11,6 +11,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -50,27 +51,28 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
     /// </summary>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
     [ConventionOverride(MaxCyclomaticComplexity = 35)]  // Why 35: was 25; one log call per failure path took it to 28.
     public override Task<IGenericResult<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                ODataQueryTranslatorLog.ContainerNull(NullLogger<ODataQueryTranslator>.Instance);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull")));
+                        ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataQueryTranslatorLog.Translating(NullLogger<ODataQueryTranslator>.Instance, container.Name);
+            ODataQueryTranslatorLog.Translating(logger, container.Name);
 
-            if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name) is { } refused)
+            if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name, logger) is { } refused)
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(refused);
 
             // Get QueryCommand-specific properties via metadata
@@ -133,7 +135,7 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
             var request = new HttpRequestMessage(HttpMethod.Get, relativePath + queryString);
 
             ODataQueryTranslatorLog.Translated(
-                NullLogger<ODataQueryTranslator>.Instance, container.Name, relativePath + queryString);
+                logger, container.Name, relativePath + queryString);
 
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Success(request));
@@ -141,10 +143,10 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
         catch (Exception ex)
         {
             ODataQueryTranslatorLog.QueryTranslationFailed(
-                NullLogger<ODataQueryTranslator>.Instance, ex, container.Name, ex.Message);
+                logger, ex, container.Name, ex.Message);
             return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                 GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("QueryTranslationFailed"),
+                    ODataResultCodes.ByName("QueryTranslationFailed"), logger,
                     ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }

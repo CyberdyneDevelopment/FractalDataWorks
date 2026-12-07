@@ -17,6 +17,7 @@ using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
 using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -52,11 +53,11 @@ public sealed class CompoundDataSetType : DataSetTypeBase
 
     /// <inheritdoc/>
     /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
-    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc/>
     /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
-    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet) => DataSetExecutionHelpers.SourceReach(dataSet, Name);
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
 
     /// <inheritdoc />
     /// <remarks>
@@ -71,7 +72,7 @@ public sealed class CompoundDataSetType : DataSetTypeBase
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         if (command is IQueryCommand { Aggregation: not null })
             return GenericResult<T>.Failure(
@@ -157,7 +158,7 @@ public sealed class CompoundDataSetType : DataSetTypeBase
         {
             if (DataSetExecutionHelpers.GetContainerName(source) is not { } container)
                 return GenericResult<T>.Failure(DataGatewayLogger.SourceNoContainer(ctx.Logger, source.SourceName, ctx.Config.Name));
-            branches.Add(new UnionBranch { ContainerName = container, Fields = UnionColumns(source, fields) });
+            branches.Add(new UnionBranch { ContainerName = container, PathName = DataSetExecutionHelpers.GetPathName(source), Fields = UnionColumns(source, fields) });
         }
 
         var ordering = DataSetKeyOrder.For(ctx.Config, command, ctx.Logger);
@@ -259,6 +260,8 @@ public sealed class CompoundDataSetType : DataSetTypeBase
             joinExpressions.Add(new JoinExpression
             {
                 TargetContainerName = rightContainerName,
+                // The path the right source is read in (FDW-8945): a container of that name in another path of the store is not the one joined.
+                TargetPathName = DataSetExecutionHelpers.GetPathName(rightSource),
                 // A join whose left side is not the primary source continues from the container an earlier join brought in (FDW-4991).
                 SourceContainerName = string.Equals(leftContainerName, primaryContainerName, StringComparison.Ordinal) ? null : leftContainerName,
                 // The join type's own option, by its name; the translator states it by the option's SQL keyword, never by the stored text

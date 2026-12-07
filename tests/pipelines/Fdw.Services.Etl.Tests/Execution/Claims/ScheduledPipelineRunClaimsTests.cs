@@ -23,7 +23,7 @@ public sealed class ScheduledPipelineRunClaimsTests
     private readonly PipelineRunScheduler _scheduler = new(TimeProvider.System);
 
     private Task<PipelineRunPlace> Admit() => _scheduler.Enter(
-        PipelineRunClaim.Writing(new PipelineRunIdentity(Execution, Pipeline, "Chat", Tenant), [], new PipelineRunLimitValues(8, 8), null) with { StatedKey = "c-9" },
+        PipelineRunClaim.Of(new PipelineRunIdentity(Execution, Pipeline, "Chat", Tenant), new PipelineRunLimitValues(8, 8), null) with { StatedKey = "c-9" },
         TestContext.Current.CancellationToken);
 
     private void Answers(Guid executionId, string state) =>

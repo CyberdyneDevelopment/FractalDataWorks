@@ -4,12 +4,14 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints.Logging;
 using Fdw.Services.Connections.Results;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.SecretManagers.Abstractions;
+using Fdw.Services.SecretManagers.Abstractions.Results;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -86,7 +88,7 @@ public static class ConnectionCredentialStore
 
         // Secrets the connection named before but names no more (a method that carries fewer credentials, or none) are
         // retired with the ones the new values replace.
-        return GenericResult<ConnectionCredentialWrite>.Success(stored.Value!.AlsoRetiring(Dropped(connectionType, before, connection)));
+        return GenericResult<ConnectionCredentialWrite>.Success(stored.Value!.AlsoRetiring(Dropped(connectionType, before, connection, logger)));
     }
 
     // An administrator may name where credentials are kept, but never in the platform's own minted form: the store deletes
@@ -101,9 +103,8 @@ public static class ConnectionCredentialStore
         if (reserved is null)
             return GenericResult.Success();
 
-        ConnectionEndpointLog.ExternalSecretNameReserved(logger, connectionName);
         return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("ExternalSecretNameReserved"),
+            ConnectionsResultCodes.ByName("ExternalSecretNameReserved"), logger,
             ResultDetails.Create("name", connectionName, "secret", reserved));
     }
 
@@ -127,12 +128,11 @@ public static class ConnectionCredentialStore
         var sentValues = credentials is { Count: > 0 };
         if (sentValues && !callerIsPlatformAdmin && before is not null && IsExternal(before))
         {
-            ConnectionEndpointLog.CredentialsManagedExternally(logger, connection.Name);
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("CredentialsManagedExternally"), ResultDetails.Create("name", connection.Name));
+                ConnectionsResultCodes.ByName("CredentialsManagedExternally"), logger, ResultDetails.Create("name", connection.Name));
         }
 
-        var named = NamesWhereKept(connectionType, before, connection);
+        var named = NamesWhereKept(connectionType, before, connection, logger);
         if (named.IsFailure || !named.Value)
             return named;
 
@@ -140,9 +140,8 @@ public static class ConnectionCredentialStore
         // be written to the platform's store under names it mints and the connection pointed away again.
         if (sentValues)
         {
-            ConnectionEndpointLog.CredentialReferenceAndValue(logger, connection.Name);
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("CredentialReferenceAndValue"), ResultDetails.Create("name", connection.Name));
+                ConnectionsResultCodes.ByName("CredentialReferenceAndValue"), logger, ResultDetails.Create("name", connection.Name));
         }
 
         return await VerifyExternal(connectionType, connection, services, logger, cancellationToken).ConfigureAwait(false);
@@ -175,15 +174,14 @@ public static class ConnectionCredentialStore
         bool callerIsPlatformAdmin,
         ILogger logger)
     {
-        var slots = connectionType.CredentialSlots(after);
+        var slots = connectionType.CredentialSlots(after, logger);
         if (slots.IsFailure)
             return slots;
 
         if (!callerIsPlatformAdmin && ChangesExternal(before, slots.Value!))
         {
-            ConnectionEndpointLog.CredentialsManagedExternally(logger, after.Name);
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("CredentialsManagedExternally"), ResultDetails.Create("name", after.Name));
+                ConnectionsResultCodes.ByName("CredentialsManagedExternally"), logger, ResultDetails.Create("name", after.Name));
         }
 
         var chosen = ChosenByCaller(before, slots.Value!);
@@ -193,9 +191,8 @@ public static class ConnectionCredentialStore
         if (callerIsPlatformAdmin)
             return RefuseMintedName(before, slots.Value!, after.Name, logger);
 
-        ConnectionEndpointLog.CredentialReferenceRefused(logger, after.Name, chosen);
         return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("CredentialReferenceReserved"),
+            ConnectionsResultCodes.ByName("CredentialReferenceReserved"), logger,
             ResultDetails.Create("name", after.Name, "property", chosen));
     }
 
@@ -221,15 +218,15 @@ public static class ConnectionCredentialStore
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var slots = connectionType.CredentialSlots(connection);
+        var slots = connectionType.CredentialSlots(connection, logger);
         if (slots.IsFailure)
             return slots.ToNewResult<ConnectionCredentialWrite>();
 
         var existing = slots.Value!;
         if (credentials is null || credentials.Count == 0)
-            return RequireStored(connection, existing);
+            return RequireStored(connection, existing, logger);
 
-        var supplied = CheckFields(connection, existing, credentials);
+        var supplied = CheckFields(connection, existing, credentials, logger);
         if (supplied.IsFailure)
             return supplied.ToNewResult<ConnectionCredentialWrite>();
 
@@ -243,7 +240,7 @@ public static class ConnectionCredentialStore
             return written.ToNewResult<ConnectionCredentialWrite>();
 
         var keys = written.Value!;
-        var bound = connectionType.BindCredentials(connection, managerName, keys);
+        var bound = connectionType.BindCredentials(connection, managerName, keys, logger);
         if (bound.IsFailure)
         {
             await Delete(secretManager, keys.Values, connection.Name, logger, cancellationToken).ConfigureAwait(false);
@@ -284,7 +281,7 @@ public static class ConnectionCredentialStore
         var provider = services.GetRequiredService<ISecretManagerProvider>();
         foreach (var group in MintedOnly(secrets, connectionName, logger).GroupBy(secret => secret.SecretManagerName, StringComparer.Ordinal))
         {
-            var manager = await provider.Get(group.Key, cancellationToken).ConfigureAwait(false);
+            var manager = await provider.Resolve(services.GetRequiredService<IAuthenticationContextAccessor>(), group.Key, cancellationToken).ConfigureAwait(false);
             if (manager.IsFailure || manager.Value is null)
             {
                 ConnectionEndpointLog.CredentialSecretManagerUnavailable(logger, connectionName, group.Key);
@@ -317,10 +314,11 @@ public static class ConnectionCredentialStore
     /// </summary>
     /// <param name="connectionType">The connection's type.</param>
     /// <param name="connection">The connection as stored.</param>
+    /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>The secrets, none when the connection names none; or the refusal when its credentials cannot be determined.</returns>
-    public static IGenericResult<IReadOnlyList<StoredSecret>> Owned(IConnectionType connectionType, IConnectionImplementationConfiguration connection)
+    public static IGenericResult<IReadOnlyList<StoredSecret>> Owned(IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
     {
-        var slots = connectionType.CredentialSlots(connection);
+        var slots = connectionType.CredentialSlots(connection, logger);
         if (slots.IsFailure)
             return slots.ToNewResult<IReadOnlyList<StoredSecret>>();
 
@@ -351,7 +349,7 @@ public static class ConnectionCredentialStore
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var owned = Owned(connectionType, connection);
+        var owned = Owned(connectionType, connection, logger);
         if (owned.IsFailure)
             return owned;
 
@@ -368,31 +366,120 @@ public static class ConnectionCredentialStore
     /// </summary>
     /// <param name="slots">The connection's credential slots.</param>
     /// <returns><see langword="true"/> when an administrator named where a credential is kept.</returns>
-    /// <remarks>Derived from the names and nothing else: the store mints every name it writes, so a name in another form was named by a person.</remarks>
-    public static bool IsExternal(ConnectionCredentialSlots slots)
-    {
-        return slots.SecretManagerName is not null
-               && slots.Fields.Any(field => IsExternal(slots, field));
-    }
+    /// <remarks>The rule is <see cref="ConnectionCredentialSecretName.IsExternal(ConnectionCredentialSlots)"/>, which the connection provider asks at use.</remarks>
+    public static bool IsExternal(ConnectionCredentialSlots slots) => ConnectionCredentialSecretName.IsExternal(slots);
 
     /// <summary>Tells whether one credential field of a connection is kept outside the platform's credential store.</summary>
     /// <param name="slots">The connection's credential slots.</param>
     /// <param name="field">The credential field.</param>
     /// <returns><see langword="true"/> when the field names a secret the store did not mint.</returns>
-    public static bool IsExternal(ConnectionCredentialSlots slots, string field)
+    public static bool IsExternal(ConnectionCredentialSlots slots, string field) => ConnectionCredentialSecretName.IsExternal(slots, field);
+
+    /// <summary>
+    /// Says which platform administrator stated the connection's external credential reference, for the stamp the row is saved with (FDW-9302).
+    /// </summary>
+    /// <param name="owner">The connection's name, for the message.</param>
+    /// <param name="before">The connection's credential slots before the request, or <see langword="null"/> for a new connection.</param>
+    /// <param name="beforeStatedBy">The stamp the stored connection carries, or <see langword="null"/> when it carries none.</param>
+    /// <param name="after">The connection's credential slots as the request would leave them.</param>
+    /// <param name="statedByRequest">Whether the request itself states the manager or a credential field (an update that names them again, even unchanged).</param>
+    /// <param name="callerIsPlatformAdmin">Whether the caller is a platform administrator.</param>
+    /// <param name="callerId">The caller's user id.</param>
+    /// <param name="logger">The calling endpoint's logger.</param>
+    /// <returns>
+    /// The administrator's id when one states or changes an external reference, or states an unstamped one again; the stored stamp when the request leaves the reference
+    /// as it was; none when the connection names no external reference. A caller who is not an administrator and changes one is refused (<c>CredentialReferenceReserved</c>);
+    /// an administrator the context cannot name is refused (<c>SecretReferenceCallerUnknown</c>).
+    /// </returns>
+    /// <remarks>
+    /// A stamp is written only here, from the administrator's own request: a stamp a request body carries is replaced by what this answers. When it was stated is the version
+    /// the row is written as (its modify date); the row keeps who.
+    /// </remarks>
+    public static IGenericResult<Guid?> Attest(
+        string owner,
+        ConnectionCredentialSlots? before,
+        Guid? beforeStatedBy,
+        ConnectionCredentialSlots after,
+        bool statedByRequest,
+        bool callerIsPlatformAdmin,
+        Guid? callerId,
+        ILogger logger)
     {
-        return slots.IsSet(field)
-               && slots.References.TryGetValue(field, out var reference)
-               && !string.IsNullOrEmpty(reference)
-               && !ConnectionCredentialSecretName.IsMinted(reference!);
+        if (!ConnectionCredentialSecretName.IsExternal(after))
+            return GenericResult<Guid?>.Success(null);
+
+        var changed = ExternalChosenByCaller(before, after);
+        if (changed is not null && !callerIsPlatformAdmin)
+        {
+            return GenericResult<Guid?>.Failure(
+                ConnectionsResultCodes.ByName("CredentialReferenceReserved"), logger, ResultDetails.Create("name", owner, "property", changed));
+        }
+
+        if (!callerIsPlatformAdmin || (changed is null && !statedByRequest))
+            return GenericResult<Guid?>.Success(beforeStatedBy);
+
+        return callerId is { } id && id != Guid.Empty
+            ? GenericResult<Guid?>.Success(id)
+            : GenericResult<Guid?>.Failure(
+                SecretManagerResultCodes.ByName("SecretReferenceCallerUnknown"), logger, ResultDetails.Create("owner", owner));
+    }
+
+    /// <summary>Stamps the connection with the administrator who stated its external credential reference (<see cref="Attest"/>), replacing whatever stamp the request body carried.</summary>
+    /// <param name="owner">The connection's name, for the message.</param>
+    /// <param name="connectionType">The connection's type.</param>
+    /// <param name="before">The connection's credential slots before the request, or <see langword="null"/> for a new connection.</param>
+    /// <param name="beforeStatedBy">The stamp the stored connection carries, or <see langword="null"/> when it carries none.</param>
+    /// <param name="connection">The connection as the request would leave it, after its credentials were prepared.</param>
+    /// <param name="statedByRequest">Whether the request itself states the manager or a credential field.</param>
+    /// <param name="callerIsPlatformAdmin">Whether the caller is a platform administrator.</param>
+    /// <param name="callerId">The caller's user id.</param>
+    /// <param name="logger">The calling endpoint's logger.</param>
+    /// <returns>Success, with the stamp set on the connection; otherwise the refusal, and the connection is not to be saved.</returns>
+    public static IGenericResult Stamp(
+        string owner,
+        IConnectionType connectionType,
+        ConnectionCredentialSlots? before,
+        Guid? beforeStatedBy,
+        IConnectionImplementationConfiguration connection,
+        bool statedByRequest,
+        bool callerIsPlatformAdmin,
+        Guid? callerId,
+        ILogger logger)
+    {
+        var after = connectionType.CredentialSlots(connection, logger);
+        if (after.IsFailure)
+            return after;
+
+        var stated = Attest(owner, before, beforeStatedBy, after.Value!, statedByRequest, callerIsPlatformAdmin, callerId, logger);
+        if (stated.IsFailure)
+            return stated;
+
+        connection.SecretReferenceStatedBy = stated.Value;
+        return GenericResult.Success();
+    }
+
+    // The first external credential reference the request set to a value of its own: an external field, or the secret manager when one is external.
+    private static string? ExternalChosenByCaller(ConnectionCredentialSlots? before, ConnectionCredentialSlots after)
+    {
+        foreach (var field in after.Fields.Where(field => ConnectionCredentialSecretName.IsExternal(after, field)))
+        {
+            string? was = null;
+            before?.References.TryGetValue(field, out was);
+            if (SecretReferenceReservation.IsChosen(was, after.References[field]))
+                return field;
+        }
+
+        return SecretReferenceReservation.IsChosen(before?.SecretManagerName, after.SecretManagerName)
+            ? ConnectionCredentialProperties.SecretManager
+            : null;
     }
 
     // True when the request names a secret manager or a secret the connection did not name before: the connection is to
     // keep its credentials where someone else keeps them. Only an administrator gets this far (RefuseCallerReferences).
     private static IGenericResult<bool> NamesWhereKept(
-        IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration connection)
+        IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration connection, ILogger logger)
     {
-        var slots = connectionType.CredentialSlots(connection);
+        var slots = connectionType.CredentialSlots(connection, logger);
         if (slots.IsFailure)
             return slots.ToNewResult<bool>();
 
@@ -425,7 +512,7 @@ public static class ConnectionCredentialStore
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        var slots = connectionType.CredentialSlots(connection);
+        var slots = connectionType.CredentialSlots(connection, logger);
         if (slots.IsFailure)
             return slots;
 
@@ -434,13 +521,13 @@ public static class ConnectionCredentialStore
             return GenericResult.Success();   // names a secret but no secret manager: CredentialRequired follows from Store
 
         var provider = services.GetRequiredService<ISecretManagerProvider>();
+        // The manager is one an administrator names for this connection, so it is looked up in the caller's own session: a manager the caller's tenant does not reach is refused here, at save (FDW-9246).
         var opened = await provider.Get(managerName, cancellationToken).ConfigureAwait(false);
         if (opened.IsFailure || opened.Value is null)
         {
             var fields = string.Join(", ", slots.Value.Fields);
-            ConnectionEndpointLog.ExternalCredentialUnavailable(logger, connection.Name, fields, managerName, "secret manager not registered");
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"),
+                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"), logger,
                 ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", fields)
                     .With("reason", "the secret manager is not registered"));
         }
@@ -455,9 +542,8 @@ public static class ConnectionCredentialStore
                 continue;
 
             var reason = StoreResultCode(read);
-            ConnectionEndpointLog.ExternalCredentialUnavailable(logger, connection.Name, field, managerName, reason);
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"),
+                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"), logger,
                 ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", field).With("reason", reason));
         }
 
@@ -465,7 +551,8 @@ public static class ConnectionCredentialStore
     }
 
     // The first credential reference the caller set to a value of its own: a field or the secret manager that now names
-    // something the connection did not name before. A cleared value is not a choice.
+    // something the connection did not name before. A cleared value is not a choice. The comparison is the one every route that
+    // takes a secret reference uses (SecretReferenceReservation.IsChosen, FDW-9223).
     private static string? ChosenByCaller(ConnectionCredentialSlots? before, ConnectionCredentialSlots after)
     {
         foreach (var field in after.Fields)
@@ -473,25 +560,25 @@ public static class ConnectionCredentialStore
             after.References.TryGetValue(field, out var now);
             string? was = null;
             before?.References.TryGetValue(field, out was);
-            if (!string.IsNullOrEmpty(now) && !string.Equals(now, was, StringComparison.Ordinal))
+            if (SecretReferenceReservation.IsChosen(was, now))
                 return field;
         }
 
-        return after.SecretManagerName is { } manager
-               && !string.Equals(manager, before?.SecretManagerName, StringComparison.Ordinal)
+        return SecretReferenceReservation.IsChosen(before?.SecretManagerName, after.SecretManagerName)
             ? ConnectionCredentialProperties.SecretManager
             : null;
     }
 
     // With no values sent, every credential the method uses must already be stored.
     private static IGenericResult<ConnectionCredentialWrite> RequireStored(
-        IConnectionImplementationConfiguration connection, ConnectionCredentialSlots existing)
+        IConnectionImplementationConfiguration connection, ConnectionCredentialSlots existing, ILogger logger)
     {
         if (existing.MissingFields.Count == 0)
             return GenericResult<ConnectionCredentialWrite>.Success(ConnectionCredentialWrite.Nothing);
 
         return GenericResult<ConnectionCredentialWrite>.Failure(
             ConnectionsResultCodes.ByName("CredentialRequired"),
+            logger,
             ResultDetails.Create(
                 "name", connection.Name,
                 "method", existing.Method,
@@ -503,7 +590,8 @@ public static class ConnectionCredentialStore
     private static IGenericResult<IReadOnlyDictionary<string, string>> CheckFields(
         IConnectionImplementationConfiguration connection,
         ConnectionCredentialSlots existing,
-        IDictionary<string, string> credentials)
+        IDictionary<string, string> credentials,
+        ILogger logger)
     {
         var byField = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var field in existing.Fields)
@@ -519,6 +607,7 @@ public static class ConnectionCredentialStore
 
         return GenericResult<IReadOnlyDictionary<string, string>>.Failure(
             ConnectionsResultCodes.ByName("CredentialFieldsInvalid"),
+            logger,
             ResultDetails.Create(
                 "name", connection.Name,
                 "method", existing.Method,
@@ -535,26 +624,25 @@ public static class ConnectionCredentialStore
         var settings = services.GetRequiredService<IEffectiveSettingsProvider>();
         var secrets = services.GetRequiredService<ISecretManagerProvider>();
 
-        var stated = settings.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager);
+        var stated = await settings.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null, cancellationToken).ConfigureAwait(false);
         if (stated.IsFailure || stated.Value is not { } read)
             return stated.ToNewResult<(string, ISecretManager)>();
 
         if (!read.TryGetValue(out var name) || string.IsNullOrWhiteSpace(name))
         {
-            ConnectionEndpointLog.CredentialStoreNotConfigured(logger, SettingDefinitions.ConnectionCredentialSecretManager);
             return GenericResult<(string, ISecretManager)>.Failure(
-                ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"),
+                ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"), logger,
                 ResultDetails.Create("setting", SettingDefinitions.ConnectionCredentialSecretManager));
         }
 
-        var manager = await secrets.Get(name, cancellationToken).ConfigureAwait(false);
+        var manager = await secrets.Resolve(services.GetRequiredService<IAuthenticationContextAccessor>(), name, cancellationToken).ConfigureAwait(false);
         if (manager.IsFailure)
             return manager.ToNewResult<(string, ISecretManager)>();
 
         return manager.Value is { } opened
             ? GenericResult<(string, ISecretManager)>.Success((name, opened))
             : GenericResult<(string, ISecretManager)>.Failure(
-                ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"),
+                ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"), logger,
                 ResultDetails.Create("setting", SettingDefinitions.ConnectionCredentialSecretManager));
     }
 
@@ -569,7 +657,7 @@ public static class ConnectionCredentialStore
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var credential in valueByField)
         {
-            var minted = ConnectionCredentialSecretName.Mint(connectionName, credential.Key);
+            var minted = ConnectionCredentialSecretName.Mint(connectionName, credential.Key, logger);
             if (minted.IsFailure)
             {
                 await Delete(secretManager, keys.Values, connectionName, logger, cancellationToken).ConfigureAwait(false);
@@ -590,9 +678,8 @@ public static class ConnectionCredentialStore
                 // request when the request was fine): the caller learns which credential could not be stored and the
                 // store's result code; the store's message stays in the log.
                 var reason = StoreResultCode(set);
-                ConnectionEndpointLog.CredentialWriteFailed(logger, connectionName, credential.Key, reason);
                 return GenericResult<IReadOnlyDictionary<string, string>>.Failure(
-                    ConnectionsResultCodes.ByName("CredentialPersistFailed"),
+                    ConnectionsResultCodes.ByName("CredentialPersistFailed"), logger,
                     ResultDetails.Create("name", connectionName, "field", credential.Key, "reason", reason));
             }
 
@@ -646,12 +733,12 @@ public static class ConnectionCredentialStore
 
     // The secrets the connection named before the request and names no more after it.
     private static List<StoredSecret> Dropped(
-        IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration after)
+        IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration after, ILogger logger)
     {
         if (before is null)
             return [];
 
-        var now = connectionType.CredentialSlots(after);
+        var now = connectionType.CredentialSlots(after, logger);
         List<string> named = now.IsFailure
             ? []
             : now.Value!.References.Values.Where(reference => !string.IsNullOrEmpty(reference)).Select(reference => reference!).ToList();

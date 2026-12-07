@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -30,9 +32,9 @@ public sealed class WorkspaceFoundingPolicy : IWorkspaceFoundingPolicy
     }
 
     /// <inheritdoc/>
-    public IGenericResult<bool> FoundingMakesDefaultWorkspace()
+    public async Task<IGenericResult<bool>> FoundingMakesDefaultWorkspace(CancellationToken cancellationToken = default)
     {
-        var read = _settings.Read<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace);
+        var read = await _settings.Read<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace, null, null, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } found)
         {
             return read.ToNewResult<bool>();

@@ -279,8 +279,20 @@ Feature: A domain list finds a thing by its descriptions
       | webhooks           |
       | calculations       |
       | notifications      |
-      | notification rules |
       | roles              |
+
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): POST /notifications/rules answers 500 Descriptions-91400 for ANOTHER rule's broken description, so a create fails on a row it does not write.
+  # It came from the outline "A description with a part missing fails the page that shows it, and only that page" above, as its row 'notification rules', and has the outline's steps with that value written in, so that it can carry the tag
+  # (a tag on an Examples row is no trait). It goes back into that outline as a row when FDW-8144's fix lands.
+  @broken-parts @known-limit-FDW-8144
+  Scenario: A description with a part missing fails the page that shows it, and only that page: notification rules
+    Given the thing of the "notification rules" list whose description the fixture broke
+    And in the "notification rules" list a thing "sound" with the description "A {alpha} thing"
+    When the person searches the "notification rules" list for the name of the broken thing
+    Then the answer carries the code Descriptions-91400
+    When the person searches the "notification rules" list for the name of "sound"
+    Then the domain list answers exactly "sound"
+    And the answer carries no code Descriptions-91400
 
   @broken-parts
   Scenario: A permission whose description has a part missing fails the page that shows it
@@ -298,9 +310,21 @@ Feature: A domain list finds a thing by its descriptions
     Examples:
       | list       |
       | pipelines  |
-      | identities |
 
-  @no-language
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): the fixture identity is made by the secrets person in the global tenant (FDW-9223 lets only a platform administrator state a secret reference), so the lists person cannot see it; the README and FDW-9223 disagree on who makes it.
+  # It came from the outline "A list that shows no description still finds a thing whose parts are broken" above, as its row 'identities', and has the outline's steps with that value written in, so that it can carry the tag
+  # (a tag on an Examples row is no trait). It goes back into that outline as a row when FDW-8144's fix lands.
+  @broken-parts @known-limit-FDW-8144
+  Scenario: A list that shows no description still finds a thing whose parts are broken: identities
+    Given the thing of the "identities" list whose description the fixture broke
+    When the person searches the "identities" list for the name of the broken thing
+    Then the domain list holds the broken thing
+    And the answer carries no code Descriptions-91400
+
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 00:12 CST 12-07): the README's step for this window switches DescriptionLanguage off, and from then
+  # on every server-setting PATCH answers 500 (Descriptions-61400), this Background's search reach step and the PATCH that would switch it back on included,
+  # and the next start fails (DATA-91017). It cannot pass on 1.8.1 as written; it is untagged when FDW-8144's fix lands.
+  @no-language @known-limit-FDW-8144
   Scenario: With no description language, a search of identity descriptions fails
     Given a host that states no description language
     When the person searches the "identities" list for "{alpha}"

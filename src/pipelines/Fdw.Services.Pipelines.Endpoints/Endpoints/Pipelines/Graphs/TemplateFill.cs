@@ -42,7 +42,7 @@ public static class TemplateFill
         GraphPayload template, DateTimeOffset templateVersion, string name, IReadOnlyList<KeyValuePair<string, string>> values, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return GraphRefusal.From<GraphPayload>(GenericResult.Failure(PipelineEndpointLog.TemplatePipelineNameRequired(logger, template.Name)));
+            return GraphRefusal.From<GraphPayload>(GenericResult.Failure(PipelineEndpointLog.TemplatePipelineNameRequired(logger, template.Name)), logger);
 
         // Why only the parameters that are given: a parameter nobody gives stays a run parameter, so it must not be asked for, defaulted or refused here.
         var given = new HashSet<string>(values.Select(pair => pair.Key), StringComparer.OrdinalIgnoreCase);
@@ -50,19 +50,19 @@ public static class TemplateFill
         var typed = PipelineRunParameterValues.Resolve(declared, values, logger);
         if (typed.IsFailure || typed.Value is null)
         {
-            return GraphRefusal.From<GraphPayload>(typed);
+            return GraphRefusal.From<GraphPayload>(typed, logger);
         }
 
         var root = JsonSerializer.SerializeToNode(template, Web);
         var filled = Fill(root, template.Name, typed.Value, logger);
         if (filled.IsFailure)
         {
-            return GraphRefusal.From<GraphPayload>(filled);
+            return GraphRefusal.From<GraphPayload>(filled, logger);
         }
 
         if (root.Deserialize<GraphPayload>(Web) is not { } made)
         {
-            return GraphRefusal.Of<GraphPayload>($"template '{template.Name}' could not be read back after its values were filled in");
+            return GraphRefusal.Of<GraphPayload>($"template '{template.Name}' could not be read back after its values were filled in", logger);
         }
 
         made.Name = name;

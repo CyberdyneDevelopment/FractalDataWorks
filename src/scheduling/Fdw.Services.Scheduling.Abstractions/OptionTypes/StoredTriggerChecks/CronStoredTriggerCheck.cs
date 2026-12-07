@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementations;
 using Fdw.Services.Scheduling.Abstractions.Results;
 
@@ -19,19 +20,19 @@ public sealed class CronStoredTriggerCheck : StoredTriggerCheckBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Check(IReadOnlyDictionary<string, object> configuration)
+    public override IGenericResult Check(IReadOnlyDictionary<string, object> configuration, ILogger logger)
     {
         if (!configuration.TryGetValue(Cron.CronExpressionKey, out var cronObj) ||
             cronObj is not string cronExpression ||
             string.IsNullOrWhiteSpace(cronExpression))
         {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionRequired"));
+            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionRequired"), logger);
         }
 
         // Basic cron expression validation - detailed validation would be in TriggerType
         if (cronExpression.Split(' ').Length < 5)
         {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionInvalidFieldCount"));
+            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionInvalidFieldCount"), logger);
         }
 
         return GenericResult.Success();

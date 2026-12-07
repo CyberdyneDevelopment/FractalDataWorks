@@ -6,6 +6,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Web.RestEndpoints.Tests.Query;
 
@@ -23,9 +24,9 @@ internal sealed class DescribedThingMapper()
     public override IReadOnlyDictionary<string, object?> MapToParameters(object instance)
         => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = ((DescribedThing)instance).Name };
 
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container) => throw new NotSupportedException();
+    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data) => throw new NotSupportedException();
+    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
 
     public override IReadOnlyList<string> InitOnlyPropertyNames => [];
 

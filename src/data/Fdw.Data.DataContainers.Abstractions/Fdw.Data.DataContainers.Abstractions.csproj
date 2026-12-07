@@ -11,5 +11,7 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>Fdw.Data.DataContainers.Abstractions</RootNamespace>
     <AssemblyName>Fdw.Data.DataContainers.Abstractions</AssemblyName>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 </Project>

@@ -145,4 +145,16 @@ public static partial class DescriptionsLog
     [MessageLogging(EventId = 11910, Level = LogLevel.Information,
         Message = "User '{caller}' writes the {type} description of {thingId}, which the system tenant owns, with a system session, as SystemOwnedDescriptionAdministration allows")]
     public static partial IGenericMessage SystemOwnedWritten(ILogger logger, string caller, string type, Guid thingId);
+
+    /// <summary>
+    /// The caller's unit cannot see the owning row of a description a platform administrator writes, so it is read once more in a system session for the system
+    /// tenant (FDW-9431): a row policy hides a system-tenant row from the caller's session. Only a system-tenant row found there makes the write system-owned.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="type">The description type.</param>
+    /// <param name="thingId">The thing described.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11911, Level = LogLevel.Trace,
+        Message = "The owning row of the {type} description of {thingId} is not visible to the caller's unit; reading it in the system scope")]
+    public static partial IGenericMessage OwningRowReadInSystemScope(ILogger logger, string type, Guid thingId);
 }

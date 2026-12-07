@@ -15,7 +15,7 @@ public sealed class PipelineStopGraceTests
     private static IEffectiveSettingsProvider Settings(int seconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null)).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
         return settings.Object;
     }
 
@@ -24,9 +24,9 @@ public sealed class PipelineStopGraceTests
     [Trait("Category", "Configuration")]
     [InlineData(1)]
     [InlineData(60)]
-    public void APositiveNumberOfSecondsIsTheTimeAndTheShutdownTimeoutIsTwiceIt(int seconds)
+    public async Task APositiveNumberOfSecondsIsTheTimeAndTheShutdownTimeoutIsTwiceIt(int seconds)
     {
-        var read = PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance);
+        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         read.Value!.Duration.ShouldBe(TimeSpan.FromSeconds(seconds));
@@ -38,9 +38,9 @@ public sealed class PipelineStopGraceTests
     [Trait("Category", "Configuration")]
     [InlineData(0)]
     [InlineData(-5)]
-    public void ANumberThatIsNotPositiveFailsNamingTheSettingAndNoTimeIsAssumed(int seconds)
+    public async Task ANumberThatIsNotPositiveFailsNamingTheSettingAndNoTimeIsAssumed(int seconds)
     {
-        var read = PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance);
+        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("PipelineStopGraceSeconds");

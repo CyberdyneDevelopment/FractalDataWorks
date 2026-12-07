@@ -62,6 +62,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
+            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(RenderResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
@@ -87,6 +88,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
+            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(PromptResult<T>.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
@@ -117,6 +119,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
+            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(ListPageResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
@@ -139,6 +142,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
+            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(PageResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 

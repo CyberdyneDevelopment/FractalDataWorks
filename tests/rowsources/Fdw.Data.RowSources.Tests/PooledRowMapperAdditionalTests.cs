@@ -29,7 +29,7 @@ public sealed class PooledRowMapperAdditionalTests
         var container = new Mock<IStorageContainer>();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new List<IField> { field.Object });
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new List<IField> { field.Object });
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new List<IField> { field.Object });
         container.Setup(c => c.Schema).Returns(schema.Object);
 
         var source = new Mock<IRecordCursor>();
@@ -59,7 +59,7 @@ public sealed class PooledRowMapperAdditionalTests
         var container = new Mock<IStorageContainer>();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new List<IField> { field.Object });
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new List<IField> { field.Object });
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new List<IField> { field.Object });
         container.Setup(c => c.Schema).Returns(schema.Object);
 
         var source = new Mock<IRecordCursor>();
@@ -153,7 +153,7 @@ public sealed class PooledRowMapperAdditionalTests
         }
 
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
         container.Setup(c => c.Schema).Returns(schema.Object);
 
         return container;

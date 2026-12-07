@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Outbound;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
@@ -10,6 +11,7 @@ using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Endpoints.Logging;
 using Fdw.Services.Settings;
 using Fdw.Web.RestEndpoints.Crud;
+using Fdw.Web.RestEndpoints.Security;
 using Microsoft.AspNetCore.Http;
 using Fdw.Services.Connections.Clients.Models;
 using Microsoft.Extensions.Logging;
@@ -64,20 +66,21 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
 
     // Health checking is common to every connection type, so it is set here rather than in each type's CreateConfiguration --
     // the same place the update endpoint sets it. A flag the request leaves out takes the caller's tenant's setting (FDW-3580).
-    private IGenericResult ApplyHealthCheck(
-        IConnectionImplementationConfiguration connection, CreateConnectionRequest request, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId)
+    private async Task<IGenericResult> ApplyHealthCheck(
+        IConnectionImplementationConfiguration connection, CreateConnectionRequest request, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId,
+        CancellationToken ct)
     {
-        var enabled = InstanceDefault.Resolve(
+        var enabled = await InstanceDefault.Resolve(
             request.HealthCheckEnabled, settings, DefaultValueSettings.DefaultConnectionHealthCheckEnabled, tenantId, "connection", request.Name,
-            nameof(request.HealthCheckEnabled), Logger);
+            nameof(request.HealthCheckEnabled), Logger, ct).ConfigureAwait(false);
         if (enabled.IsFailure)
         {
             return enabled;
         }
 
-        var onStartup = InstanceDefault.Resolve(
+        var onStartup = await InstanceDefault.Resolve(
             request.HealthCheckOnStartup, settings, DefaultValueSettings.DefaultConnectionHealthCheckOnStartup, tenantId, "connection", request.Name,
-            nameof(request.HealthCheckOnStartup), Logger);
+            nameof(request.HealthCheckOnStartup), Logger, ct).ConfigureAwait(false);
         if (onStartup.IsFailure)
         {
             return onStartup;
@@ -113,8 +116,8 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
         // What the request leaves out takes the caller's tenant's setting (FDW-3580): "in configuration and not hardcoded".
         var settings = Resolve<Lazy<IEffectiveSettingsProvider>>();
         var tenantId = new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId;
-        var body = ConnectionCreateDefaults.Fill(
-            ConnectionRequestBody.ForCreate(request), connectionType.EndpointBehavior, connectionType, settings, tenantId, request.Name, Logger);
+        var body = await ConnectionCreateDefaults.Fill(
+            ConnectionRequestBody.ForCreate(request), connectionType.EndpointBehavior, connectionType, settings, tenantId, request.Name, Logger, ct).ConfigureAwait(false);
         if (body.IsFailure)
         {
             return body.ToNewResult<ConnectionDetailDto>();
@@ -137,7 +140,14 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
             return admitted.ToNewResult<ConnectionDetailDto>();
         }
 
-        var health = ApplyHealthCheck(connection, request, settings, tenantId);
+        // A connection that calls an address a caller stated is saved only when the platform administrator allows that address (FDW-9221).
+        var reachable = await OutboundAddressGate.Admit(connectionType, connection, Resolve<IOutboundAddressPolicy>(), Logger, ct).ConfigureAwait(false);
+        if (reachable.IsFailure)
+        {
+            return reachable.ToNewResult<ConnectionDetailDto>();
+        }
+
+        var health = await ApplyHealthCheck(connection, request, settings, tenantId, ct).ConfigureAwait(false);
         if (health.IsFailure)
         {
             return health.ToNewResult<ConnectionDetailDto>();
@@ -153,6 +163,18 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
         if (credentials.IsFailure)
         {
             return credentials.ToNewResult<ConnectionDetailDto>();
+        }
+
+        // Whoever stated an external credential reference is kept with the connection, so it is read when the connection is opened (FDW-9302); the stamp
+        // a request body carries is replaced, so a caller cannot state it.
+        var stamped = ConnectionCredentialStore.Stamp(
+            request.Name, connectionType, before: null, beforeStatedBy: null, connection, statedByRequest: true,
+            Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), SecretReferenceRoute.CallerId(User), Logger);
+        if (stamped.IsFailure)
+        {
+            await ConnectionCredentialStore.Retire(
+                credentials.Value!.Written, request.Name, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+            return stamped.ToNewResult<ConnectionDetailDto>();
         }
 
         // Name, Domain and Implementation are not set on the record: Save stamps them from its own

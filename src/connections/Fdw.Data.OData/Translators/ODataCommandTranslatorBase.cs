@@ -14,6 +14,7 @@ using Fdw.Data.OData.FilterNodes;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -57,12 +58,14 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
     /// <param name="filter">The command's conditions.</param>
     /// <param name="joins">The command's joins.</param>
     /// <param name="containerName">The resource the command is of.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/> when the command reads its own resource only.</returns>
     private protected static IGenericResult<HttpRequestMessage>? RefusedOtherResource(
-        IFilterExpression? filter, IReadOnlyList<IJoinExpression> joins, string containerName) =>
+        IFilterExpression? filter, IReadOnlyList<IJoinExpression> joins, string containerName,
+        ILogger logger) =>
         OtherContainerReads.First(filter, joins) is { } other
             ? GenericResult<HttpRequestMessage>.Failure(
-                ODataResultCodes.ByName("UnsupportedRelatedRead"), ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
+                ODataResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
             : null;
 
     /// <summary>

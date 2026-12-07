@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Services.Quality.Evaluations;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Quality.Tests.Evaluations;
 
@@ -11,7 +12,7 @@ public sealed class QualityMeasuresTests
     private static Dictionary<string, object?> Row(object? age, object? name = null) => new Dictionary<string, object?> { ["Age"] = age, ["Name"] = name };
 
     private static QualityMeasureInput Input(IReadOnlyDictionary<string, object?> parameters, params IReadOnlyDictionary<string, object?>[] rows) =>
-        new("T", parameters, rows, TimeSpan.FromSeconds(1));
+        new("T", parameters, rows, TimeSpan.FromSeconds(1), NullLogger.Instance);
 
     private static Dictionary<string, object?> Parameters(params (string Name, object? Value)[] pairs) => pairs.ToDictionary(pair => pair.Name, pair => pair.Value);
 

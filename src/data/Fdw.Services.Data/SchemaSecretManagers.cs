@@ -65,14 +65,14 @@ public static class SchemaSecretManagers
             // The connection's own kind says whether it reads a stored secret: one that names no authentication method reads none, so it
             // is not asked for credential slots here (FDW-6387). CredentialSlots still refuses it where connections are saved and read.
             var connectionType = ConnectionTypes.ByName(connection.Implementation);
-            var reads = connectionType.ReadsStoredSecret(connection);
+            var reads = connectionType.ReadsStoredSecret(connection, logger);
             if (reads.IsFailure)
                 return reads;
 
             if (!reads.Value)
                 continue;
 
-            var slots = connectionType.CredentialSlots(connection);
+            var slots = connectionType.CredentialSlots(connection, logger);
             if (slots.IsFailure || slots.Value is null)
                 return slots;
 

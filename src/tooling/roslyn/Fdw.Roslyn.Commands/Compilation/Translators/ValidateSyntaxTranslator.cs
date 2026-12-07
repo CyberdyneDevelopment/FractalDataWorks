@@ -50,26 +50,24 @@ public sealed class ValidateSyntaxTranslator
 
             if (documentId is null)
             {
-                ValidateSyntaxTranslatorLog.DocumentNotFound(Logger, command.FilePath);
                 return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
             var document = solution.GetDocument(documentId);
             if (document is null)
             {
-                ValidateSyntaxTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
                 return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
             }
 
             var tree = await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false);
             if (tree is null)
             {
-                ValidateSyntaxTranslatorLog.FailedToGetSyntaxTree(Logger, command.FilePath);
                 return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxTree"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxTree"), Logger);
             }
 
             syntaxTree = tree;
@@ -80,9 +78,8 @@ public sealed class ValidateSyntaxTranslator
         }
         else
         {
-            ValidateSyntaxTranslatorLog.EitherFilePathOrCodeRequired(Logger);
             return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("EitherFilePathOrCodeRequired"));
+                RoslynResultCodes.ByName("EitherFilePathOrCodeRequired"), Logger);
         }
 
         var diagnostics = syntaxTree.GetDiagnostics(cancellationToken).ToList();

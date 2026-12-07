@@ -375,7 +375,7 @@ public sealed class StableReadTests
         var fields = new[] { SchemaField("Region"), SchemaField("Id"), SchemaField("Name") };
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var containerKeys = new List<IContainerKey>();
         if (keys.Count > 0)

@@ -6,6 +6,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -21,6 +22,6 @@ public sealed class SplitOutputsSettingReader : SettingReaderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds)
-        => GraphPayloadReader.ReadSplitOutputs(component, setting.Name, value);
+    public override IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
+        => GraphPayloadReader.ReadSplitOutputs(component, setting.Name, value, logger);
 }

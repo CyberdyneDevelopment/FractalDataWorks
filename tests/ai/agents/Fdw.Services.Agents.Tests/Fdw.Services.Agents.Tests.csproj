@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <LangVersion>preview</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Why: xunit.v3, Shouldly, Moq, coverlet.collector, and Microsoft.NET.Test.Sdk are inherited from tests/Directory.Build.props. -->
+    <!-- System under test -->
+    <ProjectReference Include="..\..\..\..\src\ai\agents\Fdw.Services.Agents\Fdw.Services.Agents.csproj" />
+    <ProjectReference Include="..\..\..\..\src\data\Fdw.Services.Data.Abstractions\Fdw.Services.Data.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\..\src\commands\Fdw.Commands.Data.Abstractions\Fdw.Commands.Data.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Why linked: the server settings and memberships held in memory are shared with the operations, ETL and messaging tests, so each runs the real reach over the same fake (FDW-8429). -->
+    <Compile Include="..\..\..\Shared\ExecutionReachStore.cs" Link="TestSupport\ExecutionReachStore.cs" />
+  </ItemGroup>
+
+</Project>

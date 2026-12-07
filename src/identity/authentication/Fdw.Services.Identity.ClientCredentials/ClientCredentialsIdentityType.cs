@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Identity;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Identity.Abstractions;
@@ -47,16 +48,19 @@ public sealed class ClientCredentialsIdentityType
             var log = loggerFactory?.CreateLogger<ClientCredentialsIdentityType>()
                 ?? NullLogger<ClientCredentialsIdentityType>.Instance;
 
+            // The factory's services look up the secret manager a stated reference names in the platform's scope, which is set on this accessor (FDW-9246).
+            builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
             builder.Services.TryAdd(new ServiceDescriptor(
                 typeof(IClientCredentialsIdentityFactory),
                 sp => new ClientCredentialsIdentityFactory(
                     sp.GetService<ILoggerFactory>(),
                     sp.GetRequiredService<IHttpClientFactory>().CreateClient(IdentityHttpClient.Name),
-                    sp.GetRequiredService<ISecretManagerProvider>()),
+                    sp.GetRequiredService<ISecretManagerProvider>(),
+                    sp.GetRequiredService<IAuthenticationContextAccessor>()),
                 ServiceLifetime.Transient));
             builder.Services.TryAdd(new ServiceDescriptor(
                 typeof(IClientCredentialsIdentityProvider),
-                sp => new ClientCredentialsIdentityProvider(sp.GetRequiredService<IClientCredentialsIdentityFactory>()),
+                sp => new ClientCredentialsIdentityProvider(sp.GetRequiredService<IClientCredentialsIdentityFactory>(), sp.GetService<ILogger<ClientCredentialsIdentityProvider>>()),
                 ServiceLifetime.Transient));
 
             // The typed body provider, so the header provider can compose the aggregate. Registration

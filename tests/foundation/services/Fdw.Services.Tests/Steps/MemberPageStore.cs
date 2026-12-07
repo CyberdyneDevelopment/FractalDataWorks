@@ -154,16 +154,16 @@ internal sealed class MemberPageStore
             .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
         queries
-            .Setup(q => q.OwnText(It.IsAny<string>(), It.IsAny<string>()))
-            .Returns(GenericResult<IJoinExpression>.Success(new JoinExpression
+            .Setup(q => q.OwnText(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IJoinExpression>.Success(new JoinExpression
             {
                 TargetContainerName = "Description",
                 JoinType = "Left",
                 JoinConditions = [(nameof(DomainConfiguration.Id), "ThingId")],
             }));
         queries
-            .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Action<string>>()))
-            .Returns((IReadOnlyDictionary<string, object?> row, IJoinExpression _, string _, Guid _, Action<string> take) =>
+            .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Action<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyDictionary<string, object?> row, IJoinExpression _, string _, Guid _, Action<string> take, CancellationToken _) =>
             {
                 if (row[BrokenColumn] is true)
                     return GenericResult.Failure(new GenericMessage($"broken parts of {row[nameof(DomainConfiguration.Name)]}"));

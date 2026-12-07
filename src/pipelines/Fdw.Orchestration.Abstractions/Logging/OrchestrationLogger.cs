@@ -498,4 +498,40 @@ public static partial class OrchestrationLogger
         ILogger logger,
         string executionId,
         string stepId);
+
+    /// <summary>
+    /// Logs that a cacheable step's result is neither read from nor written to the cache because the execution has no active tenant to key it under (FDW-9359).
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The execution identifier.</param>
+    /// <param name="stepId">The step identifier.</param>
+    /// <returns>A generic message naming the step.</returns>
+    [MessageLogging(
+        EventId = 21001,
+        Level = LogLevel.Information,
+        Message = "Step '{stepId}' is not cached: the execution has no active tenant to key its result under. ExecutionId={executionId}")]
+    public static partial IGenericMessage StepCacheKeyTenantNotStated(
+        ILogger logger,
+        string executionId,
+        string stepId);
+
+    /// <summary>
+    /// Logs that a cacheable step's result is neither read from nor written to the cache because its input has no JSON form to hash (FDW-9359).
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="exception">The exception the serializer threw.</param>
+    /// <param name="executionId">The execution identifier.</param>
+    /// <param name="stepId">The step identifier.</param>
+    /// <param name="errorMessage">The serializer's message.</param>
+    /// <returns>A generic message naming the step.</returns>
+    [MessageLogging(
+        EventId = 21002,
+        Level = LogLevel.Information,
+        Message = "Step '{stepId}' is not cached: its input has no JSON form to hash ({errorMessage}). ExecutionId={executionId}")]
+    public static partial IGenericMessage StepCacheKeyInputNotKeyable(
+        ILogger logger,
+        Exception? exception,
+        string executionId,
+        string stepId,
+        string errorMessage);
 }

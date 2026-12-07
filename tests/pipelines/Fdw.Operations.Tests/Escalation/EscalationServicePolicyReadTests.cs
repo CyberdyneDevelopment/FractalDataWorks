@@ -47,7 +47,7 @@ public sealed class EscalationServicePolicyReadTests
                 .ReturnsAsync(GenericResult<IEscalationPolicyImplementationConfiguration>.Success(full));
         }
 
-        return new EscalationService(_provider.Object, NullLoggerFactory.Instance);
+        return new EscalationService(_provider.Object, Mock.Of<Fdw.Services.Outbound.IOutboundAddressPolicy>(), Mock.Of<Fdw.Services.Outbound.IRecipientDomainPolicy>(), NullLoggerFactory.Instance);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class EscalationServicePolicyReadTests
             .ReturnsAsync(GenericResult<ConfigurationPage<IEscalationPolicyImplementationConfiguration>>.Success(
                 new ConfigurationPage<IEscalationPolicyImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(InForce))));
 
-        var result = await new EscalationService(_provider.Object, NullLoggerFactory.Instance).GetPolicies(filter, TestContext.Current.CancellationToken);
+        var result = await new EscalationService(_provider.Object, Mock.Of<Fdw.Services.Outbound.IOutboundAddressPolicy>(), Mock.Of<Fdw.Services.Outbound.IRecipientDomainPolicy>(), NullLoggerFactory.Instance).GetPolicies(filter, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.Select(p => p.Name).ShouldBe(new[] { "InForce" });

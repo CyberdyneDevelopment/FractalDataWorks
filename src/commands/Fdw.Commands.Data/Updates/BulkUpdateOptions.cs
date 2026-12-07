@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,11 +24,45 @@ public sealed class BulkUpdateOptions
         WriteColumns = writeColumns;
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BulkUpdateOptions"/> class whose write columns are chosen by a selection (FDW-8719): a column list, a
+    /// datum type list or all, with what the update does with a null value.
+    /// </summary>
+    /// <param name="keyColumns">The columns whose values select the row a source row updates.</param>
+    /// <param name="selection">The selection the connection resolves against the container and the rows (<see cref="WithResolvedColumns"/>).</param>
+    public BulkUpdateOptions(IReadOnlyList<string> keyColumns, UpdateFieldSelection selection)
+    {
+        KeyColumns = keyColumns;
+        WriteColumns = [];
+        Selection = selection;
+    }
+
+    private BulkUpdateOptions(IReadOnlyList<string> keyColumns, IReadOnlyList<string> writeColumns, UpdateNullHandlingBase? nullHandling)
+    {
+        KeyColumns = keyColumns;
+        WriteColumns = writeColumns;
+        NullHandling = nullHandling;
+    }
+
     /// <summary>Gets the columns whose values select the row a source row updates.</summary>
     public IReadOnlyList<string> KeyColumns { get; }
 
-    /// <summary>Gets the columns written to the matched row.</summary>
+    /// <summary>Gets the columns written to the matched row; empty until a selection is resolved.</summary>
     public IReadOnlyList<string> WriteColumns { get; }
+
+    /// <summary>Gets the selection that chooses the write columns, or <see langword="null"/> when they are listed.</summary>
+    public UpdateFieldSelection? Selection { get; }
+
+    /// <summary>
+    /// Gets what the update does with a null value in a source row, or <see langword="null"/> for options that list their columns (a null is written).
+    /// Set once the selection is resolved.
+    /// </summary>
+    public UpdateNullHandlingBase? NullHandling { get; }
+
+    /// <summary>Makes the options a connection runs: the same key columns and null handling with the write columns its selection resolved to.</summary>
+    /// <param name="writeColumns">The columns the selection resolved to.</param>
+    /// <returns>Options that list their columns.</returns>
+    public BulkUpdateOptions WithResolvedColumns(IReadOnlyList<string> writeColumns) => new(KeyColumns, writeColumns, Selection?.NullHandling);
 
     /// <summary>Gets the write columns that are set: the write columns that are not key columns, in order.</summary>
     public IReadOnlyList<string> SetColumns

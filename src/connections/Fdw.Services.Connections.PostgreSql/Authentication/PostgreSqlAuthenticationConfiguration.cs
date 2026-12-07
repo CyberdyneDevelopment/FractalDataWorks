@@ -8,6 +8,8 @@ using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.SecretManagers.Abstractions;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Fdw.Services.Connections.PostgreSql.Authentication;
 
@@ -53,8 +55,20 @@ public abstract class PostgreSqlAuthenticationConfiguration
     /// <summary>Gets a value indicating whether this is the empty sentinel, which has no name.</summary>
     public bool IsEmpty => string.IsNullOrEmpty(Name);
 
-    /// <summary>Builds the authentication portion of the PostgreSQL connection string from the connection's properties and, for a type that needs one, the secret the provider fetched.</summary>
-    public abstract IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword);
+    /// <summary>Sets the authentication settings of the PostgreSQL connection string on <paramref name="builder"/> from the connection's properties and, for a type that needs one, the secret the provider fetched.</summary>
+    /// <param name="builder">The builder the connection string is made by; every value is set as a typed property, which quotes it.</param>
+    /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="resolvedPassword">The secret the provider fetched, or null for a type that needs none.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or the failure that refused a value.</returns>
+    public abstract IGenericResult ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger);
+
+    /// <summary>Refuses a name this type reads from the connection (a user name) that is not plain text.</summary>
+    /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or an <c>AuthenticationValidationFailed</c> failure that names the property and never repeats the value.</returns>
+    /// <remarks>Asked when the connection is saved or tested, before anything is built, so a refused connection is never built or opened. A type that reads no name keeps this answer.</remarks>
+    public virtual IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
 
     /// <remarks>
     /// Takes both a manager that may have been supplied directly and the provider that resolves one
@@ -63,18 +77,19 @@ public abstract class PostgreSqlAuthenticationConfiguration
     /// </remarks>
     /// <summary>Reports the secret this authentication type needs fetched before it can build.</summary>
     /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// The manager and key to read, or <see cref="SecretRequirement.None"/> when this type needs no
     /// secret — the default, since most authentication types carry no password.
     /// </returns>
     /// <remarks>
     /// This type decides; the provider fetches and hands the value back to
-    /// <c>BuildAuthFragment(values, resolvedPassword)</c>, which is where the secret portion of the
+    /// <c>ApplyAuthentication(builder, values, resolvedPassword, logger)</c>, which is where the secret is set on the
     /// connection string is built. Deciding stays here, awaiting moved out.
     /// </remarks>
-    public virtual IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values)
+    public virtual IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
         => GenericResult<SecretRequirement>.Success(SecretRequirement.None);
 
     /// <summary>Checks that the connection's authentication properties are complete and usable for this type, before any connection string is built.</summary>
-    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values);
+    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
 }

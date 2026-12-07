@@ -1,6 +1,8 @@
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Evaluations;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Results;
 
 namespace Fdw.Operations.Tests.Evaluations;
 
@@ -33,7 +35,7 @@ public sealed class EvaluationParameterReaderTests
     [Trait("Category", "Etl")]
     public void StatedParametersAreReadTypedAndAListKeepsItsOrder()
     {
-        var read = EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("MinValue", "1.5", "Double"), Row("AllowedValues", "b", "String", 2), Row("AllowedValues", "a", "String", 1)]);
+        var read = EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("MinValue", "1.5", "Double"), Row("AllowedValues", "b", "String", 2), Row("AllowedValues", "a", "String", 1)], NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value!["FieldName"].ShouldBe("Age");
@@ -46,7 +48,7 @@ public sealed class EvaluationParameterReaderTests
     [Trait("Category", "Etl")]
     public void AParameterTheTypeDoesNotDeclareIsRefused()
     {
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("Nope", "1", "Int64")]).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("Nope", "1", "Int64")], NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -54,7 +56,7 @@ public sealed class EvaluationParameterReaderTests
     [Trait("Category", "Etl")]
     public void ARequiredParameterThatIsMissingIsRefused()
     {
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("MinValue", "1", "Double")]).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("MinValue", "1", "Double")], NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -62,10 +64,10 @@ public sealed class EvaluationParameterReaderTests
     [Trait("Category", "Etl")]
     public void AValueOfTheWrongTypeOrMissingOrStatedTwiceIsRefused()
     {
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("MinValue", "low", "Double")]).IsFailure.ShouldBeTrue();
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "Int64")]).IsFailure.ShouldBeTrue();
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", null, "String")]).IsFailure.ShouldBeTrue();
-        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "a", "String", 1), Row("FieldName", "b", "String", 2)]).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "String"), Row("MinValue", "low", "Double")], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "Age", "Int64")], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", null, "String")], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("FieldName", "a", "String", 1), Row("FieldName", "b", "String", 2)], NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -74,6 +76,18 @@ public sealed class EvaluationParameterReaderTests
     public void ATypeThatDeclaresNoParameterAcceptsNone()
     {
         EvaluationTypes.ByName("ServerWaits").Parameters.ShouldBeEmpty();
-        EvaluationParameterReader.From(EvaluationTypes.ByName("ServerWaits"), "T", []).Value.ShouldBeEmpty();
+        EvaluationParameterReader.From(EvaluationTypes.ByName("ServerWaits"), "T", [], NullLogger.Instance).Value.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Logging")]
+    public void ARefusedParameterWritesItsLine()
+    {
+        var logger = new CapturingLogger();
+
+        EvaluationParameterReader.From(new RangeType(), "T", [Row("Nope", "x", "String")], logger).IsFailure.ShouldBeTrue();
+
+        logger.Entries.ShouldHaveSingleItem().Event.Name.ShouldBe(OperationsResultCodes.ByName("EvaluationParameterInvalid").Code);
     }
 }

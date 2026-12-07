@@ -82,11 +82,17 @@ public class PipelineRunQueueEndpointTests
 
     private static PipelineRunIdentity Run(string pipeline, Guid? tenant) => new(Guid.NewGuid(), Guid.NewGuid(), pipeline, tenant);
 
-    private static PipelineRunClaim Claim(PipelineRunIdentity run, params string[] tables) => PipelineRunClaim.Writing(run, tables, Limits, null);
+    private static PipelineRunClaim Claim(PipelineRunIdentity run, PipelineRunCap? cap = null) => PipelineRunClaim.Of(run, Limits, cap);
+
+    // The cap of a pipeline, by its name; runs of one name share it (FDW-3117). A claim with a higher limit than an earlier waiting run of its pipeline still goes behind it.
+    private static PipelineRunCap Cap(string pipeline, int limit) => new(string.Concat("pipeline/", pipeline), limit, false);
 
     // The refresh interval and, since FDW-5242, whether run events reach the hub; a null value is a setting that is not set.
     private sealed class Settings(int? seconds, bool? relay) : IEffectiveSettingsProvider
     {
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
@@ -124,67 +130,75 @@ public class PipelineRunQueueEndpointTests
         });
     };
 
-    // Tenant A runs "Orders" writing store//t; tenant B's "Refunds" waits for that table; tenant B also has a run of its own in flight that holds
-    // a second run of its own back.
-    private static async Task<(PipelineRunScheduler Scheduler, PipelineRunIdentity A, PipelineRunIdentity BWaitsForA, PipelineRunIdentity BRunning, PipelineRunIdentity BWaitsForB)> Queued()
+    // Tenant A runs "Orders", which holds its own next run back; tenant B's "Refunds" shares the pipeline's cap with a higher limit, so it goes behind the earlier waiting run of tenant A (FDW-9066: only
+    // limits and the order of a pipeline's runs hold a run). Tenant B also has a run of its own in flight that holds a second run back, and a third that goes behind that one.
+    private static async Task<(PipelineRunScheduler Scheduler, PipelineRunIdentity A, PipelineRunIdentity AWaits, PipelineRunIdentity BWaitsForA, PipelineRunIdentity BRunning, PipelineRunIdentity BWaitsForB, PipelineRunIdentity BBehindB)> Queued()
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var a = Run("Orders", TenantA);
+        var aWaits = Run("Orders", TenantA);
         var bWaitsForA = Run("Refunds", TenantB);
         var bRunning = Run("Ledger", TenantB);
         var bWaitsForB = Run("Audit", TenantB);
-        await scheduler.Enter(Claim(a, "store//t"), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(bWaitsForA, "store//t"));
-        await scheduler.Enter(Claim(bRunning, "store//u"), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(bWaitsForB, "store//u"));
-        return (scheduler, a, bWaitsForA, bRunning, bWaitsForB);
+        var bBehindB = Run("Audit", TenantB);
+        await scheduler.Enter(Claim(a, Cap("orders", 1)), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(aWaits, Cap("orders", 1)));
+        scheduler.Queue(Claim(bWaitsForA, Cap("orders", 5)));
+        await scheduler.Enter(Claim(bRunning, Cap("ledger", 1)), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(bWaitsForB, Cap("ledger", 1)));
+        scheduler.Queue(Claim(bBehindB, Cap("ledger", 5)));
+        return (scheduler, a, aWaits, bWaitsForA, bRunning, bWaitsForB, bBehindB);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task APlatformAdministratorReadsEveryTenantsRunsWithWhatHoldsEachBack()
     {
-        var (scheduler, a, bWaitsForA, bRunning, _) = await Queued();
+        var (scheduler, a, aWaits, bWaitsForA, bRunning, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
         endpoint.Response.Running.Select(r => r.ExecutionId).ShouldBe([a.ExecutionId, bRunning.ExecutionId]);
-        endpoint.Response.Waiting.Count.ShouldBe(2);
+        endpoint.Response.Waiting.Count.ShouldBe(4);
         var refunds = endpoint.Response.Waiting.Single(r => r.ExecutionId == bWaitsForA.ExecutionId);
         refunds.TenantId.ShouldBe(TenantB);
-        refunds.WaitReason.ShouldBe("SharedTable");
-        refunds.BlockedByExecutionId.ShouldBe(a.ExecutionId);
-        refunds.Table.ShouldBe("store//t");
+        refunds.WaitReason.ShouldBe("BehindEarlierRun");
+        refunds.BlockedByExecutionId.ShouldBe(aWaits.ExecutionId);
+        refunds.Table.ShouldBeNull();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ATenantReadsItsOwnRunsOnlyAndIsNotToldWhichRunOfAnotherTenantHoldsOneBack()
     {
-        var (scheduler, _, bWaitsForA, bRunning, bWaitsForB) = await Queued();
+        var (scheduler, _, _, bWaitsForA, bRunning, bWaitsForB, bBehindB) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: false, tenant: TenantB), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
         endpoint.Response.Running.ShouldHaveSingleItem().ExecutionId.ShouldBe(bRunning.ExecutionId);
-        endpoint.Response.Waiting.Select(r => r.ExecutionId).ShouldBe([bWaitsForA.ExecutionId, bWaitsForB.ExecutionId]);
+        endpoint.Response.Waiting.Select(r => r.ExecutionId).ShouldBe([bWaitsForA.ExecutionId, bWaitsForB.ExecutionId, bBehindB.ExecutionId]);
         var behindAnotherTenant = endpoint.Response.Waiting[0];
-        behindAnotherTenant.WaitReason.ShouldBe("SharedTable");
+        behindAnotherTenant.WaitReason.ShouldBe("BehindEarlierRun");
         behindAnotherTenant.BlockedByExecutionId.ShouldBeNull();
         behindAnotherTenant.Table.ShouldBeNull();
-        var behindItsOwn = endpoint.Response.Waiting[1];
-        behindItsOwn.BlockedByExecutionId.ShouldBe(bRunning.ExecutionId);
-        behindItsOwn.Table.ShouldBe("store//u");
+        var heldByItsLimit = endpoint.Response.Waiting[1];
+        heldByItsLimit.WaitReason.ShouldBe("PipelineLimit");
+        heldByItsLimit.BlockedByExecutionId.ShouldBeNull();
+        var behindItsOwn = endpoint.Response.Waiting[2];
+        behindItsOwn.WaitReason.ShouldBe("BehindEarlierRun");
+        behindItsOwn.BlockedByExecutionId.ShouldBe(bWaitsForB.ExecutionId);
+        behindItsOwn.Table.ShouldBeNull();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ARunInFlightThatTheHostFollowsListsItsComponentsAndTheOthersListNone()
     {
-        var (scheduler, a, bWaitsForA, bRunning, _) = await Queued();
+        var (scheduler, a, _, bWaitsForA, bRunning, _, _) = await Queued();
         var flows = new RunningFlows();
         using var live = flows.Begin(a.ExecutionId);
         using var graph = live.Open([new FlowLiveComponent("src", 1, true), new FlowLiveComponent("dst", 2, false)], () => []);
@@ -215,9 +229,9 @@ public class PipelineRunQueueEndpointTests
         var keyed = Run("Chat", TenantA);
         var queuedKeyed = Run("Chat", TenantA);
         var plain = Run("Orders", TenantA);
-        await scheduler.Enter(Claim(keyed, "store//chat") with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
-        await scheduler.Enter(Claim(plain, "store//t"), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(queuedKeyed, "store//chat") with { StatedKey = "c-9" });
+        await scheduler.Enter(Claim(keyed, Cap("chat", 1)) with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(plain), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(queuedKeyed, Cap("chat", 1)) with { StatedKey = "c-9" });
         scheduler.ClaimStands(keyed.ExecutionId, PipelineRunClaimStates.ByName("Waiting"));
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: false, tenant: TenantA), scheduler, new RunningFlows(), Holding().Object, NoUsers, Unasked);
 
@@ -242,11 +256,11 @@ public class PipelineRunQueueEndpointTests
         var heldBehind = Run("Chat", TenantA);
         var free = Run("Chat", TenantA);
         var other = Run("Chat", TenantB);
-        await scheduler.Enter(Claim(held, "store//chat") with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
-        await scheduler.Enter(Claim(free, "store//f") with { StatedKey = "c-10" }, TestContext.Current.CancellationToken);
-        await scheduler.Enter(Claim(Run("Orders", TenantA), "store//t"), TestContext.Current.CancellationToken);
-        scheduler.Queue(Claim(heldBehind, "store//chat") with { StatedKey = "c-9" });
-        await scheduler.Enter(Claim(other, "store//o") with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(held, Cap("chat", 1)) with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(free) with { StatedKey = "c-10" }, TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(Run("Orders", TenantA)), TestContext.Current.CancellationToken);
+        scheduler.Queue(Claim(heldBehind, Cap("chat", 1)) with { StatedKey = "c-9" });
+        await scheduler.Enter(Claim(other) with { StatedKey = "c-9" }, TestContext.Current.CancellationToken);
         return (scheduler, held, heldBehind, free, other);
     }
 
@@ -258,7 +272,7 @@ public class PipelineRunQueueEndpointTests
     {
         var key = new string('k', 500);
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
-        await scheduler.Enter(Claim(Run("Chat", TenantA), "store//chat") with { StatedKey = key }, TestContext.Current.CancellationToken);
+        await scheduler.Enter(Claim(Run("Chat", TenantA)) with { StatedKey = key }, TestContext.Current.CancellationToken);
         var row = new EtlPipelineKeyHoldRecord
         {
             TenantId = TenantA, ClaimKey = $"{TenantA:D}:{key}"[..400], HeldBy = Guid.NewGuid(), HeldAt = DateTimeOffset.UtcNow, Reason = "waiting for an answer",
@@ -404,7 +418,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Priority", "P0")]
     public async Task TheAnswerCarriesTheRefreshIntervalTheSettingGivesTheCaller()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true, refreshSeconds: 5), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -416,7 +430,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Priority", "P0")]
     public async Task ASettingThatIsNotSetAnswersNoIntervalAndAssumesNone()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true, refreshSeconds: null), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -430,7 +444,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Priority", "P0")]
     public async Task AnIntervalThatIsNotPositiveIsNotAnswered()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true, refreshSeconds: 0), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -442,7 +456,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Priority", "P0")]
     public async Task AnotherTenantSeesNothingOfATenantsRuns()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: false, tenant: Guid.NewGuid()), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -456,7 +470,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Priority", "P0")]
     public async Task ARequestWithNoTenantFromSomeoneWhoDoesNotAdministerThePlatformIsRefused()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: false), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -471,7 +485,7 @@ public class PipelineRunQueueEndpointTests
     [InlineData(false)]
     public async Task TheAnswerSaysWhetherRunEventsReachTheHub(bool relay)
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true, relay: relay), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -485,7 +499,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Category", "FDW5242")]
     public async Task ARelaySettingThatCannotBeReadRefusesTheRequestAndIsNeverTakenAsOff()
     {
-        var (scheduler, _, _, _, _) = await Queued();
+        var (scheduler, _, _, _, _, _, _) = await Queued();
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true, relay: null), scheduler, new RunningFlows(), NeverRead, NoUsers, Unasked);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -498,7 +512,7 @@ public class PipelineRunQueueEndpointTests
     [Trait("Category", "FDW5232")]
     public async Task ARunInFlightCarriesWhatWaitsInItsLinksWhatItsComponentsHoldAndItsTotalsAtOneSampleTime()
     {
-        var (scheduler, a, bWaitsForA, _, _) = await Queued();
+        var (scheduler, a, _, bWaitsForA, _, _, _) = await Queued();
         var flows = new RunningFlows();
         using var live = flows.Begin(a.ExecutionId);
         using var graph = live.Open(

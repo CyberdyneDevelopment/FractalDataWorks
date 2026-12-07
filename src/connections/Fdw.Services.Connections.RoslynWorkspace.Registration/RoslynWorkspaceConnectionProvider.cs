@@ -8,6 +8,7 @@ using Fdw.Services;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.RoslynWorkspace;
 using Fdw.Workspace.Roslyn;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.RoslynWorkspace.Registration;
 
@@ -32,9 +33,12 @@ public sealed class RoslynWorkspaceConnectionProvider
     /// </summary>
     /// <param name="factory">Builds the connection once the workspace is in hand.</param>
     /// <param name="workspaceFactory">Opens the solution.</param>
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
     public RoslynWorkspaceConnectionProvider(
         IRoslynWorkspaceConnectionFactory factory,
-        IRoslynWorkspaceFactory workspaceFactory)
+        IRoslynWorkspaceFactory workspaceFactory,
+        ILogger<RoslynWorkspaceConnectionProvider>? logger = null)
+        : base(logger)
     {
         _factory = factory;
         _workspaceFactory = workspaceFactory;

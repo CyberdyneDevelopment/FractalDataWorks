@@ -72,6 +72,20 @@ public sealed class DataOptionRowEndpointsTests
         (asked.Key.Id, asked.Option, asked.Active, asked.Value).ShouldBe((stored.Id, "Exclude", (bool?)null, (string?)null));
     }
 
+    // FDW-9464: a row the container does not hold (one of another container) is the service's own refusal, DATA-31671, never the route's plain "not found".
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task AChangeOfARowTheContainerDoesNotHoldIsRefusedWithDATA31671()
+    {
+        var found = await new ChangeRoute(new RecordingRows()).Find(
+            new ChangeDataOptionRowRequest { Name = "Places", PathName = "dbo", ContainerName = "Visits", Id = Guid.NewGuid(), Option = "Exclude" },
+            TestContext.Current.CancellationToken);
+
+        found.IsFailure.ShouldBeTrue();
+        found.Messages[^1].Code.ShouldBe("DATA-31671");
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
@@ -167,6 +181,9 @@ public sealed class DataOptionRowEndpointsTests
 
         public Task<IGenericResult<DataOptionRowPayload>> Run(ChangeDataOptionRowRequest request, CancellationToken ct)
             => Update(request, new DataOptionRowPayload(), ct);
+
+        public Task<IGenericResult<DataOptionRowPayload?>> Find(ChangeDataOptionRowRequest request, CancellationToken ct)
+            => FindForUpdate(request, ct);
     }
 
     private sealed class RemoveRoute : RemoveDataOptionRowsEndpointBase

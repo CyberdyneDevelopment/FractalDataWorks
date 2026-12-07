@@ -2,8 +2,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -68,7 +70,7 @@ public sealed class OrganizationFounding : IOrganizationFounding
         }
 
         // Judged before anything is made: whether this founding makes the default workspace. No setting row, host or option stating it is a coded failure.
-        var makesWorkspace = _policy.FoundingMakesDefaultWorkspace();
+        var makesWorkspace = await _policy.FoundingMakesDefaultWorkspace(cancellationToken).ConfigureAwait(false);
         if (makesWorkspace.IsFailure)
         {
             return makesWorkspace.ToNewResult<Guid>();
@@ -116,10 +118,12 @@ public sealed class OrganizationFounding : IOrganizationFounding
     // roles are copied belongs to the same tenant.
     private async Task<IGenericResult> Check(Guid tenantId, Guid copyRolesFrom, Guid administratorId, CancellationToken cancellationToken)
     {
-        var person = await _users.Get(administratorId, cancellationToken).ConfigureAwait(false);
-        if (!person.IsSuccess || person.Value is null)
+        // A failed read is passed up with its own code; only an account that is not there answers AdministratorNotFound (FDW-8952).
+        var person = (await _users.Get(administratorId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IUserImplementationConfiguration>.Failure(OrganizationFoundingLog.AdministratorNotFound(_logger, administratorId)));
+        if (person.IsFailure)
         {
-            return GenericResult.Failure(OrganizationFoundingLog.AdministratorNotFound(_logger, administratorId));
+            return person;
         }
 
         // Why the tenant provider and not a lookup of the membership by name: it is the platform's one answer to "may this person act in this

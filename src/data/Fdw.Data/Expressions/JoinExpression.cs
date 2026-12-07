@@ -17,6 +17,9 @@ public sealed class JoinExpression : IJoinExpression
     /// </summary>
     public required string TargetContainerName { get; init; }
 
+    /// <inheritdoc/>
+    public string? TargetPathName { get; init; }
+
     /// <summary>
     /// Gets or sets the join type (INNER, LEFT, RIGHT, FULL).
     /// </summary>

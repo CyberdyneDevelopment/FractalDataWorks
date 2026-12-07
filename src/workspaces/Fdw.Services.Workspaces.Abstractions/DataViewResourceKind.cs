@@ -13,9 +13,12 @@ namespace Fdw.Services.Workspaces.Abstractions;
 [TypeOption(typeof(WorkspaceResourceKinds), "DataView")]
 public sealed class DataViewResourceKind : WorkspaceResourceKindBase
 {
+    /// <summary>The kind's name, which <c>workspace.WorkspaceResource.ResourceType</c> stores.</summary>
+    public const string KindName = "DataView";
+
     /// <summary>Initializes a new instance of the <see cref="DataViewResourceKind"/> class.</summary>
     public DataViewResourceKind()
-        : base("DataView", canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false)
+        : base(KindName, canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: false)
     {
     }
 }

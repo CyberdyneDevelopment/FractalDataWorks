@@ -54,7 +54,7 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
             payload.Components.Add(new GraphComponentPayload { Id = stated, Name = name, Kind = "UnionAll" });
         }
 
-        scenario.Written = GraphPayloadReader.ReadDraft(payload, scenario.Stored.Id, []).Value.ShouldNotBeNull();
+        scenario.Written = GraphPayloadReader.ReadDraft(payload, scenario.Stored.Id, [], NullLogger.Instance).Value.ShouldNotBeNull();
         GraphComponentIdentity.Keep(scenario.Stored, scenario.Written);
     }
 

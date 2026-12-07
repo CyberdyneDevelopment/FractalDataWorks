@@ -114,7 +114,7 @@ public sealed class RankedRowSearch
 
     private async Task<IGenericResult<int>> Find(string text, string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
     {
-        var described = InDescription(text);
+        var described = await InDescription(text, cancellationToken).ConfigureAwait(false);
         if (described.IsFailure || described.Value is not { } inDescription)
         {
             return described.ToNewResult<int>();
@@ -161,9 +161,9 @@ public sealed class RankedRowSearch
     }
 
     // The description holds the text: a condition on its column, or the one where it is kept states, tested in the query that reads or counts the rows.
-    private IGenericResult<IFilterNode> InDescription(string text) => _descriptionColumn is { } column
-        ? GenericResult<IFilterNode>.Success(Condition(column, "Contains", text))
-        : _descriptions!.DescribedBy(text);
+    private Task<IGenericResult<IFilterNode>> InDescription(string text, CancellationToken cancellationToken) => _descriptionColumn is { } column
+        ? Task.FromResult(GenericResult<IFilterNode>.Success(Condition(column, "Contains", text)))
+        : _descriptions!.DescribedBy(text, cancellationToken);
 
     // Ranks each row here, by the rule every source shares, and keeps one of a row that more than one window read.
     private void Add(Dictionary<long, RankedRow> found, IReadOnlyList<ConfigurationRow> rows, string text)

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -21,6 +22,6 @@ public sealed class EndsWithValueOperator : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue) =>
+    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
         GenericResult<bool>.Success(actualValue.EndsWith(comparisonValue, StringComparison.Ordinal));
 }

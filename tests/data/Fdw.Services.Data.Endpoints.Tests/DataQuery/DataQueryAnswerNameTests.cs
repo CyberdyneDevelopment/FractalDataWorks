@@ -27,6 +27,9 @@ public sealed class DataQueryAnswerNameTests
     private sealed class Paging : IEffectiveSettingsProvider
     {
 
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
             object? found = settingName switch

@@ -380,7 +380,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         var hidden = Guid.Parse("0193a3e0-2222-7d4e-8f50-6a7b8c9d0e1f");
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-            [new WorkspaceImplementationConfiguration { Id = OwnerId, Name = "Scouting" }, new WorkspaceImplementationConfiguration { Id = hidden, Name = "Secret" }]));
+            [new DataWorkspaceConfiguration { Id = OwnerId, Name = "Scouting" }, new DataWorkspaceConfiguration { Id = hidden, Name = "Secret" }]));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == OwnerId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == hidden), It.IsAny<CancellationToken>()))
@@ -553,6 +553,9 @@ public sealed class DataOptionRuleRoutesAnswerTests
 
     private sealed class PagingSettings : IEffectiveSettingsProvider
     {
+
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {

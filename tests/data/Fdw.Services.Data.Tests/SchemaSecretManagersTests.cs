@@ -163,11 +163,11 @@ public sealed class SchemaSecretManagersTests
         var noMethod = new MockConnectionConfiguration { Name = "synthetic-echo", Implementation = SecretProbeConnectionType.OptionName };
         var kind = Fdw.Services.Connections.ConnectionTypes.ByName(SecretProbeConnectionType.OptionName);
 
-        var slots = kind.CredentialSlots(noMethod);
+        var slots = kind.CredentialSlots(noMethod, Log);
 
         slots.IsFailure.ShouldBeTrue();
         slots.CurrentMessage.ShouldNotBeNull().ShouldContain("names no authentication method");
-        kind.ReadsStoredSecret(noMethod).Value.ShouldBeFalse();
+        kind.ReadsStoredSecret(noMethod, Log).Value.ShouldBeFalse();
     }
 
     [Fact]

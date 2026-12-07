@@ -6,6 +6,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Tests.TestSupport;
 
@@ -31,11 +32,11 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
     ];
 
     /// <inheritdoc />
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container)
+    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger)
         => throw new NotSupportedException("This test record is never read from a row.");
 
     /// <inheritdoc />
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data)
+    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         => throw new NotSupportedException("This test record is never read from a row.");
 
     /// <inheritdoc />

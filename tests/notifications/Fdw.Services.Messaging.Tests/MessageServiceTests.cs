@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Tests.Shared;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -51,11 +52,23 @@ public sealed class MessageServiceTests
         /// <summary>Signs in a person who holds no right to read messages.</summary>
         public Fixture SignedInWithoutRights(Guid userId) => SignedIn(userId, []);
 
+        /// <summary>Signs in a person who holds the right to read messages and has one message addressed to them, for the tests whose subject is what a call does with a message and not who may reach it.</summary>
+        public Fixture SignedInWithAMessage()
+        {
+            var userId = Guid.NewGuid();
+            SignedIn(userId, ["messages:read"]);
+            SetupExecuteMessages(Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([MakeDto(Guid.NewGuid(), userId)]));
+            return this;
+        }
+
         private Fixture SignedIn(Guid userId, string[] permissions)
         {
             var context = new Mock<IAuthenticationContext>(MockBehavior.Loose);
             context.SetupGet(c => c.IsAuthenticated).Returns(true);
             context.SetupGet(c => c.UserId).Returns(userId.ToString("D"));
+            context.SetupGet(c => c.ActiveTenantId).Returns(Guid.NewGuid());
+            context.SetupGet(c => c.IsSystemContext).Returns(false);
+            context.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>());
             context.SetupGet(c => c.Permissions).Returns(permissions);
             Accessor.Current = context.Object;
             return this;
@@ -88,7 +101,7 @@ public sealed class MessageServiceTests
 
         var accessor = new StubAccessor();
         var service = new MessageService(
-            NullLogger<MessageService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, hubContext.Object, accessor);
+            NullLogger<MessageService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, hubContext.Object, accessor, new ExecutionReachStore().Scopes(accessor));
         return new Fixture(service, gateway, client, groups, accessor, actions);
     }
 
@@ -299,8 +312,9 @@ public sealed class MessageServiceTests
         // The window is a predicate over the SORT KEY, not the id: "later timestamp, OR same
         // timestamp and later id". Asserting the command is the only way to see it — the mock
         // gateway applies no window of its own.
-        var fixture = CreateService();
         var userId = Guid.NewGuid();
+        // Signed in as the cursor's recipient: the cursor row is read as the caller's own message, so its read needs a caller.
+        var fixture = CreateService().SignedInAs(userId);
         var cursor = MakeDto(Guid.NewGuid(), userId);
         var commands = new List<IDataCommand>();
         fixture.Gateway
@@ -406,7 +420,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "Api")]
     public async Task GetMessageWithExistingIdReturnsSuccess()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         var id = Guid.NewGuid();
         SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([MakeDto(id, Guid.NewGuid())]));
 
@@ -421,7 +435,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task GetMessageWithNonExistentIdReturnsMessageNotFoundCode()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success(Array.Empty<MessagePayload>()));
 
         var result = await fixture.Service.GetMessage(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -435,7 +449,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task GetMessageWhenQueryFailsWithMessagesPropagatesFailure()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Failure(new GenericMessage("boom")));
 
         var result = await fixture.Service.GetMessage(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -449,7 +463,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task GetMessageWhenGatewayThrowsReturnsMessageQueryFailedCode()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
@@ -577,7 +591,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "Api")]
     public async Task MarkReadWithRecipientNotifiesViaSignalR()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         var messageId = Guid.NewGuid();
         var recipientId = Guid.NewGuid();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
@@ -596,7 +610,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "Api")]
     public async Task MarkReadWithoutRecipientDoesNotNotify()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         var messageId = Guid.NewGuid();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
         SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([MakeDto(messageId, recipientUserId: null)]));
@@ -612,10 +626,14 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task MarkReadWhenNotificationLookupFailsStillSucceedsWithoutNotifying()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInAs(Guid.NewGuid());
         var messageId = Guid.NewGuid();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
-        SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success(Array.Empty<MessagePayload>()));
+        // The first read finds the message the caller may mark read; the read that looks up whom to tell finds nothing.
+        fixture.Gateway
+            .SetupSequence(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success([MakeDto(messageId, Guid.NewGuid())]))
+            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success(Array.Empty<MessagePayload>()));
 
         var result = await fixture.Service.MarkRead(messageId, TestContext.Current.CancellationToken);
 
@@ -628,7 +646,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task MarkReadWhenUpdateFailsPassesTheStoreFailureOn()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.MarkRead(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -642,7 +660,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task MarkReadWhenGatewayThrowsReturnsMessageUpdateFailedCode()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         fixture.Gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
@@ -660,7 +678,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "Api")]
     public async Task ArchiveWithSuccessfulUpdateReturnsSuccess()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
 
         var result = await fixture.Service.Archive(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -673,7 +691,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "Api")]
     public async Task ArchiveOfAMessageThatDoesNotExistReturnsMessageNotFoundCode()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(0));
 
         var result = await fixture.Service.Archive(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -702,7 +720,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task ArchiveWhenUpdateFailsWithMessagesPropagatesFailure()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new GenericMessage("boom")));
 
         var result = await fixture.Service.Archive(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -716,7 +734,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task ArchiveWhenUpdateFailsPassesTheStoreFailureOn()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.Archive(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -730,7 +748,7 @@ public sealed class MessageServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task ArchiveWhenGatewayThrowsReturnsMessageUpdateFailedCode()
     {
-        var fixture = CreateService();
+        var fixture = CreateService().SignedInWithAMessage();
         fixture.Gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
@@ -840,18 +858,16 @@ public sealed class MessageServiceTests
     [Trait("Category", "Security")]
     public async Task FindAnswersNothingForAnotherPersonsMessageABroadcastOrAMissingOne()
     {
-        var fixture = CreateService().SignedInAs(Guid.NewGuid());
-        var theirs = MakeDto(Guid.NewGuid(), Guid.NewGuid());
-        var broadcast = MakeDto(Guid.NewGuid(), null);
+        // The rows are held in a store that applies each command's filter: the answer is the recipient and tenant written into the read, not a fixed list.
+        var store = new MessagingRowsStore();
+        var tenant = Guid.NewGuid();
+        var theirs = store.Message(tenant, Guid.NewGuid());
+        var broadcast = store.Message(tenant, null);
+        store.SignIn(Guid.NewGuid(), tenant, "messages:read");
 
-        SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([theirs]));
-        var other = await fixture.Service.Find(theirs.Id, TestContext.Current.CancellationToken);
-
-        SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([broadcast]));
-        var everyone = await fixture.Service.Find(broadcast.Id, TestContext.Current.CancellationToken);
-
-        SetupExecuteMessages(fixture.Gateway, GenericResult<IEnumerable<MessagePayload>>.Success([]));
-        var missing = await fixture.Service.Find(Guid.NewGuid(), TestContext.Current.CancellationToken);
+        var other = await store.Messaging.Find(theirs.Id, TestContext.Current.CancellationToken);
+        var everyone = await store.Messaging.Find(broadcast.Id, TestContext.Current.CancellationToken);
+        var missing = await store.Messaging.Find(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         other.IsSuccess.ShouldBeTrue();
         other.Value.ShouldBeNull();

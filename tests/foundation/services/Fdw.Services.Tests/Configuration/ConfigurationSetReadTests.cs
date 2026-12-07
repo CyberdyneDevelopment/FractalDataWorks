@@ -16,6 +16,7 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -578,7 +579,7 @@ public sealed class ConfigurationSetReadTests
             List<object> mapped = [];
             foreach (var row in rows)
             {
-                var item = mapper.MapFromDictionary(new Dictionary<string, object?>(row, StringComparer.Ordinal));
+                var item = mapper.MapFromDictionary(new Dictionary<string, object?>(row, StringComparer.Ordinal), NullLogger.Instance);
                 if (item.IsFailure || item.Value is not { } value)
                     return Task.FromResult(GenericResult<IEnumerable<object>>.Failure(new GenericMessage($"The fixture could not map a {target.Container} row to {rowType.Name}")));
                 mapped.Add(value);

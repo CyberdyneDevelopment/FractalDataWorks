@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Documents.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Documents.Abstractions;
 
@@ -41,8 +42,9 @@ public readonly struct DocumentPath : IEquatable<DocumentPath>
 
     /// <summary>Reads text as a document path.</summary>
     /// <param name="text">The text; null or empty is the root.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The path, or the failure that names what is wrong with the text.</returns>
-    public static IGenericResult<DocumentPath> Parse(string? text) => DocumentPathParser.Parse(text);
+    public static IGenericResult<DocumentPath> Parse(string? text, ILogger logger) => DocumentPathParser.Parse(text, logger);
 
     /// <summary>Joins another path below this one.</summary>
     /// <param name="below">The path to put below this one.</param>

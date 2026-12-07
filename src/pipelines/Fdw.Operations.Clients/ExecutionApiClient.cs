@@ -31,7 +31,7 @@ public class ExecutionApiClient : ApiClientBase
     /// <param name="skip">Number of entries to skip.</param>
     /// <param name="take">Number of entries to take.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>A result containing the list of execution summaries.</returns>
+    /// <returns>A result containing the one page of execution summaries asked for.</returns>
     public virtual Task<IGenericResult<IReadOnlyList<ExecutionSummaryPayload>>> List(
         string? itemType = null,
         string? state = null,
@@ -50,7 +50,8 @@ public class ExecutionApiClient : ApiClientBase
             url += $"&state={Uri.EscapeDataString(state)}";
         }
 
-        return GetList<ExecutionSummaryPayload>(url, ct);
+        // The call states its page, so it reads that one page (FDW-8961): GetList would go on to every page and add a skip of its own to this path.
+        return GetPage<ExecutionSummaryPayload>(url, ct);
     }
 
     /// <summary>

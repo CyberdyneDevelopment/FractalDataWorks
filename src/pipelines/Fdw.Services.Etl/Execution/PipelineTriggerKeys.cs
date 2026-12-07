@@ -58,7 +58,8 @@ public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
                 return open.ToNewResult<PipelineTriggerKeyClaim>();
             }
 
-            var kept = scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds);
+            var kept = await scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>()
+                .Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, cancellationToken).ConfigureAwait(false);
             if (kept.IsFailure || kept.Value is not { } keptStated)
             {
                 return kept.ToNewResult<PipelineTriggerKeyClaim>();

@@ -105,12 +105,13 @@ public sealed class SnapshotRoslynWorkspaceConnection
         public Task<IGenericResult<IRoslynWorkspaceCommand>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(
                 GenericResult<IRoslynWorkspaceCommand>.Failure(
                     RoslynWorkspaceConnectionLog.FactoryValidationFailed(
-                        NullLogger<SnapshotRoslynWorkspaceConnection>.Instance,
+                        logger,
                         "RoslynWorkspace",
                         "DataGateway commands are not supported in 1.1.1 — use IRoslynWorkspaceClient")));
         }

@@ -6,6 +6,7 @@ using Fdw.Commands.Data.Deletes;
 using Fdw.Commands.Data.Updates;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Data.MsSql.Translators;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -38,7 +39,7 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["Code"], ["Name"])) { UnmatchedKeySample = 5 };
 
-        var result = await new MsSqlBulkUpdateTranslator().Translate(command, Customers(), TestContext.Current.CancellationToken);
+        var result = await new MsSqlBulkUpdateTranslator().Translate(command, Customers(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         ShouldReport(result.Value!.CommandText, "UPDATE t SET");
@@ -52,7 +53,7 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkDeleteCommand<Dictionary<string, object?>>(Rows(3), new BulkDeleteOptions(["Code"])) { UnmatchedKeySample = 0 };
 
-        var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         ShouldReport(result.Value!.CommandText, "DELETE t");
@@ -66,7 +67,7 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkDeleteCommand<Dictionary<string, object?>>(Rows(3), new BulkDeleteOptions(["Code"]));
 
-        var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldNotContain("fdw_unmatched");
@@ -80,7 +81,7 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>(Rows(1), new BulkUpdateOptions(["Code"], ["Name"])) { UnmatchedKeySample = -1 };
 
-        var result = await new MsSqlBulkUpdateTranslator().Translate(command, Customers(), TestContext.Current.CancellationToken);
+        var result = await new MsSqlBulkUpdateTranslator().Translate(command, Customers(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("at least 0");

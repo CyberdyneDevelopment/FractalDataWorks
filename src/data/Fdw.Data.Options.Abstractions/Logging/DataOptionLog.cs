@@ -32,12 +32,14 @@ public static partial class DataOptionLog
 
     /// <summary>Logs an option name that its option type does not have.</summary>
     [MessageLogging(EventId = 30000, Level = LogLevel.Error,
-        Message = "[DataOptions] Option type {optionType} has no option named '{option}'")]
+        Message = "[DataOptions] Option type {optionType} has no option named '{option}'",
+        ClientMessage = "Option type {optionType} has no option named '{option}'.")]
     public static partial IGenericMessage OptionNotFound(ILogger logger, string optionType, string option);
 
     /// <summary>Logs an option type that is not one of the data option types.</summary>
     [MessageLogging(EventId = 31000, Level = LogLevel.Error,
-        Message = "[DataOptions] '{optionType}' is not a data option type")]
+        Message = "[DataOptions] '{optionType}' is not a data option type",
+        ClientMessage = "'{optionType}' is not a data option type.")]
     public static partial IGenericMessage OptionTypeNotFound(ILogger logger, string optionType);
 
     /// <summary>Logs a value count a kind does not take.</summary>

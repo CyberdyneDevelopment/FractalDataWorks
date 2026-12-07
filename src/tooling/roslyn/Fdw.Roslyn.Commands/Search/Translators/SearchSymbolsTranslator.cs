@@ -36,9 +36,8 @@ public sealed class SearchSymbolsTranslator : RoslynCommandTranslatorBase<Search
     {
         if (string.IsNullOrEmpty(command.Pattern))
         {
-            SearchSymbolsTranslatorLog.PatternRequired(Logger);
             return GenericResult<QueryResult<IReadOnlyList<SymbolInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("PatternRequired"));
+                RoslynResultCodes.ByName("PatternRequired"), Logger);
         }
 
         SearchSymbolsTranslatorLog.Searching(Logger, command.Pattern, command.MaxResults);

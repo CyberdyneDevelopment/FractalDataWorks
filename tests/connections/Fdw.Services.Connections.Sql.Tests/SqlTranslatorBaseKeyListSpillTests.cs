@@ -6,6 +6,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Connections.Sql.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Sql.Tests;
 
@@ -158,7 +159,7 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
         var inner = new ScopeRecordingTranslator();
         var bound = new SettingsBoundTranslator<object>(inner, new TranslationSettings(37));
 
-        await bound.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, TestContext.Current.CancellationToken);
+        await bound.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         inner.Seen.ShouldBe(new TranslationSettings(37));
         KeyListSpillScope.Current.ShouldBeNull();
@@ -171,7 +172,7 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
     {
         var inner = new ScopeRecordingTranslator();
 
-        await inner.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, TestContext.Current.CancellationToken);
+        await inner.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         inner.RanInAScope.ShouldBeFalse();
     }

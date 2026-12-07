@@ -8,6 +8,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Web.RestEndpoints.Models;
 using Fdw.Web.RestEndpoints.Pagination;
 using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Tags;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -16,11 +17,12 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// Lists the pipelines that are templates (FDW-3379), for the picker that makes a pipeline from one.
 /// </summary>
 /// <remarks>
-/// It is the pipeline list, tags and search included, with one more question asked of each pipeline: whether it is a template. The question is asked of every pipeline
+/// It is the pipeline list, with one more question asked of each pipeline: whether it is a template. Its search and its <c>?tag=</c> are the list's own, read by the same
+/// query (FDW-8857: the tag service is handed down as the list takes it, so a host that runs the Tags service answers <c>?tag=</c>, and one that does not refuses it). The question is asked of every pipeline
 /// before the page is cut, so a page holds the templates from its skip on and is full unless it is the last; a caller that reads one page without following hasMore
 /// still sees the first page of templates, wherever they stand among the pipelines.
 /// <para>
-/// The pipelines are read in batches of the size the paging settings give the caller (<see cref="PaginationQuery.ResolveBatchSize"/>: the default page, cut at the largest
+/// The pipelines are read in batches of the size the paging settings give the caller (<see cref="PaginationQuery.ResolveBatchSize(Microsoft.AspNetCore.Http.HttpContext, ILogger, CancellationToken)"/>: the default page, cut at the largest
 /// page), so nothing here fixes a size, and a setting that is missing fails the list. A pipeline whose own record cannot be read fails the list with that failure: a
 /// shorter list would hide a template (FDW-8810).
 /// </para>
@@ -29,10 +31,23 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
 {
     private readonly PipelineServiceConfigurationProvider _provider;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ListPipelineTemplatesEndpointBase"/> class as 1.8.0 did, with no Tags service (FDW-8857): a derived endpoint compiled against 1.8.0 still binds
+    /// it. A host that runs the Tags service uses the overload that takes it.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="provider">The pipeline domain's configuration provider.</param>
+    protected ListPipelineTemplatesEndpointBase(ILogger<ListPipelineTemplatesEndpointBase> logger, PipelineServiceConfigurationProvider provider)
+        : this(logger, provider, null)
+    {
+    }
+
     /// <summary>Initializes a new instance of the <see cref="ListPipelineTemplatesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="provider">The pipeline domain's configuration provider.</param>
-    protected ListPipelineTemplatesEndpointBase(ILogger<ListPipelineTemplatesEndpointBase> logger, PipelineServiceConfigurationProvider provider) : base(logger, provider)
+    /// <param name="tags">The Tags service that answers <c>?tag=</c>; <see langword="null"/> on a host that does not run it, which then refuses a request that sends <c>tag</c> (FDW-3816).</param>
+    protected ListPipelineTemplatesEndpointBase(
+        ILogger<ListPipelineTemplatesEndpointBase> logger, PipelineServiceConfigurationProvider provider, ITagService? tags) : base(logger, provider, tags)
     {
         _provider = provider;
     }
@@ -52,7 +67,7 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
     /// <returns>The page of templates, with the number of templates as its total; the failure of a read or of a missing paging setting.</returns>
     protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
-        var batch = PaginationQuery.ResolveBatchSize(HttpContext, Logger);
+        var batch = await PaginationQuery.ResolveBatchSize(HttpContext, Logger, ct).ConfigureAwait(false);
         if (batch.IsFailure)
         {
             return batch.ToNewResult<ConfigurationPage<DomainConfiguration>>();
@@ -98,7 +113,7 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
             new ConfigurationPage<DomainConfiguration>(paging.Skip, paging.Take, hasMore, _ => page.ToAsyncEnumerable(), templates.Count));
     }
 
-    /// <summary>Reads one batch of the pipeline list, tags and search kept.</summary>
+    /// <summary>Reads one batch of the pipeline list, its tag selection and search kept.</summary>
     /// <param name="batch">The batch to read.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The batch, or the failure of its read.</returns>

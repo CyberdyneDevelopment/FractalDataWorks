@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Evaluations;
@@ -27,8 +28,8 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
 {
-    private readonly Channel<PipelineExecutionRequest> _channel;
-    private readonly int _capacity;
+    private Channel<PipelineExecutionRequest>? _channel;
+    private int _capacity;
     private readonly IPipelineRunRequestStore _store;
     private readonly IPipelineRunStopCheck _stops;
     private readonly ILogger _logger;
@@ -44,19 +45,22 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <param name="stops">Says whether an evaluation on waiting runs that stops new runs fires for a run that arrives (FDW-3161).</param>
     /// <param name="logger">The logger a dropped trigger is written to.</param>
     public PipelineExecutionQueue(int capacity, IPipelineRunRequestStore store, IPipelineRunStopCheck stops, ILogger<PipelineExecutionQueue>? logger = null)
+        : this(store, stops, logger)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        _capacity = capacity;
+        Open(capacity);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="PipelineExecutionQueue"/> that is not open: it takes no request until <see cref="Open(IServiceScopeFactory, CancellationToken)"/> has read its size (FDW-9102).
+    /// </summary>
+    /// <param name="store">Records the request of each run the queue takes.</param>
+    /// <param name="stops">Says whether an evaluation on waiting runs that stops new runs fires for a run that arrives (FDW-3161).</param>
+    /// <param name="logger">The logger a dropped trigger is written to.</param>
+    public PipelineExecutionQueue(IPipelineRunRequestStore store, IPipelineRunStopCheck stops, ILogger<PipelineExecutionQueue>? logger = null)
+    {
         _store = store;
         _stops = stops;
         _logger = logger ?? NullLogger<PipelineExecutionQueue>.Instance;
-        _channel = Channel.CreateBounded<PipelineExecutionRequest>(
-            new BoundedChannelOptions(capacity)
-            {
-                FullMode = BoundedChannelFullMode.Wait,
-                SingleReader = false,
-                SingleWriter = false
-            });
     }
 
     /// <inheritdoc/>
@@ -69,6 +73,12 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
         PipelineExecutionRequest request,
         CancellationToken cancellationToken = default)
     {
+        var channel = _channel;
+        if (channel is null)
+        {
+            throw new InvalidOperationException(PipelineRunSchedulerLog.QueueNotOpen(_logger, request.PipelineName, SettingDefinitions.MaxQueuedPipelineTriggers).Message);
+        }
+
         var stop = await _stops.Check(request, cancellationToken).ConfigureAwait(false);
         if (stop.IsFailure || stop.Value is null)
         {
@@ -86,7 +96,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
             throw new InvalidOperationException(string.Concat(recorded.CurrentMessage));
         }
 
-        if (_channel.Writer.TryWrite(request))
+        if (channel.Writer.TryWrite(request))
         {
             return PipelineEnqueueResult.Accepted;
         }
@@ -106,27 +116,64 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     }
 
     /// <summary>
-    /// Builds the queue the host starts with: the number is the setting <see cref="SettingDefinitions.MaxQueuedPipelineTriggers"/>, read once
-    /// for the host under the system context, since no request is in flight when the host starts.
+    /// Builds the queue the host starts with, not open: its size is the setting <see cref="SettingDefinitions.MaxQueuedPipelineTriggers"/>, which is read when the host starts
+    /// (<see cref="Open(IServiceScopeFactory, CancellationToken)"/>), since a singleton factory cannot await the read (FDW-9102).
     /// </summary>
     /// <param name="services">The host's services.</param>
-    /// <returns>The queue.</returns>
-    /// <exception cref="InvalidOperationException">The setting is missing or not positive; the host does not start without it.</exception>
-    public static PipelineExecutionQueue Create(IServiceProvider services)
+    /// <returns>The queue, which takes no request until it is opened.</returns>
+    public static PipelineExecutionQueue Create(IServiceProvider services) =>
+        new(services.GetRequiredService<IPipelineRunRequestStore>(), services.GetRequiredService<IPipelineRunStopCheck>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger<PipelineExecutionQueue>());
+
+    /// <summary>
+    /// Opens the queue with the number the setting <see cref="SettingDefinitions.MaxQueuedPipelineTriggers"/> gives, read for the host under the system context, since no request is
+    /// in flight when the host starts. A queue that is already open is left as it is and the setting is not read again.
+    /// </summary>
+    /// <param name="scopes">Makes the scope the setting is read in.</param>
+    /// <param name="cancellationToken">The host's start token.</param>
+    /// <returns>Success, or the failure naming the setting when it cannot be read or is not positive; the host does not start without it.</returns>
+    public async Task<IGenericResult> Open(IServiceScopeFactory scopes, CancellationToken cancellationToken = default)
     {
-        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<PipelineExecutionQueue>();
-        using var scope = services.CreateScope();
-        var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
-        if (accessor.Current is null)
+        if (_channel is not null)
         {
-            accessor.Current = new SystemAuthenticationContext();
+            return GenericResult.Success();
         }
 
-        var capacity = PipelineTriggerQueueLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), logger);
-        return capacity.IsSuccess
-            ? new PipelineExecutionQueue(
-                capacity.Value, scope.ServiceProvider.GetRequiredService<IPipelineRunRequestStore>(), scope.ServiceProvider.GetRequiredService<IPipelineRunStopCheck>(), logger)
-            : throw new InvalidOperationException(string.Concat(capacity.CurrentMessage));
+        var scope = scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
+            if (accessor.Current is null)
+            {
+                accessor.Current = new SystemAuthenticationContext();
+            }
+
+            var capacity = await PipelineTriggerQueueLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), _logger, cancellationToken).ConfigureAwait(false);
+            if (capacity.IsFailure)
+            {
+                return capacity;
+            }
+
+            Open(capacity.Value);
+            return GenericResult.Success();
+        }
+    }
+
+    // The channel is made once: the first caller to open the queue keeps its size.
+    private void Open(int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
+        var opened = Channel.CreateBounded<PipelineExecutionRequest>(
+            new BoundedChannelOptions(capacity)
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleReader = false,
+                SingleWriter = false
+            });
+        if (Interlocked.CompareExchange(ref _channel, opened, null) is null)
+        {
+            _capacity = capacity;
+        }
     }
 
     /// <summary>
@@ -134,5 +181,5 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// Why internal: only PipelineExecutionBackgroundService (same assembly) reads from the
     /// channel. Endpoints should never read from the queue directly.
     /// </summary>
-    internal ChannelReader<PipelineExecutionRequest> Reader => _channel.Reader;
+    internal ChannelReader<PipelineExecutionRequest> Reader => _channel?.Reader ?? throw new InvalidOperationException("The queue is read before it is opened.");
 }

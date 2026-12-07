@@ -52,7 +52,7 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
     {
         if (!string.Equals(request.Type, existing.Type, StringComparison.Ordinal))
         {
-            return CategoryRefusal.Of<CategoryPayload>($"the category '{request.Name}' is a {existing.Type} category and its type never changes");
+            return CategoryRefusal.Of<CategoryPayload>($"the category '{request.Name}' is a {existing.Type} category and its type never changes", Logger);
         }
 
         var tree = await CategoryTrees.Load(_categories, Logger, ct).ConfigureAwait(false);
@@ -61,7 +61,7 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
             return tree.ToNewResult<CategoryPayload>();
         }
 
-        var parent = CategoryRules.Parent(request, tree.Value, tree.Value.Find(existing.Id)?.Node.ParentId);
+        var parent = CategoryRules.Parent(request, tree.Value, Logger, tree.Value.Find(existing.Id)?.Node.ParentId);
         if (parent.IsFailure)
         {
             return parent.ToNewResult<CategoryPayload>();
@@ -73,7 +73,7 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
             return scope.ToNewResult<CategoryPayload>();
         }
 
-        var move = CategoryRules.Move(tree.Value, existing.Id, parent.Value);
+        var move = CategoryRules.Move(tree.Value, existing.Id, parent.Value, Logger);
         if (move.IsFailure)
         {
             return move.ToNewResult<CategoryPayload>();
@@ -84,7 +84,7 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
         {
             return stored.IsFailure
                 ? stored.ToNewResult<CategoryPayload>()
-                : GenericResult<CategoryPayload>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"));
+                : GenericResult<CategoryPayload>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger);
         }
 
         CategoryEndpointLog.Changing(Logger, request.Name, request.DisplayName, request.Parent);
@@ -98,11 +98,11 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
     }
 
     // Only a category that is given a new parent is checked: one that already sits under a parent keeps it for an edit of its other fields.
-    private static IGenericResult ParentScope(CategoryTree tree, Guid categoryId, Guid? parentId)
+    private IGenericResult ParentScope(CategoryTree tree, Guid categoryId, Guid? parentId)
     {
         if (tree.Find(categoryId) is not { } held)
         {
-            return CategoryRefusal.Of<bool>("the category is not in the tree");
+            return CategoryRefusal.Of<bool>("the category is not in the tree", Logger);
         }
 
         if (parentId == held.Node.ParentId)
@@ -111,7 +111,7 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
         }
 
         return held.Node.TenantId is { } tenantId
-            ? CategoryRules.Scope(tree, parentId, tenantId, held.Node.VisibilityGroupId)
-            : CategoryRefusal.Of<bool>("the category is not in a tenant");
+            ? CategoryRules.Scope(tree, parentId, tenantId, held.Node.VisibilityGroupId, Logger)
+            : CategoryRefusal.Of<bool>("the category is not in a tenant", Logger);
     }
 }

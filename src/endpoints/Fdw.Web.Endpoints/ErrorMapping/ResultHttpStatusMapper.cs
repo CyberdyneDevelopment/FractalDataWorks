@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Http;
 using Fdw.Messages;
@@ -71,7 +72,7 @@ public static class ResultHttpStatusMapper
             var category = ResultCategories.ById(messageCode.Number / 10000);
             if (!ReferenceEquals(category, ResultCategories.NotFound) && category.IsFailure)
             {
-                return (category.HttpStatus, Build(
+                var problem = Build(
                     category.HttpStatus,
                     category.ClientMessage,
                     messageCode.Code,
@@ -79,7 +80,9 @@ public static class ResultHttpStatusMapper
                     category.IsRetryable,
                     category.ClientAction,
                     httpContext,
-                    ClientReason(result, messageCode, category)));
+                    ClientReason(result, messageCode, category));
+                AddRefusals(problem, result);
+                return (category.HttpStatus, problem);
             }
         }
 
@@ -148,6 +151,22 @@ public static class ResultHttpStatusMapper
         }
 
         return string.Join("; ", reasons);
+    }
+
+    // Why a list beside the joined reason (FDW-9069): the status and the code are the first refusal's, so a caller who must fix every refusal, a promotion
+    // refused for two reasons for one, could not tell which code said which text. Each failure written for the caller is listed with its own code and its
+    // own text, in the order they were found. One refusal is the answer's own code and reason, so it lists nothing. Every failure category lists them, not only
+    // Validation: an add refused because its row names an option type that is not there (404) also says which row it is (DATA-21676, FDW-9464).
+    private static void AddRefusals(ProblemDetails problem, IGenericResult result)
+    {
+        List<IReadOnlyDictionary<string, string>> refusals = [];
+        foreach (var failure in result.FailureMessages())
+        {
+            if (failure.Message is IClientMessage { ClientText: { Length: > 0 } text })
+                refusals.Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["code"] = failure.Code, ["message"] = text });
+        }
+
+        if (refusals.Count > 1) problem.Extensions["refusals"] = refusals;
     }
 
     // Why only the result's own code: the details hold what the client captured from the downstream host's answer for THAT

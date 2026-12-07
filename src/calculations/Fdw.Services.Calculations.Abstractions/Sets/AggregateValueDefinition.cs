@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -25,7 +26,7 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
     {
         if (driver.ScopeRows is not null && string.Equals(driver.ScopeTable, Table, StringComparison.Ordinal))
         {
-            return Total(output, driver.ScopeRows);
+            return Total(output, driver.ScopeRows, scope.Logger);
         }
 
         var memoKey = string.Concat(GetType().Name, "\u001f", Table, "\u001f", Column);
@@ -40,7 +41,7 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
             return table.ToNewResult<object?>();
         }
 
-        var total = Total(output, table.Value!);
+        var total = Total(output, table.Value!, scope.Logger);
         if (total.IsSuccess)
         {
             scope.Memo[memoKey] = total.Value;
@@ -49,9 +50,9 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
         return total;
     }
 
-    private IGenericResult<object?> Total(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    private IGenericResult<object?> Total(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
     {
-        var values = Collect(output, rows);
+        var values = Collect(output, rows, logger);
         return values.IsFailure ? values.ToNewResult<object?>() : GenericResult<object?>.Success(Fold(values.Value!));
     }
 
@@ -66,20 +67,21 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
     /// </summary>
     /// <param name="output">The output being built, which places a refusal.</param>
     /// <param name="raw">The cell's value.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The number it stands for, or none for an empty cell.</returns>
-    protected virtual IGenericResult<decimal?> Read(string output, object? raw) => SetNumbers.Read(output, Column, raw);
+    protected virtual IGenericResult<decimal?> Read(string output, object? raw, ILogger logger) => SetNumbers.Read(output, Column, raw, logger);
 
-    private IGenericResult<List<decimal>> Collect(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    private IGenericResult<List<decimal>> Collect(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
     {
         var values = new List<decimal>(rows.Count);
         foreach (var row in rows)
         {
             if (!row.TryGetValue(Column, out var raw))
             {
-                return SetFailure.Of<List<decimal>>("SetColumnMissing", output, $"table '{Table}' has a row without column '{Column}'");
+                return SetFailure.Of<List<decimal>>("SetColumnMissing", logger, output, $"table '{Table}' has a row without column '{Column}'");
             }
 
-            var number = Read(output, raw);
+            var number = Read(output, raw, logger);
             if (number.IsFailure)
             {
                 return number.ToNewResult<List<decimal>>();

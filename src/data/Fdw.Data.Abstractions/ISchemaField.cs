@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Abstractions;
 
@@ -78,21 +79,23 @@ public interface ISchemaField
     /// Validates a value for this field.
     /// </summary>
     /// <param name="value">The value to validate.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result indicating whether the value is valid for this field.</returns>
     /// <remarks>
     /// This method performs comprehensive field-level validation including
     /// type checking, constraint validation, and format validation.
     /// </remarks>
-    IGenericResult ValidateValue(object? value);
+    IGenericResult ValidateValue(object? value, ILogger logger);
 
     /// <summary>
     /// Attempts to convert a value to the field's data type.
     /// </summary>
     /// <param name="value">The value to convert.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result containing the converted value, or failure if conversion is not possible.</returns>
     /// <remarks>
     /// This method handles type conversion with appropriate error handling.
     /// It considers the field's data type and any format-specific conversion rules.
     /// </remarks>
-    IGenericResult<object?> ConvertValue(object? value);
+    IGenericResult<object?> ConvertValue(object? value, ILogger logger);
 }

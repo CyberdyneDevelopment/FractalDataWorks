@@ -9,6 +9,7 @@ using Fdw.Results;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Results;
 using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -61,14 +62,14 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
 
     /// <inheritdoc/>
     /// <remarks>What the graph's components and stage tools name, and nothing it only intends to read (<see cref="GraphDataSetReads.Reach"/>).</remarks>
-    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet)
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
         => dataSet is IGraphDataSetConfiguration graph
             ? GenericResult<DataSetReach>.Success(GraphDataSetReads.Reach(graph))
-            : DataSetExecutionHelpers.ReachKindMismatch(dataSet, Name);
+            : DataSetExecutionHelpers.ReachKindMismatch(dataSet, Name, logger);
 
     /// <inheritdoc/>
     /// <remarks>A load writes a data set through its one source (<c>LoadTargetResolver.ForDataSet</c>), and a Graph data set has none.</remarks>
-    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet)
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
         => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a load writes a data set through its one source, and a Graph data set has none"));
 
     /// <inheritdoc/>
@@ -76,7 +77,7 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         if (ctx.Config is not IGraphDataSetConfiguration graph)
             return DataSetExecutionHelpers.KindMismatch<T>(ctx, "Graph");

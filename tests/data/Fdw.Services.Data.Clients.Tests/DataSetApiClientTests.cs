@@ -64,19 +64,22 @@ public sealed class DataSetApiClientTests
     [Trait("Category", "Api")]
     public async Task GetDataSetsReadsTheItemsOfAStreamedPage()
     {
-        var handler = new MockHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)
+        // A page that says another follows is followed (FDW-8961): the first answers two data sets and says more, the page from 2 holds the last and says none.
+        var handler = new MockHttpMessageHandler((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
-                """{"skip":0,"take":2,"hasMore":true,"items":[{"name":"set1"},{"name":"set2"}],"error":null}""",
+                request.RequestUri!.Query.Contains("skip=2", StringComparison.Ordinal)
+                    ? """{"skip":2,"take":2,"hasMore":false,"items":[{"name":"set3"}],"error":null}"""
+                    : """{"skip":0,"take":2,"hasMore":true,"items":[{"name":"set1"},{"name":"set2"}],"error":null}""",
                 System.Text.Encoding.UTF8,
                 "application/json")
-        });
+        }));
         var sut = CreateClient(handler);
 
         var result = await sut.GetDataSets(TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.Value!.Count.ShouldBe(3);
     }
 
     [Fact]

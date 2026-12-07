@@ -67,7 +67,7 @@ public sealed partial class GraphPipelineConfiguration : IEtlPipelineImplementat
     public bool RequireApprovalToRun { get; set; }
 
     /// <summary>
-    /// Gets or sets the template, over the pipeline's declared parameters, of the key a run claims beside the tables it writes (FDW-6141). Null when the pipeline
+    /// Gets or sets the template, over the pipeline's declared parameters, of the key a run claims beside the cap of its pipeline (FDW-6141). Null when the pipeline
     /// claims no key of its own; no default.
     /// </summary>
     public string? ClaimKeyTemplate { get; set; }

@@ -47,7 +47,7 @@ public sealed class QueuedPipelineRunnerTests : IDisposable
     public QueuedPipelineRunnerTests()
     {
         PipelineTypes.OperationalConnection = "OpsDb";
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
 
         var state = new Mock<IExecutionStateType>();
         state.SetupGet(s => s.Name).Returns("Created");

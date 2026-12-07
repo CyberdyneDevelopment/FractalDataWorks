@@ -66,6 +66,71 @@ public static class DeclaredSetting
             : GenericResult<int>.Success(stated);
     }
 
+    /// <summary>Resolves a type's limit default for a configuration field: the host's override, else the value the type declares. Zero is a limit that means none.</summary>
+    /// <remarks>
+    /// <see cref="Count"/> refuses a number below one, which is right for a batch size and wrong for a limit that may be left off (FDW-8303 states its limits the same
+    /// way: a whole number, 0 meaning no limit), so a limit is read here and never as a count. No code states a cap in its place.
+    /// </remarks>
+    /// <param name="option">The type that declares the default.</param>
+    /// <param name="field">The limit's name.</param>
+    /// <param name="logger">The logger of the type registering.</param>
+    /// <returns>The limit, 0 meaning none; a failure naming the type and field when none is declared or it is below zero.</returns>
+    public static IGenericResult<long> Limit(ITypeOption option, string field, ILogger? logger)
+    {
+        var log = logger ?? NullLogger.Instance;
+        if (!ServiceTypeDefaults.TryResolve(option, field, out var value) || !TryWhole(value, out var number))
+            return GenericResult<long>.Failure(ServiceTypeLog.DeclaredCountNotDeclared(log, option.Name, field));
+
+        return number < 0
+            ? GenericResult<long>.Failure(ServiceTypeLog.DeclaredLimitNegative(log, option.Name, field, number))
+            : GenericResult<long>.Success(number);
+    }
+
+    /// <summary>
+    /// Resolves a host-wide limit a type declares (FDW-8981): the value the host's configuration states at <c>{section}:{field}</c>, else the host's override, else
+    /// the value the type declares; zero means no limit. Read once, in the Register phase of the type that declares it.
+    /// </summary>
+    /// <param name="builder">The host being built, whose configuration is read.</param>
+    /// <param name="section">The configuration section the host states the limit in.</param>
+    /// <param name="option">The type that declares the default.</param>
+    /// <param name="field">The limit's name: the key under <paramref name="section"/> and the key of the type's declared default.</param>
+    /// <param name="logger">The logger of the type registering.</param>
+    /// <returns>The limit, 0 meaning none; a failure naming the key when the stated text is not a whole number or is below zero, or naming the field when none
+    /// is stated and none is declared or the default is below zero.</returns>
+    public static IGenericResult<long> ConfiguredLimit(IHostApplicationBuilder builder, string section, ITypeOption option, string field, ILogger? logger)
+    {
+        var log = logger ?? NullLogger.Instance;
+        var key = section + ":" + field;
+        if (builder.Configuration[key] is not { Length: > 0 } text)
+            return Limit(option, field, log);
+
+        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var stated))
+            return GenericResult<long>.Failure(ServiceTypeLog.StatedLimitNotANumber(log, option.Name, key, text));
+
+        return stated < 0
+            ? GenericResult<long>.Failure(ServiceTypeLog.StatedLimitNegative(log, option.Name, key, stated))
+            : GenericResult<long>.Success(stated);
+    }
+
+    // A declared whole number is an int or a long, whichever the type or the host's override wrote.
+    private static bool TryWhole(object? value, out long number)
+    {
+        if (value is int whole)
+        {
+            number = whole;
+            return true;
+        }
+
+        if (value is long wide)
+        {
+            number = wide;
+            return true;
+        }
+
+        number = 0;
+        return false;
+    }
+
     /// <summary>
     /// Resolves a host-wide true-or-false setting a type declares (FDW-6901): the value the host's configuration states at <c>{section}:{field}</c>,
     /// else the host's override, else the value the type declares. Read once, in the Register phase that uses it.

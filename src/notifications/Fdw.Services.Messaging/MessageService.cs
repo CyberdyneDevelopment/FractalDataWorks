@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Data;
 using Fdw.Messages;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -49,6 +50,7 @@ public sealed class MessageService : IMessageService, IAlertSource
     private readonly IMessagingConfigurationProvider _messaging;
     private readonly IHubContext<MessageHub, IMessageHubClient> _hubContext;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
     private readonly AlertStore _alerts;
 
     /// <summary>
@@ -59,18 +61,21 @@ public sealed class MessageService : IMessageService, IAlertSource
     /// <param name="messaging">Resolves where this deployment keeps its messages.</param>
     /// <param name="hubContext">The strongly-typed SignalR hub context for real-time message push.</param>
     /// <param name="authContext">Supplies the caller, who is the person a message must be addressed to for its alert to be theirs.</param>
+    /// <param name="scopes">Says which tenants the caller reaches, so a message is read only in a tenant they reach.</param>
     public MessageService(
         ILogger<MessageService> logger,
         IDataGatewayProvider dataGateways,
         IMessagingConfigurationProvider messaging,
         IHubContext<MessageHub, IMessageHubClient> hubContext,
-        IAuthenticationContextAccessor authContext)
+        IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes)
     {
         _logger = logger ?? NullLogger<MessageService>.Instance;
         _dataGateways = dataGateways;
         _messaging = messaging;
         _hubContext = hubContext;
         _authContext = authContext;
+        _scopes = scopes;
         _alerts = new AlertStore(_logger, dataGateways, messaging);
     }
 
@@ -293,16 +298,11 @@ public sealed class MessageService : IMessageService, IAlertSource
 
         try
         {
-            var found = await FindMessage(messageId, cancellationToken).ConfigureAwait(false);
-            if (!found.IsSuccess)
-                return found.ToNewResult<MessagePayload>();
+            var reached = await Reached(messageId, "read", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return reached;
 
-            if (found.Value is not { } message)
-            {
-                return GenericResult<MessagePayload>.Failure(
-                    MessagingLog.MessageNotFound(_logger, messageId.ToString("D")));
-            }
-
+            var message = reached.Value!;
             var dismissed = await ApplyDismissals([message], cancellationToken).ConfigureAwait(false);
             if (!dismissed.IsSuccess)
                 return dismissed.ToNewResult<MessagePayload>();
@@ -316,16 +316,60 @@ public sealed class MessageService : IMessageService, IAlertSource
         }
     }
 
-    // One message by its identifier, or success with no value when there is none: the question GetMessage answers with a failure and Find with "not found".
-    private async Task<IGenericResult<MessagePayload?>> FindMessage(Guid messageId, CancellationToken cancellationToken)
+    /// <summary>Who is asking and which tenants they reach: the person a message is addressed to, and the scope their rows are read in.</summary>
+    private readonly record struct MessageCaller(Guid UserId, ExecutionTenantScope Scope);
+
+    // The signed-in person and the tenants they reach, the way every operations read takes them (IExecutionTenantScopes.ToReachRows). A caller with no signed-in person or no tenant is
+    // refused with a coded failure: there is no recipient or tenant to read a message for, and a read without them would answer every message.
+    private async Task<IGenericResult<MessageCaller>> Caller(string operation, CancellationToken cancellationToken)
     {
+        if (_authContext.Current is not { IsAuthenticated: true } context
+            || !Guid.TryParse(context.UserId, out var userId)
+            || context.ActiveTenantId is null)
+            return GenericResult<MessageCaller>.Failure(MessagingLog.MessageCallerRequired(_logger, operation));
+
+        var reach = await _scopes.ToReachRows(context, cancellationToken).ConfigureAwait(false);
+        return reach.IsSuccess
+            ? GenericResult<MessageCaller>.Success(new MessageCaller(userId, reach.Value!))
+            : reach.ToNewResult<MessageCaller>();
+    }
+
+    // The message the caller may read, or the same failure a message that does not exist answers: one path for every by-id read and change, so a message addressed to someone
+    // else, or in a tenant the caller does not reach, cannot be told from one that is not there.
+    private async Task<IGenericResult<MessagePayload>> Reached(Guid messageId, string operation, CancellationToken cancellationToken)
+    {
+        var caller = await Caller(operation, cancellationToken).ConfigureAwait(false);
+        if (!caller.IsSuccess)
+            return caller.ToNewResult<MessagePayload>();
+
+        var found = await FindMessage(messageId, caller.Value, cancellationToken).ConfigureAwait(false);
+        if (!found.IsSuccess)
+            return found.ToNewResult<MessagePayload>();
+
+        return found.Value is { } message
+            ? GenericResult<MessagePayload>.Success(message)
+            : GenericResult<MessagePayload>.Failure(MessagingLog.MessageNotFound(_logger, messageId.ToString("D")));
+    }
+
+    // One message by its identifier that is addressed to the caller in a tenant they reach, or success with no value when there is none: the question Reached answers with a failure and
+    // Find with "not found". The recipient and the tenant are written into the query, so a row the caller does not reach is never read.
+    private async Task<IGenericResult<MessagePayload?>> FindMessage(Guid messageId, MessageCaller caller, CancellationToken cancellationToken)
+    {
+        if (caller.Scope.ReachesNothing)
+            return GenericResult<MessagePayload?>.Success(null);
+
         var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
         if (!location.IsSuccess)
             return location.ToNewResult<MessagePayload?>();
 
-        var command = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+        var builder = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
             .Where(m => m.Id).Equal(messageId)
-            .Build();
+            .Where(m => m.RecipientUserId).Equal(caller.UserId);
+
+        if (caller.Scope.TenantTerm() is { } tenant)
+            builder = builder.Where(tenant.PropertyName, tenant.Operator, tenant.Value);
+
+        var command = builder.Build();
 
         var result = await Gateway.Execute<IEnumerable<MessagePayload>>(command, cancellationToken)
             .ConfigureAwait(false);
@@ -465,6 +509,10 @@ public sealed class MessageService : IMessageService, IAlertSource
         {
             var messageIdStr = messageId.ToString("D");
 
+            var reached = await Reached(messageId, "mark read", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return (IGenericResult)reached;
+
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
             if (!location.IsSuccess)
                 return (IGenericResult)location;
@@ -512,6 +560,10 @@ public sealed class MessageService : IMessageService, IAlertSource
         try
         {
             var messageIdStr = messageId.ToString("D");
+
+            var reached = await Reached(messageId, "archive", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return (IGenericResult)reached;
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
             if (!location.IsSuccess)
@@ -614,19 +666,22 @@ public sealed class MessageService : IMessageService, IAlertSource
 
         try
         {
-            if (_authContext.Current is not { IsAuthenticated: true } context || !Guid.TryParse(context.UserId, out var userId))
+            if (_authContext.Current is not { IsAuthenticated: true } context || !Guid.TryParse(context.UserId, out _))
                 return GenericResult<AlertSubject?>.Failure(MessagingLog.AlertCallerRequired(_logger, "find an alert of a message"));
 
             // Why a right: the alert routes ask only for a signed-in person, and the message routes need messages:read.
             if (!PermissionCoverage.Covers(context.Permissions, MessagesReadPermission))
                 return GenericResult<AlertSubject?>.Success(null);
 
-            var found = await FindMessage(id, cancellationToken).ConfigureAwait(false);
+            var caller = await Caller("find an alert of a message", cancellationToken).ConfigureAwait(false);
+            if (!caller.IsSuccess)
+                return caller.ToNewResult<AlertSubject?>();
+
+            var found = await FindMessage(id, caller.Value, cancellationToken).ConfigureAwait(false);
             if (!found.IsSuccess)
                 return found.ToNewResult<AlertSubject?>();
 
-            return GenericResult<AlertSubject?>.Success(
-                found.Value is { } message && message.RecipientUserId == userId ? new AlertSubject(message.Id, message.TenantId) : null);
+            return GenericResult<AlertSubject?>.Success(found.Value is { } message ? new AlertSubject(message.Id, message.TenantId) : null);
         }
         catch (Exception ex)
         {
@@ -646,13 +701,11 @@ public sealed class MessageService : IMessageService, IAlertSource
             if (action.ForEveryone)
                 return GenericResult.Success();
 
-            var found = await FindMessage(id, cancellationToken).ConfigureAwait(false);
-            if (!found.IsSuccess)
-                return (IGenericResult)found;
+            var reached = await Reached(id, "act on an alert of", cancellationToken).ConfigureAwait(false);
+            if (!reached.IsSuccess)
+                return (IGenericResult)reached;
 
-            if (found.Value is not { } message)
-                return GenericResult.Failure(MessagingLog.MessageNotFound(_logger, id.ToString("D")));
-
+            var message = reached.Value!;
             return message.ReadAt is null
                 ? await MarkRead(id, cancellationToken).ConfigureAwait(false)
                 : GenericResult.Success();

@@ -491,7 +491,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _configure.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _configure.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -502,7 +502,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        var phaseResult = RunPhase(builder, loggerFactory, "Configure", ConfigurationIsCustom,
+        var phaseResult = RunPhase(builder, loggerFactory, "Configure", force, ConfigurationIsCustom,
             ServiceTypePhaseSequence.Configure, _configurationFunc);
         if (phaseResult.IsFailure)
         {
@@ -527,7 +527,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _register.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _register.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -538,7 +538,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        var phaseResult = RunPhase(builder, loggerFactory, "Register", RegistrationIsCustom,
+        var phaseResult = RunPhase(builder, loggerFactory, "Register", force, RegistrationIsCustom,
             ServiceTypePhaseSequence.Register, _registerFunc);
         if (phaseResult.IsFailure)
         {
@@ -561,7 +561,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _initialize.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _initialize.HasRun)
         {
             return GenericResult<IHost>.Success(host);
         }
@@ -572,7 +572,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHost>.Success(host);
         }
 
-        var phaseResult = RunPhase(host, loggerFactory, "Initialize", InitializationIsCustom,
+        var phaseResult = RunPhase(host, loggerFactory, "Initialize", force, InitializationIsCustom,
             ServiceTypePhaseSequence.Initialize, CheckRequirementsThenInitialize);
         if (phaseResult.IsFailure)
         {
@@ -587,13 +587,14 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         T subject,
         ILoggerFactory? loggerFactory,
         string phase,
+        bool force,
         bool isCustom,
         ServiceTypePhaseSequence sequence,
         Func<T, ILoggerFactory?, IGenericResult<T>> body)
     {
         var logger = loggerFactory?.CreateLogger(typeof(TInterface))
             ?? (ILogger)NullLogger.Instance;
-        var position = sequence.BeginCollection(CollectionName);
+        using var pass = sequence.BeginCollection(CollectionName, out var position);
         var implementation = isCustom ? "custom" : "default";
 
         if (isCustom)
@@ -603,6 +604,9 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
 
         try
         {
+            // The forced state is carried beside the body for its length (FDW-9201): the defaults hand it to the options, and a replaced or wrapped body reads it from the same place.
+            // A phase run inside a forced one stays forced, as the endpoint collection base and ServiceTypeBase read it: a forced phase exists so a second builder gets every service again.
+            using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
             var result = body(subject, loggerFactory);
 
             if (result.IsSuccess)
@@ -625,6 +629,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             ServiceTypeLog.CollectionPhaseFailed(logger, ex, CollectionName, phase, position, implementation);
             return GenericResult<T>.Failure(
                 ServiceTypeResultCodes.ByName("CollectionPhaseFailed"),
+                logger,
                 ResultDetails.Create("CollectionName", CollectionName)
                     .With("Phase", phase)
                     .With("Sequence", position)

@@ -36,16 +36,14 @@ public sealed class WriteMigrationGuideTranslator
     {
         if (command.Ledger is null)
         {
-            WriteMigrationGuideTranslatorLog.LedgerNotAvailable(Logger);
             return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
-                RoslynResultCodes.ByName("LedgerNotAvailable"));
+                RoslynResultCodes.ByName("LedgerNotAvailable"), Logger);
         }
 
         if (string.IsNullOrWhiteSpace(command.OutputPath))
         {
-            WriteMigrationGuideTranslatorLog.OutputPathRequired(Logger);
             return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
-                RoslynResultCodes.ByName("OutputPathRequired"));
+                RoslynResultCodes.ByName("OutputPathRequired"), Logger);
         }
 
         WriteMigrationGuideTranslatorLog.Writing(Logger, command.OutputPath);
@@ -60,9 +58,9 @@ public sealed class WriteMigrationGuideTranslator
             var solutionDirectory = solution.FilePath is null ? null : Path.GetDirectoryName(solution.FilePath);
             if (string.IsNullOrEmpty(solutionDirectory))
             {
-                WriteMigrationGuideTranslatorLog.RelativeOutputPathNeedsSolutionPath(Logger, command.OutputPath);
                 return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
                     RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"),
+                    Logger,
                     ResultDetails.Create().With("OutputPath", command.OutputPath));
             }
 

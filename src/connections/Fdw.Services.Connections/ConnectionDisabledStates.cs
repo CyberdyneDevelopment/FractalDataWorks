@@ -245,7 +245,7 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates
         }
 
         // Whether the caller's tenant may change another tenant's connection is configuration (FDW-4459): decided here, before the scope below changes whose tenant is in force.
-        var permitted = _crossTenant.Permit(CrossTenantChangeOption.ConnectionEnable, stateTenant, _accessor.Current?.ActiveTenantId);
+        var permitted = await _crossTenant.Permit(CrossTenantChangeOption.ConnectionEnable, stateTenant, _accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
         if (permitted.IsFailure)
         {
             return permitted;

@@ -48,12 +48,12 @@ public sealed class DocumentStoresTests
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
                         ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(new GenericMessage("not found"))));
+                        : GenericResult<IConnectionGrantImplementationConfiguration>.Success(null!)));
             Assignments.Setup(a => a.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Assigned.FirstOrDefault(assignment => assignment.Id == id) is { } found
                         ? GenericResult<IConnectionAssignmentImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionAssignmentImplementationConfiguration>.Failure(new GenericMessage("not found"))));
+                        : GenericResult<IConnectionAssignmentImplementationConfiguration>.Success(null!)));
             Connections.Setup(c => c.Get("rayburn-files", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDocumentConnection>.Success(Connection.Object));
         }
 
@@ -109,7 +109,7 @@ public sealed class DocumentStoresTests
             .ReturnsAsync(GenericResult<bool>.Success(true));
 
         var store = await rig.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
-        await store.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/a.pdf").Value), TestContext.Current.CancellationToken);
+        await store.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/a.pdf", NullLogger.Instance).Value), TestContext.Current.CancellationToken);
 
         store.IsSuccess.ShouldBeTrue();
         sent.ShouldNotBeNull().Path.Value.ShouldBe("rayburn/finance/contracts/a.pdf");
@@ -125,10 +125,10 @@ public sealed class DocumentStoresTests
         rig.Connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<Fdw.Documents.Abstractions.DocumentInfo>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<Fdw.Documents.Abstractions.DocumentInfo> command, CancellationToken _) => sent = command as GetInfoCommand)
             .ReturnsAsync(GenericResult<Fdw.Documents.Abstractions.DocumentInfo>.Success(new Fdw.Documents.Abstractions.DocumentInfo(
-                DocumentPath.Parse("a.pdf").Value, 1, null, DateTimeOffset.UnixEpoch, null, null, new Dictionary<string, string>())));
+                DocumentPath.Parse("a.pdf", NullLogger.Instance).Value, 1, null, DateTimeOffset.UnixEpoch, null, null, new Dictionary<string, string>())));
 
         var store = await rig.Stores().For(Finance, "Documents", TestContext.Current.CancellationToken);
-        await store.Value!.Execute(new GetInfoCommand(DocumentPath.Parse("a.pdf").Value), TestContext.Current.CancellationToken);
+        await store.Value!.Execute(new GetInfoCommand(DocumentPath.Parse("a.pdf", NullLogger.Instance).Value), TestContext.Current.CancellationToken);
 
         sent.ShouldNotBeNull().Path.Value.ShouldBe("a.pdf");
     }
@@ -196,7 +196,7 @@ public sealed class DocumentStoresTests
     {
         var rig = new Rig().Moved();
         var sent = rig.CaptureDeletes();
-        var file = DocumentPath.Parse("contracts/a.pdf").Value;
+        var file = DocumentPath.Parse("contracts/a.pdf", NullLogger.Instance).Value;
 
         var stored = await rig.Stores().Stored(Finance, OldAssignment, TestContext.Current.CancellationToken);
         await stored.Value!.Execute(new DeleteCommand(file), TestContext.Current.CancellationToken);
@@ -214,7 +214,7 @@ public sealed class DocumentStoresTests
         var sent = rig.CaptureDeletes();
 
         var current = await rig.Stores().For(Finance, "Documents", TestContext.Current.CancellationToken);
-        await current.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/b.pdf").Value), TestContext.Current.CancellationToken);
+        await current.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/b.pdf", NullLogger.Instance).Value), TestContext.Current.CancellationToken);
 
         current.Value.StoredUnder.ShouldBe(NewAssignment);
         sent().ShouldNotBeNull().Path.Value.ShouldBe("archive/finance/contracts/b.pdf");
@@ -244,6 +244,41 @@ public sealed class DocumentStoresTests
 
         result.IsSuccess.ShouldBeFalse();
         rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAssignmentWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndNotAsNotFound()
+    {
+        var rig = new Rig().Moved();
+        rig.Assignments.Setup(a => a.Get(OldAssignment, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionAssignmentImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await rig.Stores().Stored(Finance, OldAssignment, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AGrantWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndAGrantThatIsNotThereKeepsItsOwnRefusal()
+    {
+        var failing = new Rig().Grant("rayburn").Assign(Finance, "Documents", "finance");
+        failing.Grants.Setup(g => g.Get(GrantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionGrantImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var absent = new Rig().Assign(Finance, "Documents", "finance");
+
+        var failed = await failing.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
+        var missing = await absent.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
+
+        failed.IsFailure.ShouldBeTrue();
+        failed.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        missing.IsFailure.ShouldBeTrue();
+        missing.FirstFailureMessage().ShouldNotBeNull().Code.ShouldNotBe("FDW-90021");
     }
 
     [Fact]

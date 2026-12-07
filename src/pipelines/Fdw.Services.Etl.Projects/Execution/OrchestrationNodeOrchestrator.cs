@@ -77,9 +77,18 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         var configResult = await _nodeProvider.Get(request.RootNodeId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!configResult.IsSuccess || configResult.Value is null)
+        // A node that could not be read is said so with the read's own message; only a node that is not there is not found (FDW-8952).
+        if (configResult.IsFailure || configResult.Value is null)
         {
-            OrchestrationNodeOrchestratorLog.NodeNotFound(_logger, request.RootNodeId);
+            if (configResult.IsFailure)
+            {
+                OrchestrationNodeOrchestratorLog.NodeNotRead(_logger, request.RootNodeId, configResult.FailureReason().Message);
+            }
+            else
+            {
+                OrchestrationNodeOrchestratorLog.NodeNotFound(_logger, request.RootNodeId);
+            }
+
             await CompleteRootExecution(request, nodeName: request.RootNodeId.ToString("N"), succeeded: false, orgId: null)
                 .ConfigureAwait(false);
             return;

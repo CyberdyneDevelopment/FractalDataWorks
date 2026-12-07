@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
 using Fdw.Services.Notifications.Abstractions;
@@ -51,6 +53,16 @@ public static class NotificationSettings
     }
 
     /// <summary>
+    /// The 1.8.0 synchronous form of <c>ApplyNew</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
+    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
+    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
+    /// </summary>
+#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
+    public static IGenericResult ApplyNew(INotificationType type, INotificationImplementationConfiguration configuration, IReadOnlyDictionary<string, JsonElement>? values, Lazy<IEffectiveSettingsProvider>? settings, Guid? tenantId, string name, ILogger logger)
+        => ApplyNew(type, configuration, values, settings, tenantId, name, logger, CancellationToken.None).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
+    /// <summary>
     /// Sets the given values onto a configuration being made, gives each declared setting that is not given and names a
     /// <see cref="NotificationSettingField.DefaultSetting"/> that setting's value for the caller's tenant, and then refuses a required one still missing (FDW-3580).
     /// </summary>
@@ -61,15 +73,17 @@ public static class NotificationSettings
     /// <param name="tenantId">The caller's tenant, whose scope the defaults are read in.</param>
     /// <param name="name">The name of the notification being made.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
+    /// <param name="cancellationToken">Cancels the read of the defaults.</param>
     /// <returns>Success, or the refusal naming the first setting that cannot be taken or has no value.</returns>
-    public static IGenericResult ApplyNew(
+    public static async Task<IGenericResult> ApplyNew(
         INotificationType type,
         INotificationImplementationConfiguration configuration,
         IReadOnlyDictionary<string, JsonElement>? values,
         Lazy<IEffectiveSettingsProvider>? settings,
         Guid? tenantId,
         string name,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken = default)
     {
         var given = Apply(type, configuration, values, creating: false, logger);
         if (given.IsFailure)
@@ -79,7 +93,7 @@ public static class NotificationSettings
 
         foreach (var field in type.Settings.Where(declared => declared.DefaultSetting is not null && !declared.IsSecret && !IsGiven(values, declared)))
         {
-            var read = Default(field, settings, tenantId, type.Name, name, logger);
+            var read = await Default(field, settings, tenantId, type.Name, name, logger, cancellationToken).ConfigureAwait(false);
             if (read.IsFailure || read.Value is not { } value)
             {
                 return GenericResult.Failure(read.NoValueReason());
@@ -134,16 +148,17 @@ public static class NotificationSettings
     }
 
     // The default of one declared setting, read as the setting's own data type.
-    private static IGenericResult<object> Default(
-        NotificationSettingField field, Lazy<IEffectiveSettingsProvider>? settings, Guid? tenantId, string typeName, string name, ILogger logger)
+    private static async Task<IGenericResult<object>> Default(
+        NotificationSettingField field, Lazy<IEffectiveSettingsProvider>? settings, Guid? tenantId, string typeName, string name, ILogger logger,
+        CancellationToken cancellationToken)
     {
         var setting = field.DefaultSetting ?? throw new ArgumentException("The field names no default setting.", nameof(field));
         var owner = typeName + " notification";
         return field.DataType switch
         {
-            NotificationSettingTypes.Number => Boxed(InstanceDefault.Resolve<int>(null, settings, setting, tenantId, owner, name, field.Name, logger)),
-            NotificationSettingTypes.Flag => Boxed(InstanceDefault.Resolve<bool>(null, settings, setting, tenantId, owner, name, field.Name, logger)),
-            _ => Boxed(InstanceDefault.ResolveText(null, settings, setting, tenantId, owner, name, field.Name, logger)),
+            NotificationSettingTypes.Number => Boxed(await InstanceDefault.Resolve<int>(null, settings, setting, tenantId, owner, name, field.Name, logger, cancellationToken).ConfigureAwait(false)),
+            NotificationSettingTypes.Flag => Boxed(await InstanceDefault.Resolve<bool>(null, settings, setting, tenantId, owner, name, field.Name, logger, cancellationToken).ConfigureAwait(false)),
+            _ => Boxed(await InstanceDefault.ResolveText(null, settings, setting, tenantId, owner, name, field.Name, logger, cancellationToken).ConfigureAwait(false)),
         };
     }
 

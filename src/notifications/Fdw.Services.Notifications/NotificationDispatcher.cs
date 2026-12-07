@@ -42,9 +42,9 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     {
         if (!_services.TryGetValue(request.ChannelName, out var service))
         {
-            NotificationLogger.ChannelNotFound(_logger, request.ChannelName);
             return GenericResult<INotificationResult>.Failure(
                 NotificationResultCodes.ByName("ChannelNotFound"),
+                _logger,
                 ResultDetails.Create().With("ChannelName", request.ChannelName));
         }
 
@@ -52,9 +52,9 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         if (!validationResult.IsSuccess)
         {
             var message = validationResult.FailureReason().Message;
-            NotificationLogger.ValidationFailed(_logger, message);
             return GenericResult<INotificationResult>.Failure(
                 NotificationResultCodes.ByName("ValidationFailed"),
+                _logger,
                 ResultDetails.Create().With("Message", message));
         }
 

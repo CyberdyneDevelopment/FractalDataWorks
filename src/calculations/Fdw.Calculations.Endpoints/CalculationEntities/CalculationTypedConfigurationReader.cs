@@ -84,7 +84,7 @@ public static class CalculationTypedConfigurationReader
                 CalculationEndpointLog.TypedConfigurationUnreadable(
                     logger, calculationEntityType, option.ConfigurationType.Name, "configuration did not deserialize"));
 
-        var valid = option.ValidateConfiguration(typed);
+        var valid = option.ValidateConfiguration(typed, logger);
         if (valid.IsFailure)
             return valid.ToNewResult<IGenericConfiguration>();
 

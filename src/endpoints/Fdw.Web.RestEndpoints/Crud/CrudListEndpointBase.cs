@@ -184,7 +184,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
                 }
             }
 
-            var paging = PaginationQuery.Parse(HttpContext, Logger);
+            var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);
@@ -464,7 +464,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
             // Why the page is cut here rather than left to LoadItems: this envelope used to go out
             // with skip 0 and take = count, claiming a page while carrying the whole table.
-            var paging = ResolvePaging(req);
+            var paging = await ResolvePaging(req, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);
@@ -505,14 +505,15 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// Resolves which page of the loaded list to send.
     /// </summary>
     /// <param name="request">The bound request.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The page to cut, by default read from <c>?skip=</c> and <c>?take=</c>; a failure when the request's paging is invalid or a paging setting is missing.</returns>
     /// <remarks>
     /// Override when the request type declares its own paging fields (for example Page/PageSize),
     /// so the fields a caller can see in the contract are the ones that take effect. Size the page
-    /// with <see cref="PaginationQuery.Resolve"/> so it honours the same settings as every other list.
+    /// with <see cref="PaginationQuery.Resolve(HttpContext, ILogger, int, int?, CancellationToken)"/> so it honours the same settings as every other list.
     /// </remarks>
-    protected virtual IGenericResult<PaginatedListRequest> ResolvePaging(TListRequest request)
-        => PaginationQuery.Parse(HttpContext, Logger);
+    protected virtual Task<IGenericResult<PaginatedListRequest>> ResolvePaging(TListRequest request, CancellationToken cancellationToken = default)
+        => PaginationQuery.Parse(HttpContext, Logger, cancellationToken);
 
     // The search the request asks for, when this list reads one: a list that does not answers success and reads nothing.
     private IGenericResult ReadSearch()

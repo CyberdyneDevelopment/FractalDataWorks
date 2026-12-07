@@ -230,6 +230,19 @@ public sealed class DataConfigurationRuleServiceTests
         fixture.Events.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AnAddWhoseWorkspaceReadFailsFailsWithTheReadsOwnMessageAndIsNeverAnsweredAsOwnerNotFound()
+    {
+        var fixture = new Fixture(workspaceReadFails: true);
+
+        var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
+
+        added.IsFailure.ShouldBeTrue();
+        Codes(added).ShouldNotContain("DATA-31688");
+        fixture.ViewChecks.ShouldBe(0);
+        fixture.Events.ShouldBeEmpty();
+    }
+
     // A policy that cannot tell fails with its own message: answering it as not visible would hide an outage.
     [Fact]
     public async Task AnAddWhoseAccessPolicyCannotTellFailsAndIsNeverAnsweredAsNotVisible()
@@ -240,6 +253,18 @@ public sealed class DataConfigurationRuleServiceTests
 
         added.IsFailure.ShouldBeTrue();
         Codes(added).ShouldNotContain("DATA-101682");
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    // FDW-8784: a user owns a data set and never a rule, though both read the one owner kinds collection: each use accepts the kinds that state it serves.
+    [Fact]
+    public async Task AnAddRefusesAUserOwnerThatOnlyADataSetAcceptsWithTheOwnerKindCodeAndWritesNothing()
+    {
+        var fixture = new Fixture();
+
+        var added = await fixture.Service.Add(New(ownerKind: "User"), TestContext.Current.CancellationToken);
+
+        Codes(added).ShouldContain("DATA-31687");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -701,6 +726,9 @@ public sealed class DataConfigurationRuleServiceTests
     private sealed class Settings(IReadOnlyDictionary<string, string> values) : IEffectiveSettingsProvider
     {
 
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
             => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
                 ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
@@ -880,6 +908,7 @@ public sealed class DataConfigurationRuleServiceTests
             IReadOnlyList<Guid>? holders = null,
             bool holdersFail = false,
             bool workspaceFound = true,
+            bool workspaceReadFails = false,
             string workspaceAccess = "view",
             IReadOnlyList<AdministrativeChangeRecord>? history = null,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>>? declared = null,
@@ -968,9 +997,11 @@ public sealed class DataConfigurationRuleServiceTests
             var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
             workspaces
                 .Setup(w => w.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => workspaceFound
-                    ? GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceImplementationConfiguration { Id = id, Name = "Scouting" })
-                    : GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "Workspace", id.ToString("D"))));
+                .ReturnsAsync((Guid id, CancellationToken _) => workspaceReadFails
+                    ? GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "workspace read", "Rule", Store))
+                    : workspaceFound
+                        ? GenericResult<IWorkspaceImplementationConfiguration>.Success(new DataWorkspaceConfiguration { Id = id, Name = "Scouting" })
+                        : GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
             access
                 .Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
@@ -1017,7 +1048,7 @@ public sealed class DataConfigurationRuleServiceTests
             }
 
             var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-            writer.Setup(w => w.Language()).Returns(GenericResult<string>.Success("en-US"));
+            writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("en-US"));
             writer
                 .Setup(w => w.Describe("DataConfigurationRule", "Text", It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
                 .Callback<string, string, Guid, string, string?, ConfigurationWriteScope, CancellationToken>((_, _, id, name, text, _, _) => Noted($"rule {id:D} {name} = {text}"))

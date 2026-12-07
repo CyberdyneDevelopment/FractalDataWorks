@@ -131,4 +131,34 @@ public sealed class TypeCollectionValueSummaryDto
     /// update routes and the data set builder refuse any key type whose value is not true; the provider's save does not yet (FDW-8092).
     /// </summary>
     public bool? AllowsDataSetKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a note of this kind is a question that can be marked answered (FDW-9047); null for an option that is not a note kind. The note
+    /// routes refuse to mark answered a note whose kind does not state it, so a console offers the answer control only where this is true.
+    /// </summary>
+    public bool? CanBeAnswered { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a note of this kind answers another note and so names it as its parent (FDW-9047); null for an option that is not a note kind. The
+    /// note create route refuses a note of such a kind with no parent and a note of another kind with one, so a console asks for the parent only where this is true.
+    /// </summary>
+    public bool? NeedsParent { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a workspace of this kind holds work in development (FDW-9069); null for an option that is not a workspace kind. A promotion moves
+    /// items out of a workspace that does, so a console offers Promote only from one whose value is true.
+    /// </summary>
+    public bool? HoldsDevelopmentWork { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a workspace of this kind accepts finished things promoted into it (FDW-9069); null for an option that is not a workspace kind. A
+    /// console lists as targets only the workspaces whose kind states true.
+    /// </summary>
+    public bool? AcceptsPromotions { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a promotion may move a resource of this kind (FDW-9069); null for an option that is not a workspace resource kind. A console
+    /// offers to promote only the resources of a kind whose value is true.
+    /// </summary>
+    public bool? CanBePromoted { get; set; }
 }

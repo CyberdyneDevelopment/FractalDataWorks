@@ -20,5 +20,7 @@
     <!-- NuGet Package Configuration -->
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>The language model service domain's contract: the model, its provider, the request and reply shapes, and the collections (reasoning efforts, finish reasons, message parts, stream events, capabilities). No vendor word is in it.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 </Project>

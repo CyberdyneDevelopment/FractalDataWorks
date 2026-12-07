@@ -59,17 +59,16 @@ public sealed class AnalyzeFamilyDriftTranslator : RoslynCommandTranslatorBase<A
 
         if (string.IsNullOrEmpty(command.RootTypeName))
         {
-            AnalyzeFamilyDriftTranslatorLog.ValidationFailedRootRequired(_logger);
             return GenericResult<QueryResult<FamilyDriftReport>>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"));
+                RoslynResultCodes.ByName("ClassNameRequired"), _logger);
         }
 
         var root = await FamilyTypeResolver.Resolve(command.RootTypeName, solution, cancellationToken, _logger).ConfigureAwait(false);
         if (root is null)
         {
-            AnalyzeFamilyDriftTranslatorLog.RootNotFound(_logger, command.RootTypeName);
             return GenericResult<QueryResult<FamilyDriftReport>>.Failure(
                 RoslynResultCodes.ByName("FailedToGetTypeSymbol"),
+                _logger,
                 ResultDetails.Create().With("RootTypeName", command.RootTypeName));
         }
 

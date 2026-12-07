@@ -9,6 +9,8 @@ using Fdw.Results;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -19,7 +21,7 @@ namespace Fdw.Services.Authorization.Tests;
 
 /// <summary>
 /// FDW-5222: deleting a role removes every assignment of it to a person and every permission it grants, in the same unit of work as the
-/// role, before the role itself goes. A role deleted while people held it used to leave their assignments behind, and each holder's own
+/// role, after the role's own rows (scn5, FDW-9475: the order a save writes in, so a delete and a save take the tables in one order). A role deleted while people held it used to leave their assignments behind, and each holder's own
 /// profile then failed to read.
 /// </summary>
 public sealed class RoleDeleteTests
@@ -31,6 +33,7 @@ public sealed class RoleDeleteTests
     private readonly Mock<IConfigurationSupersedeParticipant<IRoleImplementationConfiguration>> _roleBody = new();
     private readonly Mock<IUserRoleConfigurationProvider> _userRoles = new();
     private readonly Mock<IRolePermissionConfigurationProvider> _rolePermissions = new();
+    private readonly Mock<IDescriptionWriter> _descriptions = new(MockBehavior.Strict);
     private readonly List<string> _steps = [];
     private readonly List<ConfigurationWriteScope> _units = [];
     private readonly RoleConfigurationProvider _roles;
@@ -78,12 +81,22 @@ public sealed class RoleDeleteTests
         Assignments(GenericResult<int>.Success(2));
         Grants(GenericResult<int>.Success(3));
 
+        // The role's own descriptions, retired by RemoveReferences in the delete's unit (scn5, FDW-9475: after the role's rows, the order a save writes them in).
+        _descriptions
+            .Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Callback((string type, Guid thing, ConfigurationWriteScope unit, CancellationToken _) =>
+            {
+                _steps.Add($"descriptions {type} {thing:D}");
+                _units.Add(unit);
+            })
+            .ReturnsAsync(GenericResult.Success());
+
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(p => p.KeyChunkSize).Returns(1000);
         gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
 
         _roles = new RoleConfigurationProvider(
-            NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "TestStore", "authz", "Role", _userRoles.Object, _rolePermissions.Object, new NoDescriptions(), new NoDescriptions(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+            NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "TestStore", "authz", "Role", _userRoles.Object, _rolePermissions.Object, _descriptions.Object, new NoDescriptions(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         _roles.Register("Role", _roleBody.Object).IsSuccess.ShouldBeTrue();
     }
 
@@ -109,13 +122,14 @@ public sealed class RoleDeleteTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public async Task DeletingARoleRemovesItsAssignmentsAndGrantsBeforeTheRoleInOneUnit()
+    public async Task DeletingARoleRemovesItsAssignmentsAndGrantsAfterTheRoleInOneUnit()
     {
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 
         deleted.IsSuccess.ShouldBeTrue(deleted.CurrentMessage);
-        _steps.ToArray().ShouldBe(new[] { "assignments", "grants", "role body", "role row" });
-        _units.Count.ShouldBe(3);
+        // The role's rows first, then what other domains keep about it, its descriptions last: the delete leaves none of them live, and all in one unit.
+        _steps.ToArray().ShouldBe(new[] { "role body", "role row", "assignments", "grants", $"descriptions {RoleDescriptionType.OptionName} {RoleId:D}" });
+        _units.Count.ShouldBe(4);
         _units.ShouldAllBe(unit => ReferenceEquals(unit, _units[0]));
         _userRoles.Verify(p => p.RemoveAssignmentsOf(RoleId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
         _rolePermissions.Verify(p => p.RemoveGrantsOf(RoleId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -131,7 +145,7 @@ public sealed class RoleDeleteTests
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 
         deleted.IsFailure.ShouldBeTrue();
-        _steps.ToArray().ShouldBe(new[] { "assignments" });
+        _steps.ToArray().ShouldBe(new[] { "role body", "role row", "assignments" });
         _transaction.Committed.ShouldBeFalse();
         _transaction.RolledBack.ShouldBeTrue();
     }
@@ -145,7 +159,7 @@ public sealed class RoleDeleteTests
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 
         deleted.IsFailure.ShouldBeTrue();
-        _steps.ToArray().ShouldBe(new[] { "assignments", "grants" });
+        _steps.ToArray().ShouldBe(new[] { "role body", "role row", "assignments", "grants" });
         _transaction.Committed.ShouldBeFalse();
         _transaction.RolledBack.ShouldBeTrue();
     }

@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text.Json;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines.DeclaredSettings;
 
@@ -39,7 +40,7 @@ public sealed class DeclaredSettingsPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void ADeclaredSettingIsReadIntoADeclaredSettingRowWithNoColumn()
     {
-        var read = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         var component = read.Value.ShouldNotBeNull().Components.ShouldHaveSingleItem();
@@ -54,7 +55,7 @@ public sealed class DeclaredSettingsPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void WhatASaveReadsIsWhatAReadWrites()
     {
-        var graph = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid()).Value.ShouldNotBeNull();
+        var graph = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
 
         var written = GraphPayloadWriter.Write(graph).Components.ShouldHaveSingleItem();
 
@@ -65,7 +66,7 @@ public sealed class DeclaredSettingsPayloadTests
         {
             Implementation = "Graph",
             Name = "AskFlow", IsEnabled = true, LinkCapacity = 4, MaxParallelRuns = 1, OverflowBehavior = "Queue", Components = [written],
-        }, System.Guid.NewGuid());
+        }, System.Guid.NewGuid(), NullLogger.Instance);
         again.IsSuccess.ShouldBeTrue(again.CurrentMessage);
         again.Value.ShouldNotBeNull().Components.ShouldHaveSingleItem().DeclaredSettings.Count.ShouldBe(3);
     }
@@ -78,7 +79,7 @@ public sealed class DeclaredSettingsPayloadTests
         var ask = Ask();
         ask.Settings["model"] = Json("{\"parameter\":\"Model\"}");
 
-        var read = GraphPayloadReader.Read(Graph(ask), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Graph(ask), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("{{Name}}");

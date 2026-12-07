@@ -5,6 +5,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -19,6 +20,7 @@ public interface ISettingReader : ITypeOption<int, SettingReaderBase>
     /// <param name="setting">The setting, of this reader's kind.</param>
     /// <param name="value">The JSON the request states for it.</param>
     /// <param name="transformationIds">The ids of the transformations the graph names, by name.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success, or the refusal that says what is wrong with the value.</returns>
-    IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds);
+    IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
 }

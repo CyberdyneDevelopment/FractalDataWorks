@@ -18,6 +18,7 @@ using Fdw.Services.Etl.Pipelines.Loads;
 using Microsoft.Data.SqlClient;
 using static Fdw.Data.MsSql.Tests.RealMsSql.RealMsSqlSupport;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -92,7 +93,7 @@ internal static class RealMsSqlLoadSupport
         {
             if (command is IDatabaseConnectionCommand routed && routed.ReroutesToBulk(MaxSerialInsert))
             {
-                var plan = MsSqlInsertTranslator.Plan(command, container);
+                var plan = MsSqlInsertTranslator.Plan(command, container, NullLogger.Instance);
                 return plan.IsSuccess
                     ? GenericResult<int>.Success(await MsSqlBulkCopy.Write(plan.Value!, new MsSqlBulkCopySettings(1000, 300, TableLock: false), connection, transaction, cancellationToken))
                     : plan.ToNewResult<int>();

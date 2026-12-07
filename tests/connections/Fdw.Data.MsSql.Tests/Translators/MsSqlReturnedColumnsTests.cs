@@ -9,6 +9,7 @@ using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -34,7 +35,7 @@ public sealed class MsSqlReturnedColumnsTests
         IField[] fields = [Field("RowId", isIdentity: true).Object, Field("Name").Object, Field("Email").Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Customers");
         container.Setup(c => c.Path).Returns(new DatabasePath("", "dbo", "Customers"));
@@ -66,7 +67,7 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesColumnsReturnsThemFromOutputBeforeValuesAndSendsNoRowCount()
     {
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf("RowId", "Email"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf("RowId", "Email"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         var sql = result.Value!.CommandText;
@@ -77,7 +78,7 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesNoColumnsIsTheStatementItAlwaysWas()
     {
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf(), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldNotContain("OUTPUT");
@@ -87,7 +88,7 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnInsertThatNamesAColumnTheContainerDoesNotDeclareFailsNamingIt()
     {
-        var result = await new MsSqlInsertTranslator().Translate(InsertOf("Nope"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlInsertTranslator().Translate(InsertOf("Nope"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages.ShouldContain(m => m.ToString()!.Contains("Nope"));
@@ -96,7 +97,7 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnUpdateThatNamesColumnsReturnsThemFromOutputBeforeWhere()
     {
-        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf("RowId", "Name"), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf("RowId", "Name"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         var sql = result.Value!.CommandText;
@@ -106,7 +107,7 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnUpdateThatNamesNoColumnsHasNoOutput()
     {
-        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(), Container().Object, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldNotContain("OUTPUT");

@@ -119,7 +119,8 @@ internal static class DomainListBodies
         },
     };
 
-    // Why an address under .invalid: the identity is only listed and searched, and nothing asks it for a token.
+    // Why an address under .invalid: the identity is only listed and searched, and nothing asks it for a token. Why the secret manager and key are stated: the route refuses an identity
+    // without them, and only a platform administrator states them (FDW-9223), so the secrets person makes the identity (DomainList.StatesSecretReference).
     internal static object Identity(string name, string? description) => new
     {
         name,

@@ -67,7 +67,7 @@ public abstract class SetDataSetFieldStandInEndpointBase : Endpoint<SetDataSetFi
             return;
         }
 
-        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req);
+        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req, _logger);
         if (validated.IsFailure) { await SendError(validated, ct).ConfigureAwait(false); return; }
 
         var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
@@ -83,7 +83,7 @@ public abstract class SetDataSetFieldStandInEndpointBase : Endpoint<SetDataSetFi
         if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
 
         var written = await DataSetFieldStandInWriter.Write(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, found.Field.Name, req, ct)
+            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, found.Field.Name, req, _logger, ct)
             .ConfigureAwait(false);
         if (written.IsFailure)
         {

@@ -98,7 +98,7 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
         var scheduleId = Guid.CreateVersion7();
         var config = CreateConfiguration(request, scheduleId, roles.Value!);
         config.RunGrantId = grant.Value?.Id;
-        var defaults = ApplyDefaults(config, request, caller.ActiveTenantId);
+        var defaults = await ApplyDefaults(config, request, caller.ActiveTenantId, ct).ConfigureAwait(false);
         if (defaults.IsFailure)
         {
             await _runAs.Revoke(config.RunGrantId, ct).ConfigureAwait(false);
@@ -136,24 +136,24 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
 
     // What a create request leaves out takes the caller's tenant's setting (FDW-3580): whether the schedule runs, and how often and how long
     // apart it retries a failed run, which no request names. Mike: "make it configurable ... as long as it is in configuration and not hardcoded".
-    private IGenericResult ApplyDefaults(TConfig config, CreateScheduleRequest request, Guid? tenantId)
+    private async Task<IGenericResult> ApplyDefaults(TConfig config, CreateScheduleRequest request, Guid? tenantId, CancellationToken ct)
     {
-        var enabled = InstanceDefault.Resolve(
-            request.IsEnabled, _settings, DefaultValueSettings.DefaultScheduleIsEnabled, tenantId, "schedule", request.Name, "IsEnabled", Logger);
+        var enabled = await InstanceDefault.Resolve(
+            request.IsEnabled, _settings, DefaultValueSettings.DefaultScheduleIsEnabled, tenantId, "schedule", request.Name, "IsEnabled", Logger, ct).ConfigureAwait(false);
         if (enabled.IsFailure)
         {
             return enabled;
         }
 
-        var retries = InstanceDefault.Resolve<int>(
-            null, _settings, DefaultValueSettings.DefaultScheduleMaxRetries, tenantId, "schedule", request.Name, "MaxRetries", Logger);
+        var retries = await InstanceDefault.Resolve<int>(
+            null, _settings, DefaultValueSettings.DefaultScheduleMaxRetries, tenantId, "schedule", request.Name, "MaxRetries", Logger, ct).ConfigureAwait(false);
         if (retries.IsFailure)
         {
             return retries;
         }
 
-        var delay = InstanceDefault.Resolve<int>(
-            null, _settings, DefaultValueSettings.DefaultScheduleRetryDelaySeconds, tenantId, "schedule", request.Name, "RetryDelaySeconds", Logger);
+        var delay = await InstanceDefault.Resolve<int>(
+            null, _settings, DefaultValueSettings.DefaultScheduleRetryDelaySeconds, tenantId, "schedule", request.Name, "RetryDelaySeconds", Logger, ct).ConfigureAwait(false);
         if (delay.IsFailure)
         {
             return delay;

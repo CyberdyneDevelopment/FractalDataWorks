@@ -36,9 +36,9 @@ public sealed class DescriptionFilterTests
         var written = new RelatedRowsFilter { TargetContainerName = "Description", KeyConditions = [("Id", "ThingId")] };
         DomainSearch? asked = null;
         _descriptions
-            .Setup(q => q.Describing(nameof(DomainConfiguration.Id), "PagedMember", It.IsAny<DomainSearch>()))
-            .Callback<string, string, DomainSearch>((_, _, search) => asked = search)
-            .Returns(GenericResult<IFilterNode>.Success(written));
+            .Setup(q => q.Describing(nameof(DomainConfiguration.Id), "PagedMember", It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, DomainSearch, CancellationToken>((_, _, search, _) => asked = search)
+            .ReturnsAsync(GenericResult<IFilterNode>.Success(written));
         var name = new FilterCondition { PropertyName = nameof(DomainConfiguration.Name), Operator = FilterOperators.ByName("Equal"), Value = "alpha" };
 
         var page = await Described().Get(
@@ -68,8 +68,8 @@ public sealed class DescriptionFilterTests
     public async Task AConditionTheDescriptionsServiceRefusesFailsThePageAndReadsNothing()
     {
         _descriptions
-            .Setup(q => q.Describing(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DomainSearch>()))
-            .Returns(GenericResult<IFilterNode>.Failure(new GenericMessage("compared another way")));
+            .Setup(q => q.Describing(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IFilterNode>.Failure(new GenericMessage("compared another way")));
 
         var page = await Described().Get(
             Filtered(Described("ledger", "EndsWith")), TestContext.Current.CancellationToken);

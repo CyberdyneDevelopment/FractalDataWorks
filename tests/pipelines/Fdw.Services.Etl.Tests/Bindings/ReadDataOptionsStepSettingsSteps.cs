@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reqnroll;
 
 namespace Fdw.Services.Etl.Tests.Bindings;
@@ -38,7 +39,7 @@ internal sealed class ReadDataOptionsStepSettingsSteps(ReadDataOptionsStepSettin
     public void WhenTheRowIsReadAndWrittenBack()
     {
         var mapper = Mapper();
-        var read = mapper.MapFromDictionary(scenario.Row);
+        var read = mapper.MapFromDictionary(scenario.Row, NullLogger.Instance);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         scenario.Step = read.Value.ShouldBeOfType<PipelineComponentConfiguration>();
         scenario.Written = mapper.MapToParameters(scenario.Step);
@@ -100,18 +101,21 @@ internal sealed class ReadDataOptionsStepSettingsSteps(ReadDataOptionsStepSettin
     private static bool IsChildList(PropertyInfo property) =>
         property.PropertyType != typeof(string) && typeof(IEnumerable).IsAssignableFrom(property.PropertyType);
 
+    // The table file is found from the repository root, which is the folder holding both Directory.Build.props and src/ (the repo's own marker, as ConnectionNameScan.SourceRoot finds it):
+    // the repository is public/ in the monorepo and the top folder of the flattened GitHub mirror, so no folder name above it is assumed (FDW-9025).
     private static string FindTableFile()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            // Why both layouts: the workspace keeps the source under public/, and the GitHub mirror is flattened (no public/), so the file sits at one of the two beside the same root.
-            foreach (var candidate in new[] { Path.Combine(directory.FullName, "public", TableFile), Path.Combine(directory.FullName, TableFile) })
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
+            if (!File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")) || !Directory.Exists(Path.Combine(directory.FullName, "src")))
+                continue;
+
+            var file = Path.Combine(directory.FullName, TableFile);
+            return File.Exists(file)
+                ? file
+                : throw new FileNotFoundException("the table file " + TableFile + " was not found in the repository root " + directory.FullName, file);
         }
 
-        throw new FileNotFoundException("the table file " + TableFile + " was not found above " + AppContext.BaseDirectory + ", under public/ or at the repository root");
+        throw new DirectoryNotFoundException("the repository root (the folder holding Directory.Build.props and src) was not found above " + AppContext.BaseDirectory);
     }
 }

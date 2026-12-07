@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Escalation;
+using Fdw.Services.Outbound;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Logging;
 using Fdw.Results;
@@ -31,18 +32,26 @@ public sealed class EscalationService : IEscalationService
     private const string EscalationPolicyDomain = "EscalationPolicy";
 
     private readonly IEscalationConfigurationProvider _provider;
+    private readonly IOutboundAddressPolicy _outboundAddresses;
+    private readonly IRecipientDomainPolicy _recipientDomains;
     private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EscalationService"/> class.
     /// </summary>
     /// <param name="provider">The escalation configuration provider (composes the aggregate on read, cascades on save).</param>
+    /// <param name="outboundAddresses">The platform administrator's list of the addresses the host may call (FDW-9245).</param>
+    /// <param name="recipientDomains">The platform administrator's list of the recipient domains the host may send to (FDW-9245).</param>
     /// <param name="loggerFactory">Logger factory.</param>
     public EscalationService(
         IEscalationConfigurationProvider provider,
+        IOutboundAddressPolicy outboundAddresses,
+        IRecipientDomainPolicy recipientDomains,
         ILoggerFactory loggerFactory)
     {
         _provider = provider;
+        _outboundAddresses = outboundAddresses;
+        _recipientDomains = recipientDomains;
         _logger = loggerFactory?.CreateLogger<EscalationService>()
             ?? throw new ArgumentNullException(nameof(loggerFactory));
     }
@@ -156,6 +165,10 @@ public sealed class EscalationService : IEscalationService
 
         OperationsLog.EscalationCreatingPolicy(_logger, policy.Name);
 
+        var admitted = await EscalationRecipientAdmission.Admit(policy, _outboundAddresses, _recipientDomains, _logger, cancellationToken).ConfigureAwait(false);
+        if (admitted.IsFailure)
+            return admitted.ToNewResult<IEscalationPolicy>();
+
         var saved = await _provider
             .Create(BuildConfig(policy, id: null), EscalationPolicyDomain, EscalationPolicyDomain, policy.Name, cancellationToken)
             .ConfigureAwait(false);
@@ -182,6 +195,10 @@ public sealed class EscalationService : IEscalationService
         CancellationToken cancellationToken = default)
     {
         OperationsLog.EscalationUpdatingPolicy(_logger, policyId);
+
+        var admitted = await EscalationRecipientAdmission.Admit(policy, _outboundAddresses, _recipientDomains, _logger, cancellationToken).ConfigureAwait(false);
+        if (admitted.IsFailure)
+            return admitted.ToNewResult<IEscalationPolicy>();
 
         var saveResult = await _provider
             .Update(BuildConfig(policy, id: policyId), EscalationPolicyDomain, EscalationPolicyDomain, policy.Name, cancellationToken)

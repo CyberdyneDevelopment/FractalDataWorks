@@ -18,7 +18,7 @@ public sealed class InvalidNearestOptionsCode : MsSqlDataResultCodeBase
     public InvalidNearestOptionsCode()
         : base(21012, "InvalidNearestOptions",
             ResultSeverities.ByName("Error"),
-            "Invalid nearest search: {Reason}",
+            "Invalid nearest search on '{Container}': {Reason}",
             isRetryable: false)
     {
     }

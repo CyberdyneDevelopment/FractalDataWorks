@@ -26,6 +26,8 @@ public sealed class NotificationConfigurationValidatorTests
 
         public string? SecretKeyName { get; set; }
 
+        public Guid? SecretReferenceStatedBy { get; set; }
+
         public string? Description { get; set; }
     }
 

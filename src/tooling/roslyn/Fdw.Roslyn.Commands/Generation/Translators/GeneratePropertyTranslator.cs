@@ -40,23 +40,20 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
     {
         if (string.IsNullOrEmpty(command.PropertyName))
         {
-            GeneratePropertyTranslatorLog.PropertyNameRequired(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyNameRequired"));
+                RoslynResultCodes.ByName("PropertyNameRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.PropertyType))
         {
-            GeneratePropertyTranslatorLog.PropertyTypeRequired(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyTypeRequired"));
+                RoslynResultCodes.ByName("PropertyTypeRequired"), Logger);
         }
 
         if (!command.HasGetter && !command.HasSetter)
         {
-            GeneratePropertyTranslatorLog.PropertyMustHaveGetterOrSetter(Logger);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyMustHaveGetterOrSetter"));
+                RoslynResultCodes.ByName("PropertyMustHaveGetterOrSetter"), Logger);
         }
 
         GeneratePropertyTranslatorLog.Generating(Logger, command.PropertyName, command.PropertyType, command.FilePath, command.Line, command.Column);
@@ -64,18 +61,17 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GeneratePropertyTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GeneratePropertyTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -84,9 +80,8 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GeneratePropertyTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -99,9 +94,8 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
 
         if (typeDecl is null)
         {
-            GeneratePropertyTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         PropertyDeclarationSyntax property;

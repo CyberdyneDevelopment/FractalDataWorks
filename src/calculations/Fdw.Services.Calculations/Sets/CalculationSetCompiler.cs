@@ -36,7 +36,7 @@ public sealed class CalculationSetCompiler
     public IGenericResult<ICompiledCalculationSet> Compile(CalculationSetDefinition definition, CalculationLimits limits, SetLimits setLimits)
     {
         CalculationSetLog.CompileStarted(_logger, definition.Name, definition.Outputs.Count);
-        var shape = CalculationSetChecker.Check(definition);
+        var shape = CalculationSetChecker.Check(definition, _logger);
         if (shape.IsFailure)
         {
             CalculationSetLog.CompileRefused(_logger, definition.Name, shape.Code?.Name);

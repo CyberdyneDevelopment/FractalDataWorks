@@ -51,7 +51,7 @@ public sealed class RuleNotifierTests
 
     private void RuleMissing() =>
         _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Failure(new GenericMessage("no such rule")));
+            .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Success(null!));
 
     private void ChannelResolves(bool sends = true)
     {
@@ -162,6 +162,28 @@ public sealed class RuleNotifierTests
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBe(NotificationResultCodes.ByName("RuleNotFound"));
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("ops-alerts");
+        _sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARuleWhoseReadFailsFailsWithTheReadsOwnCodeNotRuleNotFoundAndNothingIsSent()
+    {
+        // Arrange
+        _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        ChannelResolves();
+
+        // Act
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+        var exists = await Sut().Exists("ops-alerts", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        exists.IsFailure.ShouldBeTrue();
+        exists.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
         _sent.ShouldBeEmpty();
     }
 

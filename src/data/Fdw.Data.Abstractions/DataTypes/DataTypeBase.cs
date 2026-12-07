@@ -1,8 +1,10 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Abstractions;
 
@@ -68,21 +70,23 @@ public abstract class DataTypeBase : TypeOptionBase<DataTypeBase>, IDataType
     public abstract object? Parse(string text);
 
     /// <inheritdoc />
-    public IGenericResult<object> Convert(object? value)
-    {
-        if (value is string text)
-            return Read(Parse(text), value);
-
-        return Read(value is not null && value.GetType() == ClrType ? value : null, value);
-    }
-
-    // A value read as this type, or the failure that names the type and what the value was.
-    private IGenericResult<object> Read(object? read, object? original) =>
-        read is null
-            ? GenericResult<object>.Failure(
+    public IGenericResult<object> Convert(object? value, ILogger logger) =>
+        Reads(value, out var read)
+            ? GenericResult<object>.Success(read)
+            : GenericResult<object>.Failure(
                 DataStoresResultCodes.ByName("DataValueNotConvertible"),
-                ResultDetails.Create("DataType", Name, "ValueType", original is null ? "null" : original.GetType().Name))
-            : GenericResult<object>.Success(read);
+                logger,
+                ResultDetails.Create("DataType", Name, "ValueType", value is null ? "null" : value.GetType().Name));
+
+    /// <inheritdoc />
+    public bool Reads(object? value) => Reads(value, out _);
+
+    /// <inheritdoc />
+    public bool Reads(object? value, [NotNullWhen(true)] out object? read)
+    {
+        read = value is string text ? Parse(text) : value is not null && value.GetType() == ClrType ? value : null;
+        return read is not null;
+    }
 
     /// <inheritdoc />
     public virtual string Format(object value) => DataValueReader.InvariantText(value);

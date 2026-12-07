@@ -3,6 +3,8 @@ using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Results;
 using Fdw.Conventions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services;
 
@@ -24,6 +26,15 @@ public abstract class ServiceFactoryBase<TService, TConfiguration>
     where TService : IGenericService
     where TConfiguration : IGenericConfiguration
 {
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="ServiceFactoryBase{TService, TConfiguration}"/> class.</summary>
+    /// <param name="logger">The logger the refusals of this factory are written to.</param>
+    protected ServiceFactoryBase(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
+
     /// <summary>Creates the service from the configuration this factory builds from.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The service, or a structured failure.</returns>
@@ -35,6 +46,7 @@ public abstract class ServiceFactoryBase<TService, TConfiguration>
             ? Create(typed)
             : GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("InvalidConfigurationType"),
+                _logger,
                 ResultDetails.Create(
                     "Factory", GetType().Name,
                     "ExpectedType", typeof(TConfiguration).Name,
@@ -67,6 +79,7 @@ public abstract class ServiceFactoryBase<TService, TConfiguration>
         if (created.IsSuccess)
             return GenericResult<T>.Failure(
                 ServicesResultCodes.ByName("ServiceCastFailed"),
+                _logger,
                 ResultDetails.Create(
                     "Factory", GetType().Name,
                     "ExpectedType", typeof(T).Name,

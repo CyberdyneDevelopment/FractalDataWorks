@@ -429,7 +429,7 @@ internal static class ConfigurationStore
     {
         var done = Task.FromResult<IGenericResult>(GenericResult.Success());
         var writer = new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language()).Returns(GenericResult<string>.Success("en-US"));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("en-US"));
         writer
             .Setup(w => w.Save(
                 It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionKey>(), It.IsAny<string>(), It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionOwner?>(),

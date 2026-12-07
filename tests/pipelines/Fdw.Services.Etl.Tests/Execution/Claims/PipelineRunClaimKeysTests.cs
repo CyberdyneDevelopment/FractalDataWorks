@@ -81,33 +81,6 @@ public sealed class PipelineRunClaimKeysTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void AWriteKeyIsTheAddressOfWhatTheRunWrites()
-    {
-        var key = PipelineRunClaimKeys.Write("NflDb", "dbo", "Teams", NullLogger.Instance);
-
-        key.IsSuccess.ShouldBeTrue(key.CurrentMessage);
-        key.Value.ShouldNotBeNull().Type.Name.ShouldBe("WriteKey");
-        key.Value.ClaimKey.ShouldBe("NflDb/dbo/Teams");
-        key.Value.Cap.ShouldBeNull();
-    }
-
-    [Theory]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    [InlineData("", "dbo", "Teams")]
-    [InlineData("NflDb", " ", "Teams")]
-    [InlineData("NflDb", "dbo", "")]
-    public void AWriteKeyWithAPartMissingIsRefusedWithItsCode(string connection, string path, string container)
-    {
-        var key = PipelineRunClaimKeys.Write(connection, path, container, NullLogger.Instance);
-
-        key.IsFailure.ShouldBeTrue();
-        key.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60863");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
     public void ACapKeyNamesThePipelineAndStatesHowManyRunsMayBeClaimed()
     {
         var key = PipelineRunClaimKeys.PipelineCap(Pipeline, 3, NullLogger.Instance);

@@ -39,6 +39,8 @@ public sealed class SystemOwnedDescriptionWriteTests
     private readonly Mock<IDataGatewayTransaction> _ownerTransaction = new();
     private ConfigurationWriteScope? _ownerUnit;
     private Guid? _owningTenant = SystemTenant;
+    private Guid? _systemReadTenant;
+    private readonly List<IAuthenticationContext?> _systemReads = [];
     private IGenericResult _elevatedSave = GenericResult.Success();
 
     [Fact]
@@ -202,6 +204,68 @@ public sealed class SystemOwnedDescriptionWriteTests
 
         written.Code!.Name.ShouldBe("OwningRowNotFound");
         _saved.ShouldBeEmpty();
+        _systemReads.ShouldHaveSingleItem().ShouldBeOfType<SystemAuthenticationContext>().ActiveTenantId.ShouldBe(SystemTenant);
+    }
+
+    // FDW-9431: a row policy hides a system-tenant row from the caller's session, so the unit's read finds nothing; the read in the system scope finds it.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData(SecretManagerDescriptionType.OptionName)]
+    [InlineData(OrganizationRoleDescriptionType.OptionName)]
+    public async Task ASystemTenantRowTheCallersPolicyHidesIsFoundInTheSystemScopeAndWrittenAfterTheThingCommits(string type)
+    {
+        _owningTenant = null;
+        _systemReadTenant = SystemTenant;
+        var administrator = Administrator();
+        var service = await Service(stated: "true", administrator);
+
+        var written = await Describe(service, type);
+
+        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        _systemReads.ShouldHaveSingleItem().ShouldBeOfType<SystemAuthenticationContext>().ActiveTenantId.ShouldBe(SystemTenant);
+        _saved.ShouldBeEmpty();
+
+        var committed = await _ownerUnit!.Commit(TestContext.Current.CancellationToken);
+
+        committed.IsSuccess.ShouldBeTrue(committed.CurrentMessage);
+        var save = _saved.ShouldHaveSingleItem();
+        save.InOwnerUnit.ShouldBeFalse();
+        save.Session.ShouldBeOfType<SystemAuthenticationContext>().ActiveTenantId.ShouldBe(SystemTenant);
+        _accessor.Current.ShouldBeSameAs(administrator);
+    }
+
+    // A row the caller cannot see that the system scope finds in another tenant is not the system's, and nothing of it is answered: the write is refused as not found.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARowTheSystemScopeFindsInAnotherTenantIsRefusedAsNotFound()
+    {
+        _owningTenant = null;
+        _systemReadTenant = OtherTenant;
+        var service = await Service(stated: "true", Administrator());
+
+        var written = await Describe(service, SecretManagerDescriptionType.OptionName);
+
+        written.Code!.Name.ShouldBe("OwningRowNotFound");
+        _saved.ShouldBeEmpty();
+    }
+
+    // A row the caller's unit sees is never read again in the system scope.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARowTheCallersUnitSeesIsNeverReadInTheSystemScope()
+    {
+        _owningTenant = OtherTenant;
+        _systemReadTenant = SystemTenant;
+        var service = await Service(stated: "true", Administrator());
+
+        var written = await Describe(service, SecretManagerDescriptionType.OptionName);
+
+        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        _systemReads.ShouldBeEmpty();
+        _saved.ShouldHaveSingleItem().InOwnerUnit.ShouldBeTrue();
     }
 
     private Task<IGenericResult> Describe(DescriptionService service, string type)
@@ -234,6 +298,18 @@ public sealed class SystemOwnedDescriptionWriteTests
         roleConfiguration.SetupGet(r => r.AdminRoleName).Returns("Admin");
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(10);
+        var configuration = new Mock<IConfigurationGateway>();
+        configuration
+            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                _systemReads.Add(_accessor.Current);
+                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                    _systemReadTenant is { } tenant
+                        ? [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = Manager, ["RowId"] = 1, ["TenantId"] = tenant }]
+                        : []);
+            });
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(configuration.Object));
         return new DescriptionService(
             _descriptions.Object, new Stated(stated), gateways.Object, _accessor, 4000, new DefaultDescriptionServiceType(),
             roles ? roleConfiguration.Object : null, NullLogger<DescriptionService>.Instance);
@@ -293,6 +369,9 @@ public sealed class SystemOwnedDescriptionWriteTests
     // A server that writes today's descriptions in en-US and states this value of the setting; null states none.
     private sealed class Stated(string? systemOwned) : IEffectiveSettingsProvider
     {
+        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
         public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
         {
             string? held = settingName switch

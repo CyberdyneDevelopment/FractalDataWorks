@@ -44,7 +44,7 @@ public sealed class EvaluationSource : IEvaluationSource
         var kind = EvaluationSubjectKinds.ByName(subject.Kind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subject.Kind).ToNewResult<IReadOnlyList<IEvaluationDefinition>>();
+            return EvaluationRuleFailures.KindUnknown(subject.Kind, _logger).ToNewResult<IReadOnlyList<IEvaluationDefinition>>();
         }
 
         var links = await Links(kind, subject, cancellationToken).ConfigureAwait(false);
@@ -100,10 +100,10 @@ public sealed class EvaluationSource : IEvaluationSource
         // so the subject would be judged against evaluations that were never read. The link names an evaluation, and the evaluation is not there.
         if (stored.Value is null)
         {
-            return EvaluationRuleFailures.NotFound(link.EvaluationId.ToString()).ToNewResult<IEvaluationDefinition>();
+            return EvaluationRuleFailures.NotFound(link.EvaluationId.ToString(), _logger).ToNewResult<IEvaluationDefinition>();
         }
 
-        var definition = EvaluationDefinitions.From(stored.Value);
+        var definition = EvaluationDefinitions.From(stored.Value, _logger);
         if (definition.IsFailure || definition.Value is null)
         {
             return definition;
@@ -111,6 +111,6 @@ public sealed class EvaluationSource : IEvaluationSource
 
         return string.Equals(definition.Value.Type.SubjectKind, subject.Kind, StringComparison.Ordinal)
             ? definition
-            : EvaluationRuleFailures.KindMismatch(stored.Value.Name, definition.Value.Type.SubjectKind, subject.Kind).ToNewResult<IEvaluationDefinition>();
+            : EvaluationRuleFailures.KindMismatch(stored.Value.Name, definition.Value.Type.SubjectKind, subject.Kind, _logger).ToNewResult<IEvaluationDefinition>();
     }
 }

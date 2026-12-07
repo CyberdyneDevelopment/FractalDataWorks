@@ -132,7 +132,7 @@ public static class GraphFilters
     // condition, for an unknown type, a type with no expression form, a value the type cannot read, or a text holding both quotes.
     private static string? Value(string value, IDataType type)
     {
-        if (ReferenceEquals(type, DataTypes.NotFound) || !type.RendersInExpressions || type.Convert(value).IsFailure)
+        if (ReferenceEquals(type, DataTypes.NotFound) || !type.RendersInExpressions || !type.Reads(value))
             return null;
         if (type.IsWrittenBare && value.Length > 0 && !value.Any(char.IsWhiteSpace))
             return value;

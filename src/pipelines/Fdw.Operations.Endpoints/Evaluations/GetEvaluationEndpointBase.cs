@@ -29,5 +29,5 @@ public abstract class GetEvaluationEndpointBase : CrudGetEndpointBase<Evaluation
 
     /// <inheritdoc />
     protected override Task<IGenericResult<EvaluationPayload?>> FindByIdentifier(EvaluationNameRequest request, CancellationToken ct) =>
-        EvaluationReads.Find(_evaluations, request.Name, ct);
+        EvaluationReads.Find(_evaluations, request.Name, Logger, ct);
 }

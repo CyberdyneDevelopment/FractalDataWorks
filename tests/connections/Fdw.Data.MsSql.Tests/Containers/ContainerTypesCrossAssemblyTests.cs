@@ -4,6 +4,7 @@ using Fdw.Data.Files.Containers;
 using Fdw.Data.Http.Containers;
 using Fdw.Data.Http.Paths;
 using Fdw.Data.MsSql;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -48,7 +49,7 @@ public sealed class ContainerTypesCrossAssemblyTests
     public void AnEndpointContainerIsBuiltWithTheRegisteredEndpointOption()
     {
         var created = EndpointContainer.Create(
-            "Users", new HttpPath("/users"), new Mock<IContainerSchema>().Object, FormatTypes.ByName("Json"), ["GET"]);
+            "Users", new HttpPath("/users"), new Mock<IContainerSchema>().Object, FormatTypes.ByName("Json"), ["GET"], NullLogger.Instance);
 
         created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
         created.Value!.ContainerType.ShouldBeOfType<EndpointContainerType>();

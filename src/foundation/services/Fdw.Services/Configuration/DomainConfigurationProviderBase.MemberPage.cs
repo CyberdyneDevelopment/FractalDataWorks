@@ -55,7 +55,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         if (gateway.IsFailure || gateway.Value is not { } store) return gateway.ToNewResult<ConfigurationQueriedRows<TDomain>>();
 
         // A filter on the records' own description is answered in the same query (FDW-8148), as a search is.
-        var described = ConfigurationDescribedFiltering.Resolved(query, this, typeof(TDomain).Name, _logger);
+        var described = await ConfigurationDescribedFiltering.Resolved(query, this, typeof(TDomain).Name, _logger, ct).ConfigureAwait(false);
         if (described.IsFailure || described.Value is not { } filtered) return described.ToNewResult<ConfigurationQueriedRows<TDomain>>();
 
         var searched = await ConfigurationListSearching.Searched(filtered, this, typeof(TDomain).Name, ImplementationSearchNodes, _logger, ct).ConfigureAwait(false);

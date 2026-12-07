@@ -7,6 +7,7 @@ using Fdw.Data.Http.Operations;
 using Fdw.Data.Http.Paths;
 using Fdw.Data.Http.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Http.Containers;
 
@@ -52,6 +53,7 @@ public sealed class EndpointContainer : IStorageContainer
     /// <param name="schema">The container schema with field definitions.</param>
     /// <param name="format">The data format (required - Json, Xml, etc.).</param>
     /// <param name="httpMethods">The HTTP methods supported by this endpoint (e.g., ["GET", "POST"]).</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="recordSelector">
     /// Optional JSONPath-style path to the array of row objects (e.g. "features" or "$.features").
     /// Null means rows are at the JSON root.
@@ -74,6 +76,7 @@ public sealed class EndpointContainer : IStorageContainer
         IContainerSchema schema,
         IFormatType format,
         string[] httpMethods,
+        ILogger logger,
         string? recordSelector = null,
         bool flattenNestedObjects = false,
         string flattenSeparator = ".")
@@ -81,7 +84,7 @@ public sealed class EndpointContainer : IStorageContainer
         var containerType = ContainerTypes.ByName("Endpoint");
         return ReferenceEquals(containerType, ContainerTypes.NotFound)
             ? GenericResult<EndpointContainer>.Failure(
-                DataHttpResultCodes.ByName("EndpointContainerTypeNotRegistered"),
+                DataHttpResultCodes.ByName("EndpointContainerTypeNotRegistered"), logger,
                 ResultDetails.Create().With("ContainerName", name))
             : GenericResult<EndpointContainer>.Success(new EndpointContainer(
                 name, path, schema, format, httpMethods, containerType, recordSelector, flattenNestedObjects, flattenSeparator));

@@ -98,8 +98,8 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
     /// declares, so they are the ones a caller reading the contract sends. They were bound and logged
     /// but never applied, so every call returned every schedule.
     /// </remarks>
-    protected override IGenericResult<PaginatedListRequest> ResolvePaging(ListSchedulesRequest request)
-        => PaginationQuery.ResolvePage(HttpContext, Logger, request.Page, request.PageSize);
+    protected override Task<IGenericResult<PaginatedListRequest>> ResolvePaging(ListSchedulesRequest request, CancellationToken cancellationToken = default)
+        => PaginationQuery.ResolvePage(HttpContext, Logger, request.Page, request.PageSize, cancellationToken);
 
     /// <summary>Applies filters from the request to the schedule list.</summary>
     protected virtual IReadOnlyList<IScheduleImplementationConfiguration> ApplyFilters(IReadOnlyList<IScheduleImplementationConfiguration> schedules, ListSchedulesRequest request)

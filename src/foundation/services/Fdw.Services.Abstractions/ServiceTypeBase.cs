@@ -537,7 +537,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// </remarks>
     public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _configure.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _configure.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -570,7 +570,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         bool force = false,
         bool defer = false)
     {
-        if (!force && _register.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _register.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -599,7 +599,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// </remarks>
     public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _initialize.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _initialize.HasRun)
         {
             return GenericResult<IHost>.Success(host);
         }
@@ -649,11 +649,13 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
             ServiceTypeLog.OptionPhaseFailed(logger, ex, Name, phase, ordinal, sequence.CurrentCollectionName, "chained");
             return GenericResult<T>.Failure(
                 ServiceTypeResultCodes.ByName("OptionPhaseFailed"),
+                logger,
                 ResultDetails.Create("OptionName", Name)
                     .With("Phase", phase)
                     .With("Ordinal", ordinal)
                     .With("CollectionName", sequence.CurrentCollectionName)
-                                        .With("ErrorMessage", ex.Message));
+                    .With("Implementation", "chained")
+                    .With("ErrorMessage", ex.Message));
         }
     }
 

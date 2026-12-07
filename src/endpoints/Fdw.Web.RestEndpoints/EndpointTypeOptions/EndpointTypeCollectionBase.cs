@@ -323,7 +323,7 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// <returns>The builder, or the first failure encountered.</returns>
     public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && (Configured || SkipConfiguration))
+        if (!force && ((Configured && !ServiceTypePhaseForce.IsForced) || SkipConfiguration))
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -333,6 +333,9 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
             _configure = PhaseStates.Deferred;
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _configure = PhaseStates.Ran;
 
@@ -379,7 +382,7 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     {
         var logger = loggerFactory?.CreateLogger(LogCategory) ?? NullLogger.Instance;
 
-        if (!force && (Registered || SkipRegistration))
+        if (!force && ((Registered && !ServiceTypePhaseForce.IsForced) || SkipRegistration))
         {
             EndpointRegistrationLog.GroupSkipped(logger, Name);
             return GenericResult<IHostApplicationBuilder>.Success(builder);
@@ -391,6 +394,9 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
             EndpointRegistrationLog.GroupDeferred(logger, Name, "Register");
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _register = PhaseStates.Ran;
 
@@ -451,7 +457,7 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         bool force = false,
         bool defer = false)
     {
-        if (!force && (Initialized || SkipInitialization))
+        if (!force && ((Initialized && !ServiceTypePhaseForce.IsForced) || SkipInitialization))
         {
             return GenericResult<IHost>.Success(host);
         }
@@ -469,6 +475,9 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         {
             return required;
         }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _initialize = PhaseStates.Ran;
 

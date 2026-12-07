@@ -54,7 +54,7 @@ public abstract class ListAdministrativeChangesEndpointBase : Endpoint<ListAdmin
     /// <inheritdoc />
     public override async Task HandleAsync(ListAdministrativeChangesRequest req, CancellationToken ct)
     {
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize);
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
         if (!paging.IsSuccess || paging.Value is not { } page)
         {
             await SendFailure(paging).ConfigureAwait(false);

@@ -63,7 +63,7 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
             return;
         }
 
-        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req);
+        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req, _logger);
         if (validated.IsFailure) { await SendError(validated, ct).ConfigureAwait(false); return; }
 
         var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
@@ -87,7 +87,7 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
             candidates = drawn.Value;
         }
 
-        var values = StandInValueGenerator.Generate(req, count, candidates);
+        var values = StandInValueGenerator.Generate(req, count, _logger, candidates);
         if (values.IsFailure) { await SendError(values, ct).ConfigureAwait(false); return; }
 
         await Send.OkAsync(new PreviewStandInResponse { Strategy = req.Strategy, Values = values.Value! }, ct).ConfigureAwait(false);

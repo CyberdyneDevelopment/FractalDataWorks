@@ -47,8 +47,9 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 /// // Validate trigger (always succeeds for manual triggers)
 /// var manualTrigger = TriggerTypes.Manual;
 /// var validationResult = manualTrigger.ValidateTrigger(trigger);
-/// var nextExecution = manualTrigger.CalculateNextExecution(trigger, null);
-/// // nextExecution is always null for manual triggers
+/// var nextRun = manualTrigger.GetNextRunTime(trigger, null);
+/// // nextRun is always a failure for manual triggers: they run when someone starts them, so they
+/// // cannot say a next run time (nextRun.IsSuccess is false).
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Manual", RestrictToCurrentCompilation = true)]

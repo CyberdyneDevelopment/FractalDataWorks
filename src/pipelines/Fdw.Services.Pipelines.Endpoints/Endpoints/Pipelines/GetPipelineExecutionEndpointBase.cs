@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
-using Fdw.Commands.Data;
-using Fdw.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Extensions;
@@ -76,21 +72,15 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
 
         OnFetchingExecutionRecord(req.ExecutionId);
 
-        var command = new QueryCommand<PipelineExecutionDbRecord>
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (reach.IsFailure || reach.Value is not { } scope)
         {
-            Filter = new FilterExpression
-            {
-                Root = new FilterCondition
-                {
-                    PropertyName = "Id",
-                    Operator = FilterOperators.ByName("Equal"),
-                    Value = req.ExecutionId
-                }
-            }
-        };
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
-        var result = await DataGateway.Execute<IEnumerable<PipelineExecutionDbRecord>>(
-            command, new DataStoreTarget(PipelineServiceTypes.OperationalConnection, "etl", "PipelineExecution"), ct).ConfigureAwait(false);
+        // A run of a tenant the caller does not reach answers as a run that does not exist.
+        var result = await PipelineExecutionHistory.ById(DataGateway, EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
@@ -99,7 +89,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
             return;
         }
 
-        var dbRecord = result.Value?.FirstOrDefault();
+        var dbRecord = result.Value;
         if (dbRecord == null)
         {
             OnExecutionRecordNotFound(req.ExecutionId);

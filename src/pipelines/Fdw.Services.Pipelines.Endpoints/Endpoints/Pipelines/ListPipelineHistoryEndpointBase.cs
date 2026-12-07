@@ -64,7 +64,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
     /// <inheritdoc/>
     public override async Task HandleAsync(ListPipelineHistoryRequest req, CancellationToken ct)
     {
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize);
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             await Refuse(paging).ConfigureAwait(false);
@@ -94,9 +94,16 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
 
         OnFetchingExecutionHistory(req.PipelineName);
 
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (reach.IsFailure || reach.Value is not { } scope)
+        {
+            await Refuse(reach).ConfigureAwait(false);
+            return;
+        }
+
         var filter = HistoryFilter(req);
 
-        var rows = await PipelineExecutionHistory.Page(DataGateway, EndpointLogger, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
+        var rows = await PipelineExecutionHistory.Page(DataGateway, EndpointLogger, scope, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
         if (rows.IsFailure)
         {
             OnExecutionHistoryFetchFailed(rows.CurrentMessage);
@@ -104,7 +111,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
             return;
         }
 
-        var total = await PipelineExecutionHistory.Count(DataGateway, EndpointLogger, filter, ct).ConfigureAwait(false);
+        var total = await PipelineExecutionHistory.Count(DataGateway, EndpointLogger, scope, filter, ct).ConfigureAwait(false);
         if (total.IsFailure)
         {
             OnExecutionHistoryFetchFailed(total.CurrentMessage);

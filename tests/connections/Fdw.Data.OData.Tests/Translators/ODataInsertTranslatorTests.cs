@@ -8,6 +8,7 @@ using Fdw.Data.OData;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData.Tests.Translators;
 
@@ -19,7 +20,7 @@ public sealed class ODataInsertTranslatorTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -51,7 +52,7 @@ public sealed class ODataInsertTranslatorTests
     public async Task TranslateReturnsFailureForNullContainer()
     {
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = new { Name = "Test" } });
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -63,7 +64,7 @@ public sealed class ODataInsertTranslatorTests
         var container = CreateContainer();
         var command = CreateCommand();
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -78,7 +79,7 @@ public sealed class ODataInsertTranslatorTests
         metadata["Data"] = null!;
         var command = CreateCommand(metadata);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -91,7 +92,7 @@ public sealed class ODataInsertTranslatorTests
         var entity = new { Name = "Acme", Email = "info@acme.com" };
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = entity });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Method.ShouldBe(HttpMethod.Post);
@@ -107,7 +108,7 @@ public sealed class ODataInsertTranslatorTests
         var entity = new { Name = "Acme" };
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = entity });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Content.ShouldNotBeNull();
@@ -126,7 +127,7 @@ public sealed class ODataInsertTranslatorTests
         var entity = new { Name = "Acme" };
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = entity });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldStartWith("/api/Customers");
@@ -141,7 +142,7 @@ public sealed class ODataInsertTranslatorTests
         var command = new Mock<IDataCommand>();
         command.Setup(c => c.Metadata).Returns((IReadOnlyDictionary<string, object>?)null!);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         result.IsSuccess.ShouldBeFalse();
     }
 }

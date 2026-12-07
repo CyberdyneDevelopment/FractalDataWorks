@@ -13,6 +13,8 @@ using Fdw.Schema.Ddl.Results;
 using Fdw.Schema.Indexes;
 using Fdw.Schema.Properties;
 using Fdw.Schema.Schemas;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Schema.Ddl.MsSql;
 
@@ -22,6 +24,15 @@ namespace Fdw.Schema.Ddl.MsSql;
 public sealed class MsSqlDdlGenerator : IDdlGenerator
 {
     private const string Dialect = "SQL Server";
+
+    private readonly ILogger<MsSqlDdlGenerator> _logger;
+
+    /// <summary>Initializes the generator.</summary>
+    /// <param name="logger">The logger every refusal writes its line to; a generator made without one writes to no log.</param>
+    public MsSqlDdlGenerator(ILogger<MsSqlDdlGenerator>? logger = null)
+    {
+        _logger = logger ?? NullLogger<MsSqlDdlGenerator>.Instance;
+    }
 
     /// <inheritdoc/>
     public string TargetDatabase => "MsSql";
@@ -65,7 +76,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         {
             var details = ResultDetails.Create("error", ex.Message);
             return GenericResult<IReadOnlyList<IDdlCommand>>.Failure(
-                DdlResultCodes.ByName("CommandGenerationFailed"), details);
+                DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
         }
     }
 
@@ -171,6 +182,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         {
             return GenericResult<string>.Failure(
                 DdlResultCodes.ByName("PrimaryKeyNameMissing"),
+                _logger,
                 ResultDetails.Create("tableName", unnamed.TableName));
         }
 
@@ -187,7 +199,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         try
         {
             // A table can be refused (a foreign key action SQL Server cannot express), so its handler answers a result.
-            return handler.Generate(command);
+            return handler.Generate(command, _logger);
         }
         catch (Exception ex)
         {
@@ -195,9 +207,10 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         }
     }
 
-    private static IGenericResult<string> GenerationFailed(IDdlCommand command, string error)
+    private IGenericResult<string> GenerationFailed(IDdlCommand command, string error)
         => GenericResult<string>.Failure(
             DdlResultCodes.ByName("CommandGenerationFailed"),
+            _logger,
             ResultDetails.Create("commandType", command.CommandType.ToString(), "error", error));
 
     /// <inheritdoc/>
@@ -228,12 +241,12 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         {
             var details = ResultDetails.Create("error", ex.Message);
             return GenericResult<string>.Failure(
-                DdlResultCodes.ByName("CommandGenerationFailed"), details);
+                DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
         }
     }
 
     // The refusal for the first name the command writes that the dialect cannot quote, or null when every one can be.
-    private static IGenericResult<string>? RefuseInvalidName(IEnumerable<string?> names)
+    private IGenericResult<string>? RefuseInvalidName(IEnumerable<string?> names)
     {
         foreach (var name in names)
         {
@@ -254,9 +267,10 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return identifier.Contains('\0', StringComparison.Ordinal) ? "the name contains a NUL character" : null;
     }
 
-    private static IGenericResult<string> InvalidIdentifier(string identifier, string reason)
+    private IGenericResult<string> InvalidIdentifier(string identifier, string reason)
         => GenericResult<string>.Failure(
             DdlResultCodes.ByName("IdentifierInvalid"),
+            _logger,
             ResultDetails.Create("identifier", identifier, "reason", reason).With("dialect", Dialect));
 
     // One name in brackets, a closing bracket doubled: the quoting every identifier this dialect writes goes through.
@@ -319,9 +333,9 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return sb.ToString();
     }
 
-    internal static IGenericResult<string> GenerateCreateTable(CreateTableCommand command)
+    internal static IGenericResult<string> GenerateCreateTable(CreateTableCommand command, ILogger logger)
     {
-        var constraints = BuildConstraints(command);
+        var constraints = BuildConstraints(command, logger);
         if (!constraints.IsSuccess || constraints.Value is null)
             return constraints.ToNewResult<string>();
 
@@ -398,7 +412,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return columnLines;
     }
 
-    private static IGenericResult<List<string>> BuildConstraints(CreateTableCommand command)
+    private static IGenericResult<List<string>> BuildConstraints(CreateTableCommand command, ILogger logger)
     {
         var constraints = new List<string>();
 
@@ -418,9 +432,9 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         {
             foreach (var fk in command.ForeignKeys)
             {
-                var onDelete = ForeignKeyActionClause(fk, "ON DELETE", fk.OnDelete);
+                var onDelete = ForeignKeyActionClause(fk, "ON DELETE", fk.OnDelete, logger);
                 if (!onDelete.IsSuccess || onDelete.Value is null) return onDelete.ToNewResult<List<string>>();
-                var onUpdate = ForeignKeyActionClause(fk, "ON UPDATE", fk.OnUpdate);
+                var onUpdate = ForeignKeyActionClause(fk, "ON UPDATE", fk.OnUpdate, logger);
                 if (!onUpdate.IsSuccess || onUpdate.Value is null) return onUpdate.ToNewResult<List<string>>();
 
                 constraints.Add(
@@ -503,12 +517,13 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
     // The clause one referential action adds to a foreign key: empty for NO ACTION, which is what SQL Server does
     // when the clause is absent, otherwise the action's own keyword. SQL Server has no RESTRICT, and the NotFound
     // sentinel names no action at all: both are refused, never written as another action (FDW-3610).
-    private static IGenericResult<string> ForeignKeyActionClause(DdlForeignKeyDefinition fk, string clause, IForeignKeyAction action)
+    private static IGenericResult<string> ForeignKeyActionClause(DdlForeignKeyDefinition fk, string clause, IForeignKeyAction action, ILogger logger)
     {
         if (action.Id == ForeignKeyActions.NotFound.Id || action.Id == ForeignKeyActions.Restrict.Id)
         {
             return GenericResult<string>.Failure(
                 DdlResultCodes.ByName("ForeignKeyActionNotSupported"),
+                logger,
                 ResultDetails.Create("constraint", fk.Name, "clause", clause, "action", action.Name).With("dialect", Dialect));
         }
 

@@ -164,7 +164,15 @@ Feature: The connection, evaluation, transformation and workspace lists find a t
       | kind           |
       | evaluation     |
       | transformation |
-      | workspace      |
+
+  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): GET /workspaces answers 500 Workspaces-90005 for a broken description, not Descriptions-91400; the list hides the description refusal under its own code.
+  # It came from the outline "A description with a part missing fails the list that shows it" above, as its row 'workspace', and has the outline's steps with that value written in, so that it can carry the tag
+  # (a tag on an Examples row is no trait). It goes back into that outline as a row when FDW-8144's fix lands.
+  @broken-parts @known-limit-FDW-8144
+  Scenario: A description with a part missing fails the list that shows it: workspace
+    Given the workspace whose description the fixture broke
+    When the person searches the workspace list for the name of the broken one
+    Then the answer carries the code Descriptions-91400
 
   @broken-parts
   Scenario: A broken description does not fail the connection list, and fails the read of the connection

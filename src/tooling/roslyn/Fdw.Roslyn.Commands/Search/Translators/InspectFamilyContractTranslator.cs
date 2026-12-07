@@ -60,17 +60,16 @@ public sealed class InspectFamilyContractTranslator : RoslynCommandTranslatorBas
 
         if (string.IsNullOrEmpty(command.TypeName))
         {
-            InspectFamilyContractTranslatorLog.ValidationFailedTypeNameRequired(_logger);
             return GenericResult<QueryResult<FamilyContract>>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"));
+                RoslynResultCodes.ByName("ClassNameRequired"), _logger);
         }
 
         var typeSymbol = await FamilyTypeResolver.Resolve(command.TypeName, solution, cancellationToken, _logger).ConfigureAwait(false);
         if (typeSymbol is null)
         {
-            InspectFamilyContractTranslatorLog.TypeNotFound(_logger, command.TypeName);
             return GenericResult<QueryResult<FamilyContract>>.Failure(
                 RoslynResultCodes.ByName("FailedToGetTypeSymbol"),
+                _logger,
                 ResultDetails.Create().With("TypeName", command.TypeName));
         }
 
