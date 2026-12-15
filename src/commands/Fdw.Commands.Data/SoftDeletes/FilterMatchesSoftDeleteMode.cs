@@ -13,7 +13,7 @@ public sealed class FilterMatchesSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="FilterMatchesSoftDeleteMode"/> class.
     /// </summary>
     public FilterMatchesSoftDeleteMode()
-        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false)
+        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false, seeksRows: false)
     {
     }
 

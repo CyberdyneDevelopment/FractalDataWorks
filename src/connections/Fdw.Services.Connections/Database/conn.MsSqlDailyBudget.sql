@@ -20,6 +20,12 @@ CREATE TABLE conn.MsSqlDailyBudget
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by MsSqlConnectionLimitRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_MsSqlDailyBudget_MsSqlConnectionLimitRowId
+    ON conn.MsSqlDailyBudget(MsSqlConnectionLimitRowId);
+GO
+
 CREATE INDEX IX_MsSqlDailyBudget_MsSqlConnectionLimitId
     ON conn.MsSqlDailyBudget(MsSqlConnectionLimitId);
 GO

@@ -22,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines;
 
@@ -57,18 +58,6 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
     /// The connection this domain's configuration rows are read from and written to.
     /// </summary>
     public static string ConfigurationConnection => PlatformConnection.Name;
-
-    /// <summary>
-    /// The connection this domain's operational rows live in (the runs, their requests and their trigger keys). The host must set it; there is no default.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately without an initializer, unlike <see cref="ConfigurationConnection"/>. That one may default because <c>PlatformConfiguration</c> is
-    /// declared in <c>configurationSchema.json</c> and is therefore known before any row is read. An operational store is a row INSIDE that store, so a
-    /// default here would name a store the application merely hopes exists. Not proven at registration: every host registers this domain as part of the
-    /// platform's registration, including hosts that never touch its operational store, so refusing to start them would demand a value a correct host
-    /// cannot supply. The sites that read it report it instead.
-    /// </remarks>
-    public static string? OperationalConnection { get; set; }
 
     /// <summary>
     /// Sets this collection's Register body: the domain's configuration provider and run contract, then the option collect.
@@ -185,14 +174,18 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
     /// mode no registered <see cref="IPipelineRunner"/> carries out.
     /// </summary>
     /// <remarks>
-    /// The runners are asked only of a host that names <see cref="OperationalConnection"/>, the same test the run services use to decide whether a host
-    /// hosts runs: the API and the scheduler register this domain without running pipelines, and the Queued runner's services (the status broadcaster
-    /// among them) are not theirs. A runner is scoped, so it is read in a scope of its own.
+    /// The runners are asked only of a host whose PipelineRuns row says it carries out runs (<see cref="IHostPipelineRuns.HostsAtOnceRuns"/>), the same
+    /// test the run services use to decide whether a host hosts runs, and only for the run modes it carries out: a host that takes up no queued runs
+    /// (<see cref="IHostPipelineRuns.HostsQueuedRuns"/>) needs no Queued runner, and a host that carries out no runs (the scheduler) runs no pipelines, so the Queued
+    /// runner's services (the status broadcaster among them) are not its. A runner is scoped, so it is read in a scope of its own.
     /// </remarks>
     private static List<IGenericMessage> RunModeGaps(IServiceProvider services, ILogger log)
     {
+        if (services.GetService<IHostPipelineRuns>() is not { } runs)
+            return [PipelineTypesLog.HostPipelineRunsNotRegistered(log)];
+
         string[]? carriedOut = null;
-        if (OperationalConnection is { Length: > 0 })
+        if (runs.HostsAtOnceRuns)
         {
             using var scope = services.CreateScope();
             carriedOut = [.. scope.ServiceProvider.GetServices<IPipelineRunner>().Select(runner => runner.RunMode.Name)];
@@ -204,7 +197,7 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             var mode = PipelineRunModes.ByName(type.RunModeName);
             if (ReferenceEquals(mode, PipelineRunModes.NotFound))
                 gaps.Add(PipelineTypesLog.RunModeNotDeclared(log, type.Name, type.RunModeName));
-            else if (carriedOut is not null && !carriedOut.Contains(mode.Name, StringComparer.Ordinal))
+            else if (carriedOut is not null && (runs.HostsQueuedRuns || !mode.UsesQueue) && !carriedOut.Contains(mode.Name, StringComparer.Ordinal))
                 gaps.Add(PipelineTypesLog.RunModeHasNoRunner(log, type.Name, mode.Name));
         }
 

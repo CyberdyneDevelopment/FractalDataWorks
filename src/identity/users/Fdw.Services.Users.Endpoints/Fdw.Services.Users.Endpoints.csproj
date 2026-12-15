@@ -66,6 +66,7 @@
     <ProjectReference Include="..\..\..\catalog\Fdw.Services.Catalog.Clients.Models\Fdw.Services.Catalog.Clients.Models.csproj" />
     <ProjectReference Include="..\..\..\notifications\Fdw.Services.Notifications.Abstractions\Fdw.Services.Notifications.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\configuration\Fdw.Services.Settings\Fdw.Services.Settings.csproj" />
+    <ProjectReference Include="..\..\authentication\Fdw.Services.Authentication\Fdw.Services.Authentication.csproj" />
   </ItemGroup>
 
 </Project>

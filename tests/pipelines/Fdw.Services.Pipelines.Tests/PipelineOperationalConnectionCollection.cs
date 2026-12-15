@@ -3,8 +3,8 @@ using Xunit;
 namespace Fdw.Services.Pipelines.Tests;
 
 /// <summary>
-/// Tests that set <c>PipelineServiceTypes.OperationalConnection</c> change a value the whole process reads, so the classes that set it
-/// run one after another and none reads it while another has set it to something else.
+/// The classes that start the pipeline domain, its endpoints or its history reads run one after another: the domain's phases run once per process,
+/// and a class that forces them changes what another sees. Each states its host's pipeline runs itself, as its PipelineRuns row would.
 /// </summary>
 [CollectionDefinition(nameof(PipelineOperationalConnectionCollection))]
 public sealed class PipelineOperationalConnectionCollection

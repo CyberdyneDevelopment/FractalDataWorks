@@ -12,6 +12,10 @@ namespace Fdw.Services.Pipelines.Abstractions.Runs;
 /// <see cref="Start"/> reads the pipeline, takes its pipeline type from the implementation its domain row names (a <c>PipelineTypes</c> option, FDW-6244),
 /// takes that type's run mode (<see cref="PipelineRunModes"/>) and hands the run to the runner this host registered for the mode (<see cref="IPipelineRunner"/>).
 /// An implementation no pipeline type names, and a mode no runner here carries out, are refused.
+/// <para>
+/// The run acts as its caller's person, or as the person of the stored grant the start names (<see cref="PipelineStart.RunGrantId"/>), judged by
+/// <see cref="IGrantedRunPerson"/>; so a run can be started for a person by a host that has no signed-in caller and no schedule.
+/// </para>
 /// </remarks>
 public interface IPipelineRuns
 {

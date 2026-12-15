@@ -17,6 +17,7 @@ using Fdw.Services.Pipelines.Notifications;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -55,6 +56,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
     /// <param name="control">Holds the run so a stop reaches it.</param>
     /// <param name="runs">Holds the run for the host and gives it the token the host's stop cancels.</param>
     /// <param name="settings">The settings the ceilings on the limits are read from.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it (optional).</param>
     /// <param name="logger">The logger.</param>
     public AtOnceRunner(
@@ -66,11 +68,12 @@ internal sealed class AtOnceRunner : IPipelineRunner
         PipelineRunControl control,
         PipelineAtOnceRuns runs,
         IEffectiveSettingsProvider settings,
+        IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<AtOnceRunner>? logger = null)
     {
         _logger = (ILogger?)logger ?? NullLogger.Instance;
-        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, signaler, RunMode.Name, _logger);
+        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, signaler, RunMode.Name, _logger);
         _broadcaster = broadcaster;
         _processor = processor;
         _control = control;
@@ -93,7 +96,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
         if (opened.IsFailure || opened.Value is not { } run)
             return opened.ToNewResult<Guid>();
 
-        var request = PipelineRunOpening.RequestOf(start, pipeline, run.ExecutionId, run.Values, stated.TimeoutSeconds, stated.MaxSteps, stated.Limits);
+        var request = PipelineRunOpening.RequestOf(start, pipeline, run.ExecutionId, run.Values, stated.TimeoutSeconds, stated.MaxSteps, run.Given, stated.Limits);
         await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered", cancellationToken: cancellationToken).ConfigureAwait(false);
 
         var handle = _control.Register(run.ExecutionId, _runs.Stopping);
@@ -173,7 +176,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
         if (start.Opened is { } given)
         {
             Keep(start, given.ExecutionId);
-            return GenericResult<OpenedRun>.Success(new OpenedRun(given.ExecutionId, given.ResolvedParameters));
+            return GenericResult<OpenedRun>.Success(new OpenedRun(given.ExecutionId, given.ResolvedParameters, null));
         }
 
         var planned = await _opening.Plan(start, pipeline, ct).ConfigureAwait(false);
@@ -185,8 +188,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
             return executionId.ToNewResult<OpenedRun>();
 
         Keep(start, executionId.Value);
-        await _opening.RecordGivenParameters(start, plan, executionId.Value, ct).ConfigureAwait(false);
-        return GenericResult<OpenedRun>.Success(new OpenedRun(executionId.Value, plan.Values));
+        return GenericResult<OpenedRun>.Success(new OpenedRun(executionId.Value, plan.Values, PipelineRunOpening.GivenParameters(start, plan)));
     }
 
     // Keeps the run's completion for a caller that awaits it; the caller then awaits, so it is released.
@@ -207,5 +209,6 @@ internal sealed class AtOnceRunner : IPipelineRunner
 
     private sealed record StatedLimits(int TimeoutSeconds, int MaxSteps, PipelineRunTimeAndStepLimits Limits);
 
-    private sealed record OpenedRun(Guid ExecutionId, IReadOnlyDictionary<string, object?>? Values);
+    // What the run was given rides on its request to the run's own records writer (FDW-9639); a run its caller opened has its caller's record.
+    private sealed record OpenedRun(Guid ExecutionId, IReadOnlyDictionary<string, object?>? Values, IReadOnlyDictionary<string, object?>? Given);
 }

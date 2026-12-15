@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
 using Fdw.Services.Configuration;
@@ -35,6 +36,25 @@ public sealed class NotificationDescriptionsTests
         => new(
             NullLogger<NotificationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "notify", "Notification",
             _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
+
+    private sealed class UndescribedNotification : INotificationImplementationConfiguration
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Domain { get; set; } = string.Empty;
+
+        public string Implementation { get; set; } = "GraphMail";
+
+        public bool IsEnabled { get; set; }
+
+        public string? SecretManagerName { get; set; }
+
+        public string? SecretKeyName { get; set; }
+
+        public Guid? SecretReferenceStatedBy { get; set; }
+    }
 
     private static Fdw.Services.Notifications.System.SystemNotificationConfiguration Record(Guid id, string name, string? text = null)
         => new() { Id = id, Name = name, Description = text };
@@ -98,6 +118,29 @@ public sealed class NotificationDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
+    public async Task ANotificationWhoseKindHoldsNoDescriptionIsSavedWithoutTouchingTheStoredText()
+    {
+        var written = await Provider().Written(new UndescribedNotification { Id = First, Name = "Mail" }, null!, TestContext.Current.CancellationToken);
+
+        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        _writer.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AFillOverNotificationsOfAKindThatHoldsNoDescriptionPutsTheTextOnlyOnThoseThatHoldOne()
+    {
+        var things = new List<INotificationImplementationConfiguration> { new UndescribedNotification { Id = First, Name = "Mail" }, Record(Second, "other") };
+        TheReaderHolds<INotificationImplementationConfiguration>(new Dictionary<Guid, string> { [First] = "Sends the mail", [Second] = "Where a dev failure is announced" });
+
+        var read = await Provider().Read(things, null, TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        ((IDescribedConfiguration)things[1]).Description.ShouldBe("Where a dev failure is announced");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
     public async Task AFailedDescriptionFailsTheSaveSoItsUnitRollsBack()
     {
         _writer
@@ -120,8 +163,8 @@ public sealed class NotificationDescriptionsTests
         var read = await Provider().Read(things, null, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        things[0].Description.ShouldBe("Where a dev failure is announced");
-        things[1].Description.ShouldBeNull();
+        ((IDescribedConfiguration)things[0]).Description.ShouldBe("Where a dev failure is announced");
+        ((IDescribedConfiguration)things[1]).Description.ShouldBeNull();
     }
 
     [Fact]

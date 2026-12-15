@@ -92,7 +92,7 @@ public static partial class PipelineEndpointLog
     public static partial IGenericMessage HistorySuccessAndStatusBothGiven(ILogger logger, bool success, string status);
 
     /// <summary>Logs a history read made while the operational connection is not configured.</summary>
-    [MessageLogging(EventId = 61072, Level = LogLevel.Error, Message = "The execution history is read while PipelineServiceTypes.OperationalConnection is not configured")]
+    [MessageLogging(EventId = 61072, Level = LogLevel.Error, Message = "The execution history cannot be read: the host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing")]
     public static partial IGenericMessage HistoryConnectionNotConfigured(ILogger logger);
 
     /// <summary>Logs a page of runs that returned no result.</summary>

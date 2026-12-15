@@ -40,7 +40,7 @@ namespace Fdw.Services.Identity.ClientCredentials;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Identity", ServiceType = "ClientCredentials")]
-public partial class ClientCredentialsConfiguration : IIdentityServiceImplementationConfiguration, IIdentityTokenAddress, ISecretReference
+public partial class ClientCredentialsConfiguration : IIdentityServiceImplementationConfiguration, IDescribedConfiguration, IIdentityTokenAddress, ISecretReference
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>

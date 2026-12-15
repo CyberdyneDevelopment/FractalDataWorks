@@ -15,6 +15,7 @@ using Fdw.Services.Pipelines;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution.AtOnceRecovery;
 
@@ -29,14 +30,17 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
     private const string ResultCode = "PipelineRunEndedHalfDone";
 
     private readonly IServiceScopeFactory _scopes;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineHalfDoneRunRecords"/> class.</summary>
     /// <param name="scopes">Gives each call a scope of its own, as the request store does.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineHalfDoneRunRecords(IServiceScopeFactory scopes, ILogger<PipelineHalfDoneRunRecords>? logger = null)
+    public PipelineHalfDoneRunRecords(IServiceScopeFactory scopes, IHostPipelineRuns pipelineRuns, ILogger<PipelineHalfDoneRunRecords>? logger = null)
     {
         _scopes = scopes;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineHalfDoneRunRecords>.Instance;
     }
 
@@ -47,7 +51,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
         await using (scope.ConfigureAwait(false))
         {
             Elevate(scope.ServiceProvider, tenantId);
-            if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+            if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
                 return GenericResult<HalfDoneRunRow?>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
 
             var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main);
@@ -73,7 +77,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
         await using (scope.ConfigureAwait(false))
         {
             Elevate(scope.ServiceProvider, tenantId);
-            if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+            if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
                 return GenericResult.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
 
             var tracker = scope.ServiceProvider.GetRequiredService<IExecutionTracker>();

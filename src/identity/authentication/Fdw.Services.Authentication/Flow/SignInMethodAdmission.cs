@@ -113,7 +113,7 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
             : GenericResult<List<AuthenticationFlow>>.Success(proving);
     }
 
-    // A step proves what it declares and, when it relays an authority, what that authority permits (FDW-4697).
+    // A step proves what it declares and, when it relays an authority, what the authority its settings in this flow name permits (FDW-4697).
     private async Task<IGenericResult<bool>> Proves(AuthenticationFlow flow, string authenticationMethod, CancellationToken cancellationToken)
     {
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
@@ -122,7 +122,7 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
             if (_step(entry.Name) is not { } step)
                 continue;
 
-            var methods = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var methods = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (methods.IsFailure)
                 unreadable ??= methods;
             else if (methods.Value!.Contains(authenticationMethod, StringComparer.Ordinal))

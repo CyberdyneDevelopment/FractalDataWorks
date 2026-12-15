@@ -27,6 +27,12 @@ CREATE TABLE calc.WindowedCalculationConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by CalculationEntityRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_WindowedCalculationConfiguration_CalculationEntityRowId
+    ON calc.WindowedCalculationConfiguration(CalculationEntityRowId);
+GO
+
 CREATE INDEX IX_WindowedCalculationConfiguration_Id
     ON calc.WindowedCalculationConfiguration(Id);
 GO

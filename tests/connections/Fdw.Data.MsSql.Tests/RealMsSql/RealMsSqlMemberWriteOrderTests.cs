@@ -11,9 +11,11 @@ namespace Fdw.Data.MsSql.Tests.RealMsSql;
 /// rename against a re-version (a change of the email, which the domain row holds). A rename saves the member's implementation rows before the
 /// domain row's name, as a delete and a re-version write them, so none of the pairs takes the two tables in opposite order (FDW-9382). Each
 /// round seeds a user and starts both writes together; the check is that no unit of either host was made the victim of a deadlock.
+/// The database has ConfigurationDb's options on a server without optimized locking, where FDW-9487's deadlocks were seen: row versions on,
+/// no accelerated recovery, no optimized locking. Each write claims the member first (FDW-9487), so the second waits holding nothing of it.
 /// </summary>
 [Collection(nameof(DataMsSqlTestCollection))]
-public sealed class RealMsSqlMemberWriteOrderTests(UsersDatabaseFixture fixture) : IClassFixture<UsersDatabaseFixture>
+public sealed class RealMsSqlMemberWriteOrderTests(ConfigurationDbOptionsUsersDatabaseFixture fixture) : IClassFixture<ConfigurationDbOptionsUsersDatabaseFixture>
 {
     // SQL Server's number for the statement it ends because two requests wait on each other.
     private const int DeadlockVictim = 1205;
@@ -41,6 +43,7 @@ public sealed class RealMsSqlMemberWriteOrderTests(UsersDatabaseFixture fixture)
 
     private async Task Race(Func<UsersHost, Guid, Task<IGenericResult>> against)
     {
+        TestContext.Current.TestOutputHelper.ShouldNotBeNull().WriteLine(await fixture.RequireStatedOptions());
         var renaming = await UsersHost.Create(fixture);
         var racing = await UsersHost.Create(fixture);
         var withoutCode = new List<IGenericResult>();

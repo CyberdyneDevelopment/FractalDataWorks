@@ -6,11 +6,13 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Messages;
 using Fdw.Operations;
 using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Buffering;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
@@ -35,6 +37,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Graphs;
 
@@ -96,6 +99,59 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// </summary>
     public const string EvaluationDrainSeconds = "EvaluationDrainSeconds";
 
+    /// <summary>
+    /// The key of how many step records of a run wait to be written to its execution before a step that reports one waits for room (FDW-9639); at least 1:
+    /// the capacity of the run's generated <see cref="BufferedFlowReporter"/>, whose full-queue rule is Wait, so no record is dropped or put out of order. This
+    /// option owns the writer, so the key is declared here. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), ReportQueueCapacity, n)</c> before Register.
+    /// </summary>
+    public const string ReportQueueCapacity = "ReportQueueCapacity";
+
+    /// <summary>
+    /// The key of how often, in seconds, an ETL host reads the pipeline run limits again for the tenants whose runs wait or run (FDW-9639); at least 1. A raised or
+    /// lowered MaxConcurrentPipelineRunsPerServer or MaxConcurrentPipelineRunsPerTenant reaches the runs already waiting within this time, with no restart: the reads go
+    /// through the settings provider, whose cached rows a write of a setting drops in every process. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), RunLimitRefreshSeconds, n)</c> before Register.
+    /// </summary>
+    public const string RunLimitRefreshSeconds = "RunLimitRefreshSeconds";
+
+    /// <summary>
+    /// The key of how long, in seconds, the end of a run waits for its step records to be written to its execution (FDW-9639); at least 1: the drain limit of
+    /// the run's <see cref="BufferedFlowReporter"/>. When it passes, one coded message (BUFFER-119639) says how many were not written and the run ends with its
+    /// own result. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), ReportDrainSeconds, n)</c> before Register.
+    /// </summary>
+    public const string ReportDrainSeconds = "ReportDrainSeconds";
+
+    /// <summary>
+    /// The key of how many records of a run (its move to Running, its failure kind, its end) wait to be written before the run waits for room (FDW-9639); at
+    /// least 1: the capacity of the run's generated <c>BufferedPipelineRunRecords</c>, whose full-queue rule is Wait, so no record of a run is dropped or put out
+    /// of order. This option owns the writer, so the key is declared here. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), RunRecordQueueCapacity, n)</c> before Register.
+    /// </summary>
+    public const string RunRecordQueueCapacity = "RunRecordQueueCapacity";
+
+    /// <summary>
+    /// The key of how long, in seconds, a run waits for its records to be written before its end reads them (FDW-9639); at least 1: the drain limit of the run's
+    /// <c>BufferedPipelineRunRecords</c>. When it passes, one coded message (BUFFER-119639) says how many were not written. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), RunRecordDrainSeconds, n)</c> before Register.
+    /// </summary>
+    public const string RunRecordDrainSeconds = "RunRecordDrainSeconds";
+
+    /// <summary>
+    /// The key of how many failure reports of a run wait to be judged before the run waits for room (FDW-9639); at least 1: the capacity of the run's generated
+    /// <c>BufferedPipelineFailureReports</c>, whose full-queue rule is Wait. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), FailureReportQueueCapacity, n)</c> before Register.
+    /// </summary>
+    public const string FailureReportQueueCapacity = "FailureReportQueueCapacity";
+
+    /// <summary>
+    /// The key of how long, in seconds, the end of a run waits for its failure report to be judged against the pipeline's evaluations (FDW-9639); at least 1:
+    /// the drain limit of the run's <c>BufferedPipelineFailureReports</c>. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new GraphPipelineType(), FailureReportDrainSeconds, n)</c> before Register.
+    /// </summary>
+    public const string FailureReportDrainSeconds = "FailureReportDrainSeconds";
+
     /// <summary>The container of every graph pipeline type's implementation rows, <c>pipe.GraphPipelineConfiguration</c>.</summary>
     public const string ContainerName = "GraphPipelineConfiguration";
 
@@ -109,9 +165,13 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     protected GraphPipelineTypeBase(string name, string displayName, string description, string runModeName)
         : base(name, name, displayName, description, runModeName, category: "ETL", defaultContainerName: ContainerName)
     {
-        // Every run is judged against evaluations, so a host that runs pipelines without the evaluator is miswired (FDW-3865); the status of a data set is judged by the pipelines that write it
+        // Every run is judged against evaluations, so a host that runs pipelines without the evaluations of components and of pipeline runs is miswired (FDW-3865, FDW-9496); the status of a data set is judged by the pipelines that write it
         // and their latest runs, which this option registers a reader of (FDW-4488). A host that never attached this option is asked for neither.
-        Requires<IEvaluator>(RunEvaluationLog.EvaluatorNotRegistered);
+        Requires<IEvaluations<ComponentRun>>(RunEvaluationLog.EvaluatorNotRegistered);
+        Requires<IEvaluations<PipelineRun>>(RunEvaluationLog.PipelineRunEvaluationsNotRegistered);
+
+        // The runs that wait are judged by the Waits evaluations through the evaluations of the run queue (FDW-9495): the hold gate at admission and the reporter of the monitor.
+        Requires<IEvaluations<RunQueue>>(WaitEvaluationLog.RunQueueEvaluationsNotRegistered);
         Requires<IDataSetWriterRuns>(GraphLog.DataSetWriterRunsNotRegistered);
     }
 
@@ -151,9 +211,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         gaps.AddRange(PipelineConfigurationRequirements.Gaps(type, logger));
 
         // Why here (FDW-8269): the start of every run judges the data sets the pipeline reaches under the read's nesting rule, so a host that runs pipelines
-        // without the check could start no run; it is refused as it starts, not at its first trigger. Asked only of a host that runs pipelines (one that
-        // states the operational connection), as the run services are (PipelineRunPerson.JudgeServiceGaps): a host that only reads graph pipelines starts none.
-        if (Fdw.Services.Pipelines.PipelineTypes.OperationalConnection is { Length: > 0 } && services.GetService<IDataSetNestingCheck>() is null)
+        // without the check could start no run; it is refused as it starts, not at its first trigger. Asked only of a host that runs pipelines (one whose
+        // PipelineRuns row names its operational store), as the run services are (PipelineRunPerson.JudgeServiceGaps): a host that only reads graph pipelines starts none.
+        if (services.GetService<IHostPipelineRuns>() is { HostsAtOnceRuns: true } && services.GetService<IDataSetNestingCheck>() is null)
         {
             gaps.Add(GraphLog.DataSetNestingCheckMissing(logger, type.Name));
         }
@@ -182,15 +242,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <returns>The builder, or the failure that stops registration.</returns>
     protected static IGenericResult<IHostApplicationBuilder> GraphRegistration(GraphPipelineTypeBase<TIn, TOut> type, IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
-        if (!ServiceTypeDefaults.TryResolve(type, CommittedReportSeconds, out var declared) || declared is not int committedReportSeconds || committedReportSeconds < 0)
-            return GenericResult<IHostApplicationBuilder>.Failure(GraphLog.CommittedReportSecondsNotDeclared(
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, CommittedReportSeconds));
-        if (!ServiceTypeDefaults.TryResolve(type, UnmatchedKeySample, out var declaredSample) || declaredSample is not int unmatchedKeySample || unmatchedKeySample < 0)
-            return GenericResult<IHostApplicationBuilder>.Failure(GraphLog.UnmatchedKeySampleNotDeclared(
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, UnmatchedKeySample));
-        var drainSeconds = DeclaredDrainSeconds(type, loggerFactory);
-        if (drainSeconds.IsFailure)
-            return drainSeconds.ToNewResult<IHostApplicationBuilder>();
+        var declared = DeclaredRunValues(type, loggerFactory);
+        if (declared.IsFailure || declared.Value is not { } values)
+            return declared.ToNewResult<IHostApplicationBuilder>();
 
         // Why the graph pipeline type registers the contributions (FDW-6240): a component type's builder is a TypeOption joined by its module initializer, so
         // its package has no Register phase of its own; it names its contributions in Needs, and every one is registered here, once.
@@ -221,7 +275,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetService<IEffectiveSettingsProvider>(),
                 sp.GetService<IExecutionTracker>(),
                 sp.GetService<RunningFlows>(),
-                sp.GetService<IEvaluator>(),
+                sp.GetService<IEvaluations<ComponentRun>>(),
                 sp.GetService<TimeProvider>(),
                 sp.GetServices<IFlowBuildContribution>(),
                 sp.GetService<IPipelineRunOutputs>(),
@@ -229,9 +283,11 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetService<IRunStream>(),
                 new FlowAskServices(() => sp.GetRequiredService<IAnswerRequests>(), () => sp.GetRequiredService<IAnswerPolicies>(), () => sp.GetRequiredService<IPipelineConfigurationProvider>()))
             {
-                EvaluationDrainSeconds = drainSeconds.Value,
-                CommittedReportSeconds = committedReportSeconds,
-                UnmatchedKeySample = unmatchedKeySample,
+                EvaluationDrainSeconds = values.EvaluationDrainSeconds,
+                ReportQueueCapacity = values.ReportQueueCapacity,
+                ReportDrainSeconds = values.ReportDrainSeconds,
+                CommittedReportSeconds = values.CommittedReportSeconds,
+                UnmatchedKeySample = values.UnmatchedKeySample,
             },
             ServiceLifetime.Scoped));
         builder.Services.TryAdd(new ServiceDescriptor(
@@ -253,8 +309,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
             OperationsServiceTypes.ConfigurationConnection, sp.GetService<ILogger<EvaluationSubjectRelease>>()));
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipelineChildRemovalRelease, ComponentEvaluationRelease>());
 
-        PipelineExecutionRegistration.RegisterPipelineExecutionQueue(builder.Services);
-        PipelineExecutionRegistration.RegisterAdditionalServices(builder.Services);
+        var recorded = RegisterRunWork(type, builder.Services, loggerFactory);
+        if (recorded.IsFailure)
+            return recorded.ToNewResult<IHostApplicationBuilder>();
         type.RegisterInPipelineProvider(builder.Services);
 
         return GenericResult<IHostApplicationBuilder>.Success(builder);
@@ -264,17 +321,86 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <remarks>
     /// A destination writes what it has committed at most every 10 seconds, besides its first commit, a target emptied and its final figure (FDW-4957); a report
     /// of unmatched keys carries at most 10 of them (FDW-4988); the end of a run waits at most 30 seconds for its component figures to be judged against
-    /// evaluations (FDW-7424).
+    /// evaluations (FDW-7424); at most 1000 step records of a run wait to be written, and the end of a run waits at most 30 seconds for them (FDW-9639); at most 16 records of a
+    /// run (its move to Running, failure kind and end) wait to be written and its end waits at most 30 seconds for them, and at most 4 failure reports wait to be
+    /// judged and the end of a run waits at most 60 seconds for its report (FDW-9639); an ETL host reads the run limits again every 15 seconds (FDW-9639).
     /// </remarks>
     public override IReadOnlyDictionary<string, object> DeclaredDefaults
-        => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (CommittedReportSeconds, 10), (UnmatchedKeySample, 10), (EvaluationDrainSeconds, 30));
+        => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (CommittedReportSeconds, 10), (UnmatchedKeySample, 10), (EvaluationDrainSeconds, 30), (ReportQueueCapacity, 1000), (ReportDrainSeconds, 30),
+            (RunRecordQueueCapacity, 16), (RunRecordDrainSeconds, 30), (FailureReportQueueCapacity, 4), (FailureReportDrainSeconds, 60), (RunLimitRefreshSeconds, 15));
 
-    // The declared limit of the wait for judging, or the coded failure that stops registration: none declared, or below one.
-    private static IGenericResult<int> DeclaredDrainSeconds(GraphPipelineTypeBase<TIn, TOut> type, ILoggerFactory? loggerFactory)
-        => ServiceTypeDefaults.TryResolve(type, EvaluationDrainSeconds, out var declared) && declared is int seconds && seconds > 0
-            ? GenericResult<int>.Success(seconds)
-            : GenericResult<int>.Failure(GraphLog.EvaluationDrainSecondsNotDeclared(
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, EvaluationDrainSeconds));
+    // The run queue and the services that run, hold and record runs, as the host's PipelineRuns row decides them, the execution-inspection services, the writers
+    // of a run's records and the refresh of the run limits (FDW-9639), or the coded failure that stops registration.
+    private static IGenericResult RegisterRunWork(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    {
+        var queue = PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services, loggerFactory);
+        if (queue.IsFailure)
+            return queue;
+        PipelineExecutionRegistration.RegisterAdditionalServices(services);
+        var recorded = RegisterRunRecords(type, services, loggerFactory);
+        return recorded.IsFailure ? recorded : RegisterRunLimitRefresh(type, services, loggerFactory);
+    }
+
+    // The refresh of the run limits (FDW-9639), on a host that runs pipelines: one whose PipelineRuns row names its operational store, as the run queue's hosted services do.
+    private static IGenericResult RegisterRunLimitRefresh(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    {
+        if (!TryDeclared(type, RunLimitRefreshSeconds, 1, out var refreshSeconds))
+            return GenericResult.Failure(GraphLog.RunLimitRefreshSecondsNotDeclared(
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, RunLimitRefreshSeconds));
+        if (RegisteredHostPipelineRuns.Of(services) is { HostsAtOnceRuns: true })
+        {
+            services.AddHostedService(sp => new PipelineRunLimitRefresh(
+                sp.GetRequiredService<PipelineRunScheduler>(), sp.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(refreshSeconds), sp.GetRequiredService<TimeProvider>(),
+                sp.GetService<ILogger<PipelineRunLimitRefresh>>()));
+        }
+
+        return GenericResult.Success();
+    }
+
+    // The writers of a run's records and of its failure report (FDW-9639), with the options the type declares. Why Wait for both: a run's records and its failure
+    // report are the run's account of itself; a lost one is a wrong account, so a run that finds a queue full waits for room. A run makes a handful of each.
+    private static IGenericResult RegisterRunRecords(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    {
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType());
+        var records = BufferedWriterDefaults.Resolve(type, "IPipelineRunRecords", FullQueueRules.Wait, RunRecordQueueCapacity, RunRecordDrainSeconds, logger);
+        if (records.IsFailure || records.Value is not { } recordOptions)
+            return records;
+        var reports = BufferedWriterDefaults.Resolve(type, "IPipelineFailureReports", FullQueueRules.Wait, FailureReportQueueCapacity, FailureReportDrainSeconds, logger);
+        if (reports.IsFailure || reports.Value is not { } reportOptions)
+            return reports;
+        PipelineExecutionRegistration.RegisterRunRecords(services, recordOptions, reportOptions);
+        return GenericResult.Success();
+    }
+
+    // The values the type declares for its runs, or the coded failure that stops registration: one not declared, or out of its range.
+    private static IGenericResult<RunValues> DeclaredRunValues(GraphPipelineTypeBase<TIn, TOut> type, ILoggerFactory? loggerFactory)
+    {
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType());
+        if (!TryDeclared(type, CommittedReportSeconds, 0, out var committedReportSeconds))
+            return GenericResult<RunValues>.Failure(GraphLog.CommittedReportSecondsNotDeclared(logger, type.Name, CommittedReportSeconds));
+        if (!TryDeclared(type, UnmatchedKeySample, 0, out var unmatchedKeySample))
+            return GenericResult<RunValues>.Failure(GraphLog.UnmatchedKeySampleNotDeclared(logger, type.Name, UnmatchedKeySample));
+        if (!TryDeclared(type, EvaluationDrainSeconds, 1, out var evaluationDrainSeconds))
+            return GenericResult<RunValues>.Failure(GraphLog.EvaluationDrainSecondsNotDeclared(logger, type.Name, EvaluationDrainSeconds));
+        if (!TryDeclared(type, ReportQueueCapacity, 1, out var reportQueueCapacity))
+            return GenericResult<RunValues>.Failure(GraphLog.ReportQueueCapacityNotDeclared(logger, type.Name, ReportQueueCapacity));
+        if (!TryDeclared(type, ReportDrainSeconds, 1, out var reportDrainSeconds))
+            return GenericResult<RunValues>.Failure(GraphLog.ReportDrainSecondsNotDeclared(logger, type.Name, ReportDrainSeconds));
+        return GenericResult<RunValues>.Success(new RunValues(committedReportSeconds, unmatchedKeySample, evaluationDrainSeconds, reportQueueCapacity, reportDrainSeconds));
+    }
+
+    // Whether the type declares a whole number of at least the least for the key, and the number.
+    private static bool TryDeclared(GraphPipelineTypeBase<TIn, TOut> type, string key, int least, out int value)
+    {
+        if (ServiceTypeDefaults.TryResolve(type, key, out var declared) && declared is int number && number >= least)
+        {
+            value = number;
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
 
     // The domain's provider of ETL pipelines: the first graph pipeline type to register adds it over the pipe.Pipeline configuration provider, and every
     // graph pipeline type then registers its own provider into it under its name, wrapping whatever registration is there.
@@ -326,4 +452,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
 
         return provider;
     }
+
+    // What the type declares for its runs, resolved at registration and handed to the factory.
+    private sealed record RunValues(int CommittedReportSeconds, int UnmatchedKeySample, int EvaluationDrainSeconds, int ReportQueueCapacity, int ReportDrainSeconds);
 }

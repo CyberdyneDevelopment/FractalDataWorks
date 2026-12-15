@@ -22,8 +22,8 @@ namespace Fdw.Services.Multitenancy;
 /// </summary>
 /// <remarks>
 /// <para>
-/// ConfigurationDb has no row-level policy on the tenant schema, so a read of the organization domain table is not narrowed to the caller's tenant: a list must filter on
-/// <c>TenantId</c> itself, and a list that forgot showed a tenant administrator every other tenant's organization names and ids (the tag owners, then the data option owner picker).
+/// The organization domain table's row-level policy (<c>security.TenantPolicy</c>, FDW-9426) lets a session acting in a tenant read that tenant's rows and the shared rows,
+/// and a session acting in the global tenant read every tenant's, so it does not narrow a read to one tenant: a list must filter on <c>TenantId</c> itself, and a list that forgot showed a tenant administrator every other tenant's organization names and ids (the tag owners, then the data option owner picker).
 /// The filter, the caller's tenant and the read of every organization of one tenant live here and only here, so the organizations route, the tag owners and the owner picker cannot drift.
 /// </para>
 /// <para>

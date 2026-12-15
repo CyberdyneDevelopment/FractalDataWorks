@@ -24,6 +24,8 @@ namespace Fdw.Services.Notifications;
 /// A notification's <c>Description</c> is not a column of <c>notify.Notification</c> (FDW-7203, a group of FDW-6208): it is a row of the descriptions table under the
 /// description type <c>Notification</c>, written in the unit of the notification's save, filled once for every set of composed notifications, joined to its row in
 /// every page of domain records this provider reads (FDW-8145), and removed with the notification. A list search finds a notification by its name and its description.
+/// Only a notification whose kind implements <see cref="IDescribedConfiguration"/> carries the text on its implementation record; one of a kind that keeps none is saved without
+/// writing a description and read without one.
 /// </remarks>
 public sealed class NotificationConfigurationProvider
     : DomainConfigurationProviderBase<INotificationImplementationConfiguration, NotificationDomainConfiguration>,
@@ -81,14 +83,22 @@ public sealed class NotificationConfigurationProvider
     public void SetOwnText(NotificationDomainConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
-    /// <remarks>A notification saved with no text removes the one it had; nothing invents one.</remarks>
+    /// <remarks>A notification of a kind that keeps a description, saved with no text, removes the one it had; nothing invents one. A kind that keeps none writes nothing.</remarks>
     public Task<IGenericResult> Written(INotificationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => record is IDescribedConfiguration described
+            ? _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
+            : Task.FromResult<IGenericResult>(GenericResult.Success());
 
     /// <inheritdoc />
     /// <remarks>A notification with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
     public Task<IGenericResult> Read(IReadOnlyList<INotificationImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-        => _reader.Fill(OwnType, DescriptionSubType, records, notification => notification.Id, (notification, text) => notification.Description = text, cancellationToken);
+        => _reader.Fill(OwnType, DescriptionSubType, records, notification => notification.Id, Describe, cancellationToken);
+
+    private static void Describe(INotificationImplementationConfiguration notification, string text)
+    {
+        if (notification is IDescribedConfiguration described)
+            described.Description = text;
+    }
 
     /// <inheritdoc />
     /// <remarks>A notification's descriptions name it, so they go with it, in every language, before it is retired.</remarks>

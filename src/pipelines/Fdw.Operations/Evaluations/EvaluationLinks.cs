@@ -8,6 +8,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Results;
 using Fdw.Operations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -51,6 +52,13 @@ public sealed class EvaluationLinks : IEvaluationLinks
         if (target.IsFailure || target.Value is not { } found)
         {
             return target;
+        }
+
+        // What the type's own configuration needs of the subjects judged at the kind, past where it attaches (FDW-9501): an HCL-LCL needs its fact reported there.
+        var attachable = EvaluationTypes.ByName(found.Evaluation.Implementation).CheckAttach(found.Evaluation, found.Kind, _logger);
+        if (attachable.IsFailure)
+        {
+            return attachable;
         }
 
         // The subject's key is a citation, not a foreign key, for a domain whose row's Id is unique among current rows only (FDW-6221).
@@ -159,6 +167,41 @@ public sealed class EvaluationLinks : IEvaluationLinks
         return GenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>.Success(found);
     }
 
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IReadOnlyList<Guid>>> SubjectsOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
+    {
+        var links = await LinksOf(subjectKind, evaluationId, cancellationToken).ConfigureAwait(false);
+        return links.IsSuccess
+            ? GenericResult<IReadOnlyList<Guid>>.Success([.. (links.Value ?? []).Select(link => link.SubjectId)])
+            : links.ToNewResult<IReadOnlyList<Guid>>();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IReadOnlyList<EvaluationSubjectLink>>> LinksOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
+    {
+        var kind = EvaluationSubjectKinds.ByName(subjectKind);
+        if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
+        {
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+        }
+
+        var gateway = _gateways.Get(_dataStoreName);
+        if (gateway.IsFailure || gateway.Value is not { } connection)
+        {
+            return gateway.ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+        }
+
+        var command = new QueryCommandBuilder<EvaluationLinkConfiguration>(_dataStoreName, kind.PathName, kind.ContainerName)
+            .Where("EvaluationId", evaluationId)
+            .Where("IsCurrent", true)
+            .Where("IsDeleted", false)
+            .Build().Command;
+        var rows = await connection.Execute<IEnumerable<EvaluationLinkConfiguration>>(command, Target(kind), cancellationToken).ConfigureAwait(false);
+        return rows.IsSuccess
+            ? GenericResult<IReadOnlyList<EvaluationSubjectLink>>.Success([.. (rows.Value ?? []).Select(link => new EvaluationSubjectLink(link.SubjectId, link.TenantId))])
+            : rows.ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+    }
+
     private static DataStoreTarget Target(IEvaluationSubjectKind kind, string dataStoreName) => new(dataStoreName, kind.PathName, kind.ContainerName);
 
     private DataStoreTarget Target(IEvaluationSubjectKind kind) => Target(kind, _dataStoreName);
@@ -180,9 +223,22 @@ public sealed class EvaluationLinks : IEvaluationLinks
                 : EvaluationRuleFailures.NotFound(evaluationName, _logger).ToNewResult<EvaluationLinkTarget>();
         }
 
-        if (!string.Equals(evaluation.SubjectKind, kind.Name, StringComparison.Ordinal))
+        // A type says where it attaches through the subjects it judges (FDW-9546).
+        var type = EvaluationTypes.ByName(evaluation.Implementation);
+        if (ReferenceEquals(type, EvaluationTypes.NotFound))
         {
-            return EvaluationRuleFailures.KindMismatch(evaluationName, evaluation.SubjectKind, kind.Name, _logger).ToNewResult<EvaluationLinkTarget>();
+            return EvaluationRuleFailures.TypeUnknown(evaluationName, evaluation.Implementation, _logger).ToNewResult<EvaluationLinkTarget>();
+        }
+
+        if (!type.CanAttachAt(kind))
+        {
+            return GenericResult.Failure(
+                OperationsResultCodes.ByName("EvaluationSubjectNotJudged"),
+                _logger,
+                ResultDetails.Create().With("Evaluation", evaluationName).With("EvaluationType", type.Name).With("SubjectKind", kind.Name)
+                    .With("Judges", string.Join(", ", type.Judges.Select(subject => subject.Name)))
+                    .With("AttachesAt", string.Join(", ", EvaluationSubjectKinds.All().Where(type.CanAttachAt).Select(attachable => attachable.Name))))
+                .ToNewResult<EvaluationLinkTarget>();
         }
 
         var gateway = _gateways.Get(_dataStoreName);

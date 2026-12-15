@@ -37,16 +37,16 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
 
     /// <inheritdoc />
     public async Task<IGenericResult> Notify(
-        IReadOnlyList<string> rules, string subject, string message, IReadOnlyDictionary<string, object?> metadata, CancellationToken cancellationToken = default)
+        IReadOnlyList<Guid> rules, string subject, string message, IReadOnlyDictionary<string, object?> metadata, CancellationToken cancellationToken = default)
     {
         if (_services is null || _rules is null)
         {
             return Unavailable(_services is null ? nameof(INotificationServiceProvider) : nameof(INotificationRuleConfigurationProvider));
         }
 
-        foreach (var name in rules)
+        foreach (var id in rules)
         {
-            var rule = await _rules.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+            var rule = await _rules.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
             if (rule.IsFailure || rule.Value is null)
             {
                 return rule;
@@ -68,5 +68,5 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
     }
 
     private IGenericResult Unavailable(string service) =>
-        GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotifierUnavailable"), _logger, ResultDetails.Create().With("Service", service));
+        GenericResult.Failure(OperationsResultCodes.ByName("PolicyServiceMissing"), _logger, ResultDetails.Create().With("Service", service).With("PolicyType", "Notify"));
 }

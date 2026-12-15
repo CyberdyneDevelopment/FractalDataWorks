@@ -412,9 +412,9 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             return GenericResult<bool>.Success(false);
 
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
-        foreach (var step in row.Steps.Select(s => _step(s.StepName)).OfType<IAuthenticationStep>())
+        foreach (var (entry, step) in Steps(row.Steps))
         {
-            var provable = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var provable = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (provable.IsFailure)
                 unreadable ??= provable;
             else if (provable.Value!.Any(m => methods.Contains(m, StringComparer.Ordinal)))
@@ -454,6 +454,14 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             : GenericResult<IAdministrablePermissionGate>.Failure(FlowAdministrationLog.GateStepUnavailable(_logger, gates.Count));
     }
 
+    // Each row with the step it names, in the rows' order; a row naming no step on this host is left out.
+    private List<(AuthenticationFlowStepConfiguration Row, IAuthenticationStep Step)> Steps(
+        IEnumerable<AuthenticationFlowStepConfiguration> steps)
+        => [.. steps
+            .Select(s => (Row: s, Step: _step(s.StepName)))
+            .Where(s => s.Step is not null)
+            .Select(s => (s.Row, s.Step!))];
+
     private List<(AuthenticationFlowStepConfiguration Row, IPermissionGatedAuthenticationStep Step)> Gates(
         IEnumerable<AuthenticationFlowStepConfiguration> steps)
         => [.. steps
@@ -481,9 +489,9 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
 
         var provable = new List<string>();
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
-        foreach (var step in ordered.Select(s => _step(s.StepName)).OfType<IAuthenticationStep>())
+        foreach (var (entry, step) in Steps(ordered))
         {
-            var methods = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var methods = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (methods.IsFailure)
                 unreadable ??= methods;
             else

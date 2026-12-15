@@ -1,28 +1,48 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Operations.Abstractions.Evaluations;
-using Fdw.Results;
+using Fdw.Operations.Abstractions.Policies;
+using Fdw.Operations.Configuration;
+using Fdw.Operations.Evaluations;
+using Fdw.Services.Quality.Abstractions.TypeCollections.QualitySeverityTypeOptions;
 
 namespace Fdw.Services.Quality.Evaluations;
 
 /// <summary>
-/// Base of the quality evaluation types (FDW-3935): a type that reports a measure of a data set also knows how to take it. The measure is taken from the rows the caller read; the
-/// rules of the evaluation then judge it.
+/// Base of the Quality evaluation types (FDW-9497). Each judges a read of a data set, is attached at a data set, and is one check of its rows: an evaluation of one is
+/// run, and its verdict kept, by the evaluation run routes (FDW-9867).
 /// </summary>
-public abstract class QualityEvaluationTypeBase : EvaluationTypeBase
+/// <typeparam name="TEvaluator">The type's evaluator.</typeparam>
+/// <typeparam name="TFactory">The type's factory.</typeparam>
+/// <typeparam name="TConfiguration">The type's configuration.</typeparam>
+public abstract class QualityEvaluationTypeBase<TEvaluator, TFactory, TConfiguration>
+    : EvaluationTypeOptionBase<DataSetRead, TEvaluator, TFactory, TConfiguration>, IQualityEvaluationType
+    where TEvaluator : IQualityEvaluator
+    where TFactory : class, IEvaluatorFactory<TEvaluator, TConfiguration>
+    where TConfiguration : class, IQualityEvaluationConfiguration, new()
 {
-    /// <summary>Initializes a new instance of the <see cref="QualityEvaluationTypeBase"/> class.</summary>
-    /// <param name="name">The option name.</param>
-    /// <param name="description">What the type measures.</param>
-    protected QualityEvaluationTypeBase(string name, string description)
-        : base(name, description)
+    /// <summary>Initializes a new instance of the <see cref="QualityEvaluationTypeBase{TEvaluator, TFactory, TConfiguration}"/> class.</summary>
+    /// <param name="name">The evaluation type's name.</param>
+    /// <param name="displayName">The name the console shows.</param>
+    /// <param name="description">What it checks.</param>
+    /// <param name="fields">What it measures.</param>
+    /// <param name="configurationFields">Its own settings, besides the severity.</param>
+    protected QualityEvaluationTypeBase(
+        string name,
+        string displayName,
+        string description,
+        IReadOnlyList<EvaluationField> fields,
+        IReadOnlyList<EvaluationConfigurationField> configurationFields)
+        : base(name, displayName, description, judges: ["DataSetRead"], fields, configurationFields: [SeverityField, .. configurationFields])
     {
     }
 
-    /// <inheritdoc/>
-    public override string SubjectKind => "DataSet";
+    /// <inheritdoc />
+    public override IReadOnlyDictionary<string, object> DeclaredDefaults => QualityEvaluationPermissions.Defaults;
 
-    /// <summary>Takes the measure.</summary>
-    /// <param name="input">The parameters, rows and match timeout.</param>
-    /// <returns>The measure by field name, each of the type's Fields; a failure naming why it could not be taken, which the caller reports as not run and never as a pass.</returns>
-    public abstract IGenericResult<IReadOnlyDictionary<string, object?>> Measure(QualityMeasureInput input);
+    private static EvaluationConfigurationField SeverityField => new(
+        nameof(IQualityEvaluationConfiguration.Severity), typeof(string), true,
+        $"The severity of what the check finds. These severities stop processing: {string.Join(", ", QualitySeverityTypes.All().Where(severity => severity.BlocksProcessing).Select(severity => severity.Name).OrderBy(severity => severity, StringComparer.Ordinal))}.",
+        [.. QualitySeverityTypes.All().Select(severity => severity.Name).OrderBy(severity => severity, StringComparer.Ordinal)]);
 }

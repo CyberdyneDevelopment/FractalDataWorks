@@ -1,9 +1,9 @@
-using System.Collections.Generic;
+using System;
 using System.Text.Json;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
-/// <summary>One rule of an evaluation (FDW-3948): a criteria over the values its subject reports, and the consequence that fires when it holds.</summary>
+/// <summary>One rule of an evaluation (FDW-3948): a criteria over the values its subject reports, and the policy it fires when it holds.</summary>
 public sealed class EvaluationRulePayload
 {
     /// <summary>
@@ -12,12 +12,6 @@ public sealed class EvaluationRulePayload
     /// </summary>
     public JsonElement Criteria { get; set; }
 
-    /// <summary>Gets or sets the consequence, the name of an escalation type.</summary>
-    public string Escalation { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the escalation policy a consequence that needs one raises its alert on; none for a consequence that needs none.</summary>
-    public string? EscalationPolicy { get; set; }
-
-    /// <summary>Gets or sets the notification rules a consequence that sends notifications uses; none for one that sends none.</summary>
-    public IReadOnlyList<string> NotificationRules { get; set; } = [];
+    /// <summary>Gets or sets the Id of the policy the rule fires when its criteria hold (FDW-9493). Required.</summary>
+    public Guid PolicyId { get; set; }
 }

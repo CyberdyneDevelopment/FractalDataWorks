@@ -109,6 +109,77 @@ public static partial class DefaultConfigurationProviderLog
         ClientMessage = "{typeName} '{key}' already exists, so it is not created")]
     public static partial IGenericMessage CreateTargetExists(ILogger logger, string typeName, string key);
 
+    /// <summary>
+    /// Logs that a save of a member no row held was refused by the store because another request made that member first, after this save read that there was
+    /// none (FDW-9487). A read takes no lock under READ_COMMITTED_SNAPSHOT, so two saves of one new name both read none; the table's unique index takes the first
+    /// and refuses the second. The save is not made; sending it again finds the member and replaces it.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The name the save was asked for.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 42024, Level = LogLevel.Warning,
+        Message = "{typeName} '{key}' was made by another request while this save was being written, so this save is not made",
+        ClientMessage = "{typeName} '{key}' was changed by someone else at the same time, so your change was not made. Send it again.")]
+    public static partial IGenericMessage SaveMadeConcurrently(ILogger logger, string typeName, string key);
+
+    /// <summary>Logs that the insert of a new member's domain row was refused by the store as a conflict, so the provider answers in the member's own terms (FDW-9487).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The name the write was asked for.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11249, Level = LogLevel.Debug,
+        Message = "The domain row of new {typeName} '{key}' was refused by the store as a conflict: another request made the member after this write read none")]
+    public static partial IGenericMessage MintRefusedAsConflict(ILogger logger, string typeName, string key);
+
+    /// <summary>
+    /// Logs that a write which kept a member's domain row found, after writing the implementation, that another request had replaced that row's version
+    /// since this write read it (FDW-9487). The implementation would hang from a retired row, so the write is refused and its unit rolls back.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The name the write was asked for.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 42025, Level = LogLevel.Warning,
+        Message = "{typeName} '{key}' was changed by another request while this write was being made, so this write is not made",
+        ClientMessage = "{typeName} '{key}' was changed by someone else at the same time, so your change was not made. Send it again.")]
+    public static partial IGenericMessage MemberReplacedConcurrently(ILogger logger, string typeName, string key);
+
+    /// <summary>Traces that a write which kept a member's domain row and retired no implementation row found the row still current: the member had no implementation, which this write repaired.</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The name the write was asked for.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11257, Level = LogLevel.Trace,
+        Message = "{typeName} '{key}' kept its domain row and replaced no implementation row; the row is still current, so the member had none")]
+    public static partial IGenericMessage ReusedRowStillCurrent(ILogger logger, string typeName, string key);
+
+    /// <summary>
+    /// Traces a write that claimed the member it writes (FDW-9487): the member's current domain row is read under an update lock held until
+    /// the unit ends, and it is the version the write read, so the write goes on and a second write of the member waits for this one.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The member's name.</param>
+    /// <param name="table">The domain table the claimed row is in.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11258, Level = LogLevel.Trace,
+        Message = "{typeName} '{key}' is claimed: its current row in {table} is held until this write's unit ends")]
+    public static partial IGenericMessage MemberClaimed(ILogger logger, string typeName, string key, string table);
+
+    /// <summary>
+    /// Logs that the retire of a member's domain row answered rows that share no field with the row the write read, so the provider cannot tell whether it
+    /// closed the version it read (FDW-9487). The container's configuration states the key fields a retire answers; the write is refused and its unit rolls back.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="typeName">The implementation contract this provider composes.</param>
+    /// <param name="key">The name the write was asked for.</param>
+    /// <param name="container">The domain container.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61053, Level = LogLevel.Error,
+        Message = "The retire of {typeName} '{key}' in '{container}' answered no field the write read, so whether it closed the version read cannot be told")]
+    public static partial IGenericMessage RetireNotComparable(ILogger logger, string typeName, string key, string container);
+
     /// <summary>Logs that a record holds a tree of its own type but its implementation container declares no Foreign key to the domain's durable Id to hang it from.</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="typeName">The implementation contract this provider composes.</param>
@@ -1434,4 +1505,34 @@ public static partial class DefaultConfigurationProviderLog
     [MessageLogging(EventId = 91102, Level = LogLevel.Error,
         Message = "The TenantId of the member {id} of '{container}' is not an identifier")]
     public static partial IGenericMessage DomainTenantNotAnIdentifier(ILogger logger, Exception exception, string container, Guid id);
+
+    /// <summary>A child collection's rows hang from the domain row and not from the implementation row (FDW-9499).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="container">The child container.</param>
+    /// <param name="domain">The domain container its owner key references.</param>
+    /// <param name="implementation">The implementation container the record is read from.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 11970, Level = LogLevel.Trace,
+        Message = "Rows of '{container}' hang from the domain row in '{domain}', not from the rows of '{implementation}'")]
+    public static partial IGenericMessage ChildOwnedByDomain(ILogger logger, string container, string domain, string implementation);
+
+    /// <summary>A child container declares an owner key to both the implementation container and the domain container, so which row owns it is not configured (FDW-9499).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="container">The child container.</param>
+    /// <param name="implementation">The implementation container.</param>
+    /// <param name="domain">The domain container.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 91715, Level = LogLevel.Error,
+        Message = "'{container}' declares a key to both '{implementation}' and its domain '{domain}'; the data store configuration must state one owner")]
+    public static partial IGenericMessage ChildOwnerAmbiguous(ILogger logger, string container, string implementation, string domain);
+
+    /// <summary>A child container owned by the domain row references a field of it other than its durable Id, so its rows would not outlive the domain row's versions (FDW-9499).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="container">The child container.</param>
+    /// <param name="domain">The domain container.</param>
+    /// <param name="key">The owner key the child declares to the domain container.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 91716, Level = LogLevel.Error,
+        Message = "'{container}' hangs from the domain '{domain}' through its key '{key}', which references one version of the domain row and not its durable Id; a child of the domain row must reference its Logical key")]
+    public static partial IGenericMessage DomainChildNotDurable(ILogger logger, string container, string domain, string key);
 }

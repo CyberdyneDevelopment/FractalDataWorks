@@ -14,10 +14,11 @@ namespace Fdw.Services.Identity.Abstractions;
 /// mirroring every other polymorphic header/typed-body domain (Connection, SecretManager,
 /// TokenManager).
 /// <para>
-/// Every identity carries a description (<see cref="IDescribedConfiguration"/>), kept in the descriptions table under the type Identity and never stored with the body (FDW-6208).
+/// The contract needs no description. A body whose kind keeps one implements <see cref="IDescribedConfiguration"/> as well; its text is kept in the descriptions table under the
+/// type Identity and never stored with the body (FDW-6208). A body that does not implement it is saved and read with no description, and the text stored for it is left as it is.
 /// </para>
 /// </remarks>
-public interface IIdentityServiceImplementationConfiguration : IImplementationConfiguration, IDescribedConfiguration
+public interface IIdentityServiceImplementationConfiguration : IImplementationConfiguration
 {
     /// <summary>
     /// Gets the identity provider's issuer URL — the authority this configuration obtains tokens

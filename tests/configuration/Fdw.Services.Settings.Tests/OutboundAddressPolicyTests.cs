@@ -14,7 +14,7 @@ namespace Fdw.Services.Settings.Tests;
 /// <summary>
 /// FDW-9221: an address a caller states is called only when the platform administrator's server setting lists its scheme, host and port. A setting
 /// that is not stated, or lists nothing, allows no address; a list that cannot be read allows none and says why; an entry that is not an address
-/// refuses every address.
+/// refuses every address. The entry * allows every address (FDW-9896).
 /// </summary>
 public sealed class OutboundAddressPolicyTests
 {
@@ -50,6 +50,31 @@ public sealed class OutboundAddressPolicyTests
         var allowed = await Listing(list).Check(new Uri(address), TestContext.Current.CancellationToken);
 
         allowed.IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW9896")]
+    [InlineData("*", "https://statsapi.mlb.com/")]
+    [InlineData("*", "http://10.20.30.40/")]
+    [InlineData(" * ", "smtp://mail.example.com:25")]
+    [InlineData("http://127.0.0.1:5060,*", "http://169.254.169.254/")]
+    public async Task AListThatStatesAnAsteriskAllowsEveryAddress(string list, string address)
+    {
+        var allowed = await Listing(list).Check(new Uri(address), TestContext.Current.CancellationToken);
+
+        allowed.IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW9896")]
+    public async Task AnEntryThatIsNotAnAddressRefusesEveryAddressEvenWithAnAsterisk()
+    {
+        var allowed = await Listing("*,loopback").Check(new Uri("https://site.api.espn.com/"), TestContext.Current.CancellationToken);
+
+        allowed.IsFailure.ShouldBeTrue();
+        allowed.Messages.ShouldContain(message => message.Code == Malformed);
     }
 
     [Fact]

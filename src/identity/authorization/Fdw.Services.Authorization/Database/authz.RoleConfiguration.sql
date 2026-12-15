@@ -23,6 +23,12 @@ CREATE TABLE authz.RoleConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by TenantRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_RoleConfiguration_TenantRowId
+    ON authz.RoleConfiguration(TenantRowId);
+GO
+
 CREATE INDEX IX_RoleConfiguration_IsCurrent
     ON authz.RoleConfiguration(IsCurrent);
 GO

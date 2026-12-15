@@ -9,6 +9,9 @@ internal sealed class ConfigurationListState
     /// <summary>The things the scenario created, by the word the scenario calls each one.</summary>
     internal Dictionary<string, Made> Things { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The policies the scenario made for the rules of its evaluations to fire (FDW-9493), removed after the evaluations.</summary>
+    internal List<Guid> Policies { get; } = [];
+
     /// <summary>The fixture tag's links the scenario made, as the tagged kind and the thing's id, removed after it (FDW-8294).</summary>
     internal List<(string Kind, string Id)> TagLinks { get; } = [];
 

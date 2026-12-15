@@ -23,6 +23,7 @@ using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Pipelines;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -59,6 +60,7 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
     /// <param name="broadcaster">Announces that the run was triggered.</param>
     /// <param name="origins">Makes what the run's row states about where it came from: the person, the run mode, the host and the slot (FDW-6519).</param>
     /// <param name="settings">The settings the length of a chain of runs is judged against (FDW-6135).</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it (optional; a host that orchestrates has one).</param>
     /// <param name="logger">The logger.</param>
     public QueuedPipelineRunner(
@@ -69,9 +71,10 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         IPipelineStatusBroadcaster broadcaster,
         IPipelineRunOrigins origins,
         IEffectiveSettingsProvider settings,
+        IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<QueuedPipelineRunner>? logger = null)
-        : this(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, signaler, (ILogger?)logger)
+        : this(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, signaler, (ILogger?)logger)
     {
     }
 
@@ -84,13 +87,14 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         IPipelineStatusBroadcaster broadcaster,
         IPipelineRunOrigins origins,
         IEffectiveSettingsProvider settings,
+        IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler,
         ILogger? logger)
     {
         _queue = queue;
         _scheduler = scheduler;
         _broadcaster = broadcaster;
-        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, signaler, RunMode.Name, logger ?? NullLogger.Instance);
+        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, signaler, RunMode.Name, logger ?? NullLogger.Instance);
         _signaler = signaler;
         _logger = logger ?? NullLogger.Instance;
     }
@@ -143,9 +147,12 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         signaler?.Register(executionId);
 
         await _broadcaster.BroadcastRunStatus(pipeline, executionId, "Triggered", cancellationToken: ct).ConfigureAwait(false);
-        await _opening.RecordGivenParameters(start, planned, executionId, ct).ConfigureAwait(false);
 
-        var enqueued = await _queue.Enqueue(PipelineRunOpening.RequestOf(start, pipeline, executionId, planned.Values, start.TimeoutSeconds, maxSteps: null), ct).ConfigureAwait(false);
+        var heldUntil = _scheduler.HeldUntilDue(start.DueAt);
+        var enqueued = await _queue.Enqueue(
+            PipelineRunOpening.RequestOf(
+                start, pipeline, executionId, planned.Values, start.TimeoutSeconds, maxSteps: null, PipelineRunOpening.GivenParameters(start, planned), heldUntil: heldUntil), ct)
+            .ConfigureAwait(false);
         if (!enqueued.IsAccepted)
         {
             signaler?.Deregister(executionId);
@@ -154,7 +161,9 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
                 GenericResult.Failure(PipelineRunStartLog.RunNotTaken(_logger, pipeline.Name, executionId, enqueued.Reason))).ConfigureAwait(false);
         }
 
-        if (start.ParentExecutionId is { } parent)
+        if (heldUntil is { } due)
+            PipelineRunStartLog.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
+        else if (start.ParentExecutionId is { } parent)
             PipelineRunStartLog.RunStarted(_logger, pipeline.Name, executionId, parent, start.TriggerSource);
         else
             PipelineRunStartLog.RunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
@@ -173,10 +182,16 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         var signaler = start.AwaitCompletion ? _signaler : null;
         signaler?.Register(executionId);
 
-        var enqueued = await _queue.Enqueue(PipelineRunOpening.RequestOf(start, pipeline, executionId, opened.ResolvedParameters, start.TimeoutSeconds, maxSteps: null), ct).ConfigureAwait(false);
+        var heldUntil = _scheduler.HeldUntilDue(start.DueAt);
+        var enqueued = await _queue.Enqueue(
+            PipelineRunOpening.RequestOf(start, pipeline, executionId, opened.ResolvedParameters, start.TimeoutSeconds, maxSteps: null, givenParameters: null, heldUntil: heldUntil), ct)
+            .ConfigureAwait(false);
         if (enqueued.IsAccepted)
         {
-            PipelineRunStartLog.OpenedRunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
+            if (heldUntil is { } due)
+                PipelineRunStartLog.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
+            else
+                PipelineRunStartLog.OpenedRunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
             return GenericResult<Guid>.Success(executionId);
         }
 
@@ -206,7 +221,7 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
                 ? PipelineRunStartLog.OpenedRunStopped(_logger, enqueued.Reason)
                 : PipelineRunStartLog.OpenedRunRefusalNotRecorded(_logger, enqueued.Reason);
 
-    // The numbers are the EventIds of the three refusals above (PipelineRunStartLog); QueuedPipelineRunnerTests reads each back through a real start.
+    // The numbers are the EventIds of the three refusals above (PipelineRunStartLog); QueuedRuns.feature (Fdw.Services.Etl.Tests) reads each back through a real start.
     // A number no QueueRefusal holds is not a refusal of the queue.
     private static PipelineEnqueueResult? RefusalOf(FailureMessage failure) =>
         ReferenceEquals(QueueRefusals.ByNumber(failure.Number), QueueRefusals.NotFound) ? null : QueueRefusals.ByNumber(failure.Number).Refusal(failure.Message.Message);

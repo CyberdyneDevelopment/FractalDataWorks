@@ -27,7 +27,7 @@ namespace Fdw.Services.Connections;
 /// has to stop the API host at once, and the API caches its configuration reads while the ETL host does not. It is one
 /// indexed lookup. Disabling and enabling save a new version of the connection's row, so the history stays.
 /// </remarks>
-public sealed class ConnectionDisabledStates : IConnectionDisabledStates
+public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConnectionTenants
 {
     private const string PathName = "conn";
     private const string ContainerName = "ConnectionDisabled";
@@ -306,6 +306,22 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates
         return rows.IsSuccess
             ? GenericResult<ConnectionDisabledConfiguration?>.Success((rows.Value ?? []).FirstOrDefault())
             : GenericResult<ConnectionDisabledConfiguration?>.Failure(ConnectionDisabledLog.ReadFailed(_logger, connectionId, rows.FailureReason().Message));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>The same read of the connection's row a disable makes to stamp the state with the connection's own tenant (FDW-4192).</remarks>
+    public async Task<IGenericResult<Guid>> TenantOf(Guid connectionId, CancellationToken cancellationToken = default)
+    {
+        var gateway = Gateway();
+        if (gateway.IsFailure)
+        {
+            return gateway.ToNewResult<Guid>();
+        }
+
+        var owner = await ReadOwner(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
+        return owner.IsFailure || owner.Value is not { } connection
+            ? owner.ToNewResult<Guid>()
+            : GenericResult<Guid>.Success(connection.TenantId);
     }
 
     // The part of the connection's row that says whose it is (its tenant and visibility group): a connection that is not there to this reader is a failure and never a stand-in tenant.

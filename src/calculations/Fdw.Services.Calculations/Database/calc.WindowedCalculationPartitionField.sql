@@ -19,6 +19,12 @@ CREATE TABLE calc.WindowedCalculationPartitionField
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by WindowedCalculationConfigurationRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_WindowedCalculationPartitionField_WindowedCalculationConfigurationRowId
+    ON calc.WindowedCalculationPartitionField(WindowedCalculationConfigurationRowId);
+GO
+
 CREATE UNIQUE INDEX UX_WindowedCalculationPartitionField_Id_Current
     ON calc.WindowedCalculationPartitionField(Id)
     WHERE IsCurrent = 1 AND IsDeleted = 0;

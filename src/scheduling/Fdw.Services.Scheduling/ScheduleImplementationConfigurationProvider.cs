@@ -11,6 +11,7 @@ using Fdw.Services.Scheduling.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using CmdBuilders = Fdw.Commands.Data.Extensions;
+using Fdw.Operations.Abstractions.Policies;
 
 namespace Fdw.Services.Scheduling;
 
@@ -54,7 +55,8 @@ public sealed class ScheduleImplementationConfigurationProvider
 
     /// <inheritdoc/>
     public async Task<IGenericResult> RecordRun(
-        IScheduleImplementationConfiguration schedule, DateTimeOffset lastRunTime, DateTimeOffset? nextRunTime, string lastRunStatus, bool fireFailed, CancellationToken cancellationToken = default)
+        IScheduleImplementationConfiguration schedule, DateTimeOffset scheduledAt, DateTimeOffset lastRunTime, DateTimeOffset? nextRunTime, string lastRunStatus, bool fireFailed,
+        CancellationToken cancellationToken = default)
     {
         var scheduleId = schedule.Id;
         var found = _gateways.Get(DataStoreName);
@@ -87,16 +89,17 @@ public sealed class ScheduleImplementationConfigurationProvider
         }
 
         ScheduleRunRecordLog.Recorded(_logger, scheduleId, lastRunStatus, nextRunTime);
-        return await _failures.Report(scheduleId, schedule.Name, schedule.TenantId, consecutiveFailures, cancellationToken).ConfigureAwait(false);
+        return await _failures.Report(
+            new ScheduleFireReport(scheduleId, schedule.Name, schedule.TenantId, scheduledAt, lastRunTime, !fireFailed, consecutiveFailures), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Pause(EscalationFiring firing, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Pause(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         // Why the subject and nothing else: the firing's subject is the schedule the rule fired on, whichever evaluation held the rule, so the schedule paused is exactly the one whose fires failed.
-        if (EvaluationSubjectKinds.ByName(firing.Subject.Kind) is not ScheduleEvaluationSubjectKind)
+        if (firing.Subject.Kind is not ScheduleEvaluationSubjectKind)
         {
-            return GenericResult.Failure(ScheduleFailureLog.SubjectNotSchedule(_logger, firing.EvaluationName, firing.Subject.Kind, firing.Subject.Name));
+            return GenericResult.Failure(ScheduleFailureLog.SubjectNotSchedule(_logger, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name));
         }
 
         var scheduleId = firing.Subject.SubjectId;

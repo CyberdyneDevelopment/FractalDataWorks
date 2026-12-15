@@ -24,7 +24,9 @@ public sealed class StageItemType : ExecutionItemTypeBase
             hierarchyLevel: 2,
             canHaveChildren: true,
             canHaveParent: true,
-            canContainSelf: true)
+            canContainSelf: true,
+            subjectKind: ExecutionSubjectKinds.None,
+            handsWorkOn: false)
     {
     }
 }

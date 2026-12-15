@@ -217,6 +217,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     /// </remarks>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         var hostDeclared = await IsHostDeclared(target.DataStore, cancellationToken).ConfigureAwait(false);
         if (hostDeclared.IsFailure)
             return hostDeclared.ToNewResult<T>();
@@ -237,6 +241,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     public async Task<IGenericResult<T>> Execute<T>(
         IDataCommand command, DataStoreTarget target, string? pathOverride, string? containerNameOverride, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         if (string.IsNullOrWhiteSpace(pathOverride) && string.IsNullOrWhiteSpace(containerNameOverride))
             return await Execute<T>(command, target, cancellationToken).ConfigureAwait(false);
 
@@ -317,7 +325,8 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     {
         bool isQuery = command is IQueryCommand;
 
-        bool cacheEnabled = CacheEnabled && CachePolicy.IsEnabled(command) && isQuery;
+        // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
+        bool cacheEnabled = CacheEnabled && CachePolicy.IsEnabled(command) && isQuery && command is not IQueryCommand { ClaimsRows: true };
 
         string? cacheKey = null;
         var cacheCeiling = TimeSpan.MaxValue;
@@ -604,6 +613,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
         if (cancellationToken.IsCancellationRequested)
             return GenericResult<IRecordSource<DataRecord>>.Failure(ConnectionLimitLog.OperationCancelled(_logger, Guid.Empty));
 
@@ -630,6 +643,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, string? pathOverride, string? containerNameOverride, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
         if (string.IsNullOrWhiteSpace(pathOverride) && string.IsNullOrWhiteSpace(containerNameOverride))
             return await OpenRecordSource(command, target, cancellationToken).ConfigureAwait(false);
 
@@ -742,6 +759,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     /// <inheritdoc/>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.DataSet, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         var resolved = await ResolveDataSet(target, cancellationToken).ConfigureAwait(false);
         if (!resolved.IsSuccess)
             return resolved.ToNewResult<T>();
@@ -754,6 +775,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.DataSet, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
         var resolved = await ResolveDataSet(target, cancellationToken).ConfigureAwait(false);
         if (!resolved.IsSuccess)
             return resolved.ToNewResult<IRecordSource<DataRecord>>();

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
@@ -16,7 +17,10 @@ public sealed class RunEvaluationFindings
     private readonly List<EvaluationNotMeasured> _notMeasured = [];
     private readonly List<EvaluationNotJudged> _notJudged = [];
 
-    /// <summary>Adds what judging one subject's figures came to: the rules of its report, or that the figures were not judged.</summary>
+    /// <summary>
+    /// Adds what judging one subject's figures came to: the rules of its report and the evaluations that could not judge it (FDW-9496, each as not judged, naming the evaluation),
+    /// or that the figures were not judged.
+    /// </summary>
     /// <param name="subjectName">The subject whose figures were judged.</param>
     /// <param name="judged">The evaluator's answer.</param>
     public void Add(string subjectName, IGenericResult<EvaluationReport> judged)
@@ -31,6 +35,7 @@ public sealed class RunEvaluationFindings
         {
             _fired.AddRange(judged.Value.Fired);
             _notMeasured.AddRange(judged.Value.NotMeasured);
+            _notJudged.AddRange(judged.Value.NotJudged.Select(unjudged => new EvaluationNotJudged(subjectName, string.Concat(unjudged.EvaluationName, ": ", unjudged.Detail))));
         }
     }
 

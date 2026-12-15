@@ -11,4 +11,7 @@ public sealed class AtOncePipelineRunMode : PipelineRunModeBase
         : base("AtOnce", "The run is carried out at once, in the host that took the request, within its stated limits.")
     {
     }
+
+    /// <inheritdoc />
+    public override bool UsesQueue => false;
 }

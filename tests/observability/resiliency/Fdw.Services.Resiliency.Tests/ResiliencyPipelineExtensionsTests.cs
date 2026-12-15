@@ -14,7 +14,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <summary>
 /// Unit tests for ResiliencyPipelineExtensions.
 /// </summary>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyPipelineExtensionsTests
 {
     private readonly Mock<ILogger> _loggerMock;

@@ -436,6 +436,7 @@ public class ApiKeyAuthenticationHandlerTests
         }
 
         services.AddSingleton(agentKeys.Object);
+        services.AddSingleton(Fdw.Services.Authentication.Tests.ApiKeys.NoApiKeyDetails.Store());
 
         if (personalTokenMock is not null)
         {

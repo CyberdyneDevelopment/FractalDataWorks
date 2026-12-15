@@ -45,7 +45,7 @@ public sealed class PipelineExecutionBackgroundServiceStartTests
             new PipelineRunControl(),
             _store.Object,
             Mock.Of<IPipelineRunHolds>(),
-            new PipelineRequestProcessor(_store.Object, scopes, NullLogger<PipelineRequestProcessor>.Instance),
+            new PipelineRequestProcessor(_store.Object, scopes, new StatedPipelineRuns("OpsDb"), NullLogger<PipelineRequestProcessor>.Instance),
             scopes,
             PipelineStopGrace.Of(TimeSpan.FromSeconds(1)),
             role.Object,

@@ -1,4 +1,5 @@
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Graphs;
 
@@ -15,19 +17,16 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 /// the host is built once and every test reads it.
 /// </summary>
 /// <remarks>
-/// The host names no operational store, so it runs no pipelines and is not asked for runners; the gateway provider and evaluation evaluator are mocks
+/// The host has no PipelineRuns row, so it names no operational store, runs no pipelines and is not asked for runners; the gateway provider and evaluation evaluator are mocks
 /// nothing calls.
 /// </remarks>
 public sealed class StartedPipelineDomain : IDisposable
 {
     private const bool Force = true;
 
-    private readonly string? _before = PipelineTypes.OperationalConnection;
-
     /// <summary>Initializes a new instance of the <see cref="StartedPipelineDomain"/> class and starts the host.</summary>
     public StartedPipelineDomain()
     {
-        PipelineTypes.OperationalConnection = null;
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
@@ -36,8 +35,11 @@ public sealed class StartedPipelineDomain : IDisposable
         queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
         builder.Services.AddSingleton(queries.Object);
         PlatformHostServices.Add(builder.Services);
+        builder.Services.AddSingleton<IHostPipelineRuns>(new StatedPipelineRuns());
         builder.Services.AddSingleton(new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<ComponentRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<PipelineRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<RunQueue>>(MockBehavior.Strict).Object);
 
         // Why each option is registered here, forced, before the domain registers (FDW-6270): an option's phases run once per process, so this host
         // gets every option's registrations whatever ran before it in this process. The domain's own Register then skips them.
@@ -65,9 +67,5 @@ public sealed class StartedPipelineDomain : IDisposable
     public IGenericResult<IHost> Initialized { get; }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        BuiltHost.Dispose();
-        PipelineTypes.OperationalConnection = _before;
-    }
+    public void Dispose() => BuiltHost.Dispose();
 }

@@ -1,10 +1,14 @@
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.Abstractions;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Results;
+using Fdw.Services.Buffering;
+using Fdw.ServiceTypes;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Projects.Abstractions.Configuration;
 using Fdw.Services.Etl.Projects.Execution;
@@ -17,6 +21,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Projects.Registration;
 
@@ -41,6 +46,22 @@ namespace Fdw.Services.Etl.Projects.Registration;
 [Implementation(typeof(PipelineServiceTypes), "Orchestration")]
 public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
 {
+    /// <summary>
+    /// The key of how many node records of an orchestration run wait to be written before the run waits for room (FDW-9639); at least 1: the capacity of the
+    /// run's generated <c>BufferedOrchestrationNodeRecords</c>, whose full-queue rule is Wait. Declared below; a host changes it with
+    /// <c>ServiceTypeDefaults.Override(new DefaultOrchestrationServiceType(), NodeRecordQueueCapacity, n)</c> before Register.
+    /// </summary>
+    public const string NodeRecordQueueCapacity = "NodeRecordQueueCapacity";
+
+    /// <summary>
+    /// The key of how long, in seconds, the end of an orchestration run waits for its node records to be written (FDW-9639); at least 1: the drain limit of the
+    /// run's <c>BufferedOrchestrationNodeRecords</c>. When it passes, one coded message (BUFFER-119639) says how many were not written. Declared below; a host
+    /// changes it with <c>ServiceTypeDefaults.Override(new DefaultOrchestrationServiceType(), NodeRecordDrainSeconds, n)</c> before Register.
+    /// </summary>
+    public const string NodeRecordDrainSeconds = "NodeRecordDrainSeconds";
+
+    private IReadOnlyDictionary<string, object>? _declaredDefaults;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DefaultOrchestrationServiceType"/> class.
     /// </summary>
@@ -98,9 +119,25 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             services.TryAddSingleton<OrchestrationNodeExecutionQueue>();
             services.TryAddSingleton<ProjectExecutionQueue>();
 
-            Fdw.Services.Etl.PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services);
+            var queue = Fdw.Services.Etl.PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services, loggerFactory);
+            if (queue.IsFailure)
+                return queue.ToNewResult<IHostApplicationBuilder>();
 
             services.TryAddSingleton<IExecutionCompletionSignaler, ExecutionCompletionSignaler>();
+            // The node records of an orchestration run (FDW-9639): a writer of the run (BufferScopes.Run), drained by the orchestrator before it tells anyone the
+            // run ended and by the background service before the run's scope ends. Why Wait: a lost node record leaves a node Running for ever, so a run that finds
+            // the queue full waits for room.
+            var nodeRecords = BufferedWriterDefaults.Resolve(
+                this, nameof(IOrchestrationNodeRecords), FullQueueRules.Wait, NodeRecordQueueCapacity, NodeRecordDrainSeconds,
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultOrchestrationServiceType>());
+            if (nodeRecords.IsFailure || nodeRecords.Value is not { } nodeRecordOptions)
+                return nodeRecords.ToNewResult<IHostApplicationBuilder>();
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(IOrchestrationNodeRecords)))
+            {
+                BufferedOrchestrationNodeRecords.Register(services, BufferScopes.Run, nodeRecordOptions, provider => new OrchestrationNodeRecords(
+                    provider.GetRequiredService<Fdw.Operations.Abstractions.Execution.IExecutionTracker>(), provider.GetService<ILogger<OrchestrationNodeRecords>>()));
+            }
+
             services.TryAddScoped<IOrchestrationNodeOrchestrator, OrchestrationNodeOrchestrator>();
             services.AddHostedService<OrchestrationNodeOrchestratorBackgroundService>();
 
@@ -127,4 +164,9 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             return GenericResult<IHost>.Success(host);
         });
     }
+
+    /// <inheritdoc />
+    /// <remarks>At most 64 node records of an orchestration run wait to be written, and its end waits at most 30 seconds for them (FDW-9639).</remarks>
+    public override IReadOnlyDictionary<string, object> DeclaredDefaults
+        => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (NodeRecordQueueCapacity, 64), (NodeRecordDrainSeconds, 30));
 }

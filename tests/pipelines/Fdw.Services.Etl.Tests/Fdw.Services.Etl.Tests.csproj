@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl.Projects\Fdw.Services.Etl.Projects.csproj" />
     <ProjectReference Include="..\..\..\src\foundation\messagelogging\Fdw.Messages\Fdw.Messages.csproj" />
     <!-- Registration generator scans referenced assemblies and generates the TypeOption module initializer in this entry point, so a run through a graph pipeline finds the transform types -->
     <ProjectReference Include="..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />

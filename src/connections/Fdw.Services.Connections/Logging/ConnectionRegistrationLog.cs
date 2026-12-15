@@ -23,4 +23,12 @@ public static partial class ConnectionRegistrationLog
         Message = "The connection domain is registered but nothing registered IDescriptionWriter, which it writes each connection's description with in the unit of the write; register the Descriptions service type (Fdw.Services.Descriptions, DescriptionServiceTypes); the host does not start",
         ClientMessage = "The connection domain needs the Descriptions service type to be registered, and it is not")]
     public static partial IGenericMessage DescriptionWriterNotRegistered(ILogger logger);
+
+    /// <summary>The host runs the connection health monitor but nothing registered the evaluations it judges each check with (FDW-9498).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 60392, Level = LogLevel.Critical,
+        Message = "The host runs the connection health monitor but nothing registered IEvaluations<ConnectionCheck>, which the monitor judges each check of a connection with; register the Evaluations service type (Fdw.Operations, EvaluationTypes), or set ConnectionTypes.HealthMonitorRuns to false before Register; the host does not start",
+        ClientMessage = "The connection health monitor needs the Evaluations service type to be registered, and it is not")]
+    public static partial IGenericMessage ConnectionCheckEvaluationsNotRegistered(ILogger logger);
 }

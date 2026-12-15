@@ -110,7 +110,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
 
         // A workspace the request states owns the store instead of the default one, in the unit that makes it (FDW-9475).
         using var stated = StatedPlacement.State(request.OwningWorkspace, "DataStore");
-        var saveResult = await _dataStoreProvider.Save(config, "DataStore", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _dataStoreProvider.Create(config, "DataStore", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<DataStoreDetailResponse>();

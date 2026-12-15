@@ -1,8 +1,8 @@
 @FDW-7441 @FDW-8147 @nonparallelizable
 Feature: A list that reads every row finds a thing by its descriptions
   A person who searches the schedules, tags, notification lists, server settings, themes, secret managers, authentication flows, the roles of an
-  organization, the quality rules or the annotations of a data set finds a thing by its name and by its description, in the list they already use. A
-  quality rule is also found by the description of a reference value, and an annotation by the description of a field. A server setting says how far
+  organization, the evaluations or the annotations of a data set finds a thing by its name and by its description, in the list they already use. A
+  evaluation is also found by the description of a reference value, and an annotation by the description of a field. A server setting says how far
   the search reaches. Each list still answers every thing it finds, in the shape and order it answers today.
 
   The schedule, secret manager and annotation lists show no description; the others show each thing's own.
@@ -17,7 +17,7 @@ Feature: A list that reads every row finds a thing by its descriptions
   administrator (FDW_SCENARIO_TOKEN_SECRETS) and not by the person of the Background.
 
   Each list's thing comes from the fixture script, which states its stored name, the value the list shows it by, a word of its description and, for
-  quality rules and annotations, a word of the description of what it contains.
+  evaluations and annotations, a word of the description of what it contains.
 
   Background:
     Given a person who may read and change the things the domain lists show
@@ -38,7 +38,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | secret managers      |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
       | annotations          |
 
   Scenario Outline: A thing is found by its stored name
@@ -56,7 +56,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | secret managers      |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
       | annotations          |
 
   Scenario Outline: A thing is found by its own description, which the list shows
@@ -73,7 +73,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | themes               |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
 
   Scenario Outline: A thing is found by its own description, which the list does not show
     Given the fixture thing of the "<list>" list
@@ -93,7 +93,7 @@ Feature: A list that reads every row finds a thing by its descriptions
 
     Examples:
       | list          |
-      | quality rules |
+      | evaluations   |
       | annotations   |
 
   Scenario Outline: Reaching names only, a description finds nothing and a name still finds
@@ -114,7 +114,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | secret managers      |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
       | annotations          |
 
   Scenario Outline: Reaching a thing's own descriptions, what it contains finds nothing
@@ -127,7 +127,7 @@ Feature: A list that reads every row finds a thing by its descriptions
 
     Examples:
       | list          |
-      | quality rules |
+      | evaluations   |
       | annotations   |
 
   Scenario Outline: A word inside a description does not match it exactly
@@ -140,7 +140,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | tags                 |
       | notification lists   |
       | authentication flows |
-      | quality rules        |
+      | evaluations          |
 
   # Server settings, themes, secret managers and authentication flows are the platform's: every tenant reads them, so they have no row here.
   Scenario Outline: A person of another tenant finds nothing by a description
@@ -153,7 +153,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | schedules          |
       | tags               |
       | notification lists |
-      | quality rules      |
+      | evaluations        |
       | annotations        |
 
   # The organization is the tenant's own: an organization of another tenant reads as missing to a person of this one, with the answer a missing organization gives, not an empty list.
@@ -177,7 +177,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | themes               |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
 
   # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): GET /notifications/lists answers 502 NOTIFICATION-71030 for a broken description, not Descriptions-91400.
   # It came from the outline "A description with a part missing fails the list that shows it" above, as its row 'notification lists', and has the outline's steps with that value written in, so that it can carry the tag
@@ -240,7 +240,7 @@ Feature: A list that reads every row finds a thing by its descriptions
       | secret managers      |
       | authentication flows |
       | organization roles   |
-      | quality rules        |
+      | evaluations          |
       | annotations          |
 
   @categories
@@ -260,14 +260,15 @@ Feature: A list that reads every row finds a thing by its descriptions
     When the person searches the "categories" list for a word of its fixture thing's description
     Then the domain list does not hold the fixture thing
 
-  # The escalation policy list is read under datasets:write, which does not read escalation policy descriptions, and it shows none: it searches names only.
-  @escalation-policies
-  Scenario: An escalation policy is found by its name and never by its description
-    Given the fixture thing of the "escalation policies" list
-    When the person searches the "escalation policies" list for the stored name of its fixture thing
+  # The policy list (FDW-9493; it replaces the escalation policy list) is read under evaluations:read, which also reads the policy descriptions, so it searches the name and
+  # the description.
+  @policies
+  Scenario: A policy is found by its name and by a word of its description
+    Given the fixture thing of the "policies" list
+    When the person searches the "policies" list for the stored name of its fixture thing
     Then the domain list holds the fixture thing
-    When the person searches the "escalation policies" list for a word of its fixture thing's description
-    Then the domain list does not hold the fixture thing
+    When the person searches the "policies" list for a word of its fixture thing's description
+    Then the domain list holds the fixture thing
 
   @secret-managers
   Scenario: A secret manager made through its route is found by a word of its description, which the list does not show

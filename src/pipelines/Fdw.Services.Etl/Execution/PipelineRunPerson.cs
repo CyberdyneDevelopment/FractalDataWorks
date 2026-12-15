@@ -13,6 +13,7 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Principal = Fdw.Services.Authentication.Abstractions.Context.Principal;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -43,7 +44,7 @@ internal static class PipelineRunPerson
     /// domains registered in, and it is read when the host initializes, after every domain has registered.
     /// </summary>
     /// <remarks>
-    /// Only a host that runs pipelines is asked, the test the run services use (<c>PipelineTypes.OperationalConnection</c> is named): the scheduler and the API start runs on the
+    /// Only a host that runs pipelines is asked, the test the run services use (its PipelineRuns row names its operational store, <see cref="IHostPipelineRuns.HostsAtOnceRuns"/>): the scheduler and the API start runs on the
     /// ETL host and never judge a person here. The per-run <see cref="RunPersonLog.RunPersonCannotBeJudged"/> remains the backstop for a host that skips the check.
     /// </remarks>
     /// <param name="services">The host's services.</param>
@@ -51,7 +52,7 @@ internal static class PipelineRunPerson
     /// <returns>One message per service not registered; none for a host that does not run pipelines.</returns>
     public static IEnumerable<Fdw.Messages.IGenericMessage> JudgeServiceGaps(IServiceProvider services, ILogger logger)
     {
-        if (Fdw.Services.Pipelines.PipelineTypes.OperationalConnection is not { Length: > 0 })
+        if (services.GetService<IHostPipelineRuns>() is not { HostsAtOnceRuns: true })
             return [];
 
         var registered = services.GetRequiredService<IServiceProviderIsService>();

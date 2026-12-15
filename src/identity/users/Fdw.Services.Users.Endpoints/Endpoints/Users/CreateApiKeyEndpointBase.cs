@@ -92,9 +92,16 @@ public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, A
             return;
         }
 
+        var details = ApiKeyIssuance.Admit(User, req.AuthorizationDetails, _logger);
+        if (details.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(details, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var issued = await ApiKeyIssuance.Mint(
             kind, HttpContext.RequestServices,
-            new ApiKeyMint { UserId = user.Id, UserName = user.Name, Label = req.Label, ExpiresAt = req.ExpiresAt }, ct).ConfigureAwait(false);
+            user.Id, user.Name, req.Label, req.ExpiresAt, details.Value!, _logger, ct).ConfigureAwait(false);
 
         if (!issued.IsSuccess || issued.Value is null)
         {

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
+using Fdw.Operations.Evaluations;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
@@ -25,7 +26,8 @@ public abstract class DeleteEvaluationEndpointBase : CrudDeleteEndpointBase<Eval
     protected override string ResourceName => "evaluations";
 
     /// <inheritdoc />
-    protected override string DeletePolicy => "evaluations:write";
+    /// <summary>Gets the policy the route requires: any type's delete permission; the handler then holds the call to the permission of the stored type.</summary>
+    protected override string DeletePolicy => EvaluationPermissions.AnyOf(EvaluationTypes.All().Values, EvaluationPermissions.Delete);
 
     /// <inheritdoc />
     protected override string GetResourceIdentifier(EvaluationNameRequest request) => request.Name;
@@ -34,7 +36,13 @@ public abstract class DeleteEvaluationEndpointBase : CrudDeleteEndpointBase<Eval
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(EvaluationNameRequest request, CancellationToken ct)
     {
         var existing = await _evaluations.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        if (existing.IsFailure || existing.Value is not { } evaluation)
+        {
+            return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(false);
+        }
+
+        var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Delete, Logger).ConfigureAwait(false);
+        return allowed.IsFailure ? allowed.ToNewResult<bool>() : GenericResult<bool>.Success(true);
     }
 
     /// <inheritdoc />

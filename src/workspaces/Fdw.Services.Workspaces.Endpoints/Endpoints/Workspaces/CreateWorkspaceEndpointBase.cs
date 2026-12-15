@@ -141,7 +141,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
                 ResultDetails.Create("name", request.Name, "step", "created"));
         }
 
-        var saved = await _provider.Save(config, "Workspace", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saved = await _provider.Create(config, "Workspace", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceDetailResponse>();
 
         var permitted = await WorkspacePermissionsOrUndo.Create(permissions, _provider, config.Id, config.Name, Logger, ct).ConfigureAwait(false);

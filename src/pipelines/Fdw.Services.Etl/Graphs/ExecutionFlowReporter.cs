@@ -30,6 +30,16 @@ namespace Fdw.Services.Etl.Graphs;
 /// <para>
 /// A record that cannot be written is logged and the run goes on: the report observes the run, it is not part of it.
 /// </para>
+/// <para>
+/// It is the inner writer of a run's <see cref="BufferedFlowReporter"/> (FDW-9639), which calls it one record at a time, in the order the run reported
+/// them, while the next steps run; it writes each record straight to the tracker. A step's id is made by the run and kept by the tracker as the Id of the
+/// execution it writes for the step. A record under a step whose own record was not written is not written either, and is logged. A step's start carries the
+/// time it was written, a little after the step started; its end carries the time the run stated the step ended (FDW-9639), however late it is written.
+/// </para>
+/// <para>
+/// Each report is one write of the tracker (FDW-9639): the writer holds the run's execution once, a step's start creates its execution already Running, its
+/// end closes it, and a flow's events are recorded in one batch. A held execution is not read again for the next write.
+/// </para>
 /// </remarks>
 public sealed class ExecutionFlowReporter : IFlowReporter
 {
@@ -53,6 +63,13 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     private readonly Guid? _tenantId;
     private readonly ILogger _logger;
 
+    // A step's id as the run made it, which is the Id of its execution, and that execution as this writer holds it (null when it could not be written).
+    // Why no lock: the buffered writer makes one call at a time.
+    private readonly Dictionary<Guid, HeldExecutionItem?> _written = [];
+
+    // The run's own execution, held by the first step under it.
+    private HeldExecutionItem? _run;
+
     /// <summary>Initializes a new instance of the <see cref="ExecutionFlowReporter"/> class.</summary>
     /// <param name="tracker">Writes the executions.</param>
     /// <param name="runId">The execution the run is tracked as; the stages of its top-level steps are its children.</param>
@@ -67,70 +84,107 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     }
 
     /// <inheritdoc />
-    public async Task<Guid?> StepStarting(string stepName, Guid? parent, CancellationToken cancellationToken = default)
+    /// <remarks>The step's execution is created Running under its parent's (the run's when it has none), in one write, with the id the run made.</remarks>
+    public async Task StepStarting(Guid step, string stepName, Guid? parent, CancellationToken cancellationToken = default)
     {
+        var under = parent is { } stated ? WrittenAs(stepName, stated) : await HeldRun(stepName, cancellationToken).ConfigureAwait(false);
+        if (under is null)
+        {
+            _written[step] = null;
+            return;
+        }
+
         var created = await _tracker
-            .CreateItem(ExecutionItemTypes.Stage, stepName, _tenantId, parent.HasValue ? parent.Value : _runId, cancellationToken: cancellationToken)
+            .CreateItem(new ExecutionItemStart(step, ExecutionItemTypes.Stage, stepName, ExecutionStateTypes.Running) { TenantId = _tenantId, Actor = "Flow" }, under, cancellationToken)
             .ConfigureAwait(false);
         if (created.IsFailure || created.Value is not { } item)
         {
+            _written[step] = null;
             GraphLog.ReportNotWritten(_logger, stepName, created.CurrentMessage);
-            return null;
+            return;
         }
 
-        // Why the three moves: an execution is created Scheduled and reaches Running through Triggered and Initialized, as a run does.
-        foreach (var state in new IExecutionStateType[] { ExecutionStateTypes.Triggered, ExecutionStateTypes.Initialized, ExecutionStateTypes.Running })
-        {
-            var moved = await _tracker.TransitionState(item.Id, state, $"Step '{stepName}' {state.Name}", "Flow", cancellationToken).ConfigureAwait(false);
-            if (moved.IsFailure)
-            {
-                GraphLog.ReportNotWritten(_logger, stepName, moved.CurrentMessage);
-                return null;
-            }
-        }
-
-        return item.Id;
+        _written[step] = item;
     }
 
     /// <inheritdoc />
-    public async Task StepFinished(Guid stage, IGenericResult outcome, CancellationToken cancellationToken = default)
+    public async Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
-        var completed = await _tracker
-            .Complete(stage, outcome.IsSuccess, outcome.IsSuccess ? "Completed" : "Failed", outcome.CurrentMessage, cancellationToken)
-            .ConfigureAwait(false);
-        if (completed.IsFailure)
+        if (WrittenAs(stage.ToString(), stage) is not { } item)
         {
-            GraphLog.ReportNotWritten(_logger, stage.ToString(), completed.CurrentMessage);
+            return;
         }
+
+        var succeeded = outcome.IsSuccess;
+        Keep(
+            stage,
+            stage.ToString(),
+            await _tracker
+                .Close(item, succeeded ? ExecutionStateTypes.Completed : ExecutionStateTypes.Failed, endedAt, succeeded ? "Completed" : "Failed", outcome.CurrentMessage, cancellationToken)
+                .ConfigureAwait(false));
     }
 
     /// <inheritdoc />
-    public async Task StepCancelled(Guid stage, CancellationToken cancellationToken = default)
+    public async Task StepCancelled(Guid stage, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
-        // Why Close and not Complete: Complete(false, ...) leaves a record Failed, and a cancelled step did not fail (FDW-3784).
-        var closed = await _tracker.Close(stage, ExecutionStateTypes.Cancelled, "Cancelled", "The run was cancelled", cancellationToken).ConfigureAwait(false);
-        if (closed.IsFailure)
+        if (WrittenAs(stage.ToString(), stage) is not { } item)
         {
-            GraphLog.ReportNotWritten(_logger, stage.ToString(), closed.CurrentMessage);
+            return;
         }
+
+        // Why Cancelled and not Failed: a cancelled step did not fail (FDW-3784).
+        // Why None and not the caller's token: the record says the step was cancelled, and the run's cancelled token would refuse the very write that records it.
+        Keep(stage, stage.ToString(), await _tracker.Close(item, ExecutionStateTypes.Cancelled, endedAt, "Cancelled", "The run was cancelled", CancellationToken.None).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
-    public async Task FlowFinished(Guid stage, FlowRunReport report, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The events are recorded in one batch, in this order: the components by when they started, the rejected rows, the links, and the totals.
+    /// </remarks>
+    public Task FlowFinished(Guid stage, FlowRunReport report, CancellationToken cancellationToken = default)
+        => Record(
+            stage,
+            stage.ToString(),
+            [.. ComponentEntries(report), .. RejectionEntries(report), .. LinkEntries(report), new(TotalsEvent, "What the stage moved", FlowFigures.Totals(report), null)],
+            cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// One event for each report, written as it happens and not at the end of the stage: a run that is stopped or lost never reaches the end, and the committed rows are the figure
+    /// that run most needs. The figure is the total so far, so the latest event is the whole answer.
+    /// </remarks>
+    public Task DestinationCommitted(Guid stage, DestinationCommit commit, CancellationToken cancellationToken = default)
+    {
+        var message = $"Destination '{commit.Destination}' has committed {commit.RowsCommitted} row(s)";
+        return Record(stage, message, [new ExecutionEventEntry(DestinationCommittedEvent, message, new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["destination"] = commit.Destination,
+            ["rowsCommitted"] = commit.RowsCommitted,
+            ["targetEmptied"] = commit.TargetEmptied,
+            ["wholeSet"] = commit.WholeSet,
+            ["repeatsToSameResult"] = commit.RepeatsToSameResult,
+            ["unmatchedKeys"] = commit.UnmatchedKeys,
+            ["unmatchedSample"] = commit.UnmatchedSample,
+        }, null)], cancellationToken);
+    }
+
+    // One event for each component of the flow, by when it started.
+    private static IEnumerable<ExecutionEventEntry> ComponentEntries(FlowRunReport report)
     {
         foreach (var component in report.Components.OrderBy(c => c.StartedAt).ThenBy(c => c.Name, StringComparer.Ordinal))
         {
             var figures = FlowFigures.Of(report, component.Name);
+            var failed = string.Equals(component.Name, report.FailedComponent, StringComparison.OrdinalIgnoreCase);
             var data = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["component"] = component.Name,
                 ["startedAt"] = component.StartedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
                 ["endedAt"] = component.EndedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
                 ["succeeded"] = component.Succeeded,
-                ["failed"] = string.Equals(component.Name, report.FailedComponent, StringComparison.OrdinalIgnoreCase),
+                ["failed"] = failed,
 
                 // Why a component that neither succeeded nor failed is cancelled: the run was stopped (by the caller, or by another component's failure) while it ran or waited.
-                ["cancelled"] = !component.Succeeded && !string.Equals(component.Name, report.FailedComponent, StringComparison.OrdinalIgnoreCase),
+                ["cancelled"] = !component.Succeeded && !failed,
                 ["rowsIn"] = figures.RowsIn,
                 ["rowsOut"] = figures.RowsOut,
                 ["bytesOut"] = figures.BytesOut,
@@ -143,13 +197,32 @@ public sealed class ExecutionFlowReporter : IFlowReporter
                 data["stage"] = component.Stage;
             }
 
-            await Record(stage, ComponentEvent, $"Component '{component.Name}' finished", data, cancellationToken).ConfigureAwait(false);
+            yield return new ExecutionEventEntry(ComponentEvent, $"Component '{component.Name}' finished", data, null);
         }
+    }
 
-        await RecordRejections(stage, report, cancellationToken).ConfigureAwait(false);
-        foreach (var count in report.Links)
-        {
-            await Record(stage, LinkEvent, $"{count.Link.FromComponent}.{count.Link.FromOutput} to {count.Link.ToComponent}.{count.Link.ToInput}", new Dictionary<string, object?>(StringComparer.Ordinal)
+    // Why one event for each error output: it says how many rows left through the output and the reasons they gave, so a person sees what was
+    // rejected and why. It holds no row: a row can hold a private value, and a pipeline that wants its rejects writes them to a destination.
+    // A report that rejected nothing has nothing to record.
+    private static IEnumerable<ExecutionEventEntry> RejectionEntries(FlowRunReport report)
+        => (report.Rejections ?? []).Select(rejection => new ExecutionEventEntry(
+            RejectedRowsEvent,
+            $"Component '{rejection.Component}' rejected {rejection.Count} row(s) through '{rejection.Output}'",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["component"] = rejection.Component,
+                ["output"] = rejection.Output,
+                ["count"] = rejection.Count,
+                ["reasons"] = rejection.Reasons.Select(reason => new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = reason.Reason, ["count"] = reason.Count }).ToList(),
+            },
+            null));
+
+    // One event for each link of the flow.
+    private static IEnumerable<ExecutionEventEntry> LinkEntries(FlowRunReport report)
+        => report.Links.Select(count => new ExecutionEventEntry(
+            LinkEvent,
+            $"{count.Link.FromComponent}.{count.Link.FromOutput} to {count.Link.ToComponent}.{count.Link.ToInput}",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["from"] = count.Link.FromComponent,
                 ["fromOutput"] = count.Link.FromOutput,
@@ -158,59 +231,62 @@ public sealed class ExecutionFlowReporter : IFlowReporter
                 ["rows"] = count.Rows,
                 ["batches"] = count.Batches,
                 ["bytes"] = count.Bytes,
-            }, cancellationToken).ConfigureAwait(false);
-        }
+            },
+            null));
 
-        await Record(stage, TotalsEvent, "What the stage moved", FlowFigures.Totals(report), cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// One event for each report, written as it happens and not at the end of the stage: a run that is stopped or lost never reaches the end, and the committed rows are the figure
-    /// that run most needs. The figure is the total so far, so the latest event is the whole answer.
-    /// </remarks>
-    public Task DestinationCommitted(Guid stage, DestinationCommit commit, CancellationToken cancellationToken = default)
+    // One write of a batch of events on a step's execution: one record, written by the tracker in one insert.
+    private async Task Record(Guid stage, string subject, IReadOnlyList<ExecutionEventEntry> entries, CancellationToken cancellationToken = default)
     {
-        return Record(stage, DestinationCommittedEvent, $"Destination '{commit.Destination}' has committed {commit.RowsCommitted} row(s)", new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["destination"] = commit.Destination,
-            ["rowsCommitted"] = commit.RowsCommitted,
-            ["targetEmptied"] = commit.TargetEmptied,
-            ["wholeSet"] = commit.WholeSet,
-            ["repeatsToSameResult"] = commit.RepeatsToSameResult,
-            ["unmatchedKeys"] = commit.UnmatchedKeys,
-            ["unmatchedSample"] = commit.UnmatchedSample,
-        }, cancellationToken);
-    }
-
-    // Why one event for each error output: it says how many rows left through the output and the reasons they gave, so a person sees what was
-    // rejected and why. It holds no row: a row can hold a private value, and a pipeline that wants its rejects writes them to a destination.
-    // A report that rejected nothing has nothing to record.
-    private async Task RecordRejections(Guid stage, FlowRunReport report, CancellationToken cancellationToken)
-    {
-        if (report.Rejections is not { } rejections)
+        if (WrittenAs(subject, stage) is not { } item)
         {
             return;
         }
 
-        foreach (var rejection in rejections)
-        {
-            await Record(stage, RejectedRowsEvent, $"Component '{rejection.Component}' rejected {rejection.Count} row(s) through '{rejection.Output}'", new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["component"] = rejection.Component,
-                ["output"] = rejection.Output,
-                ["count"] = rejection.Count,
-                ["reasons"] = rejection.Reasons.Select(reason => new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = reason.Reason, ["count"] = reason.Count }).ToList(),
-            }, cancellationToken).ConfigureAwait(false);
-        }
+        Keep(stage, subject, await _tracker.RecordEvents(item, entries, cancellationToken).ConfigureAwait(false));
     }
 
-    private async Task Record(Guid stage, string eventType, string message, IReadOnlyDictionary<string, object?> data, CancellationToken cancellationToken)
+    // The run's execution, held once by the first step under it: a step's execution is created under it without reading it again. A run that could not be
+    // held is logged, and the step under it is not written; the next step tries again.
+    private async Task<HeldExecutionItem?> HeldRun(string stepName, CancellationToken cancellationToken)
     {
-        var recorded = await _tracker.RecordEvent(stage, eventType, message, data, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (_run is { } held)
         {
-            GraphLog.ReportNotWritten(_logger, message, recorded.CurrentMessage);
+            return held;
         }
+
+        var run = await _tracker.Hold(_runId, cancellationToken).ConfigureAwait(false);
+        if (run.IsFailure || run.Value is not { } holding)
+        {
+            GraphLog.ReportNotWritten(_logger, stepName, run.CurrentMessage);
+            return null;
+        }
+
+        _run = holding;
+        return holding;
+    }
+
+    // Keeps the execution a write answered as the one the step's next write starts from; a write that failed is logged and the execution is kept as it was.
+    private void Keep(Guid stage, string subject, IGenericResult<HeldExecutionItem> written)
+    {
+        if (written.IsFailure || written.Value is not { } item)
+        {
+            GraphLog.ReportNotWritten(_logger, subject, written.CurrentMessage);
+            return;
+        }
+
+        _written[stage] = item;
+    }
+
+    // The execution written for a step's id, as this writer holds it; none when it was not written (or never started), which is logged, as what belongs to it
+    // is not written either.
+    private HeldExecutionItem? WrittenAs(string subject, Guid record)
+    {
+        if (_written.GetValueOrDefault(record) is { } item)
+        {
+            return item;
+        }
+
+        GraphLog.ReportUnderUnwritten(_logger, subject);
+        return null;
     }
 }

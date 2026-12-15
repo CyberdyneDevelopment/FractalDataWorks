@@ -1,4 +1,5 @@
 using System.Threading;
+using Fdw.Services.Buffering;
 using Fdw.Services.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
@@ -68,7 +69,7 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
 
         var orchestrator = new OrchestrationNodeOrchestrator(
             nodes.Object, resolver.Object, Mock.Of<IResiliencyExecutor>(), tracker.Object, starter.Object, broadcaster.Object, pipelines.Object,
-            NullLogger<OrchestrationNodeOrchestrator>.Instance);
+            new OrchestrationNodeRecords(tracker.Object), new BufferedRunWriters(), NullLogger<OrchestrationNodeOrchestrator>.Instance);
 
         await orchestrator.Execute(
             new OrchestrationNodeExecutionRequest { ExecutionId = Run, RootNodeId = Node, TriggerSource = "Api", TenantId = Tenant, RunRoles = ["etl-runner"] },

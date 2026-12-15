@@ -8,7 +8,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <summary>
 /// Unit tests for ResiliencyPolicies TypeCollection lookups.
 /// </summary>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyPoliciesTests
 {
 

@@ -105,7 +105,7 @@ public static partial class OperationsLog
     /// the Operations option as part of the platform bootstrap whether or not it ever tracks an execution
     /// - refusing to start those hosts is what this event exists to avoid.
     /// </remarks>
-    [MessageLogging(EventId = 61000, Level = LogLevel.Error, Message = "OperationsServiceTypes.OperationalConnection is not set; the host must name the store the execution tracker reads and writes before executions can be tracked")]
+    [MessageLogging(EventId = 61000, Level = LogLevel.Error, Message = "The host names no operational store: its PipelineRuns row (hst.PipelineRuns, named for the host) is missing, so executions cannot be tracked or the audit written")]
     public static partial IGenericMessage OperationalConnectionNotSet(ILogger logger);
 
     /// <summary>
@@ -449,4 +449,134 @@ public static partial class OperationsLog
     /// <returns>The message.</returns>
     [MessageLogging(EventId = 61003, Level = LogLevel.Error, Message = "The server setting '{setting}' has no row and the operations service option declares no value for it")]
     public static partial IGenericMessage ExecutionReachSettingNotDeclared(ILogger logger, string setting);
+
+    // =============================================================================
+    // Execution subjects and their reads (FDW-9505)
+    // =============================================================================
+
+    /// <summary>Logs that an item whose type executes a configuration was created without stating it.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="itemType">The item's type.</param>
+    /// <param name="subjectKind">The kind of configuration the type executes.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20032, Level = LogLevel.Error,
+        Message = "Execution item '{name}' is a {itemType}, which executes a {subjectKind}, and states no {subjectKind} Id",
+        ClientMessage = "The execution states no Id of the configuration it executes, and its type needs one.")]
+    public static partial IGenericMessage ExecutionSubjectNotStated(ILogger logger, string name, string itemType, string subjectKind);
+
+    /// <summary>Logs that an item whose type executes no configuration of its own stated one.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="itemType">The item's type.</param>
+    /// <param name="subjectId">The Id it stated.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20033, Level = LogLevel.Error,
+        Message = "Execution item '{name}' is a {itemType}, which executes no configuration of its own, and states subject '{subjectId}'",
+        ClientMessage = "The execution states the Id of a configuration, and its type executes none.")]
+    public static partial IGenericMessage ExecutionSubjectNotTaken(ILogger logger, string name, string itemType, Guid subjectId);
+
+    /// <summary>Logs that a read of the items that ended in a window was asked for a window whose start is not before its end.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="itemType">The type of the items asked for.</param>
+    /// <param name="from">The start of the window.</param>
+    /// <param name="to">The end of the window.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20031, Level = LogLevel.Error,
+        Message = "The {itemType} items that ended from {from} to {to} were asked for: the window's start is not before its end",
+        ClientMessage = "The window's start must be before its end.")]
+    public static partial IGenericMessage ExecutionWindowInvalid(ILogger logger, string itemType, DateTimeOffset from, DateTimeOffset to);
+
+    /// <summary>Logs that a read of a subject's newest ended items was asked for fewer than one.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="itemType">The type of the items asked for.</param>
+    /// <param name="count">The count asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20034, Level = LogLevel.Error,
+        Message = "The newest {count} ended {itemType} items were asked for: the count must be at least 1",
+        ClientMessage = "The number of executions to read must be at least 1.")]
+    public static partial IGenericMessage ExecutionReadCountInvalid(ILogger logger, string itemType, int count);
+
+    /// <summary>Logs a read of a subject's items and how many it found.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="read">The read: Running, NewestEnded, Last or EndedBetween.</param>
+    /// <param name="itemType">The type of the items.</param>
+    /// <param name="subjectId">The subject read, or null for every subject.</param>
+    /// <param name="count">How many items it found.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11021, Level = LogLevel.Trace, Message = "{read} read {count} {itemType} item(s) of subject '{subjectId}'")]
+    public static partial IGenericMessage ExecutionItemsRead(ILogger logger, string read, string itemType, Guid? subjectId, int count);
+    /// <summary>Logs that an item was asked to start in a terminal state (FDW-9639): an item is started, and ends by a close.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="state">The starting state asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 29639, Level = LogLevel.Error,
+        Message = "Execution item '{name}' was asked to start in '{state}', a terminal state; an item starts in a state that does not end it",
+        ClientMessage = "An execution cannot start in a state that ends it.")]
+    public static partial IGenericMessage ExecutionStartingStateTerminal(ILogger logger, string name, string state);
+
+    /// <summary>
+    /// Logs that a held item was asked to end with no end time stated (FDW-9639): the caller states when the item ended, as its end is written after it, and
+    /// the tracker never stands the time of the write in for it.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="state">The terminal state asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 29640, Level = LogLevel.Error,
+        Message = "Execution item '{executionItemId}' was asked to end '{state}' with no end time; the caller states when the item ended")]
+    public static partial IGenericMessage ExecutionEndTimeNotStated(ILogger logger, Guid executionItemId, string state);
+
+    /// <summary>
+    /// Logs that a held item was not changed because another writer moved it from the state the caller holds (FDW-9639): the change is refused, never
+    /// written over the other.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="heldState">The state the caller holds.</param>
+    /// <param name="newState">The state the caller asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49639, Level = LogLevel.Warning,
+        Message = "Execution item '{executionItemId}' was not moved from '{heldState}' to '{newState}': it is no longer in '{heldState}', another writer moved it first")]
+    public static partial IGenericMessage ExecutionStateMoved(ILogger logger, Guid executionItemId, string heldState, string newState);
+
+    /// <summary>Logs that another writer took an event number of an item first, so its events are written again after the newest number (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="firstNumber">The first number the batch took.</param>
+    /// <param name="nextNumber">The number the batch is written from now.</param>
+    /// <param name="attempt">The attempt that found the number taken.</param>
+    /// <param name="attempts">How many attempts the Operations option declares.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49640, Level = LogLevel.Warning,
+        Message = "Event number {firstNumber} of execution item '{executionItemId}' was taken by another writer (attempt {attempt} of {attempts}); the events are written again from {nextNumber}")]
+    public static partial IGenericMessage ExecutionEventNumberTaken(ILogger logger, Guid executionItemId, int firstNumber, int nextNumber, int attempt, int attempts);
+
+    /// <summary>Logs that the events of an item were not written because other writers took their numbers on every attempt (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="attempts">How many attempts were made: the Operations option's ExecutionEventAttempts.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49641, Level = LogLevel.Error,
+        Message = "The events of execution item '{executionItemId}' were not written: other writers took their numbers on each of {attempts} attempt(s)")]
+    public static partial IGenericMessage ExecutionEventNumbersSpent(ILogger logger, Guid executionItemId, int attempts);
+
+    /// <summary>Logs that the records of a change of an item could not be written (FDW-9639): its transaction was rolled back, so none of them was kept.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="step">What could not be done: opening the transaction, writing the item, writing its events or committing.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 79639, Level = LogLevel.Error,
+        Message = "The records of execution item '{executionItemId}' were not written: {step} failed, and nothing of the change was kept")]
+    public static partial IGenericMessage ExecutionRecordsNotWritten(ILogger logger, Guid executionItemId, string step);
+
+    /// <summary>Logs a batch of events written on an item in one insert (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="count">How many events were written.</param>
+    /// <param name="firstNumber">The number of the first.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 19639, Level = LogLevel.Debug, Message = "Recorded {count} event(s) on execution item '{executionItemId}' from number {firstNumber}")]
+    public static partial IGenericMessage ExecutionEventsRecorded(ILogger logger, Guid executionItemId, int count, int firstNumber);
 }

@@ -27,6 +27,12 @@ CREATE TABLE notify.EmailNotificationConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_EmailNotificationConfiguration_Id
+    ON notify.EmailNotificationConfiguration(Id);
+GO
+
 CREATE INDEX IX_EmailNotificationConfiguration_IsCurrent
     ON notify.EmailNotificationConfiguration(IsCurrent);
 GO

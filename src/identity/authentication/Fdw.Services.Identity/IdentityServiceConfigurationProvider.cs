@@ -18,7 +18,8 @@ namespace Fdw.Services.Identity;
 /// <summary>Supplies the Identity configuration.</summary>
 /// <remarks>
 /// An identity's <c>Description</c> is not a column of any <c>sec</c> identity table (FDW-6208): it is a row of the descriptions table under the description type <c>Identity</c>,
-/// keyed by the identity's Id whichever mechanism its typed body belongs to. This domain never fills a record on load (the descriptions domain reads the settings and the caller's
+/// keyed by the identity's Id whichever mechanism its typed body belongs to. Only a body that implements <see cref="IDescribedConfiguration"/> carries a text; a body of a kind that
+/// keeps none is saved without touching what is stored. This domain never fills a record on load (the descriptions domain reads the settings and the caller's
 /// authentication, which would make a fill loop back into it), so a record that was read carries no text. The save is the only side this provider takes: a text is written in the
 /// unit of the save, a save that states none keeps the stored text, and a stated blank removes it.
 /// <para>
@@ -74,9 +75,11 @@ public sealed class IdentityServiceConfigurationProvider
     public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc />
-    /// <remarks>A save with no text (null) keeps the text stored; a text is written; an empty or blank text removes it. Nothing invents one.</remarks>
+    /// <remarks>A body with no description member, or a save with no text (null), keeps the text stored; a text is written; an empty or blank text removes it. Nothing invents one.</remarks>
     public Task<IGenericResult> Written(IIdentityServiceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+        => record is IDescribedConfiguration described
+            ? _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
+            : Task.FromResult<IGenericResult>(GenericResult.Success());
 
     /// <inheritdoc />
     /// <remarks>An identity's descriptions name it, so they go with it, in every language, before it is retired.</remarks>

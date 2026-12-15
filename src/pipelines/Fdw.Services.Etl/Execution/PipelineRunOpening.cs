@@ -23,6 +23,7 @@ using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Pipelines;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -44,6 +45,7 @@ internal sealed class PipelineRunOpening
     private readonly IDataGatewayProvider _dataGateways;
     private readonly IPipelineRunOrigins _origins;
     private readonly IEffectiveSettingsProvider _settings;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly IExecutionCompletionSignaler? _signaler;
     private readonly string _runMode;
     private readonly ILogger _logger;
@@ -53,6 +55,7 @@ internal sealed class PipelineRunOpening
     /// <param name="dataGateways">Writes the run row.</param>
     /// <param name="origins">Makes what the run's row states about where it came from.</param>
     /// <param name="settings">The settings the length of a chain of runs is judged against (FDW-6135).</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it, or null when the host keeps none.</param>
     /// <param name="runMode">The name of the run mode of the runner that opens the runs.</param>
     /// <param name="logger">The logger.</param>
@@ -61,6 +64,7 @@ internal sealed class PipelineRunOpening
         IDataGatewayProvider dataGateways,
         IPipelineRunOrigins origins,
         IEffectiveSettingsProvider settings,
+        IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler,
         string runMode,
         ILogger logger)
@@ -69,6 +73,7 @@ internal sealed class PipelineRunOpening
         _dataGateways = dataGateways;
         _origins = origins;
         _settings = settings;
+        _pipelineRuns = pipelineRuns;
         _signaler = signaler;
         _runMode = runMode;
         _logger = logger;
@@ -105,9 +110,13 @@ internal sealed class PipelineRunOpening
         if (start.AwaitCompletion && _signaler is null)
             return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
 
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
             return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.OperationalStoreNotNamed(_logger, pipeline.Name));
+
+        // A host that keeps rows in the store without carrying out runs takes up no queue and recovers no run, so a run started on it would be left open.
+        if (!_pipelineRuns.HostsAtOnceRuns)
+            return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.HostCarriesOutNoRuns(_logger, _pipelineRuns.HostName, pipeline.Name));
 
         // What the run's row will say about where the run came from, made before anything is written: a run whose row could not state it is refused (FDW-6519).
         var origin = _origins.Of(start.PersonId, _runMode);
@@ -164,7 +173,8 @@ internal sealed class PipelineRunOpening
             : GenericResult.Success();
     }
 
-    // The execution item (in the run's tenant; a child of the starter's, carrying its correlation, when a run started it) and the run row beside it.
+    // The execution item (in the run's tenant; a child of the starter's, carrying its correlation, when a run started it; due when the start says it was due)
+    // and the run row beside it.
     internal async Task<IGenericResult<Guid>> Open(PipelineStart start, PlannedPipelineRun planned, CancellationToken ct)
     {
         var name = planned.Pipeline.Name;
@@ -172,6 +182,8 @@ internal sealed class PipelineRunOpening
             ExecutionItemTypes.Job,
             $"{name}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}",
             start.TenantId,
+            subjectId: planned.Pipeline.Id,
+            dueAt: start.DueAt,
             parentId: start.ParentExecutionId,
             correlationId: start.ParentExecutionId?.ToString("N"),
             triggerSource: start.TriggerSource,
@@ -191,19 +203,10 @@ internal sealed class PipelineRunOpening
     }
 
 
-    // What the started run was given, on its record, as a triggered run's is (FDW-1756, FDW-1992): each declared parameter it was given, and a parameter that
-    // took its declared default recorded as not given. Its failure is logged, not fatal: the run is already accepted and the entries only describe it.
-    internal async Task RecordGivenParameters(PipelineStart start, PlannedPipelineRun planned, Guid executionId, CancellationToken ct)
-    {
-        var defaulted = PipelineRunParameterValues.Defaulted(planned.Declared, start.Parameters.Select(supplied => supplied.Key));
-        if (RunParameterEntries.EventData(planned.Declared, planned.Values, defaulted) is not { } data)
-            return;
-
-        var recorded = await _tracker.RecordEvent(
-            executionId, RunParameterEntries.EventType, "Parameters the run was given", data, cancellationToken: ct).ConfigureAwait(false);
-        if (recorded.IsFailure)
-            PipelineRunStartLog.RunParametersNotRecorded(_logger, planned.Pipeline.Name, executionId, recorded.CurrentMessage);
-    }
+    // What the started run was given, for its record (FDW-1756, FDW-1992, FDW-9639): each declared parameter it was given, and a parameter that took its declared default as not
+    // given; none when it was given no declared parameter. The run's own records writer writes it, ahead of its move to Running.
+    internal static IReadOnlyDictionary<string, object?>? GivenParameters(PipelineStart start, PlannedPipelineRun planned)
+        => RunParameterEntries.EventData(planned.Declared, planned.Values, PipelineRunParameterValues.Defaulted(planned.Declared, start.Parameters.Select(supplied => supplied.Key)));
 
     private async Task<IGenericResult> WriteRunRow(string store, Guid executionId, string pipelineName, Guid tenantId, string state, PipelineRunOrigin origin, CancellationToken ct)
     {
@@ -239,11 +242,13 @@ internal sealed class PipelineRunOpening
     /// <param name="values">The resolved parameter values.</param>
     /// <param name="timeoutSeconds">The time limit of the run, or null for none.</param>
     /// <param name="maxSteps">The step limit of the run, or null for none.</param>
+    /// <param name="givenParameters">What the run was given, for its record; null when it was given none or its caller keeps that record.</param>
     /// <param name="limits">The time and step limits object the run takes its steps from (FDW-6701), or null when the run builds them from the two values above.</param>
+    /// <param name="heldUntil">The time a run started due later is held until, or null for a run that is due now.</param>
     /// <returns>The request.</returns>
     internal static PipelineExecutionRequest RequestOf(
         PipelineStart start, IPipelineImplementationConfiguration pipeline, Guid executionId, IReadOnlyDictionary<string, object?>? values, int? timeoutSeconds, int? maxSteps,
-        PipelineRunTimeAndStepLimits? limits = null) => new()
+        IReadOnlyDictionary<string, object?>? givenParameters, PipelineRunTimeAndStepLimits? limits = null, DateTimeOffset? heldUntil = null) => new()
     {
         ExecutionId = executionId,
         PipelineId = pipeline.Id,
@@ -258,6 +263,8 @@ internal sealed class PipelineRunOpening
         TimeoutSeconds = timeoutSeconds,
         MaxSteps = maxSteps,
         Limits = limits,
-        PersonId = start.PersonId
+        PersonId = start.PersonId,
+        GivenParameters = givenParameters,
+        HeldUntil = heldUntil
     };
 }

@@ -19,11 +19,12 @@ public static class PipelineFailureHistory
     /// <param name="history">Reads the pipeline's runs.</param>
     /// <param name="pipelineName">The pipeline.</param>
     /// <param name="notBefore">Runs that ended before this are not looked at; null looks at every run.</param>
+    /// <param name="countFailed">Whether a run that failed counts (FDW-9496: the evaluation states Failed).</param>
     /// <param name="countTimedOut">Whether a run that timed out counts as a failure (FDW-4278).</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The count; the failure when the history cannot be read.</returns>
     public static async Task<IGenericResult<PipelineFailureCount>> Count(
-        IPipelineRunHistory history, string pipelineName, DateTimeOffset? notBefore, bool countTimedOut, CancellationToken cancellationToken = default)
+        IPipelineRunHistory history, string pipelineName, DateTimeOffset? notBefore, bool countFailed, bool countTimedOut, CancellationToken cancellationToken = default)
     {
         var runs = new List<PipelineRunOutcome>();
         var skip = 0;
@@ -36,7 +37,7 @@ public static class PipelineFailureHistory
             }
 
             runs.AddRange(page.Value);
-            var count = PipelineFailureCounter.Count(runs, notBefore, countTimedOut);
+            var count = PipelineFailureCounter.Count(runs, notBefore, countFailed, countTimedOut);
             if (count.Ended || page.Value.Count == 0)
             {
                 return GenericResult<PipelineFailureCount>.Success(count);

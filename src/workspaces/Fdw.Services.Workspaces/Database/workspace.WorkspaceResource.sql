@@ -8,7 +8,7 @@ CREATE TABLE workspace.WorkspaceResource
         ,[Name]                VARCHAR(200)      NOT NULL
         -- Why: deliberately NO CHECK constraint. The resource-kind set grows with every service
         -- domain (DataSet, DataStore, Connection, OrchestrationNode, Pipeline, Schedule,
-        -- Calculation, Transform, Expectation, EscalationPolicy, GlossaryTerm, Snapshot,
+        -- Calculation, Transform, Expectation, Policy, GlossaryTerm, Snapshot,
         -- DataView...). A CHECK makes each new domain a schema change; the provider validates
         -- against the WorkspaceResourceKinds TypeCollection and fails loud on an unknown kind.
         ,ResourceType          VARCHAR(50)       NOT NULL

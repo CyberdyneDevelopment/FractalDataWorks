@@ -81,7 +81,7 @@ public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List
             return;
         }
 
-        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, user.Id, ct).ConfigureAwait(false);
+        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, user.Id, _logger, ct).ConfigureAwait(false);
         if (!keys.IsSuccess || keys.Value is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(keys, HttpContext)).ConfigureAwait(false);

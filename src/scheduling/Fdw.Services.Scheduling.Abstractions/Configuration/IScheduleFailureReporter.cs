@@ -11,12 +11,9 @@ namespace Fdw.Services.Scheduling.Abstractions.Configuration;
 /// </summary>
 public interface IScheduleFailureReporter
 {
-    /// <summary>Judges the schedule's evaluations against its count of failed fires.</summary>
-    /// <param name="scheduleId">The schedule's durable Id.</param>
-    /// <param name="scheduleName">The schedule's name.</param>
-    /// <param name="tenantId">The schedule's tenant; none is a refusal, because an evaluation belongs to a tenant.</param>
-    /// <param name="consecutiveFailures">How many fires in a row failed, counting the one just recorded.</param>
+    /// <summary>Judges a fire of the schedule against the evaluations that judge it (FDW-9494).</summary>
+    /// <param name="fire">The fire, as the recorder wrote it.</param>
     /// <param name="cancellationToken">Cancels the calls.</param>
     /// <returns>Success when the evaluations were judged (whether or not any fired); a failure when they could not be read or judged.</returns>
-    Task<IGenericResult> Report(Guid scheduleId, string scheduleName, Guid? tenantId, long consecutiveFailures, CancellationToken cancellationToken = default);
+    Task<IGenericResult> Report(ScheduleFireReport fire, CancellationToken cancellationToken = default);
 }

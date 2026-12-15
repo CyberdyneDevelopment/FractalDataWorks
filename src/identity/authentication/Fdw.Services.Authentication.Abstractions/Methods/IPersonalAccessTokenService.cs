@@ -18,11 +18,16 @@ public interface IPersonalAccessTokenService
     /// <param name="userId">The ID of the user who owns the token.</param>
     /// <param name="label">A user-assigned label to identify the token.</param>
     /// <param name="expiresAt">Optional UTC expiration date. Pass <c>null</c> for a non-expiring token.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<IGenericResult<PersonalAccessTokenCreatedResult>> CreateToken(
         Guid userId,
         string label,
         DateTime? expiresAt,
+        bool statesAuthorizationDetails,
         CancellationToken cancellationToken = default);
 
     /// <summary>

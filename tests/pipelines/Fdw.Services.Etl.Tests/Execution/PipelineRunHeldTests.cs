@@ -199,4 +199,45 @@ public sealed class PipelineRunHeldTests
         scheduler.Snapshot().Running.ShouldHaveSingleItem().Run.ShouldBe(run);
         scheduler.Snapshot().Waiting.ShouldBeEmpty();
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ARunDueLaterIsHeldUntilItsDueTimeAndOneDueNowOrEarlierOrAtNoTimeIsNot()
+    {
+        var scheduler = new PipelineRunScheduler(new ManualTime());
+        var now = new DateTimeOffset(2026, 10, 29, 9, 0, 0, TimeSpan.Zero);
+
+        scheduler.HeldUntilDue(now.AddMinutes(30)).ShouldBe(now.AddMinutes(30));
+        scheduler.HeldUntilDue(now).ShouldBeNull();
+        scheduler.HeldUntilDue(now.AddSeconds(-1)).ShouldBeNull();
+        scheduler.HeldUntilDue(null).ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ARunStartedDueLaterIsListedHeldUntilItsDueTimeAndStartsThen()
+    {
+        var time = new ManualTime();
+        var scheduler = new PipelineRunScheduler(time);
+        var run = Run();
+        var due = new DateTimeOffset(2026, 10, 29, 10, 0, 0, TimeSpan.Zero);
+
+        var place = scheduler.Queue(PipelineRunClaim.Of(run, new PipelineRunLimitValues(8, 8), null), scheduler.HeldUntilDue(due));
+
+        place.IsRefused.ShouldBeFalse();
+        var held = scheduler.Snapshot().Waiting.ShouldHaveSingleItem();
+        held.Run.ShouldBe(run);
+        held.Waiting.ShouldNotBeNull().Reason.Name.ShouldBe("HeldUntil");
+        held.Waiting.HeldUntil.ShouldBe(due);
+        scheduler.Running.ShouldBe(0);
+
+        time.Advance(TimeSpan.FromMinutes(59));
+        scheduler.Snapshot().Waiting.ShouldHaveSingleItem();
+        time.Advance(TimeSpan.FromMinutes(1));
+        await scheduler.Wait(place, TestContext.Current.CancellationToken);
+
+        scheduler.Snapshot().Running.ShouldHaveSingleItem().Run.ShouldBe(run);
+    }
 }

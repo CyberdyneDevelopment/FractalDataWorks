@@ -36,19 +36,6 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
     private static readonly Guid EventPipeline = Guid.Parse("0e000000-0000-0000-0000-00000000000e");
     private static readonly Guid Consolidate = Guid.Parse("0f000000-0000-0000-0000-00000000000f");
 
-    // The operational connection is one static that many test classes set (FDW-7989, r463). The feature is tagged nonparallelizable, so the xUnit v3
-    // generator puts it in Reqnroll's collection that runs alone (DisableParallelization); xUnit v3 does not read an xunit:collection tag. The value
-    // the scenario found is given back, as the classes of EtlOperationalConnectionCollection do.
-    private string? _connectionBefore;
-    private bool _connectionSet;
-
-    [AfterScenario]
-    public void GiveBackTheOperationalConnection()
-    {
-        if (_connectionSet)
-            PipelineTypes.OperationalConnection = _connectionBefore;
-    }
-
     [Given("a run started by an event in the global tenant, its job item recorded in the global tenant")]
     public void GivenARunRecordedInTheGlobalTenant() => scenario.Run = scenario.Store.Add("OnArrival_20261129", Global, pipelineName: "OnArrival");
 
@@ -69,9 +56,6 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
     [When("its Execute pipeline step starts the pipeline {string}")]
     public async Task WhenItsStepStartsThePipeline(string pipeline)
     {
-        _connectionBefore = PipelineTypes.OperationalConnection;
-        _connectionSet = true;
-        PipelineTypes.OperationalConnection = "OpsDb";
         var run = scenario.Run.ShouldNotBeNull();
         scenario.Last = await Starter(pipeline).Start(
             new PipelineRunStart
@@ -146,10 +130,10 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(new TenantRunAuthenticationContext(EventPipeline, "OnArrival", Global, ["etl-runner"], []));
-        var tracker = new ExecutionTrackingService(scenario.Store.Gateways, NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb");
+        var tracker = new ExecutionTrackingService(scenario.Store.Gateways, NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb", 3);
 
         return new PipelineRunStarter(
             tracker, scenario.Store.Gateways, pipelines.Object, queue.Object, new PipelineRunScheduler(TimeProvider.System), broadcaster.Object,
-            TestRunOrigins.Create(), settings.Object, null, NullLogger<PipelineRunStarter>.Instance, judgment: new FakeRunStartJudgment());
+            TestRunOrigins.Create(), settings.Object, new StatedPipelineRuns("OpsDb"), null, NullLogger<PipelineRunStarter>.Instance, judgment: new FakeRunStartJudgment());
     }
 }

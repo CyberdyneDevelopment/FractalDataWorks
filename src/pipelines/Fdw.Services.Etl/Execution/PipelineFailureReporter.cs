@@ -1,53 +1,59 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
+using Fdw.Services.Etl.Tracking;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
-/// Reports how a pipeline's runs have been ending to the evaluation evaluator after each real run (FDW-3864): the failures in a row that count, measured over the pipeline's history
-/// from its last change. The evaluations attached to the pipeline say what that count means and what follows; a pipeline with none is not judged, and a pipeline that is already
-/// disabled is not reported. A run in flight is left to finish: only the pipeline's configuration changes.
+/// Reports a pipeline's run, when it ends, to the evaluations attached to the pipeline (FDW-3864, FDW-9496): a <see cref="PipelineRun"/> judged through
+/// <see cref="IEvaluations{TSubject}"/> of pipeline runs. A PipelineRun evaluation measures the failures in a row it counts over the pipeline's history from its last change; the
+/// evaluations say what that means and what follows. A pipeline that is already disabled is not reported. A run in flight is left to finish: only the pipeline's configuration changes.
 /// </summary>
 public sealed class PipelineFailureReporter
 {
     private readonly IPipelineFailureConfigurations _pipelines;
-    private readonly IPipelineRunHistory _history;
-    private readonly IEvaluationSource _evaluations;
-    private readonly IEvaluator _evaluator;
+    private readonly IExecutionTracker _tracker;
+    private readonly IEvaluations<PipelineRun> _evaluations;
+    private readonly TimeProvider _time;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineFailureReporter"/> class.</summary>
+    /// <param name="pipelines">Reads the pipeline, to leave a disabled one unreported.</param>
+    /// <param name="tracker">Reads the run's record and its figures.</param>
+    /// <param name="evaluations">The evaluations of pipeline runs.</param>
+    /// <param name="time">The clock the moment of the judgment is read from.</param>
+    /// <param name="logger">The logger.</param>
     public PipelineFailureReporter(
         IPipelineFailureConfigurations pipelines,
-        IPipelineRunHistory history,
-        IEvaluationSource evaluations,
-        IEvaluator evaluator,
-        ILogger<PipelineFailureReporter>? logger = null)
+        IExecutionTracker tracker,
+        IEvaluations<PipelineRun> evaluations,
+        TimeProvider time, ILogger<PipelineFailureReporter>? logger = null)
     {
         _pipelines = pipelines;
-        _history = history;
+        _tracker = tracker;
         _evaluations = evaluations;
-        _evaluator = evaluator;
+        _time = time;
         _logger = logger ?? NullLogger<PipelineFailureReporter>.Instance;
     }
 
-    /// <summary>Reports the pipeline's run history once.</summary>
+    /// <summary>Reports the pipeline's run once.</summary>
     /// <param name="pipelineName">The pipeline whose run ended.</param>
     /// <param name="executionId">The run that ended.</param>
     /// <param name="tenantId">The tenant the run belongs to.</param>
+    /// <param name="scheduleName">The schedule whose fire started the run; none for a run no schedule started.</param>
     /// <param name="cancellationToken">Cancels the report.</param>
     /// <returns>Success when the evaluations were judged, whatever fired; a failure that has been logged when they could not be, or when a consequence failed.</returns>
-    public async Task<IGenericResult> Report(string pipelineName, Guid executionId, Guid? tenantId, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Report(string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
     {
         var read = await _pipelines.Read(pipelineName, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
@@ -65,69 +71,48 @@ public sealed class PipelineFailureReporter
             return GenericResult.Failure(PipelineFailureRuleLog.NoTenant(_logger, pipelineName));
         }
 
-        var subject = new EvaluationSubject(PipelineRunEvaluationType.Subject, pipelineName, graph.Id, tenant, executionId);
-        var attached = await _evaluations.For(subject, cancellationToken).ConfigureAwait(false);
-        if (attached.IsFailure || attached.Value is null)
+        var subject = await RunOf(pipelineName, graph.Id, tenant, executionId, scheduleName, cancellationToken).ConfigureAwait(false);
+        if (subject.IsFailure || subject.Value is null)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, attached.NoValueReason().Message));
+            return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, subject.NoValueReason().Message));
         }
 
-        // Each evaluation says which outcomes it counts (FDW-4278), so the history is counted once per distinct choice and each evaluation is judged with its own count.
-        var counts = new Dictionary<bool, PipelineFailureCount>();
-        var fired = new List<EvaluationFired>();
-        foreach (var evaluation in attached.Value.Where(candidate => candidate.IsEnabled && candidate.Type is PipelineRunEvaluationType))
+        var judged = await _evaluations.Judge(subject.Value, cancellationToken).ConfigureAwait(false);
+        if (judged.IsFailure || judged.Value is null)
         {
-            var countsTimedOut = CountsTimedOut(evaluation, pipelineName);
-            if (countsTimedOut.IsFailure)
-            {
-                return countsTimedOut;
-            }
-
-            var timedOut = countsTimedOut.Value;
-            if (!counts.TryGetValue(timedOut, out var count))
-            {
-                var counted = await PipelineFailureHistory.Count(_history, pipelineName, graph.ModifyDate, timedOut, cancellationToken).ConfigureAwait(false);
-                if (counted.IsFailure || counted.Value is null)
-                {
-                    return GenericResult.Failure(PipelineFailureRuleLog.NotRead(_logger, pipelineName, counted.NoValueReason().Message));
-                }
-
-                count = counts[timedOut] = counted.Value;
-            }
-
-            var judged = await _evaluator.Judge(subject, [evaluation], Values(count), cancellationToken).ConfigureAwait(false);
-            if (judged.IsFailure || judged.Value is null)
-            {
-                return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, judged.NoValueReason().Message));
-            }
-
-            fired.AddRange(judged.Value.Fired);
+            return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, judged.NoValueReason().Message));
         }
 
-        LogFailedConsequences(fired, pipelineName);
-        var failed = fired.Where(consequence => consequence.Result.IsFailure).ToList();
+        LogFailedConsequences(judged.Value.Fired, pipelineName);
+        var failed = judged.Value.Fired.Where(consequence => consequence.Result.IsFailure).ToList();
         return failed.Count == 0 ? GenericResult.Success() : failed[0].Result;
     }
 
-    // Whether the evaluation counts a run that timed out: its CountedOutcomes names TimedOut. A name that is neither Failed nor TimedOut is refused, naming it.
-    private IGenericResult<bool> CountsTimedOut(IEvaluationDefinition evaluation, string pipelineName)
+    // The run as the subject of the pipeline's evaluations: its record says how and when it ended, and its stages' events what it moved. A figure its records do not hold is
+    // absent, never a stand-in: no record of the run states the rows it transformed, so that fact is always absent here.
+    private async Task<IGenericResult<PipelineRun>> RunOf(
+        string pipelineName, Guid pipelineId, Guid tenant, Guid executionId, string? scheduleName, CancellationToken cancellationToken)
     {
-        var timedOut = false;
-        _ = evaluation.Parameters.TryGetValue(PipelineRunEvaluationType.CountedOutcomes, out var stated);
-        foreach (var named in (stated as IEnumerable<object?>) ?? [])
+        var item = await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
+        if (item.IsFailure || item.Value is null)
         {
-            var outcome = Convert.ToString(named, CultureInfo.InvariantCulture) ?? string.Empty;
-            if (string.Equals(outcome, PipelineRunEvaluationType.TimedOutOutcome, StringComparison.Ordinal))
-            {
-                timedOut = true;
-            }
-            else if (!string.Equals(outcome, PipelineRunEvaluationType.FailedOutcome, StringComparison.Ordinal))
-            {
-                return GenericResult<bool>.Failure(PipelineFailureRuleLog.CountedOutcomeUnknown(_logger, evaluation.Name, pipelineName, outcome));
-            }
+            return item.ToNewResult<PipelineRun>();
         }
 
-        return GenericResult<bool>.Success(timedOut);
+        var tracking = await RunTrackingReader.Read(_tracker, executionId, cancellationToken).ConfigureAwait(false);
+        if (tracking.IsFailure || tracking.Value is null)
+        {
+            return tracking.ToNewResult<PipelineRun>();
+        }
+
+        var run = item.Value;
+        var figures = tracking.Value;
+        return GenericResult<PipelineRun>.Success(new PipelineRun(
+            pipelineId, pipelineName, tenant, executionId, _time.GetUtcNow(),
+            run.State.Name, run.CreatedAt, run.StartedAt, run.CompletedAt,
+            figures.RunTimeMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null,
+            figures.RowsRead, null, figures.RowsWritten, figures.RowsRejected,
+            scheduleName ?? string.Empty));
     }
 
     // The guard sits on each result read: FDW057 cannot see a filter applied in a Where lambda.
@@ -137,30 +122,8 @@ public sealed class PipelineFailureReporter
         {
             if (consequence.Result.IsFailure)
             {
-                _ = PipelineFailureRuleLog.ConsequenceFailed(_logger, consequence.EvaluationName, consequence.RuleNumber, pipelineName, consequence.Escalation, consequence.Result.FailureReason().Message);
+                _ = PipelineFailureRuleLog.ConsequenceFailed(_logger, consequence.EvaluationName, consequence.RuleNumber, pipelineName, consequence.PolicyId, consequence.Result.FailureReason().Message);
             }
         }
-    }
-
-    // The newest counted failure's category is reported only when it has one; a failure that carried none reports no category, not a stand-in word.
-    private static Dictionary<string, object?> Values(PipelineFailureCount count)
-    {
-        var values = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            [PipelineRunEvaluationType.ConsecutiveFailures] = count.Count,
-            [PipelineRunEvaluationType.Failures] = JsonSerializer.Serialize(count.Failures),
-        };
-        if (count.Failures is [{ Category: { } category }, ..])
-        {
-            values[PipelineRunEvaluationType.LastFailureCategory] = category;
-        }
-
-        // The connection of the newest counted failure (FDW-4192), reported only when that failure recorded one: a DisableConnection rule acts on it.
-        if (count.Failures is [{ ConnectionId: { } connectionId }, ..])
-        {
-            values[PipelineRunEvaluationType.LastFailureConnectionId] = connectionId.ToString();
-        }
-
-        return values;
     }
 }

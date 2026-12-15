@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using Fdw.Collections.SourceGenerators.Shared;
 using Fdw.Conventions;
 
 namespace Fdw.Collections.SourceGenerators;
@@ -24,6 +25,12 @@ namespace Fdw.Collections.SourceGenerators;
 /// <para>
 /// For factory collections (TypeInstanceCollection, ServiceTypeInstanceCollection):
 /// - All methods return new instances via new TypeOptionType(...)
+/// </para>
+/// <para>
+/// The option's name is the extension method's name, unchanged, and part of the extension class's name and file
+/// name. A name that is not a C# identifier (<see cref="OptionNameIdentifier"/>) gets no extension: this generator
+/// reports <c>TC016</c> for it instead, once per option, for every <c>[TypeOption]</c> class in the compilation
+/// (FDW-9813). The collection generators leave such an option out of what they emit and do not report it again.
 /// </para>
 /// </remarks>
 [Generator]
@@ -85,6 +92,70 @@ public class TypeOptionExtensionGenerator : IIncrementalGenerator
 
         // Generate extension for each option
         context.RegisterSourceOutput(allOptionsProvider, Execute);
+
+        // Refuse each [TypeOption] whose name is not a C# identifier (TC016, FDW-9813). Its own provider, so the
+        // refusal is reported for every such option, including those the extension skips (Guid-based or generic).
+        var refusedNamesProvider = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                predicate: static (node, _) => node is ClassDeclarationSyntax cds && cds.AttributeLists.Count > 0,
+                transform: static (ctx, ct) => ExtractRefusedName(ctx, ct))
+            .SelectMany(static (refused, _) => refused);
+
+        context.RegisterSourceOutput(refusedNamesProvider, ReportRefusedName);
+    }
+
+    /// <summary>
+    /// The class's refusal when it is a <c>[TypeOption]</c> whose name is not a C# identifier: one element, or none.
+    /// </summary>
+    private static ImmutableArray<RefusedOptionName> ExtractRefusedName(GeneratorSyntaxContext context, CancellationToken ct)
+    {
+        var classDecl = (ClassDeclarationSyntax)context.Node;
+        if (context.SemanticModel.GetDeclaredSymbol(classDecl, ct) is not INamedTypeSymbol classSymbol)
+            return ImmutableArray<RefusedOptionName>.Empty;
+
+        var attribute = FindOptionAttribute(classSymbol, TypeOptionAttributeNames);
+        if (attribute == null || attribute.ConstructorArguments.Length < 2)
+            return ImmutableArray<RefusedOptionName>.Empty;
+
+        // A partial option is seen once per declaration: report only from the declaration that carries the attribute
+        if (attribute.ApplicationSyntaxReference is not { } applied ||
+            applied.SyntaxTree != classDecl.SyntaxTree ||
+            !classDecl.AttributeLists.Any(list => list.Span.Contains(applied.Span)))
+            return ImmutableArray<RefusedOptionName>.Empty;
+
+        if (attribute.ConstructorArguments[0].Value is not ITypeSymbol collectionType ||
+            attribute.ConstructorArguments[1].Value is not string optionName ||
+            string.IsNullOrEmpty(optionName) ||
+            OptionNameIdentifier.IsIdentifier(optionName))
+            return ImmutableArray<RefusedOptionName>.Empty;
+
+        return ImmutableArray.Create(new RefusedOptionName(
+            CollectionFullName: collectionType.ToDisplayString(),
+            FullTypeName: classSymbol.ToDisplayString(),
+            OptionName: optionName,
+            Location: applied.GetSyntax(ct).GetLocation()));
+    }
+
+    private static void ReportRefusedName(SourceProductionContext context, RefusedOptionName refused)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(
+            TypeCollectionGeneratorDiagnostics.OptionNameNotIdentifier,
+            refused.Location,
+            refused.CollectionFullName,
+            refused.FullTypeName,
+            refused.OptionName));
+    }
+
+    private static AttributeData? FindOptionAttribute(INamedTypeSymbol classSymbol, HashSet<string> attributeNames)
+    {
+        foreach (var attr in classSymbol.GetAttributes())
+        {
+            var attrFullName = attr.AttributeClass?.ToDisplayString();
+            if (attrFullName != null && attributeNames.Contains(attrFullName))
+                return attr;
+        }
+
+        return null;
     }
 
     private static ExtensionOptionModel? ExtractOptionModel(
@@ -99,18 +170,7 @@ public class TypeOptionExtensionGenerator : IIncrementalGenerator
             return null;
 
         // Find the TypeOption or Implementation attribute
-        var attributeNames = isServiceType ? ImplementationAttributeNames : TypeOptionAttributeNames;
-        AttributeData? attribute = null;
-
-        foreach (var attr in classSymbol.GetAttributes())
-        {
-            var attrFullName = attr.AttributeClass?.ToDisplayString();
-            if (attrFullName != null && attributeNames.Contains(attrFullName))
-            {
-                attribute = attr;
-                break;
-            }
-        }
+        var attribute = FindOptionAttribute(classSymbol, isServiceType ? ImplementationAttributeNames : TypeOptionAttributeNames);
 
         if (attribute == null)
             return null;
@@ -134,6 +194,10 @@ public class TypeOptionExtensionGenerator : IIncrementalGenerator
         }
 
         if (collectionType == null || string.IsNullOrEmpty(optionName))
+            return null;
+
+        // A name that is not a C# identifier gets no extension; ExtractRefusedName reports TC016 for it (FDW-9813)
+        if (!OptionNameIdentifier.IsIdentifier(optionName))
             return null;
 
         // Determine collection kind by checking its attributes
@@ -459,6 +523,14 @@ public class TypeOptionExtensionGenerator : IIncrementalGenerator
         CollectionKind CollectionKind,
         bool IsServiceType,
         bool IsGuidBasedCollection  // ServiceTypeCollections use Guid IDs
+    );
+
+    /// <summary>A [TypeOption] whose name is not a C# identifier, and its attribute's location, for TC016.</summary>
+    private readonly record struct RefusedOptionName(
+        string CollectionFullName,
+        string FullTypeName,
+        string OptionName,
+        Location Location
     );
 
     private readonly record struct ConstructorInfo(

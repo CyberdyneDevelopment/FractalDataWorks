@@ -29,8 +29,12 @@ public interface IAgentKeyVault : IDataVault
     /// <param name="prefix">The key's visible head, stored so a listing can identify it. Not secret.</param>
     /// <param name="label">A human-readable label to identify the key.</param>
     /// <param name="expiresAt">Optional UTC expiration; <c>null</c> for non-expiring.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<Guid>> Create(Guid userId, string userName, string rawKey, string prefix, string label, DateTime? expiresAt, CancellationToken cancellationToken = default);
+    Task<IGenericResult<Guid>> Create(Guid userId, string userName, string rawKey, string prefix, string label, DateTime? expiresAt, bool statesAuthorizationDetails, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates a presented raw key against the stored peppered hash in constant time, honouring

@@ -47,11 +47,18 @@ public sealed class PersonalAccessTokenApiKeyKind : ApiKeyKindBase
         }
 
         var validated = await tokens.Value!.ValidateToken(rawKey, cancellationToken).ConfigureAwait(false);
-        return validated.IsFailure || validated.Value is null
-            ? validated.ToNewResult<ApiKeyValidation>()
+        if (validated.IsFailure || validated.Value is null)
+        {
+            return validated.ToNewResult<ApiKeyValidation>();
+        }
+
+        var token = validated.Value;
+        var details = await ApiKeyKindServices.Details(services, Name, token.IsValid, token.StatesAuthorizationDetails, token.TokenId, cancellationToken).ConfigureAwait(false);
+        return details.IsFailure
+            ? details.ToNewResult<ApiKeyValidation>()
             : GenericResult<ApiKeyValidation>.Success(new ApiKeyValidation
             {
-                IsValid = validated.Value.IsValid, UserId = validated.Value.UserId, Description = Credential, Claims = [],
+                IsValid = token.IsValid, UserId = token.UserId, Description = Credential, Claims = [], AuthorizationDetails = details.Value!,
             });
     }
 
@@ -67,7 +74,7 @@ public sealed class PersonalAccessTokenApiKeyKind : ApiKeyKindBase
             return tokens.ToNewResult<ApiKeyMinted>();
         }
 
-        var created = await tokens.Value!.CreateToken(mint.UserId, mint.Label, mint.ExpiresAt, cancellationToken).ConfigureAwait(false);
+        var created = await tokens.Value!.CreateToken(mint.UserId, mint.Label, mint.ExpiresAt, mint.StatesAuthorizationDetails, cancellationToken).ConfigureAwait(false);
         return created.IsFailure || created.Value is null
             ? created.ToNewResult<ApiKeyMinted>()
             : GenericResult<ApiKeyMinted>.Success(new ApiKeyMinted

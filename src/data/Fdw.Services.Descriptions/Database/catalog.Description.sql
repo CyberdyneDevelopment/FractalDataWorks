@@ -53,6 +53,12 @@ CREATE TABLE catalog.Description
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Name under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_Description_Name
+    ON catalog.Description(Name);
+GO
+
 CREATE INDEX IX_Description_Id
     ON catalog.Description(Id);
 GO

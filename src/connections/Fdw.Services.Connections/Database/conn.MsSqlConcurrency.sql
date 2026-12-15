@@ -20,6 +20,12 @@ CREATE TABLE conn.MsSqlConcurrency
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by MsSqlConnectionLimitRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_MsSqlConcurrency_MsSqlConnectionLimitRowId
+    ON conn.MsSqlConcurrency(MsSqlConnectionLimitRowId);
+GO
+
 CREATE INDEX IX_MsSqlConcurrency_MsSqlConnectionLimitId
     ON conn.MsSqlConcurrency(MsSqlConnectionLimitId);
 GO

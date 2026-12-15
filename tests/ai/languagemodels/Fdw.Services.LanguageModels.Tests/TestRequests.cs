@@ -13,7 +13,8 @@ internal static class TestRequests
             tools,
             ReasoningEfforts.ByName(effort),
             OutputLimit,
-            null);
+            null,
+            parallelToolCalls: true);
 
     public static LanguageModelRequest Text(string effort)
         => Asking(effort, [new TextPart("Hello")], []);

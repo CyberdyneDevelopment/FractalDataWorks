@@ -593,4 +593,31 @@ public static partial class UserEndpointLog
     /// <summary>Logs that a user's account is read for the tenant it serves (FDW-8531).</summary>
     [MessageLogging(EventId = 10012, Level = LogLevel.Trace, Message = "Reading the account of user '{identifier}' for the tenant it serves")]
     public static partial IGenericMessage ReadingUserAudience(ILogger logger, string identifier);
+
+    /// <summary>Logs that the host registers no store for API keys' authorization details (FDW-9649).</summary>
+    [MessageLogging(EventId = 91056, Level = LogLevel.Error,
+        Message = "No API key authorization detail store is registered on this host, so a key's authorization details can be neither kept nor read",
+        ClientMessage = "This host cannot keep or read the authorization details of API keys")]
+    public static partial IGenericMessage ApiKeyAuthorizationDetailStoreMissing(ILogger logger);
+
+    /// <summary>Logs that a key was minted, its authorization details could not be stored, and the key was revoked (FDW-9649).</summary>
+    [MessageLogging(EventId = 91057, Level = LogLevel.Error,
+        Message = "A '{kind}' API key {keyId} was minted but its authorization details could not be stored, so it was revoked",
+        ClientMessage = "The key's authorization details could not be stored, so no key was issued")]
+    public static partial IGenericMessage ApiKeyDetailsNotStoredKeyRevoked(ILogger logger, string kind, Guid keyId);
+
+    /// <summary>
+    /// Logs that a key was minted, its authorization details could not be stored, and the key could not be revoked either (FDW-9649). The key states
+    /// details on its row, so with none stored it is refused at every use until it is revoked.
+    /// </summary>
+    [MessageLogging(EventId = 91058, Level = LogLevel.Critical,
+        Message = "A '{kind}' API key {keyId} was minted, its authorization details could not be stored and it could not be revoked: it states details that are not stored, so it is refused at every use until it is revoked",
+        ClientMessage = "The key's authorization details could not be stored and the key {keyId} could not be revoked. It is refused at every use; revoke it")]
+    public static partial IGenericMessage ApiKeyDetailsNotStoredKeyNotRevoked(ILogger logger, string kind, Guid keyId);
+
+    /// <summary>Logs that a key's authorization details could not be read for a key listing (FDW-9649).</summary>
+    [MessageLogging(EventId = 91059, Level = LogLevel.Error,
+        Message = "The authorization details of the '{kind}' API key {keyId} could not be read, so the keys cannot be listed",
+        ClientMessage = "The keys could not be listed: the authorization details of one could not be read")]
+    public static partial IGenericMessage ApiKeyDetailsNotListed(ILogger logger, string kind, Guid keyId);
 }

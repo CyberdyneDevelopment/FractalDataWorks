@@ -371,8 +371,9 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// <returns>Success; an already-exists failure when a member carries the name, or the record's Id names a member (nothing is written); or another structured failure.</returns>
     /// <remarks>
     /// The counterpart of <c>Update</c> for a caller that makes a member: <c>Save</c> is an upsert by name, so a create that used it wrote over
-    /// the member already carrying the name. The check sits inside the write's unit of work, with the insert, so two creates of one name cannot
-    /// both pass it.
+    /// the member already carrying the name. The check sits inside the write's unit of work, with the insert. Its read takes no lock under
+    /// READ_COMMITTED_SNAPSHOT, so two creates of one name can both read none; the table's unique index on the current name then refuses the second
+    /// insert, and that create answers already-exists as the check does (FDW-9487). A create route calls this, never <c>Save</c>.
     /// </remarks>
     Task<IGenericResult> Create<T>(
         T implementationConfiguration,

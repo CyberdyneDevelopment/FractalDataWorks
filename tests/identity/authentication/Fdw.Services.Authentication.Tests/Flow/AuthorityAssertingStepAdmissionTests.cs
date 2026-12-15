@@ -120,6 +120,49 @@ public sealed class AuthorityAssertingStepAdmissionTests
         result.Value.ShouldBeTrue();
     }
 
+    private static SignInMethodAdmission AdmissionNaming(string authority)
+    {
+        var flow = new AuthenticationFlow
+        {
+            Name = authority + "-flow",
+            Steps = [new AuthenticationFlowStep { Name = "federated", Configuration = TwoAuthorityStep.Settings(authority) }],
+            RequiredPermissions = [],
+            Audience = "test-audience",
+            ExecutionLifetime = TimeSpan.FromMinutes(5),
+        };
+
+        return new SignInMethodAdmission(
+            new StaticFlowProvider(flow), Mock.Of<ITenantResolver>(), Mock.Of<IUserPermissions>(), new AuthenticationContextAccessor(),
+            new NamedSteps().Add("federated", new TwoAuthorityStep()).Lookup);
+    }
+
+    [Fact]
+    public async Task MayUseStepRowNamingPartnerAdmitsPartnerMethod()
+    {
+        var result = await AdmissionNaming("partner").MayUse(Guid.NewGuid(), "otp", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task MayUseStepRowNamingPartnerRefusesCorpMethod()
+    {
+        var result = await AdmissionNaming("partner").MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task MayUseStepRowNamingCorpAdmitsCorpMethod()
+    {
+        var result = await AdmissionNaming("corp").MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task TheAnswerFollowsTheAuthorityEachTimeItIsAsked()
     {

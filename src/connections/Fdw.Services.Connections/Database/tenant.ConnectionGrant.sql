@@ -1,8 +1,10 @@
 -- FDW-1581. The ConnectionGrant domain: Id, Name, Domain and Implementation. A platform administrator grants a tenant a document connection
 -- for a purpose: Name is "{GranteeTenantId}:{Purpose}:{ConnectionName}". Everything else a grant is lives on tenant.ConnectionGrantConfiguration,
 -- reached through this row. TenantId is the tenant of the writing session, as on every configuration table; the tenant GRANTED the
--- connection is GranteeTenantId on the implementation. No security policy covers the tenant schema, so a read of this table is not
--- narrowed to the caller's tenant: a list must filter on the grantee itself.
+-- connection is GranteeTenantId on the implementation. security.TenantPolicy covers it (FDW-9426): a read goes through
+-- fn_TenantFilter on TenantId, the writing session's tenant, and only the platform administrator writes it (fn_SharedWriteFilter);
+-- its configuration is read by its grantee (fn_TenantFilter on GranteeTenantId). This row's policy does not narrow a read to the
+-- grantee, so a list still filters on the grantee itself.
 CREATE TABLE tenant.ConnectionGrant
     (
          RowId               INT IDENTITY(1,1) NOT NULL

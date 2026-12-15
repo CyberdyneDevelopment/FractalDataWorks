@@ -320,7 +320,8 @@ public sealed class OwnedWorkspaceWorld
         workspaces.Setup(w => w.Get(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Success(
                 new ConfigurationPage<IWorkspaceImplementationConfiguration>(0, 50, false, _ => Yield(Listed(callerIsMember)))));
-        workspaces.Setup(w => w.Save(
+        // The create route calls Create, never Save (FDW-9487): Save is an upsert by name. The change is recorded as the workspace's own write, "save".
+        workspaces.Setup(w => w.Create(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), "Workspace", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration saved, string _, string _, string _, CancellationToken _) =>
             {

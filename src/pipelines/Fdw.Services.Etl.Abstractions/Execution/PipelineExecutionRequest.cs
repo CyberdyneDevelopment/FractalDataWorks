@@ -115,8 +115,9 @@ public sealed class PipelineExecutionRequest
     public const int MaxTimeoutSeconds = 4_294_967;
 
     /// <summary>
-    /// Gets when a run that was held back (DelayedStart) is due, for a run the host takes up again after a restart (FDW-3216); none for a run that is
-    /// not recovered, whose hold the scheduler works out itself.
+    /// Gets when a held run is due: a run whose start states a due time later than when it was raised (<c>PipelineStart.DueAt</c>), which the Queued run mode holds
+    /// until then, and a run held back (DelayedStart) that the host takes up again after a restart (FDW-3216). The run's stored request keeps it, so a restart
+    /// holds the run again until then. None for a run that is due when it arrives, whose DelayedStart hold the scheduler works out itself.
     /// </summary>
     public DateTimeOffset? HeldUntil { get; init; }
 
@@ -132,4 +133,11 @@ public sealed class PipelineExecutionRequest
     /// continues, so the claims of the steps with an outside effect are found under that one run and no step acts twice.
     /// </summary>
     public Guid? ContinuesRun { get; init; }
+
+    /// <summary>
+    /// Gets what the run was given (FDW-1756, FDW-9639): the data of its <c>parameters.given</c> event, one entry per declared parameter it was given, or null when it was given
+    /// none, or when the caller that opened its execution keeps that record itself. The run's own records writer writes it first, ahead of the run's move to Running.
+    /// </summary>
+    /// <remarks>Why on the request: the start's scope ends before the run's, and only the run's scope drains a writer of the run, so the record rides here to the run.</remarks>
+    public IReadOnlyDictionary<string, object?>? GivenParameters { get; init; }
 }

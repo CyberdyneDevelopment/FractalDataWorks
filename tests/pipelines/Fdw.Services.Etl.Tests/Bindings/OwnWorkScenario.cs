@@ -56,7 +56,7 @@ internal sealed class OwnWorkScenario
         await publisher.PublishOnce([], TestContext.Current.CancellationToken);
     }
 
-    public Task ReportQueue() => new WaitEvaluationReporter(Scopes()).Report(_scheduler.Snapshot(), TestContext.Current.CancellationToken);
+    public Task ReportQueue() => new WaitEvaluationReporter(Scopes(), TimeProvider.System).Report(_scheduler.Snapshot(), TestContext.Current.CancellationToken);
 
     // The stores and the broadcaster, behind a scope factory that counts the scopes opened.
     private CountingScopes Scopes()

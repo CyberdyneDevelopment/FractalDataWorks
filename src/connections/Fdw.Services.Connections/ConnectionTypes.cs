@@ -2,11 +2,14 @@ using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Documents.Records;
 using Fdw.Configuration;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Fdw.Services.Abstractions.Health;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Buffering;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Commands;
@@ -108,6 +111,19 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
     /// </remarks>
     public static TimeSpan HealthCheckLongestWait { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Whether the host runs the connection health monitor (FDW-970), which checks each connection with a health check and judges each check with the
+    /// evaluations attached to the connection (FDW-9498).
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it before <c>Register</c> runs. A host that runs the monitor must register the Evaluations
+    /// service type, and Initialize refuses one that does not (CONNECTIONS-60392); a host that uses connections without the monitor needs no evaluations.
+    /// </remarks>
+    public static bool HealthMonitorRuns { get; set; } = true;
+
+    // Whether the last Register added the health monitor, so Initialize asks for what the monitor needs only where it runs (FDW-9498).
+    private static volatile bool _monitorRegistered;
+
     static ConnectionTypes()
     {
         // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
@@ -124,6 +140,11 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
         // The connection provider writes each connection's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
         Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The health monitor judges each check of a connection with the evaluations attached to it (FDW-9498): a host that runs the monitor without the Evaluations
+        // service type is refused at Initialize, never left to skip the judging on every pass. The condition is what Register did (HealthMonitorRuns as Register read
+        // it), so a host that does not run the monitor is not asked. A connection with no evaluation attached is judged by none, which is not a refusal.
+        RequiresWhen<IEvaluations<ConnectionCheck>>(() => _monitorRegistered, ConnectionRegistrationLog.ConnectionCheckEvaluationsNotRegistered);
 
         var providerService = typeof(IConnectionProvider).ToString();
 
@@ -155,6 +176,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             // refused here, where a host sets them, and not found later as a worker that throws when it is built.
             var shortestWait = HealthCheckShortestWait;
             var longestWait = HealthCheckLongestWait;
+            var monitorRuns = HealthMonitorRuns;
             if (shortestWait <= TimeSpan.Zero || longestWait < shortestWait)
             {
                 return GenericResult<IHostApplicationBuilder>.Failure(
@@ -258,9 +280,25 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
 
             builder.Services.TryAddScoped<IConnectionHealthService, ConnectionHealthService>();
 
+            // A connection test's record in the health history (FDW-9639): a writer of the host (BufferScopes.Host), each record written in a scope of its own after
+            // the test has answered, drained when the host stops. Why Refuse: a test's record is one probe among many and the next test writes another; under a flood of
+            // tests a record past the queue's room is refused and logged (BUFFER-89639) rather than slowing the test's answer.
+            var healthRecords = BufferedWriterDefaults.Resolve(
+                new ConnectionHealthRecordsOption(), nameof(IConnectionHealthRecords), FullQueueRules.Refuse,
+                ConnectionHealthRecordsOption.ConnectionHealthQueueCapacity, ConnectionHealthRecordsOption.ConnectionHealthDrainSeconds, log);
+            if (healthRecords.IsFailure || healthRecords.Value is not { } healthRecordOptions)
+                return healthRecords.ToNewResult<IHostApplicationBuilder>();
+            if (!builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IConnectionHealthRecords)))
+            {
+                BufferedConnectionHealthRecords.Register(builder.Services, BufferScopes.Host, healthRecordOptions, provider => new ConnectionHealthRecords(
+                    provider.GetRequiredService<IConnectionHealthService>(),
+                    provider.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>()));
+            }
+
             // The disabled state of a connection (FDW-3951): the provider below reads it before it builds any connection, and the
-            // evaluation consequence DisableConnection writes it through the disabler, which takes it from here.
-            builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp =>
+            // evaluation consequence DisableConnection writes it through the disabler, which takes it from here. The same reader of a
+            // connection's row answers whose the connection is (IConnectionTenants), for the health monitor's judging of a check (FDW-9498).
+            builder.Services.TryAddSingleton<ConnectionDisabledStates>(sp =>
                 new ConnectionDisabledStates(
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     ConnectionTypes.ConfigurationConnection,
@@ -268,6 +306,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
                     TimeProvider.System,
                     sp.GetService<ILogger<ConnectionDisabledStates>>()));
+            builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
+            builder.Services.TryAddSingleton<IConnectionTenants>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
             builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Evaluations.IConnectionDisabler>(sp =>
                 new ConnectionDisabler(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
@@ -278,12 +318,17 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             // The health monitor's scan bounds are declared on this collection (HealthCheckShortestWait, HealthCheckLongestWait), where a
             // host changes them before Register (FDW-4904). After each check it waits until the soonest enabled connection falls due, never
             // less than the first and never more than the second (FDW-970).
-            builder.Services.AddHostedService(sp => new ConnectionHealthMonitorWorker(
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                shortestWait,
-                longestWait,
-                sp.GetRequiredService<Fdw.Services.Data.Abstractions.ISlotRole>(),
-                sp.GetService<ILogger<ConnectionHealthMonitorWorker>>()));
+            // A host that does not run the monitor states so with HealthMonitorRuns (FDW-9498).
+            _monitorRegistered = monitorRuns;
+            if (monitorRuns)
+            {
+                builder.Services.AddHostedService(sp => new ConnectionHealthMonitorWorker(
+                    sp.GetRequiredService<IServiceScopeFactory>(),
+                    shortestWait,
+                    longestWait,
+                    sp.GetRequiredService<Fdw.Services.Data.Abstractions.ISlotRole>(),
+                    sp.GetService<ILogger<ConnectionHealthMonitorWorker>>()));
+            }
 
             builder.Services.TryAddSingleton<IDataConnectionProvider>(sp =>
                 (IDataConnectionProvider)sp.GetRequiredService<IConnectionProvider>());

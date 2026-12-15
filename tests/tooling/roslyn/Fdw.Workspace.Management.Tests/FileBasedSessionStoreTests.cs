@@ -2,7 +2,6 @@ using Fdw.Workspace.Management;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class FileBasedSessionStoreTests : IDisposable
 {
     private readonly string _testDirectory;

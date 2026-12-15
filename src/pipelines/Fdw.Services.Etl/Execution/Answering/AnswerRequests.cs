@@ -18,6 +18,7 @@ using Fdw.Services.Pipelines.Abstractions.Runs;
 using Fdw.Services.Pipelines.Runs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution.Answering;
 
@@ -53,6 +54,7 @@ public sealed class AnswerRequests : IAnswerRequests
     private readonly IPipelineRuns _runs;
     private readonly IPipelineStepClaims _claims;
     private readonly TimeProvider _time;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AnswerRequests"/> class.</summary>
@@ -61,15 +63,17 @@ public sealed class AnswerRequests : IAnswerRequests
     /// <param name="runs">Starts the continuation, as the caller.</param>
     /// <param name="claims">Claims the start of the continuation, so it is made once.</param>
     /// <param name="time">The clock a request's end is judged against.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
     public AnswerRequests(
-        IDataGatewayProvider gateways, IAuthenticationContextAccessor authentication, IPipelineRuns runs, IPipelineStepClaims claims, TimeProvider time, ILogger<AnswerRequests>? logger = null)
+        IDataGatewayProvider gateways, IAuthenticationContextAccessor authentication, IPipelineRuns runs, IPipelineStepClaims claims, TimeProvider time, IHostPipelineRuns pipelineRuns, ILogger<AnswerRequests>? logger = null)
     {
         _gateways = gateways;
         _authentication = authentication;
         _runs = runs;
         _claims = claims;
         _time = time;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<AnswerRequests>.Instance;
     }
 
@@ -90,7 +94,7 @@ public sealed class AnswerRequests : IAnswerRequests
     /// <inheritdoc />
     public async Task<IGenericResult<AnswerRequestKept>> Ask(AnswerRequestAsk ask, CancellationToken cancellationToken = default)
     {
-        if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+        if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult<AnswerRequestKept>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Ask"));
 
         if (Problem(ask) is { } problem)
@@ -130,7 +134,7 @@ public sealed class AnswerRequests : IAnswerRequests
     /// <inheritdoc />
     public async Task<IGenericResult> Announced(Guid tenantId, Guid requestId, CancellationToken cancellationToken = default)
     {
-        if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+        if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Announced"));
 
         var written = await Gateway.Execute<int>(
@@ -149,7 +153,7 @@ public sealed class AnswerRequests : IAnswerRequests
         if (caller.IsFailure || caller.Value is not { } who)
             return caller.ToNewResult<AnswerRequestAnswered>();
 
-        if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+        if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Answer"));
 
         if (string.IsNullOrWhiteSpace(answer))
@@ -178,7 +182,7 @@ public sealed class AnswerRequests : IAnswerRequests
         if (caller.IsFailure || caller.Value is not { } who)
             return caller.ToNewResult<IReadOnlyList<AnswerRequest>>();
 
-        if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+        if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult<IReadOnlyList<AnswerRequest>>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "List"));
 
         var due = await ExpireDue(store, who, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
@@ -212,7 +216,7 @@ public sealed class AnswerRequests : IAnswerRequests
         if (caller.IsFailure || caller.Value is not { } who)
             return caller.ToNewResult<AnswerRequest>();
 
-        if (PipelineTypes.OperationalConnection is not { Length: > 0 } store)
+        if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult<AnswerRequest>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Read"));
 
         var due = await ExpireDue(store, who, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);

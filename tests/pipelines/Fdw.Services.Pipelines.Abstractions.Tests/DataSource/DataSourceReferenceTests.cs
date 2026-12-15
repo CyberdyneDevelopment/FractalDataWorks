@@ -4,7 +4,6 @@ using Xunit;
 
 namespace Fdw.Services.Pipelines.Abstractions.Tests.DataSource;
 
-[Collection(nameof(PipelinesTestCollection))]
 public class DataSourceReferenceTests
 {
     [Fact]

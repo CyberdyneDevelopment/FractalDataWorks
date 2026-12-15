@@ -32,7 +32,7 @@ public static partial class PipelineRunClaimLog
 
     /// <summary>Logs a claim call made by a host that names no operational connection.</summary>
     [MessageLogging(EventId = 60865, Level = LogLevel.Error,
-        Message = "The host names no operational connection, so {operation} cannot reach the claim table: PipelineTypes.OperationalConnection is not set")]
+        Message = "The host names no operational store, so {operation} cannot reach the claim table: its PipelineRuns row (hst.PipelineRuns, named for the host) is missing")]
     public static partial IGenericMessage OperationalConnectionNotNamed(ILogger logger, string operation);
 
     /// <summary>Logs a procedure that answered no state for the run.</summary>

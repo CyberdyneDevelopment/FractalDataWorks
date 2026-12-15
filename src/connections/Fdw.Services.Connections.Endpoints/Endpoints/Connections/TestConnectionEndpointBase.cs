@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
@@ -13,26 +14,34 @@ namespace Fdw.Services.Connections.Endpoints;
 
 /// <summary>
 /// Endpoint that tests connectivity to a configured connection by name.
-/// Actually opens the connection, persists results to conn.Connection health columns
-/// and records a health check entry in ops.ConnectionHealthCheck.
+/// Actually opens the connection and records a health check entry in conn.ConnectionHealthCheck through the Host-scoped
+/// <see cref="IConnectionHealthRecords"/> writer (FDW-9639): the record is written after the test has answered.
 /// </summary>
 public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionRequest, TestConnectionResponse>
 {
     private readonly IConnectionProvider _connectionProvider;
     private readonly IConnectionConfigurationProvider _configProvider;
-    private readonly IConnectionHealthService _healthService;
+    private readonly IConnectionHealthRecords _healthRecords;
+    private readonly IAuthenticationContextAccessor _accessor;
     private readonly ILogger<TestConnectionEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TestConnectionEndpointBase"/> class.</summary>
+    /// <param name="connectionProvider">Builds the connection to test.</param>
+    /// <param name="configProvider">Reads the connection's durable id, which its record is kept under.</param>
+    /// <param name="healthRecords">Records the test in the connection's health history, after the test has answered.</param>
+    /// <param name="accessor">The caller's context: the tenant the record is kept under.</param>
+    /// <param name="logger">The logger.</param>
     protected TestConnectionEndpointBase(
         IConnectionProvider connectionProvider,
         IConnectionConfigurationProvider configProvider,
-        IConnectionHealthService healthService,
+        IConnectionHealthRecords healthRecords,
+        IAuthenticationContextAccessor accessor,
         ILogger<TestConnectionEndpointBase> logger)
     {
         _connectionProvider = connectionProvider;
         _configProvider = configProvider;
-        _healthService = healthService;
+        _healthRecords = healthRecords;
+        _accessor = accessor;
         _logger = logger ?? NullLogger<TestConnectionEndpointBase>.Instance;
     }
 
@@ -91,9 +100,9 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
     }
 
     /// <summary>
-    /// Records a health check entry in conn.ConnectionHealthCheck via <see cref="IConnectionHealthService"/>.
-    /// Failures are logged but do not affect the test response. The probe result is NOT written back onto
-    /// the connection configuration — health status is state, not versioned config (FDW-623).
+    /// Queues the test's entry for conn.ConnectionHealthCheck on <see cref="IConnectionHealthRecords"/> (FDW-9639), under the caller's tenant. A failure to write it
+    /// is logged by the writer and does not affect the test response. The probe result is NOT written back onto the connection configuration — health status is
+    /// state, not versioned config (FDW-623).
     /// </summary>
     private async Task RecordHealthCheck(string connectionName, bool isHealthy, int responseTimeMs, string? errorMessage, CancellationToken ct)
     {
@@ -104,23 +113,9 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
             return;
         }
 
-        var config = configResult.Value;
-
-        var recordResult = await _healthService.RecordHealthCheck(
-            config.Id,
-            connectionName,
-            isHealthy,
-            responseTimeMs,
-            errorMessage,
+        await _healthRecords.Record(
+            new ConnectionHealthCheckEntry(configResult.Value.Id, connectionName, isHealthy, responseTimeMs, errorMessage, _accessor.Current?.ActiveTenantId),
             ct).ConfigureAwait(false);
-
-        if (recordResult.IsSuccess)
-        {
-            ConnectionEndpointLog.HealthCheckRecorded(_logger, connectionName, isHealthy);
-        }
-        else
-        {
-            ConnectionEndpointLog.HealthCheckRecordFailed(_logger, connectionName, recordResult.FailureReason().Message);
-        }
+        ConnectionEndpointLog.HealthCheckQueued(_logger, connectionName, isHealthy);
     }
 }

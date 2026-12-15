@@ -17,7 +17,7 @@ namespace Fdw.Services.Etl.Tests.Execution.Answering;
 /// failed, or that never recorded how it ended, is not made again. The operational store is stood in for by a table that behaves as the engine does (a unique key, one update judged by the rows it changed).
 /// </summary>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class AnswerRequestsTests : IDisposable
+public sealed class AnswerRequestsTests
 {
     private static readonly Guid Tenant = Guid.Parse("cccccccc-0000-0000-0000-000000000042");
     private static readonly Guid Person = Guid.Parse("77777777-0000-0000-0000-000000000042");
@@ -28,7 +28,7 @@ public sealed class AnswerRequestsTests : IDisposable
     private static readonly Guid ContinuationRun = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly string? _before = PipelineTypes.OperationalConnection;
+    private readonly StatedPipelineRuns _pipelineRuns = new("Ops");
     private readonly InMemoryOperationalStore _store = new();
     private readonly InMemoryStepClaims _claims = new();
     private readonly Mock<IPipelineRuns> _runs = new();
@@ -37,13 +37,10 @@ public sealed class AnswerRequestsTests : IDisposable
 
     public AnswerRequestsTests()
     {
-        PipelineTypes.OperationalConnection = "Ops";
         _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()))
             .Callback((PipelineStart start, CancellationToken _) => _starts.Add(start))
             .ReturnsAsync(GenericResult<Guid>.Success(ContinuationRun));
     }
-
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
 
     private sealed class Clock : TimeProvider
     {
@@ -63,7 +60,7 @@ public sealed class AnswerRequestsTests : IDisposable
         context.SetupGet(c => c.ActiveTenantId).Returns(tenant ?? Tenant);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(context.Object);
-        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, NullLogger<AnswerRequests>.Instance);
+        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, _pipelineRuns, NullLogger<AnswerRequests>.Instance);
     }
 
     private static AnswerRequestAsk AskOf(string kind = "Question", int iteration = 0, int seconds = 3600, string answerParameter = "reply", params string[] options) => new()
@@ -430,7 +427,7 @@ public sealed class AnswerRequestsTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task ANextHostWithNoOperationalStoreNamedRefusesEveryCallAndAssumesNone()
     {
-        PipelineTypes.OperationalConnection = null;
+        _pipelineRuns.OperationalConnection = null;
 
         (await Sut().Ask(AskOf(), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await Sut().List(TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();

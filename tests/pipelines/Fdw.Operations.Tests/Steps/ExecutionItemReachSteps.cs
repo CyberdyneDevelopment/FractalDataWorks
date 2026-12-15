@@ -124,7 +124,7 @@ internal sealed class ExecutionItemReachSteps
     public async Task WhenTheCallerRecordsARootItem(string tenant)
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", Tenants[tenant], cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [When("the caller records an item under the item {string} for the tenant {string}")]
@@ -132,14 +132,14 @@ internal sealed class ExecutionItemReachSteps
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
         _scenario.Last = await Tracker().CreateItem(
-            ExecutionItemTypes.Job, "Child", Tenants[tenant], parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
+            ExecutionItemTypes.Job, "Child", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [When("the caller records a root item stating no tenant")]
     public async Task WhenTheCallerRecordsARootItemStatingNoTenant()
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", tenantId: null, cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [When("the caller records an item under the item {string} stating no tenant")]
@@ -147,7 +147,7 @@ internal sealed class ExecutionItemReachSteps
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
         _scenario.Last = await Tracker().CreateItem(
-            ExecutionItemTypes.Job, "Child", tenantId: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
+            ExecutionItemTypes.Job, "Child", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [Then("the item is read")]
@@ -314,6 +314,6 @@ internal sealed class ExecutionItemReachSteps
     private ExecutionTrackingService Tracker()
     {
         var accessor = new ExecutionItemReachAccessor(_scenario.Caller);
-        return new(_scenario.Store.Gateways, NullLoggerFactory.Instance, accessor, _scenario.Reach.Scopes(accessor), "OpsDb");
+        return new(_scenario.Store.Gateways, NullLoggerFactory.Instance, accessor, _scenario.Reach.Scopes(accessor), "OpsDb", 3);
     }
 }

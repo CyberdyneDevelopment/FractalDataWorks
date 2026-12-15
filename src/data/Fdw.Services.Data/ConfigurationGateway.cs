@@ -167,10 +167,15 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     /// <inheritdoc/>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         string? cacheKey = null;
         IReadOnlyList<string> readTags = [];
         var cacheCeiling = TimeSpan.MaxValue;
-        if (CacheEnabled && command is IQueryCommand query)
+        // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
+        if (CacheEnabled && command is IQueryCommand { ClaimsRows: false } query)
         {
             // Everything the read reads is a tag its entry is dropped by: its own container and each container it
             // joins (FDW-4782). A join to a container the schema does not declare fails, as the rows read does.
@@ -550,6 +555,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
             return GenericResult<IRecordSource<DataRecord>>.Failure(
@@ -594,6 +603,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     public async Task<IGenericResult<IEnumerable<object>>> Execute(
         IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IEnumerable<object>>();
+
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
             return GenericResult<IEnumerable<object>>.Failure(
@@ -720,6 +733,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     /// <inheritdoc/>
     public async Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit;
+
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
             return GenericResult.Failure(

@@ -313,14 +313,18 @@ under a non-unique lookup is a two-element list nobody inspects and every caller
 2. **`partial` on every collection class.**
 3. **Never name an option a reserved member:** `All`, `ByCategory`, `ById`, `ByName`, `Categories`,
    `GetMetadata`, `NotFound`, `RegisterMember`. `TC012` / `ST006`.
-4. **A package reference is registration intent.** Referencing an assembly that declares options is
+4. **An option's name is a C# identifier.** The generators use it unchanged as the name of the members
+   they emit (the accessor and the extension method), and derive no other identifier from it. A name
+   such as `orchestration-node`, `2fa` or `class` is refused with `TC016` / `ST007` and nothing is
+   emitted for the option (FDW-9813). Use `orchestration_node`.
+5. **A package reference is registration intent.** Referencing an assembly that declares options is
    how a host asks for them. There is no separate opt-in list.
-5. **Moving an option between assemblies is never a mechanical refactor.** It changes which generator
+6. **Moving an option between assemblies is never a mechanical refactor.** It changes which generator
    sees it, and therefore whether it registers at all.
-6. **A collection with no build-time member-count gate has no protection.** Nothing fails at build
+7. **A collection with no build-time member-count gate has no protection.** Nothing fails at build
    time when a collection empties; capture the counts from the host's generated initializer and fail
    the build on a decrease.
-7. **Do not set `RestrictToCurrentCompilation` on an option that must be reachable from another
+8. **Do not set `RestrictToCurrentCompilation` on an option that must be reachable from another
    assembly.** It is not merely unregistered there — it is unregisterable until the flag is cleared.
 
 ---
@@ -340,7 +344,9 @@ under a non-unique lookup is a two-element list nobody inspects and every caller
 | `TC010` | Error | two options declare `[Replaces]` on the same target |
 | `TC011` | Warning | `[Replaces]` names a type nothing declares |
 | `TC012` | Error | option name collides with a generated member |
-| `ST001`–`ST006` | as above | the service-type equivalents |
+| `TC013` | Info | an option's declared Id cannot be read at compile time, so `TC008` does not check it |
+| `TC016` | Error | option name is not a C# identifier; nothing is emitted for the option |
+| `ST001`–`ST007` | as above | the service-type equivalents (`ST007` is `TC016`'s) |
 
 Related analyzers: `FDW025` (static `Instance` property forbidden),
 `FDW027` (missing parameterless constructor on a `[TypeOption]` or `[Implementation]`),

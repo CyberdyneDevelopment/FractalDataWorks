@@ -172,6 +172,72 @@ public sealed class StoredChangeRefusalTests
         writes.ShouldBeEmpty();
     }
 
+    // A change claims the member before it writes any of its rows (FDW-9487): an update-locked read of the current domain row by Id. The
+    // claimed row is the version the change read, so it writes; another version answers 42025 and nothing is written; no current row
+    // answers 42025 when a plain read now finds one (a replacement) and DomainRowNotFound when it finds none (the member is gone).
+    [Theory]
+    [InlineData("TheVersionRead", null)]
+    [InlineData("AnotherVersion", "SERVICES-42025")]
+    [InlineData("NoneAndAReplacement", "SERVICES-42025")]
+    [InlineData("NoneAndNoRow", "SERVICES-31062")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task AChangeClaimsTheMemberBeforeItWritesAndWritesOnlyTheVersionItRead(string claim, string? refusal)
+    {
+        var (provider, gateway, writes) = Dual(physicalKey: true);
+        var claims = new List<IQueryCommand>();
+        var writesBeforeClaim = -1;
+        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
+            {
+                if (command is IQueryCommand { ClaimsRows: true } claimRead)
+                {
+                    if (claims.Count == 0)
+                        writesBeforeClaim = writes.Count;
+                    claims.Add(claimRead);
+                    return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(ClaimedRows(claim));
+                }
+
+                IEnumerable<Dictionary<string, object?>> plain = claims.Count > 0 && string.Equals(claim, "NoneAndNoRow", StringComparison.Ordinal)
+                    ? []
+                    : [Row(("RowId", 7))];
+                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(plain);
+            });
+
+        var changed = await provider.Change(
+            Member,
+            record =>
+            {
+                ((TestDualConfig)record).Note = "changed";
+                return GenericResult.Success();
+            },
+            TestContext.Current.CancellationToken);
+
+        // The change claims first; the save it then makes claims the same row again in the same unit, which holds it already.
+        claims.ShouldNotBeEmpty();
+        writesBeforeClaim.ShouldBe(0);
+        if (refusal is null)
+        {
+            changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
+            writes.Count.ShouldBe(2);
+        }
+        else
+        {
+            changed.IsFailure.ShouldBeTrue();
+            changed.Messages.Select(message => message.Code).ShouldContain(refusal);
+            writes.ShouldBeEmpty();
+        }
+    }
+
+    // What the claim reads: the version the change read (RowId 7), another version (RowId 9), or no current row.
+    private static IEnumerable<Dictionary<string, object?>> ClaimedRows(string claim)
+    {
+        if (string.Equals(claim, "TheVersionRead", StringComparison.Ordinal))
+            return [Row(("RowId", 7))];
+
+        return string.Equals(claim, "AnotherVersion", StringComparison.Ordinal) ? [Row(("RowId", 9))] : [];
+    }
+
     // A domain whose one record has no children, and the writes its gateway is sent. The record has an init-only field, or cannot be copied.
     private static (DualProvider Provider, Mock<IConfigurationGateway> Gateway, List<IDataCommand> Writes) Dual(
         bool physicalKey, string container = "TestDualConfig")

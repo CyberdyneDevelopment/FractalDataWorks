@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Tests;
 
@@ -20,20 +21,16 @@ namespace Fdw.Services.Etl.Tests;
 /// services, while the host maps its routes, which is before any hosted service starts; a registration that read the holder's numbers when it was resolved stopped the ETL host there.
 /// </summary>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class PipelineRunClaimRegistrationResolutionTests : IDisposable
+public sealed class PipelineRunClaimRegistrationResolutionTests
 {
-    private readonly string? _before = PipelineTypes.OperationalConnection;
-
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
-
     private static ServiceCollection Registered()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
         var services = new ServiceCollection();
+        services.AddSingleton<IHostPipelineRuns>(new StatedPipelineRuns("OpsDb"));
 
         // The recovery that takes the claims the procedures find lapsed is registered by a TryAdd, so a stand-in added first is the one resolved: it needs a run store this test has no part in.
         services.AddSingleton(new Mock<IPipelineLapsedClaims>().Object);
-        PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services);
+        PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services).IsSuccess.ShouldBeTrue();
 
         // What the host provides and the claims registration asks for: the gateways, the pipeline provider, the settings, the environment, the slot and the clock.
         services.AddLogging();

@@ -1,0 +1,66 @@
+-- The Simple implementation of DataSet: everything a Simple DataSet carries. Reached only through its domain row --
+-- DataSetRowId is the foreign key to the domain row; the implementation carries no Id of its own.
+CREATE TABLE data.SimpleDataSetConfiguration
+    (
+         RowId               INT IDENTITY(1,1) NOT NULL
+        ,DataSetRowId         INT                NOT NULL
+        ,DisplayName          VARCHAR(200)      NULL
+        ,Abbreviation         VARCHAR(20)       NULL
+        ,Version              VARCHAR(50)       NOT NULL
+        ,RecordTypeName       VARCHAR(500)      NULL
+        -- CategoryId cites the logical Id of the catalog.Category node (of the DataSet type) the data set sits under (FDW-1473); NULL when it
+        -- sits under none. No foreign key: a category is re-versioned on write, so its Id repeats across versions. The API checks the node
+        -- exists and refuses to retire a node a data set sits under.
+        ,CategoryId           UNIQUEIDENTIFIER   NULL
+        ,IsSortable           BIT                NOT NULL
+        ,IsFilterable         BIT                NOT NULL
+        ,SourceDataSetName    VARCHAR(200)      NULL
+        ,Grain                VARCHAR(400)      NULL
+        ,ExpectedRowCount     BIGINT             NULL
+        -- 470168002 is NotYetClassified (Fdw.Data.Abstractions.NotYetClassifiedDataClassificationOption):
+        -- the level everything carries until someone classifies it. Never NULL.
+        ,ClassificationId    INT                NOT NULL
+        ,OwnerUserId         UNIQUEIDENTIFIER   NULL
+        ,TenantId            UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+        ,VisibilityGroupId   UNIQUEIDENTIFIER   NULL
+        ,IsCurrent           BIT                NOT NULL DEFAULT 1
+        ,IsDeleted           BIT                NOT NULL DEFAULT 0
+        ,SrcCreateDate       DATETIMEOFFSET     NULL
+        ,CreateDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,CreateBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,CreateOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
+        ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- FDW-8784: who owns the data set, as a kind (a name in DataOptionOwnerKinds: User, Workspace or Organization) and the owner's logical id; both NULL for a data set
+        -- with no owner. Last in the table so the publish adds them without rebuilding it. OwnerUserId stays, written in step, until a later change drops it. No DEFAULT: nothing guesses an owner.
+        ,OwnerKind           VARCHAR(20)       NULL
+        ,OwnerId             UNIQUEIDENTIFIER   NULL
+        ,CONSTRAINT CK_SimpleDataSetConfiguration_Owner CHECK ((OwnerKind IS NULL AND OwnerId IS NULL) OR (OwnerKind IS NOT NULL AND OwnerId IS NOT NULL))
+        ,CONSTRAINT FK_SimpleDataSetConfiguration_DataSet FOREIGN KEY (DataSetRowId) REFERENCES data.DataSet(RowId)
+        ,CONSTRAINT PK_SimpleDataSetConfiguration PRIMARY KEY CLUSTERED (RowId)
+    );
+GO
+
+CREATE INDEX IX_SimpleDataSetConfiguration_IsCurrent
+    ON data.SimpleDataSetConfiguration(IsCurrent);
+GO
+
+CREATE INDEX IX_SimpleDataSetConfiguration_IsDeleted
+    ON data.SimpleDataSetConfiguration(IsDeleted);
+GO
+
+CREATE UNIQUE INDEX UX_SimpleDataSetConfiguration_DataSetRowId_Current
+    ON data.SimpleDataSetConfiguration(DataSetRowId)
+    WHERE IsCurrent = 1;
+GO
+
+CREATE INDEX IX_SimpleDataSetConfiguration_CategoryId
+    ON data.SimpleDataSetConfiguration(CategoryId);
+GO
+
+EXEC sys.sp_addextendedproperty
+    @name = N'MS_Description', @value = N'The Simple implementation of DataSet.',
+    @level0type = N'SCHEMA', @level0name = N'data',
+    @level1type = N'TABLE',  @level1name = N'SimpleDataSetConfiguration';
+GO

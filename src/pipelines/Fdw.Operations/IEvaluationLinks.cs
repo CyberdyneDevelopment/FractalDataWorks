@@ -32,4 +32,21 @@ public interface IEvaluationLinks
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The evaluations, enabled or not; none when none is attached.</returns>
     Task<IGenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>> EvaluationsOf(string subjectKind, Guid subjectId, CancellationToken cancellationToken = default);
+
+    /// <summary>The subjects of one kind an evaluation is attached to (FDW-9497): the reverse of <see cref="EvaluationsOf"/>.</summary>
+    /// <param name="subjectKind">The kind of subject, an option of EvaluationSubjectKinds.</param>
+    /// <param name="evaluationId">The evaluation.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The ids of the subjects it is attached to; a failure when the kind is unknown or the links cannot be read.</returns>
+    Task<IGenericResult<IReadOnlyList<Guid>>> SubjectsOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The links of one kind an evaluation has (FDW-9502): each subject with the tenant of its link. A sweep that judges subjects on a timer reads these, since it
+    /// judges each subject under its own tenant and no other row it reads carries one.
+    /// </summary>
+    /// <param name="subjectKind">The kind of subject, an option of EvaluationSubjectKinds.</param>
+    /// <param name="evaluationId">The evaluation.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The current links; a failure when the kind is unknown or the links cannot be read.</returns>
+    Task<IGenericResult<IReadOnlyList<EvaluationSubjectLink>>> LinksOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default);
 }

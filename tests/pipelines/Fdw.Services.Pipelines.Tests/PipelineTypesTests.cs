@@ -4,6 +4,9 @@ using Fdw.Services.Pipelines.Abstractions.Runs;
 using Fdw.Services.Pipelines.TestDouble;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts;
+using Fdw.Services.Hosts.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Fdw.Services.Pipelines.Tests;
 
@@ -34,6 +37,7 @@ public sealed class PipelineTypesTests
     public void TheOptionsRegistrationRunsOnceHoweverOftenTheDomainRegisters()
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("Fdw.Etl.Server", null, carriesOutRuns: false, takesQueuedRuns: false));
 
         var echo = PipelineTypes.ByName(EchoPipelineType.OptionName).ShouldBeOfType<EchoPipelineType>();
 

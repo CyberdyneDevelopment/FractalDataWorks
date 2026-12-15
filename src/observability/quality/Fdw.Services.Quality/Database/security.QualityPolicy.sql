@@ -49,21 +49,6 @@ CREATE SECURITY POLICY security.QualityPolicy
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON catalog.GlossaryTermVersionConfiguration AFTER INSERT,
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON catalog.GlossaryTermVersionConfiguration AFTER UPDATE,
     ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON catalog.GlossaryTermVersionConfiguration BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON catalog.GlossaryTermVersionConfiguration BEFORE DELETE,
-    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON quality.QualityRule,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRule AFTER INSERT,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRule AFTER UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRule BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRule BEFORE DELETE,
-    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleConfiguration,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleConfiguration AFTER INSERT,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleConfiguration AFTER UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleConfiguration BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleConfiguration BEFORE DELETE,
-    ADD FILTER PREDICATE security.fn_TenantFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleReferenceValue,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleReferenceValue AFTER INSERT,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleReferenceValue AFTER UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleReferenceValue BEFORE UPDATE,
-    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON quality.QualityRuleReferenceValue BEFORE DELETE
+    ADD BLOCK PREDICATE security.fn_TenantWriteFilter(TenantId, VisibilityGroupId) ON catalog.GlossaryTermVersionConfiguration BEFORE DELETE
     WITH (STATE = ON);
 GO

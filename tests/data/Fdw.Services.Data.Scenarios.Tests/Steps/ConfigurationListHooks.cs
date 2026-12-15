@@ -4,7 +4,7 @@ using Reqnroll;
 
 namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 
-/// <summary>After a configuration list search scenario, removes the tag links and the things it made. The search reach is put back by the description search hook.</summary>
+/// <summary>After a configuration list search scenario, removes the tag links, the things it made and then the policies their rules fired. The search reach is put back by the description search hook.</summary>
 [Binding]
 internal sealed class ConfigurationListHooks
 {
@@ -28,5 +28,8 @@ internal sealed class ConfigurationListHooks
 
         foreach (var made in _lists.Things.Values)
             await ConfigurationListCalls.Remove(_state, made.Kind, made.Name, CancellationToken.None).ConfigureAwait(false);
+
+        foreach (var policy in _lists.Policies)
+            await ConfigurationListCalls.RemovePolicy(_state, policy, CancellationToken.None).ConfigureAwait(false);
     }
 }

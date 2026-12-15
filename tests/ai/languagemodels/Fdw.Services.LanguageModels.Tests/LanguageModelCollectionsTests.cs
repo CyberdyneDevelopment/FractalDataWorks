@@ -25,6 +25,10 @@ public sealed class LanguageModelCollectionsTests
         => AllPresent(ModelCapabilities.ByName, ModelCapabilities.NotFound, "Chat", "Vision", "ImageGeneration", "WebSearch", "Transcription", "Speaking");
 
     [Fact]
+    public void HostedToolStatusesAreInProgressCompletedAndFailed()
+        => AllPresent(HostedToolStatuses.ByName, HostedToolStatuses.NotFound, "InProgress", "Completed", "Failed");
+
+    [Fact]
     public void ToolExecutorsAreHostAndProviderAndOnlyTheHostRunsInTheHost()
     {
         AllPresent(ToolExecutors.ByName, ToolExecutors.NotFound, "Host", "Provider");

@@ -100,6 +100,9 @@ public sealed partial class ScheduleImplementationConfiguration : IScheduleImple
     public int? TimeoutSeconds { get; set; }
 
     /// <inheritdoc/>
+    public string? DispatchConnectionName { get; set; }
+
+    /// <inheritdoc/>
     public Guid? RunGrantId { get; set; }
 
     /// <inheritdoc/>

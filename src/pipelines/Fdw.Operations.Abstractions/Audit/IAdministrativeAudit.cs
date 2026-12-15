@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Buffering;
 
 namespace Fdw.Operations.Abstractions.Audit;
 
@@ -15,6 +16,9 @@ namespace Fdw.Operations.Abstractions.Audit;
 /// returns it, so an administrative change never takes effect unaudited. The record is append only; there is no update and no
 /// delete.
 /// </remarks>
+[MustStayInline("The administrative audit: a change that cannot be recorded fails the action that made it, so the action waits for its record.")]
+[MustStayInline("An audit in the same unit of work: a change and its record are written in one unit of work (DataConfigurationRuleService), which commits both or neither.")]
+[MustStayInline("An audit that gates a write: the record of a write past an item's owner is kept before the write, and a write whose record cannot be kept is not made (DataStoreRecordedWriteAudit).")]
 public interface IAdministrativeAudit
 {
     /// <summary>

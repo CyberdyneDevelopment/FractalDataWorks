@@ -92,6 +92,11 @@ public sealed class HttpProtocolTranslatorAdapter : IDataCommandTranslator<HttpR
                 UpdateScopeLog.Refused(logger, container.Name, wholeRecord)));
         }
 
+        // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which no HTTP protocol has: refused, never sent as a plain read.
+        var claim = QueryClaims.Refused(command, container.Name, "HTTP", logger);
+        if (claim.IsFailure)
+            return Task.FromResult(claim.ToNewResult<HttpRequestMessage>());
+
         return _protocol.Translate(command, container, _context, cancellationToken);
     }
 }

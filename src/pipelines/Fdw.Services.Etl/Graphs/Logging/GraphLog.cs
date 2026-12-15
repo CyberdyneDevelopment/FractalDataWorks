@@ -108,6 +108,11 @@ public static partial class GraphLog
         Message = "The record of '{subject}' could not be written to the execution of the run: {reason}")]
     public static partial IGenericMessage ReportNotWritten(ILogger logger, string subject, string? reason);
 
+    /// <summary>Logs a step record that is not written because the record it belongs to was not written to the run's execution (FDW-9639).</summary>
+    [MessageLogging(EventId = 71011, Level = LogLevel.Warning,
+        Message = "The record of '{subject}' is not written: the record it belongs to was not written to the execution of the run")]
+    public static partial IGenericMessage ReportUnderUnwritten(ILogger logger, string subject);
+
     /// <summary>Logs an input mapping whose type, default or chain cannot be applied.</summary>
     [MessageLogging(EventId = 20001, Level = LogLevel.Error,
         Message = "Component '{component}' maps the field '{target}', but {reason}",
@@ -135,6 +140,35 @@ public static partial class GraphLog
     [MessageLogging(EventId = 60366, Level = LogLevel.Critical,
         Message = "The {typeName} pipeline type declares no whole number of at least 1 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
     public static partial IGenericMessage EvaluationDrainSecondsNotDeclared(ILogger logger, string typeName, string field);
+
+    /// <summary>
+    /// Logs a graph pipeline type with no usable default for how many step records of a run wait to be written before a step that reports one waits too
+    /// (FDW-9639): none declared, or below one. The number is in the Configuration category (6).
+    /// </summary>
+    [MessageLogging(EventId = 60367, Level = LogLevel.Critical,
+        Message = "The {typeName} pipeline type declares no whole number of at least 1 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
+    public static partial IGenericMessage ReportQueueCapacityNotDeclared(ILogger logger, string typeName, string field);
+
+    /// <summary>
+    /// Logs a graph pipeline type with no usable default for how long the end of a run waits for its step records to be written (FDW-9639): none declared,
+    /// or below one. The number is in the Configuration category (6).
+    /// </summary>
+    [MessageLogging(EventId = 60368, Level = LogLevel.Critical,
+        Message = "The {typeName} pipeline type declares no whole number of at least 1 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
+    public static partial IGenericMessage ReportDrainSecondsNotDeclared(ILogger logger, string typeName, string field);
+
+    /// <summary>
+    /// Logs a graph pipeline type with no usable default for how often an ETL host reads the pipeline run limits again (FDW-9639): none declared, or below one.
+    /// The number is in the Configuration category (6).
+    /// </summary>
+    [MessageLogging(EventId = 60369, Level = LogLevel.Critical,
+        Message = "The {typeName} pipeline type declares no whole number of at least 1 for {field}; declare one in its DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register; the host does not start")]
+    public static partial IGenericMessage RunLimitRefreshSecondsNotDeclared(ILogger logger, string typeName, string field);
+
+    /// <summary>Logs a run that keeps a stream for its person whose stream's retention is not set to a positive number (FDW-9639); the run does not start.</summary>
+    [MessageLogging(EventId = 60375, Level = LogLevel.Error,
+        Message = "The setting '{settingName}' that says how long a run's stream keeps its pieces is missing or not positive, so the run cannot start")]
+    public static partial IGenericMessage RunStreamRetentionNotSet(ILogger logger, string settingName);
 
     /// <summary>Logs the setting for how often a destination writes what it has committed stated below zero (FDW-4957); the run does not start.</summary>
     [MessageLogging(EventId = 60352, Level = LogLevel.Error,

@@ -105,7 +105,7 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
             return defaults.ToNewResult<ScheduleDetailDto>();
         }
 
-        var saveResult = await _provider.Save(config, "Schedule", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "Schedule", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             await _runAs.Revoke(config.RunGrantId, ct).ConfigureAwait(false);

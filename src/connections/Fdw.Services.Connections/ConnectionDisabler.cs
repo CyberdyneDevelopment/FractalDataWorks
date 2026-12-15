@@ -9,6 +9,7 @@ using Fdw.Services.Connections.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Policies;
 
 namespace Fdw.Services.Connections;
 
@@ -51,7 +52,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Disable(EscalationFiring firing, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Disable(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         var connection = ConnectionOf(firing);
         if (connection.IsFailure)
@@ -78,7 +79,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
 
     // Whether the rule's tenant may disable a connection another tenant owns: only when the platform allows it and the tenant is the global tenant. The tenant is read only when the
     // platform allows it at all, so the strict default asks nothing; a tenant that cannot be read fails the consequence and is never assumed to be global or not.
-    private async Task<IGenericResult<bool>> MayDisableOthers(EscalationFiring firing, CancellationToken cancellationToken)
+    private async Task<IGenericResult<bool>> MayDisableOthers(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken)
     {
         var allowed = _options.GlobalRulesMayDisableOthers(_logger);
         if (allowed.IsFailure)
@@ -103,27 +104,27 @@ public sealed class ConnectionDisabler : IConnectionDisabler
 
     // The connection a firing disables: the subject itself when it is a connection; for a pipeline, the connection its values name. Any other subject, or a pipeline
     // whose values name none, is a failure and never a guess.
-    private IGenericResult<Guid> ConnectionOf(EscalationFiring firing)
+    private IGenericResult<Guid> ConnectionOf(PolicyFiring<IEvaluationSubject> firing)
     {
-        if (string.Equals(firing.Subject.Kind, EvaluationSubjectKinds.ByName("Connection").Name, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(firing.Subject.Kind.Name, EvaluationSubjectKinds.ByName("Connection").Name, StringComparison.OrdinalIgnoreCase))
         {
             return GenericResult<Guid>.Success(firing.Subject.SubjectId);
         }
 
-        if (!string.Equals(firing.Subject.Kind, EvaluationSubjectKinds.ByName("Pipeline").Name, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(firing.Subject.Kind.Name, EvaluationSubjectKinds.ByName("Pipeline").Name, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<Guid>.Failure(ConnectionDisabledLog.SubjectNotAConnection(_logger, firing.EvaluationName, firing.Subject.Kind));
+            return GenericResult<Guid>.Failure(ConnectionDisabledLog.SubjectNotAConnection(_logger, firing.EvaluationName, firing.Subject.Kind.Name));
         }
 
         if (!firing.Values.TryGetValue(FailedConnectionValue.Name, out var named) || named is null)
         {
             return GenericResult<Guid>.Failure(ConnectionDisabledLog.FailedConnectionNotNamed(
-                _logger, firing.EvaluationName, firing.Subject.Kind, firing.Subject.Name, FailedConnectionValue.Name));
+                _logger, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name, FailedConnectionValue.Name));
         }
 
         return Guid.TryParse(Convert.ToString(named, CultureInfo.InvariantCulture), out var id) && id != Guid.Empty
             ? GenericResult<Guid>.Success(id)
             : GenericResult<Guid>.Failure(ConnectionDisabledLog.FailedConnectionNotAnId(
-                _logger, firing.EvaluationName, firing.Subject.Kind, firing.Subject.Name, FailedConnectionValue.Name));
+                _logger, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name, FailedConnectionValue.Name));
     }
 }

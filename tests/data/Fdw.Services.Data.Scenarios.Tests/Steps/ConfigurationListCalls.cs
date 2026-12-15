@@ -21,15 +21,17 @@ internal static class ConfigurationListCalls
     /// <summary>The file holding the create body of a connection this host accepts, without its name and description.</summary>
     private const string ConnectionBodyVariable = "FDW_SCENARIO_CONNECTION_BODY";
 
-    internal static Task Create(ScenarioState state, string kind, string name, string? description, CancellationToken cancellationToken)
-        => Create(state, kind, name, description, new Dictionary<string, string>(StringComparer.Ordinal), cancellationToken);
+    internal static Task Create(ScenarioState state, ConfigurationListState lists, string kind, string name, string? description, CancellationToken cancellationToken)
+        => Create(state, lists, kind, name, description, new Dictionary<string, string>(StringComparer.Ordinal), cancellationToken);
 
     // The fields beside the name and description (FDW-8168): a workspace's are members of its body, a connection's members of its configuration.
     internal static async Task Create(
-        ScenarioState state, string kind, string name, string? description, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken)
+        ScenarioState state, ConfigurationListState lists, string kind, string name, string? description, IReadOnlyDictionary<string, string> fields,
+        CancellationToken cancellationToken)
     {
+        var body = await Body(state, lists, kind, name, description, cancellationToken).ConfigureAwait(false);
         var answer = await state.SendAsAsync(
-            Permission.Configure, HttpMethod.Post, $"{Routes}/{kind}s", WithFields(kind, Body(kind, name, description), fields), cancellationToken).ConfigureAwait(false);
+            Permission.Configure, HttpMethod.Post, $"{Routes}/{kind}s", WithFields(kind, body, fields), cancellationToken).ConfigureAwait(false);
         answer.Status.ShouldBeOneOf([200, 201], answer.Body);
     }
 
@@ -43,11 +45,12 @@ internal static class ConfigurationListCalls
 
     // An evaluation is changed with its whole body; the other three keep what a change leaves out. A connection takes its description as a member of its
     // configuration: the update request has no description of its own, so a top-level one is dropped (FDW-8397).
-    internal static async Task Describe(ScenarioState state, string kind, string name, string description, CancellationToken cancellationToken)
+    internal static async Task Describe(
+        ScenarioState state, ConfigurationListState lists, string kind, string name, string description, CancellationToken cancellationToken)
     {
         var body = kind switch
         {
-            "evaluation" => Body(kind, name, description),
+            "evaluation" => await Body(state, lists, kind, name, description, cancellationToken).ConfigureAwait(false),
             "connection" => JsonSerializer.Serialize(new { configuration = new { description } }),
             _ => JsonSerializer.Serialize(new { description }),
         };
@@ -63,6 +66,29 @@ internal static class ConfigurationListCalls
     {
         var answer = await state.SendAsAsync(Permission.Configure, HttpMethod.Delete, $"{Routes}/{kind}s/{name}", null, cancellationToken).ConfigureAwait(false);
         answer.Status.ShouldBeOneOf([200, 204, 404], answer.Body);
+    }
+
+    // A policy is removed by its Id, after the evaluations whose rules fire it: a policy a rule still fires is refused (OPS-41010).
+    internal static async Task RemovePolicy(ScenarioState state, Guid id, CancellationToken cancellationToken)
+    {
+        var answer = await state.SendAsAsync(Permission.Configure, HttpMethod.Delete, $"{Routes}/policies/{id:D}", null, cancellationToken).ConfigureAwait(false);
+        Assert.True(answer.Status is 200 or 204 or 404, $"Removing the policy {id:D} answered {answer.Status}: {answer.Body}");
+    }
+
+    // An evaluation's rule fires a policy it states by Id (FDW-9493): the first evaluation of a scenario makes one StopRun policy through POST /policies, and every rule of
+    // the scenario refers to it. The hook removes it after the evaluations.
+    private static async Task<Guid> RulePolicy(ScenarioState state, ConfigurationListState lists, CancellationToken cancellationToken)
+    {
+        if (lists.Policies.Count > 0)
+            return lists.Policies[0];
+
+        var body = JsonSerializer.Serialize(new { name = $"ScenarioListPolicy{Guid.NewGuid():N}"[..34], type = "StopRun", configuration = new { } });
+        var answer = await state.SendAsAsync(Permission.Configure, HttpMethod.Post, $"{Routes}/policies", body, cancellationToken).ConfigureAwait(false);
+        Assert.True(answer.Status == 201, $"Making the policy the rules fire answered {answer.Status}: {answer.Body}");
+        using var created = JsonDocument.Parse(answer.Body);
+        var id = created.RootElement.GetProperty("id").GetGuid();
+        lists.Policies.Add(id);
+        return id;
     }
 
     // A page of the things with these ids, with the total (FDW-8294).
@@ -111,7 +137,8 @@ internal static class ConfigurationListCalls
         return state.SendAsAsync(person, HttpMethod.Get, url, null, cancellationToken);
     }
 
-    private static string Body(string kind, string name, string? description) => kind switch
+    private static async Task<string> Body(
+        ScenarioState state, ConfigurationListState lists, string kind, string name, string? description, CancellationToken cancellationToken) => kind switch
     {
         "connection" => Connection(name, description),
         "evaluation" => JsonSerializer.Serialize(new
@@ -127,9 +154,7 @@ internal static class ConfigurationListCalls
                 new
                 {
                     criteria = new { field = "rowsOut", @operator = "LessThan", value = 1 },
-                    escalation = "StopRun",
-                    escalationPolicy = (string?)null,
-                    notificationRules = Array.Empty<string>(),
+                    policyId = await RulePolicy(state, lists, cancellationToken).ConfigureAwait(false),
                 },
             },
         }),

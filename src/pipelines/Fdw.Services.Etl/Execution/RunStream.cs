@@ -21,6 +21,7 @@ using Fdw.Services.Pipelines.Notifications;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -44,6 +45,7 @@ public sealed class RunStream : IRunStream
     private readonly TimeProvider _time;
     private readonly IExecutionTracker _tracker;
     private readonly IPipelineStatusBroadcaster? _broadcaster;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunStream"/> class.</summary>
@@ -52,10 +54,11 @@ public sealed class RunStream : IRunStream
     /// <param name="audiences">The audiences the host registered; none lets the person alone follow.</param>
     /// <param name="time">The clock a piece is stamped with.</param>
     /// <param name="tracker">Reads a run's execution item, which states the run it restarts.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="broadcaster">Pushes each piece written to the hub group of its person, through the relay on a host that serves no hub (FDW-6140); a host with none keeps the pieces and the person reads them from the stream.</param>
     public RunStream(
-        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, ILogger<RunStream>? logger = null,
+        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, IHostPipelineRuns pipelineRuns, ILogger<RunStream>? logger = null,
         IPipelineStatusBroadcaster? broadcaster = null)
     {
         _broadcaster = broadcaster;
@@ -64,7 +67,28 @@ public sealed class RunStream : IRunStream
         _audiences = [.. audiences];
         _time = time;
         _tracker = tracker;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<RunStream>.Instance;
+    }
+
+    // How long a piece is kept: what the run read once when it started and carries on its identity (FDW-9639), or, for an identity made outside a graph run, which
+    // carries none, the setting read for this piece.
+    private async Task<IGenericResult<int>> RetentionOf(FlowRunIdentity identity, CancellationToken cancellationToken)
+    {
+        if (identity.StreamRetention is { } carried)
+        {
+            return GenericResult<int>.Success((int)carried.TotalSeconds);
+        }
+
+        var kept = await _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId, null, cancellationToken).ConfigureAwait(false);
+        if (kept.IsFailure || kept.Value is not { } keptStated)
+        {
+            return kept.ToNewResult<int>();
+        }
+
+        return keptStated.TryGetValue(out var retention) && retention > 0
+            ? GenericResult<int>.Success(retention)
+            : GenericResult<int>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamRetentionSeconds, "written"));
     }
 
     /// <inheritdoc />
@@ -75,22 +99,19 @@ public sealed class RunStream : IRunStream
             return GenericResult.Success();
         }
 
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        var kept = await _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId, null, cancellationToken).ConfigureAwait(false);
-        if (kept.IsFailure || kept.Value is not { } keptStated)
+        var kept = await RetentionOf(identity, cancellationToken).ConfigureAwait(false);
+        if (kept.IsFailure)
         {
             return kept;
         }
 
-        if (!keptStated.TryGetValue(out var retention) || retention <= 0)
-        {
-            return GenericResult.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamRetentionSeconds, "written"));
-        }
+        var retention = kept.Value;
 
         var gateway = _gateways.ByName(DataGatewayNames.Main);
         var now = _time.GetUtcNow();
@@ -164,7 +185,7 @@ public sealed class RunStream : IRunStream
     public async Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
         Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NoStore(_logger));

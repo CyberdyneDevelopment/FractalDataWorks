@@ -68,7 +68,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<RoleSettingSummaryDto>();

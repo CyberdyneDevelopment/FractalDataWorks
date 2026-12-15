@@ -40,9 +40,9 @@ public static partial class ScheduleFailureLog
         ClientMessage = "That schedule does not exist")]
     public static partial IGenericMessage NotFoundToPause(ILogger logger, Guid scheduleId, string reason);
 
-    /// <summary>Logs a host that records fires but registered no evaluation evaluator.</summary>
+    /// <summary>Logs a host that records fires but registered no evaluations of a schedule's fire (FDW-9494): the EvaluationTypes service type is not in the host.</summary>
     [MessageLogging(EventId = 60106, Level = LogLevel.Critical,
-        Message = "The host schedules runs but registered no IEvaluator, so the failed fires of its schedules could not be judged; the host does not start")]
+        Message = "The host schedules runs but registered no IEvaluations<ScheduleFireAttempt>, so the fires of its schedules could not be judged; the host does not start")]
     public static partial IGenericMessage EvaluatorNotRegistered(ILogger logger);
 
     /// <summary>Logs the evaluations of a schedule that could not be read.</summary>

@@ -23,6 +23,36 @@ With `FDW_SCENARIO_HOST` unset every scenario is skipped.
 | FDW_SCENARIO_POLL_SECONDS | How long a scenario waits between two looks. |
 | FDW_SCENARIO_SETTLE_SECONDS | How long a scenario waits for the hosts to catch up: the scenarios of points 2 and 3 wait it between making their escalation policy and starting their run, and the scenario with no evaluation waits it after its run before it looks for alerts (a run's history is judged after the run is recorded as ended). It must be longer than the ETL host's cache-change poll interval: the setting `CacheChangePollIntervalSeconds` that host reads from its effective settings, or, when none is stated, the 10 seconds `ConfigurationGatewayTypes.CacheChangePollInterval` declares (FDW-8238). |
 
+## The policy routes (FDW-9493: `Features/PolicyRoutes.feature`)
+
+The `/policies` routes on `FDW_SCENARIO_HOST`, as the person of `FDW_SCENARIO_TOKEN` (`evaluations:read`, `evaluations:write`): a policy is made, read back, listed,
+changed (`PATCH /policies/{Id}`; a changed type is refused with `OPS-20030`), deleted (refused with `OPS-41010` while a rule refers to it; then `OPS-31010`), the
+types are read, `?forEvaluationType=` keeps only the policies a rule of that evaluation type may fire, a rule whose policy cannot act on what its evaluation judges is
+refused (`OPS-20023`), and a policy with no open hold releases none. Every policy is named `scn-<alias>-<id>` and the lists are narrowed to the scenario's own with
+`?q=`; what a scenario made is removed at its end. Nothing is run, so no pipeline, data store or wait is needed. **Their author has not run them.**
+
+## The evaluation routes (FDW-9546, FDW-9548: `Features/EvaluationRoutes.feature`)
+
+The `/evaluations` routes on `FDW_SCENARIO_HOST`. The person of `FDW_SCENARIO_TOKEN` (`evaluations:read`, `evaluations:write`, and `pipelines:write` for the two scenarios that make a pipeline) does the following:
+- makes a StopRun policy and a PipelineRun evaluation with the configuration `{"outcomes":[...]}`, reads it back whole, replaces it, and deletes it;
+- is refused a configuration member the type does not take (`OPS-20020`), a replace that changes the type (`OPS-20030`), and an attachment of the PipelineRun evaluation at a component (`OPS-20021`);
+- reads `GET /evaluations/subject-kinds`;
+- turns an evaluation off with `PATCH /evaluations/{Id}/enabled`;
+- reads `/subjects/Pipeline/{SubjectId}/evaluations` for an evaluation not yet judged, which has no last judgment.
+
+Two scenarios call as a second person (FDW-9589 split them, so each refusal differs from the person of `FDW_SCENARIO_TOKEN` in one way only):
+
+| Variable | What |
+|---|---|
+| FDW_SCENARIO_TOKEN_EVALUATIONS_READ | A person of the **same** tenant as `FDW_SCENARIO_TOKEN` who holds `evaluations:read` and not `evaluations:write` (`Fixture/people.sh` of the data scenarios, person `evaluations-read`). Never printed. |
+| FDW_SCENARIO_TOKEN_OTHER_TENANT | A person of **another** tenant who holds `evaluations:read` and not `evaluations:write`. The data scenarios already use this person. Never printed. |
+
+The person of the same tenant is refused `PATCH /evaluations/{Id}/enabled` with 403 and the code `RESTENDPOINTS-101000`, whose text states `evaluations:write`: only the grant differs, so the scenario fails if the grant check is missing. The person of another tenant reads the scenario's pipeline after point 2 of `EvaluationsOnAHost.feature` judged it `Fired`, and reads no last judgment: either it does not see the pipeline (404), or it sees it with none of this tenant's judgments. It holds `evaluations:read`, so a 403 fails the scenario.
+
+`Features/EvaluationsOnAHost.feature` point 2 also reads the pipeline's evaluation "runs" after the run, and its last judgment must be Fired. It then reads the same pipeline as the person of `FDW_SCENARIO_TOKEN_OTHER_TENANT` (FDW-9589), so that scenario needs that variable too.
+
+**Their author has not run them.**
+
 ## Abstract pipelines (FDW-8724: `Features/AbstractPipelines.feature`)
 
 The intended-flow steps (add and remove a flow) call the **ETL host** itself, at `FDW_SCENARIO_ETL_HOST`: the API host has no proxy for those two routes. Every other step calls `FDW_SCENARIO_HOST`. The graph is replaced with `PATCH /pipelines/{name}/graph`.
@@ -40,7 +70,7 @@ Each scenario makes its own pipeline (`scn-abstract-<id>`) as the person above a
 ## What the person may do
 
 `pipelines:write`, `pipelines:read`, `pipelines:execute`, `pipelines:delete`, `scripts:write` (a SQL source holds a script), `evaluations:write`,
-`evaluations:read`, `datasets:write` (the escalation policy routes ask for it), `schedules:write`, `schedules:delete`, `organizations:read`, `escalation:read`, `escalation:acknowledge` (the clean-up resolves the alerts). The seeded role `Admin` holds all of them (databases-seed 07, 50 and 59).
+`evaluations:read` (the /policies routes ask for `evaluations:read` and `evaluations:write` since FDW-9493; the escalation policy routes asked for `datasets:write`), `schedules:write`, `schedules:delete`, `organizations:read`, `escalation:read`, `escalation:acknowledge` (the clean-up resolves the alerts). The seeded role `Admin` holds all of them (databases-seed 07, 50 and 59).
 
 ## What this run sends and needs
 

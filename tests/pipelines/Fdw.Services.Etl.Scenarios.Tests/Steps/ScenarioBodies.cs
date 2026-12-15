@@ -9,42 +9,35 @@ namespace Fdw.Services.Etl.Scenarios.Tests.Steps;
 /// <summary>The request bodies a scenario sends, in the shapes the routes take.</summary>
 internal static class ScenarioBodies
 {
-    // Why a schedule: a policy is refused unless it states a workflow or a schedule, although an alert finds its policy by name only.
-    internal static object Policy(string name, Guid scheduleId) => new
+    // An Alert policy (FDW-9493): its type and its own configuration, which needs no scope; a rule refers to it by the Id the route answers.
+    internal static object AlertPolicy(string name) => new
     {
         name,
-        scheduleId,
-        isEnabled = true,
-        maxEscalationLevel = 1,
-        cooldownMinutes = 0,
-        maxRetries = 0,
-        retryDelaySeconds = 0,
-        levels = new[]
+        type = "Alert",
+        configuration = new
         {
-            new
+            isEnabled = true,
+            maxEscalationLevel = 1,
+            cooldownMinutes = 0,
+            maxRetries = 0,
+            retryDelaySeconds = 0,
+            levels = new[]
             {
-                level = 1,
-                name = "first",
-                delayMinutes = 0,
-                notificationChannel = ScenarioHost.Required(ScenarioHost.ChannelVariable),
-                recipients = Array.Empty<object>(),
-                severity = "Info",
+                new
+                {
+                    level = 1,
+                    name = "first",
+                    delayMinutes = 0,
+                    notificationChannel = ScenarioHost.Required(ScenarioHost.ChannelVariable),
+                    recipients = Array.Empty<object>(),
+                    severity = "Info",
+                },
             },
         },
     };
 
-    // A manual schedule that is off: it gives the policy its scope and never starts a run.
-    internal static object Schedule(string name, Subject pipeline) => new
-    {
-        name,
-        pipelineId = pipeline.Id,
-        pipelineName = pipeline.Name,
-        schedulerType = "Manual",
-        timeZoneId = "UTC",
-        missedFireRule = "Skip",
-        isEnabled = false,
-        runRoles = ScenarioHost.Roles(ScenarioHost.RunRoleVariable),
-    };
+    // A StopRun policy states nothing of its own.
+    internal static object StopRunPolicy(string name) => new { name, type = "StopRun", configuration = new { } };
 
     // One SQL source for each row of the table, its output dropped: a graph with no destination needs no table of its own.
     internal static object Pipeline(string name, Guid organization, DataTable components) => new
@@ -73,14 +66,15 @@ internal static class ScenarioBodies
         dropped = components.Rows.Select(row => new { component = row["name"], node = "output" }).ToArray(),
     };
 
-    internal static object Evaluation(string name, string type, object[] parameters, object criteria, string escalation, string? policy) => new
+    // Why configuration is an object of its own (FDW-9546): the evaluation type reads its members, as GET /evaluations/types lists them under configurationFields.
+    internal static object Evaluation(string name, string type, object configuration, object criteria, Guid policyId) => new
     {
         name,
         type,
         isEnabled = true,
         firesOnEntry = false,
-        parameters,
-        rules = new[] { new { criteria, escalation, escalationPolicy = policy, notificationRules = Array.Empty<string>() } },
+        configuration,
+        rules = new[] { new { criteria, policyId } },
     };
 
     // Why a dictionary: the route calls the comparison "operator", which is a keyword.

@@ -20,6 +20,12 @@ CREATE TABLE notify.ConsoleNotificationConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_ConsoleNotificationConfiguration_Id
+    ON notify.ConsoleNotificationConfiguration(Id);
+GO
+
 CREATE INDEX IX_ConsoleNotificationConfiguration_IsCurrent
     ON notify.ConsoleNotificationConfiguration(IsCurrent);
 GO

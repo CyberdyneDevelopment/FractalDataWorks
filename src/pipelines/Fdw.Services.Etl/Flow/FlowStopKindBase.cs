@@ -19,5 +19,5 @@ public abstract class FlowStopKindBase : TypeOptionBase<FlowStopKindBase>, IFlow
     }
 
     /// <inheritdoc />
-    public abstract Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, CancellationToken cancellationToken = default);
+    public abstract Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
 }

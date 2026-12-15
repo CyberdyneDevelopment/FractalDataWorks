@@ -25,6 +25,12 @@ CREATE TABLE settings.OrganizationSettingConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_OrganizationSettingConfiguration_Id
+    ON settings.OrganizationSettingConfiguration(Id);
+GO
+
 CREATE INDEX IX_OrganizationSettingConfiguration_IsCurrent
     ON settings.OrganizationSettingConfiguration(IsCurrent);
 GO

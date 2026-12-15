@@ -1,6 +1,3 @@
 {
-  "firstVersions": {
-    "Fdw.Analyzers": "1.8.1",
-    "Fdw.Documents.Records.Endpoints": "1.8.1"
-  }
+  "firstVersions": {}
 }

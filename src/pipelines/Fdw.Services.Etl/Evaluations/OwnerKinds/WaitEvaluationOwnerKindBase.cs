@@ -1,6 +1,12 @@
+using System;
 using System.Collections.Generic;
 using Fdw.Collections;
+using Fdw.Operations.Abstractions.Policies;
+using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Evaluations;
+using Fdw.Services.Etl.Abstractions.Execution;
+using Fdw.Services.Etl.Execution;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Evaluations;
 
@@ -16,4 +22,7 @@ public abstract class WaitEvaluationOwnerKindBase : TypeOptionBase<WaitEvaluatio
 
     /// <inheritdoc />
     public abstract bool OwnerExists(string owner, IReadOnlyDictionary<string, WaitEvaluationLayer> pipelines, IReadOnlyDictionary<string, WaitEvaluationLayer> schedules);
+
+    /// <inheritdoc />
+    public abstract IGenericResult<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger);
 }

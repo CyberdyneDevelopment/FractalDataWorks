@@ -10,6 +10,7 @@ using Fdw.Results;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -89,7 +90,7 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
             return;
         }
 
-        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), EndpointLogger, scope, ct).ConfigureAwait(false);
+        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), Resolve<IHostPipelineRuns>(), EndpointLogger, scope, ct).ConfigureAwait(false);
         if (running.IsFailure || running.Value is not { } names)
         {
             OnPipelineFetchFailed("etl.PipelineExecution", running.CurrentMessage ?? string.Empty);

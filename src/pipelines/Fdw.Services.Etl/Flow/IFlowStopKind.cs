@@ -15,7 +15,8 @@ public interface IFlowStopKind : ITypeOption<int, IFlowStopKind>
     /// <param name="record">The stage's record.</param>
     /// <param name="outcome">How the level's flow ended.</param>
     /// <param name="unfinished">Whether a component of the stage did not succeed in a flow that failed; a stage that finished before the failure or the stop is complete.</param>
+    /// <param name="endedAt">When the stage ended, which the record keeps as its end (FDW-9639).</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task that completes when the record is ended, or left open for the host to close.</returns>
-    Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, CancellationToken cancellationToken = default);
+    Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
 }

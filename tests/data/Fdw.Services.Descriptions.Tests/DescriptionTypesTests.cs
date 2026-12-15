@@ -10,14 +10,6 @@ namespace Fdw.Services.Descriptions.Tests;
 public sealed class DescriptionTypesTests
 {
     [Fact]
-    [Trait("Priority", "P1")]
-    // Each domain of FDW-6208 that moves its description into the descriptions table adds its own type here, in the commit that adds the type (FDW-6271).
-    public void TheShippedTypesAreTheOnesTheMovedDomainsDeclare()
-    {
-        DescriptionTypes.All().Select(type => type.Name).Order(System.StringComparer.Ordinal).ToArray().ShouldBe(["AuthenticationFlow", "Calculation", "CalculationVersion", "CatalogCategory", "Connection", "DataConfigurationRule", "DataConfigurationRuleValue", "DataContainer", "DataContainerField", "DataContainerKey", "DataPath", "DataSet", "DataSetAggregate", "DataSetAnnotation", "DataSetAnnotationField", "DataSetField", "DataSetJoin", "DataSetSample", "DataStore", "EscalationPolicy", "Evaluation", "Identity", "Messaging", "Notification", "NotificationList", "NotificationRule", "OrchestrationNode", "OrganizationRole", "Permission", "Pipeline", "PipelineParameter", "QualityRule", "QualityRuleReferenceValue", "Role", "Schedule", "SecretManager", "ServerSetting", "SqlScript", "Tag", "Theme", "TokenManager", "Transformation", "WebhookTrigger", "Workspace"]);
-    }
-
-    [Fact]
     [Trait("Priority", "P0")]
     public void EveryTypeStatesThePermissionThatReadsAThingOfIt()
     {
@@ -35,8 +27,6 @@ public sealed class DescriptionTypesTests
         DescriptionTypes.ByName("DataSetField").HasOwner.ShouldBeTrue();
         DescriptionTypes.ByName("DataSetAnnotation").HasOwner.ShouldBeFalse();
         DescriptionTypes.ByName("DataSetAnnotationField").HasOwner.ShouldBeTrue();
-        DescriptionTypes.ByName("QualityRule").HasOwner.ShouldBeFalse();
-        DescriptionTypes.ByName("QualityRuleReferenceValue").HasOwner.ShouldBeTrue();
         DescriptionTypes.ByName("DataConfigurationRule").HasOwner.ShouldBeFalse();
         DescriptionTypes.ByName("DataConfigurationRuleValue").HasOwner.ShouldBeTrue();
         DescriptionTypes.ByName("DataSetAggregate").HasOwner.ShouldBeTrue();
@@ -113,8 +103,6 @@ public sealed class DescriptionTypesTests
         DescriptionTypes.ByName("DataConfigurationRuleValue").ReadPermission.ShouldBe("datastores:read");
         DescriptionTypes.ByName("DataSetAnnotation").ReadPermission.ShouldBe("datastores:read");
         DescriptionTypes.ByName("DataSetAnnotationField").ReadPermission.ShouldBe("datastores:read");
-        DescriptionTypes.ByName("QualityRule").ReadPermission.ShouldBe("quality/rules:read");
-        DescriptionTypes.ByName("QualityRuleReferenceValue").ReadPermission.ShouldBe("quality/rules:read");
     }
 
     [Fact]
@@ -122,16 +110,6 @@ public sealed class DescriptionTypesTests
     public void ACategorysDescriptionIsReadByWhoeverReadsCategories()
     {
         DescriptionTypes.ByName("CatalogCategory").ReadPermission.ShouldBe("categories:read");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    public void AnEscalationPolicyAndAEvaluationDescriptionIsReadByWhoeverReadsThatThing()
-    {
-        DescriptionTypes.ByName("EscalationPolicy").ReadPermission.ShouldBe("escalation:read");
-        DescriptionTypes.ByName("Evaluation").ReadPermission.ShouldBe("evaluations:read");
-        DescriptionTypes.ByName("EscalationPolicy").HasOwner.ShouldBeFalse();
-        DescriptionTypes.ByName("Evaluation").HasOwner.ShouldBeFalse();
     }
 
     [Fact]

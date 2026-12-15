@@ -34,6 +34,12 @@ CREATE TABLE catalog.DataSetAnnotationConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_DataSetAnnotationConfiguration_Id
+    ON catalog.DataSetAnnotationConfiguration(Id);
+GO
+
 CREATE INDEX IX_DataSetAnnotationConfiguration_IsCurrent
     ON catalog.DataSetAnnotationConfiguration(IsCurrent);
 GO

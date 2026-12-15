@@ -21,6 +21,12 @@ CREATE TABLE calc.WindowedCalculationOrderField
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by WindowedCalculationConfigurationRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_WindowedCalculationOrderField_WindowedCalculationConfigurationRowId
+    ON calc.WindowedCalculationOrderField(WindowedCalculationConfigurationRowId);
+GO
+
 CREATE UNIQUE INDEX UX_WindowedCalculationOrderField_Id_Current
     ON calc.WindowedCalculationOrderField(Id)
     WHERE IsCurrent = 1 AND IsDeleted = 0;

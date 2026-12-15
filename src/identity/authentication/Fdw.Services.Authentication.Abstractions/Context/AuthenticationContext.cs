@@ -45,6 +45,12 @@ public sealed record AuthenticationContext
     /// </remarks>
     public DateTimeOffset? AccessReadAt { get; internal init; }
 
+    /// <summary>
+    /// Gets what the sign-in asks the token to be for: its RFC 8707 resources and RFC 9396 authorization details (FDW-9648). The runner records
+    /// it when the flow starts, and no step can change it; a suspended flow keeps it.
+    /// </summary>
+    public AccessRequest Requested { get; internal init; } = AccessRequest.None;
+
     /// <summary>Gets the authentication methods proved so far — RFC 8176 values.</summary>
     public ImmutableArray<string> AchievedMethods { get; internal init; } = [];
 

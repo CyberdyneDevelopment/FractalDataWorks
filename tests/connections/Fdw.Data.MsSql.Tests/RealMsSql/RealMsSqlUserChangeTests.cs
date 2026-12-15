@@ -15,8 +15,10 @@ namespace Fdw.Data.MsSql.Tests.RealMsSql;
 [Collection(nameof(DataMsSqlTestCollection))]
 public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : IClassFixture<UsersDatabaseFixture>
 {
-    // The conflict of a version that was replaced, and of a user changed while it was read.
+    // The conflict of a version that was replaced (the retire finds the user's record no longer the version read), of a member whose claim
+    // finds another version of its domain row (FDW-9487), and of a user changed while it was read.
     private const string VersionReplaced = "42023";
+    private const string MemberReplaced = "42025";
     private const string ChangedWhileRead = "41062";
 
     [Fact]
@@ -97,7 +99,9 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         (host.Gateway.Units - unitsBefore).ShouldBe(1);
     }
 
-    // Both read the same version; the second commits before the first retires it. No unique index is reached, because nothing is inserted.
+    // Both read the same version; the second commits before the first claims the user (FDW-9487). The second changes only the user's record,
+    // so the first's claim finds the same domain row and the first's retire finds its record replaced. No unique index is reached, because
+    // nothing is inserted. The second cannot commit between the first's claim and its retire: it waits on the claim.
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -107,7 +111,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var second = await UsersHost.Create(fixture);
         var user = await first.Seed();
         List<Dictionary<string, object?>> afterSecond = [];
-        first.Gateway.OnRetiring = async () =>
+        first.Gateway.OnClaiming = async () =>
         {
             ShouldSucceed(await Audience(second, user, UsersHost.Cyberdyne));
             afterSecond = await Versions(user);
@@ -123,7 +127,9 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         (await Current(user))["AudienceTenantId"].ShouldBeNull();
     }
 
-    // The first waits on the second's locks, and goes on when the second commits.
+    // The second has claimed and written the user and holds its commit when the first claims it (FDW-9487). The first's claim waits on the
+    // second's locks and goes on when the second commits. A second that replaced the domain row is found by the claim; one that replaced only
+    // the user's record is found by the retire, which runs after the claim.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -136,7 +142,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var user = await first.Seed();
         var (holding, release) = HoldsItsCommit(second);
         Task<IGenericResult<IUserImplementationConfiguration>>? secondChange = null;
-        first.Gateway.OnRetiring = async () =>
+        first.Gateway.OnClaiming = async () =>
         {
             secondChange = secondReplacesTheDomainRow ? Email(second, user, "new@example.test") : Audience(second, user, UsersHost.Cyberdyne);
             await holding.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
@@ -148,7 +154,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
 
         ShouldSucceed(await secondChange.ShouldNotBeNull());
         refused.IsFailure.ShouldBeTrue();
-        refused.Messages.ShouldContain(m => m.Code!.EndsWith(VersionReplaced, StringComparison.Ordinal));
+        refused.Messages.ShouldContain(m => m.Code!.EndsWith(secondReplacesTheDomainRow ? MemberReplaced : VersionReplaced, StringComparison.Ordinal));
         first.Gateway.Errors.ShouldBeEmpty();
         second.Gateway.Errors.ShouldBeEmpty();
         (await Versions(user)).Count.ShouldBe(2);

@@ -8,7 +8,7 @@ namespace Fdw.Services.Pipelines.Logging;
 /// <summary>
 /// Messages of the pipeline layer's run contract (FDW-6131): how a start is handed to the runner of its pipeline type's run mode, and each reason a start, a wait or a
 /// follow is refused, each with its own number.
-/// EventId range: 10830-10831, 10835, 20830-20833, 30830-30831, 60830-60832, 100830.
+/// EventId range: 10830-10831, 10835, 20830-20834, 30830-30831, 60830-60832, 60851-60852, 60856, 100830.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUNS")]
 public static partial class PipelineRunsLog
@@ -88,4 +88,15 @@ public static partial class PipelineRunsLog
     [MessageLogging(EventId = 60852, Level = LogLevel.Error,
         Message = "The start of pipeline '{pipeline}' requires the run mode '{runMode}', and this host has no runner for that mode, so it is refused; the runner of the pipeline's type is not used in its place")]
     public static partial IGenericMessage RequiredRunModeUnsupported(ILogger logger, string pipeline, string runMode);
+
+    /// <summary>Logs a start that names a stored grant in a host that registered nothing to judge one.</summary>
+    [MessageLogging(EventId = 60856, Level = LogLevel.Error,
+        Message = "The start of pipeline '{pipeline}' names grant {grantId}, and this host registered no IGrantedRunPerson to judge it (the pipeline execution services register one), so it is refused")]
+    public static partial IGenericMessage RunGrantCannotBeJudged(ILogger logger, string pipeline, Guid grantId);
+
+    /// <summary>Logs a start that names a stored grant and also another source of the person the run acts as.</summary>
+    [MessageLogging(EventId = 20834, Level = LogLevel.Error,
+        Message = "The start of pipeline '{pipeline}' names grant {grantId} and also {other}, two sources of the person the run acts as, so it is refused",
+        ClientMessage = "A start names a grant or another source of the person it acts as, not both")]
+    public static partial IGenericMessage RunGrantNotAlone(ILogger logger, string pipeline, Guid grantId, string other);
 }

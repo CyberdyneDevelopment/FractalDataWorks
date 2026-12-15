@@ -197,6 +197,7 @@ internal static class CacheKeyText
     private static void Flags(StringBuilder text, IQueryCommand query)
         => text.Append(";flags=")
             .Append(query.ReadsForWrite ? 'W' : 'w')
+            .Append(query.ClaimsRows ? 'C' : 'c')
             .Append(query.IncludeMetadata ? 'M' : 'm')
             .Append(query.IncludeDescriptions ? 'D' : 'd')
             .Append(query.IncludeKeys ? 'K' : 'k')

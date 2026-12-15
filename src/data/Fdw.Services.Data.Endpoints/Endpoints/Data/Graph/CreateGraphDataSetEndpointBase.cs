@@ -108,7 +108,7 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
 
         // A workspace the request states owns the data set instead of the default one, in the unit that makes it (FDW-9475).
         using var stated = StatedPlacement.State(request.OwningWorkspace, "DataSet");
-        var saved = await _dataSetProvider.Save(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saved = await _dataSetProvider.Create(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure)
         {
             DataSetEndpointLog.DataSetCreateFailed(Logger, request.Name, "Save failed");

@@ -14,6 +14,7 @@ using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -27,21 +28,24 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
     private const string ContainerName = "PipelineStepClaim";
 
     private readonly IDataGatewayProvider _gateways;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineStepClaims"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineStepClaims(IDataGatewayProvider gateways, ILogger<PipelineStepClaims>? logger = null)
+    public PipelineStepClaims(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, ILogger<PipelineStepClaims>? logger = null)
     {
         _gateways = gateways;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineStepClaims>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult<StepClaim>> Claim(Guid tenantId, Guid claimRootId, string component, int iteration, Guid executionId, CancellationToken cancellationToken = default)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult<StepClaim>.Failure(PipelineStepClaimLog.CannotClaim(_logger, component, "no operational store is named"));
@@ -68,7 +72,7 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
     /// <inheritdoc />
     public async Task<IGenericResult> Record(Guid tenantId, Guid claimId, string outcome, CancellationToken cancellationToken = default)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult.Failure(PipelineStepClaimLog.CannotClaim(_logger, claimId.ToString(), "no operational store is named"));

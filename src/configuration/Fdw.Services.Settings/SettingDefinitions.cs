@@ -691,8 +691,8 @@ public static class SettingDefinitions
     /// </summary>
     /// <remarks>
     /// A list of entries separated by commas, each <c>scheme://host:port</c> with the port stated and the scheme the call uses (http, https, smtp), for example
-    /// <c>https://site.api.espn.com:443</c> or <c>http://127.0.0.1:5060</c>. An entry states one address: no entry states a class of addresses
-    /// ("loopback", a range). A server row states it for the server and only a platform administrator writes it; no tenant or role value is read.
+    /// <c>https://site.api.espn.com:443</c> or <c>http://127.0.0.1:5060</c>. An entry states one address, or is <c>*</c>, which allows every address,
+    /// internal ones included (FDW-9896); no entry states a class of addresses ("loopback", a range). A server row states it for the server and only a platform administrator writes it; no tenant or role value is read.
     /// Required, with no default: while it is not set, or lists nothing, the host calls no address a caller states, and the refusal is the coded
     /// <c>OutboundAddressNotAllowed</c>. A name that is listed is allowed whatever it resolves to; a name that is not listed is refused even when it
     /// resolves to an address inside the host's network.
@@ -718,7 +718,7 @@ public static class SettingDefinitions
             [GlobalWorkloadReachesEveryTenant] = new("Boolean", "Whether a global tenant token without the global tenant claim, whose principal is a global member, reaches every tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [GlobalRunReachesSystemTenant] = new("Boolean", "Whether a run of the global tenant also reads the system tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [ManualTriggerRecordsTenantOf] = new("String", "Which tenant a person's manual trigger of a pipeline records its run in: Caller (the tenant the person acts in) or Pipeline (the tenant the pipeline belongs to). Not set: the value the host or the service type declares applies (Caller).") { PlatformAdministratorOnly = true, AllowedValues = [.. RunTenantChoices.All().Select(choice => choice.Name).Order(StringComparer.Ordinal)] },
-            [AllowedOutboundAddresses] = new("String", "The addresses the host may call when a caller states where an Http connection, a webhook, a token request, a Teams message or an e-mail server goes: scheme://host:port entries (http, https or smtp) separated by commas, each stating one address. Not set: no address a caller states is allowed.") { PlatformAdministratorOnly = true },
+            [AllowedOutboundAddresses] = new("String", "The addresses the host may call when a caller states where an Http connection, a webhook, a token request, a Teams message or an e-mail server goes: scheme://host:port entries (http, https or smtp) separated by commas, each stating one address, or * to allow every address, internal ones included. Not set: no address a caller states is allowed.") { PlatformAdministratorOnly = true },
             [AllowedRecipientDomains] = new("String", "The domains the host may send a message to when a caller states the recipient: domain names separated by commas, each stating one domain exactly. Not set: no recipient a caller states is allowed.") { PlatformAdministratorOnly = true },
             [GlobalCallerReachesSystemTenant] = new("Boolean", "Whether a caller acting in the global tenant also reaches the system tenant's rows. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [DataOptionsDataStore] = new("String", "The data store holding the options table the option-row routes read and write. Not set: every option-row route refuses and names this setting."),

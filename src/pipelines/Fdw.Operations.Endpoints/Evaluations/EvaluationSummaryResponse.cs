@@ -15,9 +15,6 @@ public sealed class EvaluationSummaryResponse
     /// <summary>Gets or sets the evaluation type.</summary>
     public string Type { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the kind of subject the evaluation judges.</summary>
-    public string SubjectKind { get; set; } = string.Empty;
-
     /// <summary>Gets or sets a value indicating whether the evaluation is judged.</summary>
     public bool IsEnabled { get; set; }
 

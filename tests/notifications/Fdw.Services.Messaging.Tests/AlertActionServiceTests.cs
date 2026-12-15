@@ -19,6 +19,7 @@ namespace Fdw.Services.Messaging.Tests;
 /// service decides (what it refuses, what it offers, when an alert is hidden and when it returns), and the gateway is a fake that answers every read with the rows
 /// it was seeded with and records which container each write touched.
 /// </summary>
+[Collection(MessagingDefaultsOverrideCollection.Name)]
 public sealed class AlertActionServiceTests
 {
     private static readonly Guid TenantA = Guid.NewGuid();

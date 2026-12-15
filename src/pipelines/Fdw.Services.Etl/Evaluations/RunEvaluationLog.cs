@@ -5,16 +5,23 @@ using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Evaluations;
 
-/// <summary>Messages of the reporting of a run's component figures to the evaluation evaluator (FDW-3865).</summary>
+/// <summary>Messages of the reporting of a run's component figures to the evaluations of components (FDW-3865, FDW-9496).</summary>
 [MessageLoggingTypeCode("RUNEVALUATION")]
 public static partial class RunEvaluationLog
 {
-    /// <summary>The host runs pipelines but registered no evaluation evaluator, so its runs could not be judged.</summary>
+    /// <summary>The host runs pipelines but registered no evaluations of components, so the components of its runs could not be judged.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The message.</returns>
     [MessageLogging(EventId = 23004, Level = LogLevel.Critical,
-        Message = "The host runs graph pipelines but registered no IEvaluator, so a run could not be judged against evaluations; the host does not start")]
+        Message = "The host runs graph pipelines but registered no IEvaluations<ComponentRun>, so the components of a run could not be judged against evaluations; the host does not start")]
     public static partial IGenericMessage EvaluatorNotRegistered(ILogger logger);
+
+    /// <summary>The host runs pipelines but registered no evaluations of pipeline runs, so the end of its runs could not be judged (FDW-9496).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 23007, Level = LogLevel.Critical,
+        Message = "The host runs graph pipelines but registered no IEvaluations<PipelineRun>, so the end of a run could not be judged against evaluations; the host does not start")]
+    public static partial IGenericMessage PipelineRunEvaluationsNotRegistered(ILogger logger);
 
     /// <summary>An evaluation stopped a run.</summary>
     /// <param name="logger">The logger.</param>

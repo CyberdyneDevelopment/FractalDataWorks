@@ -24,13 +24,18 @@ internal static class ConfigurationListSearching
         if (query.Search is not { } search)
             return GenericResult<DomainQuery>.Success(query);
 
-        if (provider is not IConfigurationListSearch declared)
+        if (provider is not IConfigurationFieldSearch declared)
             return GenericResult<DomainQuery>.Failure(DefaultConfigurationProviderLog.SearchNotDeclared(logger, domain));
 
-        var described = await declared.Descriptions.Matching(
-            nameof(DomainConfiguration.Id), declared.DescriptionType, declared.ContainedDescriptionTypes, search, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure || described.Value is not { } descriptionNodes)
-            return described.ToNewResult<DomainQuery>();
+        IReadOnlyList<IFilterNode> descriptionNodes = [];
+        if (provider is IConfigurationListSearch withDescriptions)
+        {
+            var described = await withDescriptions.Descriptions.Matching(
+                nameof(DomainConfiguration.Id), withDescriptions.DescriptionType, withDescriptions.ContainedDescriptionTypes, search, cancellationToken).ConfigureAwait(false);
+            if (described.IsFailure || described.Value is not { } matched)
+                return described.ToNewResult<DomainQuery>();
+            descriptionNodes = matched;
+        }
 
         // The fields an implementation provider declares on its own table are found in the same query (FDW-8168).
         var implemented = implementationNodes(search);

@@ -22,6 +22,18 @@ CREATE TABLE notify.TeamsNotificationConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by NotificationRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_TeamsNotificationConfiguration_NotificationRowId
+    ON notify.TeamsNotificationConfiguration(NotificationRowId);
+GO
+
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_TeamsNotificationConfiguration_Id
+    ON notify.TeamsNotificationConfiguration(Id);
+GO
+
 CREATE INDEX IX_TeamsNotificationConfiguration_IsCurrent ON notify.TeamsNotificationConfiguration(IsCurrent);
 GO
 

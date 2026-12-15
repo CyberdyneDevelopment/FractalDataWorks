@@ -365,7 +365,6 @@
   <Folder Name="/src/observability/" />
   <Folder Name="/src/observability/quality/">
     <Project Path="src/observability/quality/Fdw.Services.Quality.Abstractions/Fdw.Services.Quality.Abstractions.csproj" />
-    <Project Path="src/observability/quality/Fdw.Services.Quality.Clients/Fdw.Services.Quality.Clients.csproj" />
     <Project Path="src/observability/quality/Fdw.Services.Quality.Endpoints/Fdw.Services.Quality.Endpoints.csproj" />
     <Project Path="src/observability/quality/Fdw.Services.Quality/Fdw.Services.Quality.csproj" />
   </Folder>
@@ -755,6 +754,10 @@
     <Project Path="tests/foundation/validation/Fdw.Validation.Tests/Fdw.Validation.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/hosts/">
+    <Project Path="tests/hosts/Fdw.Services.Hosts.Tests/Fdw.Services.Hosts.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
     <Project Path="tests/hosts/Fdw.SignalR.Tests/Fdw.SignalR.Tests.csproj">
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
@@ -809,7 +812,6 @@
   <Folder Name="/tests/observability/" />
   <Folder Name="/tests/observability/quality/">
     <Project Path="tests/observability/quality/Fdw.Services.Quality.Abstractions.Tests/Fdw.Services.Quality.Abstractions.Tests.csproj" />
-    <Project Path="tests/observability/quality/Fdw.Services.Quality.Clients.Tests/Fdw.Services.Quality.Clients.Tests.csproj" />
     <Project Path="tests/observability/quality/Fdw.Services.Quality.Tests/Fdw.Services.Quality.Tests.csproj">
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />

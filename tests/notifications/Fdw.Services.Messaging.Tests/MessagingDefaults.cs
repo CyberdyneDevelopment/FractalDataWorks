@@ -1,3 +1,4 @@
+using System;
 using Fdw.ServiceTypes;
 
 namespace Fdw.Services.Messaging.Tests;
@@ -11,5 +12,12 @@ internal static class MessagingDefaults
     /// <summary>The default of one limit, by its key.</summary>
     /// <param name="field">The limit's key, such as <c>MaxPictureBytes</c>.</param>
     /// <returns>The number.</returns>
-    public static int Of(string field) => DeclaredSetting.Count(new DefaultMessagingServiceType(), field, null).Value;
+    /// <exception cref="InvalidOperationException">The default did not resolve; the message gives the field and the refusal (FDW-9522).</exception>
+    public static int Of(string field)
+    {
+        var declared = DeclaredSetting.Count(new DefaultMessagingServiceType(), field, null);
+        return declared.IsSuccess
+            ? declared.Value
+            : throw new InvalidOperationException(string.Concat("The messaging default ", field, " did not resolve: ", declared.CurrentMessage));
+    }
 }

@@ -20,18 +20,6 @@ internal static class EvaluationRuleFailures
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Rule", rule).With("Reason", reason));
 
-    /// <summary>A parameter that cannot be used.</summary>
-    /// <param name="evaluation">The evaluation.</param>
-    /// <param name="parameter">The parameter name.</param>
-    /// <param name="reason">What is wrong with it.</param>
-    /// <param name="logger">The logger the failure writes its line to.</param>
-    /// <returns>The failure.</returns>
-    public static IGenericResult ParameterInvalid(string evaluation, string parameter, string reason, ILogger logger) =>
-        GenericResult.Failure(
-            OperationsResultCodes.ByName("EvaluationParameterInvalid"),
-            logger,
-            ResultDetails.Create().With("Evaluation", evaluation).With("Reason", $"'{parameter}': {reason}"));
-
     /// <summary>An evaluation whose type is not an evaluation type.</summary>
     /// <param name="evaluation">The evaluation.</param>
     /// <param name="type">The type name it carries.</param>
@@ -50,18 +38,6 @@ internal static class EvaluationRuleFailures
     public static IGenericResult KindUnknown(string kind, ILogger logger) =>
         GenericResult.Failure(OperationsResultCodes.ByName("EvaluationSubjectKindUnknown"),
             logger, ResultDetails.Create().With("Kind", kind));
-
-    /// <summary>An evaluation attached to a subject of another kind than it judges.</summary>
-    /// <param name="evaluation">The evaluation.</param>
-    /// <param name="evaluationKind">The kind it judges.</param>
-    /// <param name="kind">The kind it is attached to.</param>
-    /// <param name="logger">The logger the failure writes its line to.</param>
-    /// <returns>The failure.</returns>
-    public static IGenericResult KindMismatch(string evaluation, string evaluationKind, string kind, ILogger logger) =>
-        GenericResult.Failure(
-            OperationsResultCodes.ByName("EvaluationSubjectKindMismatch"),
-            logger,
-            ResultDetails.Create().With("Evaluation", evaluation).With("EvaluationKind", evaluationKind).With("Kind", kind));
 
     /// <summary>An evaluation that does not exist.</summary>
     /// <param name="evaluation">The name asked for.</param>

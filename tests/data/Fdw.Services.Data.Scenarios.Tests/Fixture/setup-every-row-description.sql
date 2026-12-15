@@ -1,10 +1,11 @@
 -- FDW-8147 scenario fixture: gives ONE existing thing of a list that reads every row a description of one part, in ConfigurationDb, for a thing that no
--- route describes (a notification recipient list, a quality rule's reference value, an annotation or an annotation's field) or one the run prefers to describe here.
+-- route describes (a notification recipient list, the text of a quality rule's reference value, an annotation or an annotation's field) or one the run prefers to describe here.
 -- Run:  sqlcmd -S <server> -d <ConfigurationDb> -b -I -v DescriptionType=<type> ThingId=<id> ThingName=<name> Text="<text>" Language=<language> ^
 --         TenantId=<the thing's tenant> VisibilityGroupId=<'<id>' or NULL> OwnerId=<'<id>' or NULL> OwnerName=<'<name>' or NULL> -i setup-every-row-description.sql
---   <type> is Schedule, Tag, NotificationList, ServerSetting, Theme, SecretManager, AuthenticationFlow, OrganizationRole, QualityRule, QualityRuleReferenceValue,
+--   <type> is Schedule, Tag, NotificationList, ServerSetting, Theme, SecretManager, AuthenticationFlow, OrganizationRole, Evaluation (a quality rule is one: the
+--   route writes its description), QualityInReferenceSetValue,
 --   DataSetAnnotation or DataSetAnnotationField. ThingId, ThingName, TenantId and VisibilityGroupId are those of the thing's own row (for a reference value or a
---   field, the row of the value or the field); Language is the server's DescriptionLanguage. A contained thing (QualityRuleReferenceValue, DataSetAnnotationField)
+--   field, the row of the value or the field); Language is the server's DescriptionLanguage. A contained thing (QualityInReferenceSetValue, DataSetAnnotationField)
 --   states its owner, the rule or the annotation, in OwnerId and OwnerName; any other states NULL for both. VisibilityGroupId, OwnerId and OwnerName are written into
 --   the script as they are given, so a value is quoted and NULL is not.
 --   The thing must have no current description in that language: teardown-every-row-description.sql removes the row this script wrote.

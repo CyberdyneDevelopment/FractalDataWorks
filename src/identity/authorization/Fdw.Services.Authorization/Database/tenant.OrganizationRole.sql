@@ -1,8 +1,10 @@
 -- FDW-1593. The OrganizationRole domain: Id, Name, Domain and Implementation. A role an organization defines for its own
 -- members: Name is "{OrganizationId}:{RoleName}", so a role name is unique within an organization and the same name can exist in
 -- two. Everything else a role is lives on tenant.OrganizationRoleConfiguration, reached through this row.
--- TenantId is the tenant the writing session acts in, as on every configuration table. No security policy covers the tenant schema,
--- so a read of this table is not narrowed to the caller's tenant: a list must filter on the organization itself.
+-- TenantId is the tenant the writing session acts in, as on every configuration table. security.TenantPolicy covers it (FDW-9426):
+-- fn_TenantFilter lets a session acting in tenant T read T's rows and the shared rows, and a session acting in the global tenant read
+-- every tenant's; fn_TenantWriteFilter guards the writes. The policy does not narrow a read to one organization, so a list still
+-- filters on the organization itself.
 CREATE TABLE tenant.OrganizationRole
     (
          RowId               INT IDENTITY(1,1) NOT NULL

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
-/// MessageLogging for the pipeline failure rule (FDW-3864). EventId range: 11330-11331, 60320-60323, 71320-71330.
+/// MessageLogging for the pipeline failure rule (FDW-3864). EventId range: 11330-11331, 60320-60323, 61328-61331, 71320-71330.
 /// </summary>
 [MessageLoggingTypeCode("ETL")]
 public static partial class PipelineFailureRuleLog
@@ -52,20 +52,31 @@ public static partial class PipelineFailureRuleLog
     public static partial IGenericMessage NotJudged(ILogger logger, string pipeline, string reason);
 
     /// <summary>Logs a consequence of a fired evaluation that failed.</summary>
-    [MessageLogging(EventId = 71327, Level = LogLevel.Error, Message = "Evaluation '{evaluation}' rule {rule} of pipeline '{pipeline}' fired as {escalation} and the consequence failed: {reason}")]
-    public static partial IGenericMessage ConsequenceFailed(ILogger logger, string evaluation, int rule, string pipeline, string escalation, string reason);
+    [MessageLogging(EventId = 71327, Level = LogLevel.Error, Message = "Evaluation '{evaluation}' rule {rule} of pipeline '{pipeline}' fired its policy {policyId} and the policy failed: {reason}")]
+    public static partial IGenericMessage ConsequenceFailed(ILogger logger, string evaluation, int rule, string pipeline, Guid policyId, string reason);
 
     /// <summary>Logs a pipeline that passed its evaluation and could not be disabled.</summary>
     [MessageLogging(EventId = 71321, Level = LogLevel.Error, Message = "Pipeline '{pipeline}' passed its failure threshold and could not be disabled: {reason}")]
     public static partial IGenericMessage DisableFailed(ILogger logger, string pipeline, string reason);
 
     /// <summary>Logs that the connection the run history is kept in was never named, so the history of a pipeline cannot be read.</summary>
-    [MessageLogging(EventId = 61328, Level = LogLevel.Error, Message = "The operational connection is not named, so the runs of pipeline '{pipeline}' cannot be read")]
+    [MessageLogging(EventId = 61328, Level = LogLevel.Error, Message = "The host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing, so the runs of pipeline '{pipeline}' cannot be read")]
     public static partial IGenericMessage OperationalConnectionNotNamed(ILogger logger, string pipeline);
 
-    /// <summary>Logs an evaluation whose CountedOutcomes names an outcome a run is not counted by, so it is not judged (FDW-4278).</summary>
-    [MessageLogging(EventId = 61330, Level = LogLevel.Error, Message = "Evaluation '{evaluation}' of pipeline '{pipeline}' was not judged: its CountedOutcomes names '{outcome}', which is not an outcome a run is counted by (Failed, TimedOut)")]
-    public static partial IGenericMessage CountedOutcomeUnknown(ILogger logger, string evaluation, string pipeline, string outcome);
+    /// <summary>Error: a PipelineRun evaluation states an outcome a run is not counted by (FDW-4278, FDW-9496); the evaluation is refused, naming it.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="evaluation">The evaluation.</param>
+    /// <param name="outcome">The outcome it states.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61330, Level = LogLevel.Error, Message = "The PipelineRun evaluation '{evaluation}' is refused: it states the outcome '{outcome}', which is not an outcome a run is counted by (Failed, TimedOut)")]
+    public static partial IGenericMessage CountedOutcomeUnknown(ILogger logger, string evaluation, string outcome);
+
+    /// <summary>Error: a PipelineRun evaluation states no outcome it counts (FDW-9496); none is assumed, so the evaluation is refused.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="evaluation">The evaluation.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61331, Level = LogLevel.Error, Message = "The PipelineRun evaluation '{evaluation}' is refused: it states no outcome it counts; it states at least one of Failed, TimedOut")]
+    public static partial IGenericMessage OutcomesNotStated(ILogger logger, string evaluation);
 
     /// <summary>Logs that the connection a failed component works on could not be found, so the run's failure names none (FDW-4192).</summary>
     [MessageLogging(EventId = 71329, Level = LogLevel.Error, Message = "The connection of failed component '{component}' could not be found, so the run's failure names none: {reason}")]

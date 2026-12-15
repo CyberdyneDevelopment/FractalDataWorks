@@ -75,6 +75,7 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
             Unions = [new UnionBranch { ContainerName = "ArchivedUsers", Fields = [new ProjectionField { PropertyName = "Name", Alias = "Name" }] }],
         },
         [nameof(IQueryCommand.ReadsForWrite)] = query => query with { ReadsForWrite = true },
+        [nameof(IQueryCommand.ClaimsRows)] = query => query with { ClaimsRows = true },
         [nameof(IQueryCommand.IncludeMetadata)] = query => query with { IncludeMetadata = true },
         [nameof(IQueryCommand.IncludeDescriptions)] = query => query with { IncludeDescriptions = true },
         [nameof(IQueryCommand.IncludeKeys)] = query => query with { IncludeKeys = true },
@@ -258,6 +259,8 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         public required IReadOnlyList<IUnionBranch> Unions { get; init; }
 
         public bool ReadsForWrite { get; init; }
+
+        public bool ClaimsRows { get; init; }
 
         public bool IncludeMetadata { get; init; }
 

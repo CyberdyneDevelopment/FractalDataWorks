@@ -66,7 +66,7 @@ public abstract class CreateTenantSettingEndpointBase : CrudCreateEndpointBase<C
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "TenantSetting", "TenantSetting", config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "TenantSetting", "TenantSetting", config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<TenantSettingSummaryDto>();

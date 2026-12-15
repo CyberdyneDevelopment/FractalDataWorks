@@ -17,7 +17,8 @@ public sealed class ImplementationAttribute : Attribute
     /// <param name="collectionType">The ServiceTypeCollection this option belongs to.</param>
     /// <param name="name">
     /// The name used for the static property accessor and ByName() lookup.
-    /// Must be unique within the collection and a valid C# identifier.
+    /// Must be unique within the collection and a valid C# identifier: a name that is not, such as
+    /// <c>orchestration-node</c>, is refused by the generator with ST007 (FDW-9813).
     /// </param>
     /// <remarks>
     /// The name is the option's key for its static property accessor and for <c>ByName</c>. Its Id does

@@ -79,4 +79,13 @@ public static partial class PipelineTypesLog
         Message = "The host attached a pipeline service type but registered no IDescriptionWriter, which the script, webhook trigger and orchestration node providers write each description with in the unit of the save; register the Descriptions service type (Fdw.Services.Descriptions, DescriptionServiceTypes); the host does not start",
         ClientMessage = "A pipeline service type needs the Descriptions service type to be registered, and it is not")]
     public static partial IGenericMessage ServiceDescriptionWriterNotRegistered(ILogger logger);
+
+    /// <summary>
+    /// Logs a host that registered the pipeline domain without the Host domain, which reads the host's PipelineRuns row and registers what it states as
+    /// <c>IHostPipelineRuns</c>. The number is in the Configuration category (6).
+    /// </summary>
+    [MessageLogging(EventId = 61170, Level = LogLevel.Critical,
+        Message = "The host registered the pipeline domain but no IHostPipelineRuns: the Host domain (Fdw.Services.Hosts, HostTypes) reads the host's PipelineRuns row and registers it, and it did not run; the host does not start",
+        ClientMessage = "The host's pipeline runs were not read from its PipelineRuns row")]
+    public static partial IGenericMessage HostPipelineRunsNotRegistered(ILogger logger);
 }

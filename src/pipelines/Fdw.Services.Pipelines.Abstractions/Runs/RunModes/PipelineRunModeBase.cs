@@ -12,4 +12,7 @@ public abstract class PipelineRunModeBase : TypeOptionBase<PipelineRunModeBase>,
         : base(name, name, description, nameof(PipelineRunModes))
     {
     }
+
+    /// <inheritdoc />
+    public abstract bool UsesQueue { get; }
 }

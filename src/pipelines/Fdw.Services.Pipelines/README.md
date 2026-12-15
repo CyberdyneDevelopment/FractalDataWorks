@@ -43,12 +43,12 @@ every option implements the non-generic `IPipelineType`, so an implementation ov
 closed by `GraphPipelineType`, option `Graph`, run mode `Queued`) is found like any other. The domain registers the `pipe.Pipeline` configuration provider and
 `IPipelineRuns`; every option requires the provider (`ConfigurationProviderNotRegistered`, `PIPELINES-60833`). Before the options initialize, the domain
 proves each option's run mode, one message per gap: a run mode no `PipelineRunModes` option declares stops every host (`RunModeNotDeclared`,
-`PIPELINES-60834`), and in a host that runs pipelines (one that names `PipelineTypes.OperationalConnection`) a run mode no registered `IPipelineRunner`
+`PIPELINES-60834`), and in a host that runs pipelines (one whose PipelineRuns row names its operational store, `IHostPipelineRuns.HostsAtOnceRuns`) a run mode no registered `IPipelineRunner`
 carries out stops it (`RunModeHasNoRunner`, `PIPELINES-60835`). After every option has initialized, a pipeline type with no row provider registered under
 its name on the pipe.Pipeline domain provider stops the host (`ImplementationProviderNotRegistered`, `PIPELINES-60837`): a pipe.Pipeline row names an
 implementation, so each must be readable, and a type that sets no phase registers none. Every gap is reported in one pass. A type states its run mode by name: the option itself would be a constructor parameter the
-generated NotFound sentinel cannot build (TC009). `PipelineTypes.OperationalConnection` is the
-store of the runs, which the host names (no default). `PipelineServiceTypes` stays a separate collection (category `PipelineService`) for stored scripts,
+generated NotFound sentinel cannot build (TC009). The store of the runs is the one the host's PipelineRuns row names
+(`IHostPipelineRuns.OperationalConnection`, registered by the Host domain; no default). `PipelineServiceTypes` stays a separate collection (category `PipelineService`) for stored scripts,
 webhook triggers and the owner of a new pipeline.
 
 ## The run's person (FDW-6137)

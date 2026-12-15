@@ -19,7 +19,7 @@ namespace Fdw.Data.MsSql.Tests.RealMsSql;
 /// STATE), such as the build owner's scratch container. When it is not set the tests report a visible skip. Reads lock and there are no
 /// row versions, as on the dev databases, so that a change can meet another's locks.
 /// </remarks>
-public sealed class UsersDatabaseFixture : IAsyncLifetime
+public class UsersDatabaseFixture : IAsyncLifetime
 {
     /// <summary>The store the users provider reads and writes.</summary>
     internal const string StoreName = "PlatformConfiguration";
@@ -96,16 +96,19 @@ public sealed class UsersDatabaseFixture : IAsyncLifetime
         return store.Value.ShouldNotBeNull();
     }
 
+    /// <summary>The options the throwaway database is set to once it is created: here reads lock and there are no row versions (FDW-8366).</summary>
+    /// <param name="database">The database's name.</param>
+    /// <returns>The statements, run in order on the server.</returns>
+    protected virtual IReadOnlyList<string> DatabaseOptions(string database)
+        => [$"ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT OFF", $"ALTER DATABASE [{database}] SET ALLOW_SNAPSHOT_ISOLATION OFF"];
+
     /// <inheritdoc />
     public async ValueTask InitializeAsync()
     {
         if (string.IsNullOrWhiteSpace(_connectionString))
             return;
 
-        await OnServer(
-            $"CREATE DATABASE [{Database}] COLLATE Latin1_General_100_CI_AS_SC_UTF8",
-            $"ALTER DATABASE [{Database}] SET READ_COMMITTED_SNAPSHOT OFF",
-            $"ALTER DATABASE [{Database}] SET ALLOW_SNAPSHOT_ISOLATION OFF");
+        await OnServer([$"CREATE DATABASE [{Database}] COLLATE Latin1_General_100_CI_AS_SC_UTF8", .. DatabaseOptions(Database)]);
 
         await using var connection = await Open();
         await Run(connection, $"CREATE SCHEMA {Schema}");

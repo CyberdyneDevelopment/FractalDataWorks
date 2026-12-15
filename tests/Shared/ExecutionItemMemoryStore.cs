@@ -16,11 +16,14 @@ namespace Fdw.Tests.Shared;
 
 /// <summary>
 /// The operational store of the execution tracker held in memory (FDW-7989): it keeps the items and events the tracker writes and answers a read of items
-/// with the rows its filter matches, by Id, tenant, parent, root and correlation, so a test runs the real <c>ExecutionTrackingService</c> and sees what it
-/// reaches. Every other write through the same gateway (a run row) succeeds and is kept as a command.
+/// with the rows its filter matches, by Id, tenant, parent, root, correlation, type, state, subject and times, in the order and page it asks for, so a test runs
+/// the real <c>ExecutionTrackingService</c> and sees what it reaches. Each operator decides its own match, as every other in-memory reader does (FDW-9505).
+/// Every other write through the same gateway (a run row) succeeds and is kept as a command.
 /// </summary>
 internal sealed class ExecutionItemMemoryStore
 {
+    private static readonly IComparer<object?> ValueOrder = new NullsFirst();
+
     private static readonly Dictionary<string, Func<ExecutionItem, object?>> Columns = new Dictionary<string, Func<ExecutionItem, object?>>(StringComparer.Ordinal)
     {
         ["Id"] = item => item.Id,
@@ -30,6 +33,10 @@ internal sealed class ExecutionItemMemoryStore
         ["CorrelationId"] = item => item.CorrelationId,
         ["ItemType"] = item => item.ItemType,
         ["State"] = item => item.State,
+        ["SubjectId"] = item => item.SubjectId,
+        ["DueAt"] = item => item.DueAt,
+        ["CreatedAt"] = item => item.CreatedAt,
+        ["CompletedAt"] = item => item.CompletedAt,
     };
 
     /// <summary>Initializes a new instance of the <see cref="ExecutionItemMemoryStore"/> class.</summary>
@@ -121,27 +128,40 @@ internal sealed class ExecutionItemMemoryStore
     }
 
     private List<ExecutionItem> ItemsMatching(IDataCommand command)
-        => command is QueryCommand<ExecutionItem> { Filter.Root: { } root }
-            ? [.. Items.Where(item => Matches(item, root))]
-            : [.. Items];
-
-    private static bool Matches(ExecutionItem item, IFilterNode node) => node switch
     {
-        FilterCondition condition => Matches(item, condition),
-        FilterGroup group => group.Nodes.All(child => Matches(item, child)),
-        _ => throw new NotSupportedException($"The memory store does not read a filter node of type {node.GetType().Name}."),
-    };
+        if (command is not QueryCommand<ExecutionItem> query)
+            return [.. Items];
 
-    private static bool Matches(ExecutionItem item, FilterCondition condition)
-    {
-        var value = Columns[condition.PropertyName](item);
-        return condition.Operator.Name switch
+        IEnumerable<ExecutionItem> kept = query.Filter?.Root is { } root ? Items.Where(item => FilterNodeKinds.Matches(root, condition => Satisfies(item, condition))) : Items;
+        foreach (var field in query.Ordering?.OrderedFields.Reverse() ?? [])
         {
-            "Equal" => Equals(value, condition.Value),
-            "NotEqual" => !Equals(value, condition.Value),
-            "In" => condition.Value is System.Collections.IEnumerable values && values.Cast<object?>().Contains(value),
-            _ => throw new NotSupportedException($"The memory store does not read the operator {condition.Operator.Name}."),
-        };
+            var column = Columns[field.PropertyName];
+            kept = ReferenceEquals(field.Direction, SortDirections.Descending)
+                ? kept.OrderByDescending(column, ValueOrder)
+                : kept.OrderBy(column, ValueOrder);
+        }
+
+        if (query.Paging is { } page)
+            kept = page.Take is { } most ? kept.Skip(page.Skip).Take(most) : kept.Skip(page.Skip);
+
+        return [.. kept];
+    }
+
+    // As InMemoryQuery judges a row: a missing value matches no operator that needs one.
+    private static bool Satisfies(ExecutionItem item, IFilterCondition condition)
+    {
+        if (condition.Operator is not FilterOperatorBase op)
+            throw new NotSupportedException($"The memory store does not read the operator {condition.Operator.Name}.");
+
+        var value = Columns[condition.PropertyName](item);
+        return (value is not null || !op.RequiresValue) && op.Matches(value, condition.Value);
+    }
+
+    // A missing value sorts first ascending and last descending, as SQL Server sorts a null.
+    private sealed class NullsFirst : IComparer<object?>
+    {
+        public int Compare(object? x, object? y)
+            => x is null ? (y is null ? 0 : -1) : y is null ? 1 : FilterValueComparer.Compare(x, y);
     }
 
     private sealed class Provider(IDataGateway gateway) : IDataGatewayProvider

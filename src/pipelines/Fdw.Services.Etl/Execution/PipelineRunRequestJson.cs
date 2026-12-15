@@ -21,7 +21,8 @@ internal static class PipelineRunRequestJson
 
     internal sealed record RequestRecord(
         Guid ExecutionId, Guid PipelineId, string PipelineName, string TriggerSource, string? ScheduleName, Guid? ScheduleId, Guid? TenantId,
-        IReadOnlyList<string> RunRoles, int? TestRowsPerSource, IReadOnlyList<ValueRecord>? Values, int? TimeoutSeconds, Guid? PersonId, Guid? ContinuesRun);
+        IReadOnlyList<string> RunRoles, int? TestRowsPerSource, IReadOnlyList<ValueRecord>? Values, int? TimeoutSeconds, Guid? PersonId, Guid? ContinuesRun,
+        JsonElement? GivenParameters);
 
     internal sealed record ValueRecord(string Name, string? Type, bool IsList, JsonElement? Value);
 
@@ -49,7 +50,8 @@ internal static class PipelineRunRequestJson
 
         return GenericResult<string>.Success(JsonSerializer.Serialize(new RequestRecord(
             request.ExecutionId, request.PipelineId, request.PipelineName, request.TriggerSource, request.ScheduleName, request.ScheduleId, request.TenantId,
-            [.. request.RunRoles], request.TestRowsPerSource, values, request.TimeoutSeconds, request.PersonId, request.ContinuesRun)));
+            [.. request.RunRoles], request.TestRowsPerSource, values, request.TimeoutSeconds, request.PersonId, request.ContinuesRun,
+            request.GivenParameters is { } given ? JsonSerializer.SerializeToElement(given) : null)));
     }
 
     /// <summary>Reads a request written by <see cref="Write"/>.</summary>
@@ -105,7 +107,8 @@ internal static class PipelineRunRequestJson
             TimeoutSeconds = record.TimeoutSeconds,
             HeldUntil = heldUntil,
             PersonId = record.PersonId,
-            ContinuesRun = record.ContinuesRun
+            ContinuesRun = record.ContinuesRun,
+            GivenParameters = record.GivenParameters is { ValueKind: JsonValueKind.Object } given ? Given(given) : null
         });
     }
 
@@ -194,4 +197,8 @@ internal static class PipelineRunRequestJson
             return false;
         }
     }
+
+    // What the run was given, as its stored request kept it (FDW-9639): the event's data as JSON, written into the run's record as it was read.
+    private static Dictionary<string, object?> Given(JsonElement given)
+        => given.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value.Clone(), StringComparer.Ordinal);
 }

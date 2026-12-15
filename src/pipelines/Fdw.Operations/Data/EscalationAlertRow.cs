@@ -27,8 +27,8 @@ public sealed class EscalationAlertRow
     /// <summary>Gets or sets the evaluation's name.</summary>
     public string EvaluationName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the escalation policy the alert follows, by the name it had when the alert fired.</summary>
-    public string PolicyName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the Id of the Alert policy the alert follows (FDW-9493).</summary>
+    public Guid PolicyId { get; set; }
 
     /// <summary>Gets or sets the alert's state: Firing, Acknowledged or Resolved.</summary>
     public string State { get; set; } = string.Empty;

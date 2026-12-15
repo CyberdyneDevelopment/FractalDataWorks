@@ -18,3 +18,5 @@ FDW058 | Usage | Error | PutRouteAnalyzer - An endpoint declares PUT; creating o
 FDW059 | Usage | Error | NoEnumAnalyzer - An enum is declared or parsed; write a TypeCollection (MessageSeverity and the TypeCollection layer exempt)
 FDW063 | Usage | Warning | ImpossibleNullGuardAnalyzer - An ArgumentNullException guard on a parameter that cannot be null
 FDW083 | Usage | Error | CodeFailureWithoutLoggerAnalyzer - A Failure or Chain made from a result code with no logger writes no log line (only where FDW_RequireFailureLogger is true)
+FDW084 | Usage | Error | BufferedInterfaceAnalyzer - A member of a [Buffered] interface answers its caller (a value, an out or ref parameter, a property or an event) and is not marked [Inline]
+FDW085 | Usage | Error | BufferedInterfaceAnalyzer - [Buffered] on an interface marked [MustStayInline("why")], or on one that extends it

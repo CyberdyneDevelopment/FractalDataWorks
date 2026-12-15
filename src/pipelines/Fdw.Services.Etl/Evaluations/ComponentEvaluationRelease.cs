@@ -28,5 +28,5 @@ public sealed class ComponentEvaluationRelease : IPipelineChildRemovalRelease
 
     /// <inheritdoc />
     public Task<IGenericResult> Release(IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default) =>
-        _links.Release(EvaluationSubjectKinds.ByName(ComponentIoEvaluationType.Subject), childIds, unit, cancellationToken);
+        _links.Release(EvaluationSubjectKinds.ByName("Component"), childIds, unit, cancellationToken);
 }

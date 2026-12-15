@@ -171,7 +171,7 @@ DATABASES_CHECKOUT=/absolute/path/to/databases FDW_SECRET_CREDENTIAL_PEPPER=... 
 ```
 
 `<server>` and `DATABASES_CHECKOUT` are required, with no default. `DATABASES_CHECKOUT` is the root folder, as an absolute path, of a git checkout of
-the `databases` repository: the script reads the SQL login passwords from the `CREATE LOGIN` lines of its `.gitlab-ci.yml`, and prints that file and the
+the `databases` repository: the script reads the SQL login passwords from the `CREATE LOGIN` lines of the CI file at the root of that checkout, and prints that file and the
 checkout's commit, never a value. `deploy-seeds.sh` requires the same variable for `configurationdb` on dev, develop and preview, because it runs this
 script.
 

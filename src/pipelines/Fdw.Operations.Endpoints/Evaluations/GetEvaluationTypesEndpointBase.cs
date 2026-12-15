@@ -2,19 +2,21 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Operations.Endpoints.Fields;
 using Microsoft.AspNetCore.Http;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Evaluations;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
 /// <summary>
-/// Lists the kinds of evaluation (FDW-3948): for each, what it judges, the kind of subject it is attached to and the values a rule of it may name. Read from the EvaluationTypes
-/// collection, so a new kind appears here without a change to this route or to a screen.
+/// Lists the evaluation types (FDW-3948, FDW-9546): for each, the subjects it judges, the kinds it can be attached at, the members of its configuration and the values a rule of
+/// it may name. Read from the EvaluationTypes collection, so a new type appears here without a change to this route or to a screen.
 /// </summary>
 public abstract class GetEvaluationTypesEndpointBase : EndpointWithoutRequest<EvaluationTypesResponse>
 {
-    /// <summary>Gets the policy a caller holds to read the types.</summary>
-    protected virtual string ReadPolicy => "evaluations:read";
+    /// <summary>Gets the policy the route requires: any type's read permission.</summary>
+    protected virtual string ReadPolicy => EvaluationPermissions.AnyOf(EvaluationTypes.All().Values, EvaluationPermissions.Read);
 
     /// <inheritdoc />
     public override void Configure()
@@ -25,7 +27,7 @@ public abstract class GetEvaluationTypesEndpointBase : EndpointWithoutRequest<Ev
         Summary(s =>
         {
             s.Summary = "List the evaluation types";
-            s.Description = "Each type names the kind of subject it is attached to and the fields a rule of it may name, each with the type of its value, its unit and what it says.";
+            s.Description = "Each type states the subjects it judges, the kinds it can be attached at, the members its configuration takes and the fields a rule of it may name, each with its kind, the type of its value, its unit and what it says.";
         });
     }
 
@@ -34,24 +36,34 @@ public abstract class GetEvaluationTypesEndpointBase : EndpointWithoutRequest<Ev
         Send.OkAsync(
             new EvaluationTypesResponse
             {
-                Types = [.. EvaluationTypes.All()
+                Types = [.. EvaluationTypes.All().Values
                     .OrderBy(type => type.Name, System.StringComparer.Ordinal)
                     .Select(type => new EvaluationTypeResponse
                     {
                         Name = type.Name,
+                        DisplayName = type.DisplayName,
                         Description = type.Description,
-                        SubjectKind = type.SubjectKind,
-                        Parameters = [.. type.Parameters.Select(parameter => new EvaluationParameterResponse
+                        ReadPermission = Stated(type, EvaluationPermissions.Read),
+                        WritePermission = Stated(type, EvaluationPermissions.Write),
+                        DeletePermission = Stated(type, EvaluationPermissions.Delete),
+                        Judges = [.. type.Judges.Select(subject => subject.Name)],
+                        AttachesAt = [.. EvaluationSubjectKinds.All().Where(type.CanAttachAt).Select(kind => kind.Name).Order(System.StringComparer.Ordinal)],
+                        ConfigurationFields = [.. type.ConfigurationFields.Select(field => new EvaluationConfigurationFieldResponse
                         {
-                            Name = parameter.Name,
-                            ValueType = parameter.ValueType.Name,
-                            IsRequired = parameter.IsRequired,
-                            IsList = parameter.IsList,
-                            Description = parameter.Description,
+                            Name = field.Name,
+                            ValueType = field.ValueType.Name,
+                            IsRequired = field.IsRequired,
+                            Description = field.Description,
+                            Choices = [.. field.Choices],
+                            Kind = field.Kind.Name,
+                            IsList = field.Kind.IsList,
+                            Fields = ConfigurationMemberResponses.Of(field.Fields),
+                            Reference = ConfigurationMemberResponses.Of(field.Reference),
                         })],
                         Fields = [.. type.Fields.Select(field => new EvaluationFieldResponse
                         {
                             Name = field.Name,
+                            Kind = field.Kind.Name,
                             ValueType = field.ValueType.Name,
                             Unit = field.Unit,
                             Description = field.Description,
@@ -60,4 +72,11 @@ public abstract class GetEvaluationTypesEndpointBase : EndpointWithoutRequest<Ev
                     })],
             },
             ct);
+
+    // EvaluationTypes refuses at Register a type that states none, so there is always one to answer.
+    private string Stated(IEvaluationType type, string setting)
+    {
+        var stated = EvaluationPermissions.Of(type, setting, Logger);
+        return stated.IsSuccess ? stated.Value! : string.Empty;
+    }
 }

@@ -105,7 +105,7 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
             var config = bodyResult.Value;
             config.Id = domainConfigurationId;
 
-            var saveResult = await _configProvider.Save(config, "SecretManager", req.SecretManagerType, req.Name, ct).ConfigureAwait(false);
+            var saveResult = await _configProvider.Create(config, "SecretManager", req.SecretManagerType, req.Name, ct).ConfigureAwait(false);
             if (saveResult.IsFailure)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(saveResult, HttpContext)).ConfigureAwait(false);

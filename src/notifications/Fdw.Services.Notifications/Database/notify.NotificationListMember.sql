@@ -25,6 +25,12 @@ CREATE TABLE notify.NotificationListMember
     );
 GO
 
+-- FDW-9487: a configuration write closes or deletes this table's rows by Id with a forced seek (WITH (FORCESEEK)); without an index a close can
+-- seek on, the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_NotificationListMember_Id
+    ON notify.NotificationListMember(Id);
+GO
+
 CREATE INDEX IX_NotificationListMember_NotificationListId
     ON notify.NotificationListMember(NotificationListId);
 GO

@@ -21,12 +21,17 @@ public interface IAgentKeyService
     /// <param name="userName">The display name of the owning user.</param>
     /// <param name="label">A human-readable label to identify the key.</param>
     /// <param name="expiresAt">Optional UTC expiration date. Pass <c>null</c> for a non-expiring key.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<IGenericResult<AgentKeyCreatedResult>> CreateKey(
         Guid userId,
         string userName,
         string label,
         DateTime? expiresAt,
+        bool statesAuthorizationDetails,
         CancellationToken cancellationToken = default);
 
     /// <summary>

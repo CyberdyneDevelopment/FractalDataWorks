@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Logging;
 /// <summary>
 /// MessageLogging for starting a pipeline run under another execution (FDW-1381): the refusals of the run starter and the
 /// StartPipeline stage. Every refusal is logged and returned in the failure result.
-/// EventId range: 20801-20818, 20822-20825, 60826, 70827, 90825, 10832-10834, 150830-150831, 90830, 70831 and the numbers on each method.
+/// EventId range: 20801-20818, 20822-20825, 60826, 70827, 90825, 10832-10834, 10838, 150830-150831, 90830, 70831 and the numbers on each method.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUN")]
 public static partial class PipelineRunStartLog
@@ -45,8 +45,13 @@ public static partial class PipelineRunStartLog
 
     /// <summary>Logs a start refused because the host names no operational store.</summary>
     [MessageLogging(EventId = 60805, Level = LogLevel.Error,
-        Message = "PipelineTypes.OperationalConnection is not set; the host must name the operational store a run's start and end are kept in, so pipeline '{pipeline}' was not started")]
+        Message = "The host names no operational store, which a run's start and end are kept in, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing, so pipeline '{pipeline}' was not started")]
     public static partial IGenericMessage OperationalStoreNotNamed(ILogger logger, string pipeline);
+
+    /// <summary>Logs a start refused because the host's PipelineRuns row says it carries out no runs.</summary>
+    [MessageLogging(EventId = 60806, Level = LogLevel.Error,
+        Message = "Host '{host}' carries out no pipeline runs, as its PipelineRuns row states (HostsRuns), so pipeline '{pipeline}' was not started")]
+    public static partial IGenericMessage HostCarriesOutNoRuns(ILogger logger, string host, string pipeline);
 
     /// <summary>Logs a start whose request the queue did not accept: the queue is full, or an evaluation on waiting runs stops new runs (FDW-3161).</summary>
     [MessageLogging(EventId = 20806, Level = LogLevel.Error,
@@ -121,6 +126,11 @@ public static partial class PipelineRunStartLog
     [MessageLogging(EventId = 10833, Level = LogLevel.Information,
         Message = "Pipeline '{pipeline}' (execution '{executionId}', opened by its caller) was started by {triggerSource} and queued")]
     public static partial IGenericMessage OpenedRunQueued(ILogger logger, string pipeline, Guid executionId, string triggerSource);
+
+    /// <summary>Logs a run whose start states a due time later than now, queued by the Queued run mode and held until that time.</summary>
+    [MessageLogging(EventId = 10838, Level = LogLevel.Information,
+        Message = "Pipeline '{pipeline}' was started as execution '{executionId}' by {triggerSource} and is held until {dueAt}, the time it is due")]
+    public static partial IGenericMessage RunHeldUntilDue(ILogger logger, string pipeline, Guid executionId, string triggerSource, DateTimeOffset dueAt);
 
     /// <summary>Logs a wait on a run whose completion this host does not keep (FDW-6131).</summary>
     [MessageLogging(EventId = 20818, Level = LogLevel.Error,

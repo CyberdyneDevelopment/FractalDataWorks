@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Operations.Clients;
+using Fdw.Operations.Clients.Models;
 using Fdw.Results;
 using Fdw.Services.Authorization.Clients;
 using Fdw.Services.Authorization.Clients.Models;
@@ -17,8 +19,6 @@ using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Services.Notifications.Clients;
 using Fdw.Services.Notifications.Endpoints;
 using Fdw.Services.Pipelines.Clients.Abstractions;
-using Fdw.Services.Quality.Clients;
-using Fdw.Services.Quality.Clients.Models;
 using Fdw.Services.Scheduling.Clients.Abstractions;
 using Fdw.Services.SecretManagers.Clients;
 using Fdw.Services.SecretManagers.Clients.Models;
@@ -77,7 +77,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     private readonly UserApiClient _userApiClient;
     private readonly RoleApiClient _roleApiClient;
     private readonly TenantApiClient _tenantApiClient;
-    private readonly QualityApiClient _qualityApiClient;
+    private readonly EvaluationApiClient _evaluationApiClient;
     private readonly ProjectApiClient _projectApiClient;
     private readonly NodeApiClient _nodeApiClient;
     private readonly IUIRenderer _renderer;
@@ -105,7 +105,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         UserApiClient userApiClient,
         RoleApiClient roleApiClient,
         TenantApiClient tenantApiClient,
-        QualityApiClient qualityApiClient,
+        EvaluationApiClient evaluationApiClient,
         ProjectApiClient projectApiClient,
         NodeApiClient nodeApiClient,
         IUIRenderer renderer,
@@ -124,7 +124,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         _userApiClient = userApiClient;
         _roleApiClient = roleApiClient;
         _tenantApiClient = tenantApiClient;
-        _qualityApiClient = qualityApiClient;
+        _evaluationApiClient = evaluationApiClient;
         _projectApiClient = projectApiClient;
         _nodeApiClient = nodeApiClient;
         _renderer = renderer;
@@ -215,7 +215,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
             ("schedules", "Schedules", "Cron, interval, and one-off pipeline triggers", ShowSchedulesList),
             ("notifications", "Notifications", "Configured notification services", ShowNotificationsList),
             ("notificationrules", "Notification Rules", "Rules that decide when a notification fires", ShowNotificationRulesList),
-            ("qualityrules", "Quality Rules", "Data-quality rule definitions", ShowQualityRulesList),
+            ("evaluations", "Evaluations", "Checks and judgments, and the rules that fire on them", ShowEvaluationsList),
             ("secrets", "Secret Managers", "Azure Key Vault and secret storage", ShowSecretManagersList),
             ("serversettings", "Server Settings", "Instance-level configuration values", ShowServerSettingsList),
             ("users", "Users", "User accounts and their assigned roles", ShowUsersList),
@@ -789,37 +789,37 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     }
 
     /// <summary>
-    /// Fetches the instance's data-quality rules through the real API client and paints them
+    /// Fetches the instance's evaluations through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowQualityRulesList() =>
-        LoadAndRenderList<QualityRuleSummaryPayload>(
-            "Quality Rule",
-            "Loading quality rules from the instance...",
-            _qualityApiClient.GetRules,
-            BuildQualityRulesPage);
+    private Task ShowEvaluationsList() =>
+        LoadAndRenderList<EvaluationListItemPayload>(
+            "Evaluation",
+            "Loading evaluations from the instance...",
+            ct => _evaluationApiClient.GetEvaluations([], ct),
+            BuildEvaluationsPage);
 
-    private static ListPageModel BuildQualityRulesPage(IReadOnlyList<QualityRuleSummaryPayload> rules)
+    private static ListPageModel BuildEvaluationsPage(IReadOnlyList<EvaluationListItemPayload> evaluations)
     {
         var page = new ListPageModel
         {
-            Id = "config-quality-rules",
-            Title = "Quality Rules",
-            EntityTypeName = "Quality Rule",
-            Pagination = new PaginationState { TotalItems = rules.Count },
+            Id = "config-evaluations",
+            Title = "Evaluations",
+            EntityTypeName = "Evaluation",
+            Pagination = new PaginationState { TotalItems = evaluations.Count },
         };
 
         page.AddColumn(ListColumnDefinition.Create(ColumnName, "Name"));
         page.AddColumn(ListColumnDefinition.Create(ColumnDescription, "Description"));
         page.AddColumn(ListColumnDefinition.Create(ColumnEnabled, "Enabled"));
 
-        foreach (var rule in rules)
+        foreach (var evaluation in evaluations)
         {
-            var row = new ListRowModel { Id = rule.Name };
-            row.SetValue(ColumnName, rule.Name);
-            row.SetValue(ColumnDescription, rule.Description);
-            row.SetValue(ColumnEnabled, DescribeEnabled(rule.IsEnabled));
-            row.Status = DescribeEnabledStatus(rule.IsEnabled);
+            var row = new ListRowModel { Id = evaluation.Name };
+            row.SetValue(ColumnName, evaluation.Name);
+            row.SetValue(ColumnDescription, evaluation.Description ?? string.Empty);
+            row.SetValue(ColumnEnabled, DescribeEnabled(evaluation.IsEnabled));
+            row.Status = DescribeEnabledStatus(evaluation.IsEnabled);
 
             page.AddRow(row);
         }

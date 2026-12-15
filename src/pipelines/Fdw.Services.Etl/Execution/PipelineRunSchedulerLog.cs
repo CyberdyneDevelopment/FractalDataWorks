@@ -30,6 +30,16 @@ public static partial class PipelineRunSchedulerLog
     public static partial IGenericMessage RunStarts(ILogger logger, int running, int waiting);
 
     /// <summary>Logs that a limit setting on pipeline runs is missing or not positive.</summary>
+    /// <summary>Logs run limits that changed while runs waited or ran, and the runs that wait being tried again under them (FDW-9639).</summary>
+    [MessageLogging(EventId = 20994, Level = LogLevel.Information,
+        Message = "The pipeline run limits changed to {serverLimit} for the server and {tenantLimit} for the tenant, with {running} running and {waiting} waiting, so the runs that wait are tried again")]
+    public static partial IGenericMessage LimitsChanged(ILogger logger, int serverLimit, int tenantLimit, int running, int waiting);
+
+    /// <summary>Logs a pass of the refresh of the run limits that could not read them (FDW-9639); the limits read before stay in force.</summary>
+    [MessageLogging(EventId = 70994, Level = LogLevel.Warning,
+        Message = "The pipeline run limits could not be read again, so the limits read before stay in force until the next pass")]
+    public static partial IGenericMessage LimitsUnread(ILogger logger);
+
     [MessageLogging(EventId = 20988, Level = LogLevel.Error, Message = "The setting '{settingName}' that limits how many pipeline runs are in flight is missing or not positive, so the run cannot start")]
     public static partial IGenericMessage LimitSettingMissing(ILogger logger, string settingName);
 
@@ -49,8 +59,8 @@ public static partial class PipelineRunSchedulerLog
     [MessageLogging(EventId = 22113, Level = LogLevel.Information, Message = "A held run of pipeline '{pipelineName}' reached its time and joins the queue")]
     public static partial IGenericMessage HeldRunDue(ILogger logger, string pipelineName);
 
-    /// <summary>Logs a run held before a host restart that is held again until the time it was held until (FDW-3216).</summary>
-    [MessageLogging(EventId = 22115, Level = LogLevel.Information, Message = "A run of pipeline '{pipelineName}' that was held before the host restarted is held again until {heldUntil}")]
+    /// <summary>Logs a run held until the time it is due: a run whose start states a later due time, or a run held before a host restart that is held again (FDW-3216).</summary>
+    [MessageLogging(EventId = 22115, Level = LogLevel.Information, Message = "A run of pipeline '{pipelineName}' is held until {heldUntil}, the time it is due")]
     public static partial IGenericMessage RunHeldAgain(ILogger logger, string pipelineName, System.DateTimeOffset heldUntil);
 
     /// <summary>Logs a trigger dropped because the host already holds as many triggers as its setting allows.</summary>

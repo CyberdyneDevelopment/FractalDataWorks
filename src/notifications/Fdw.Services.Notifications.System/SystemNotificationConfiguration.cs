@@ -18,7 +18,7 @@ namespace Fdw.Services.Notifications.System;
 [GenerateMapper]
 [ManagedConfiguration( ServiceCategory = "Notification",
     ServiceType = "System")]
-public sealed partial class SystemNotificationConfiguration : INotificationImplementationConfiguration
+public sealed partial class SystemNotificationConfiguration : INotificationImplementationConfiguration, IDescribedConfiguration
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>

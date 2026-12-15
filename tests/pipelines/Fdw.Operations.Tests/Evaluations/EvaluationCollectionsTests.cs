@@ -1,4 +1,5 @@
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Evaluations;
 
 namespace Fdw.Operations.Tests.Evaluations;
 
@@ -18,23 +19,12 @@ public sealed class EvaluationCollectionsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void EverySubjectKindNamesItsOwnLinkTableAndEveryEvaluationTypeNamesAKind()
+    public void EverySubjectKindNamesItsOwnLinkTableAndEveryEvaluationTypeAttachesAtOne()
     {
         var kinds = EvaluationSubjectKinds.All().ToList();
 
         kinds.ShouldAllBe(kind => !string.IsNullOrWhiteSpace(kind.PathName) && kind.ContainerName.EndsWith("Evaluation", StringComparison.Ordinal));
         kinds.Select(kind => kind.PathName + "." + kind.ContainerName).Distinct(StringComparer.Ordinal).Count().ShouldBe(kinds.Count);
-        EvaluationTypes.All().ShouldAllBe(type => kinds.Any(kind => string.Equals(kind.Name, type.SubjectKind, StringComparison.Ordinal)));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
-    public void TheWaitingRunsTypesReportTheCountOfTheirSubject()
-    {
-        EvaluationTypes.ByName("PipelineWaits").SubjectKind.ShouldBe("Pipeline");
-        EvaluationTypes.ByName("ScheduleWaits").SubjectKind.ShouldBe("Schedule");
-        EvaluationTypes.ByName("ServerWaits").SubjectKind.ShouldBe("Server");
-        EvaluationTypes.ByName("ServerWaits").Fields.ShouldHaveSingleItem().Name.ShouldBe("waitingRuns");
+        Assert.All(EvaluationTypes.All().Values, type => Assert.Contains(kinds, type.CanAttachAt));
     }
 }

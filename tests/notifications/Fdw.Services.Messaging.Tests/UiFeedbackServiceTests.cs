@@ -26,6 +26,7 @@ namespace Fdw.Services.Messaging.Tests;
 /// seeded with and records which container each write touched, so these tests are about what the service decides (what it refuses, who may do what, which
 /// tenants a caller reaches, what a list is ordered by), not about the store's filtering.
 /// </summary>
+[Collection(MessagingDefaultsOverrideCollection.Name)]
 public sealed class UiFeedbackServiceTests
 {
     private static readonly Guid TenantA = Guid.NewGuid();

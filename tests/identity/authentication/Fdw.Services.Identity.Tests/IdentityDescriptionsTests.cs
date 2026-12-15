@@ -33,6 +33,19 @@ public sealed class IdentityDescriptionsTests
     private IdentityServiceConfigurationProvider Provider()
         => new(NullLogger<IdentityServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "sec", "Identity", _writer.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
+    private sealed class UndescribedIdentity : IIdentityServiceImplementationConfiguration
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Domain { get; set; } = "Identity";
+
+        public string Implementation { get; set; } = "DelegatedUser";
+
+        public string? Issuer => null;
+    }
+
     private void ExpectDescribe(string text)
         => _writer
             .Setup(w => w.Describe("Identity", "Text", IdentityId, "scheduler", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
@@ -62,6 +75,24 @@ public sealed class IdentityDescriptionsTests
 
     [Fact]
     [Trait("Priority", "P0")]
+    public void TheIdentityContractNeedsNoDescriptionSoAKindDeclaresOneOnlyWhenItKeepsOne()
+    {
+        typeof(IDescribedConfiguration).IsAssignableFrom(typeof(IIdentityServiceImplementationConfiguration)).ShouldBeFalse();
+        typeof(IIdentityServiceImplementationConfiguration).GetProperty("Description").ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ABodyOfAKindThatHoldsNoDescriptionIsSavedWithoutTouchingTheStoredText()
+    {
+        var written = await Provider().Written(new UndescribedIdentity { Id = IdentityId, Name = "delegated" }, null!, TestContext.Current.CancellationToken);
+
+        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        _writer.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
     public void TheProviderIsAWriteObserverAndAReferenceProviderAndNeverAReadObserver()
     {
         var provider = Provider();
@@ -78,7 +109,7 @@ public sealed class IdentityDescriptionsTests
     public async Task ATextTheSaveStatesIsWrittenInTheUnitOfTheSave(IIdentityServiceImplementationConfiguration body)
     {
         ExpectDescribe("The scheduler's service identity");
-        body.Description = "The scheduler's service identity";
+        ((IDescribedConfiguration)body).Description = "The scheduler's service identity";
 
         var written = await Provider().Written(body, null!, TestContext.Current.CancellationToken);
 
@@ -93,7 +124,7 @@ public sealed class IdentityDescriptionsTests
     {
         // The writer's rule: empty or blank text removes the description; the provider passes the stated blank on and does not decide it.
         ExpectDescribe(string.Empty);
-        body.Description = string.Empty;
+        ((IDescribedConfiguration)body).Description = string.Empty;
 
         var written = await Provider().Written(body, null!, TestContext.Current.CancellationToken);
 
@@ -107,7 +138,7 @@ public sealed class IdentityDescriptionsTests
     public async Task ARecordReadWithItsTextStoredAndSavedUnchangedKeepsTheTextBecauseNothingIsWritten(IIdentityServiceImplementationConfiguration read)
     {
         // A record that was read carries no text (this domain never fills on load): saving it unchanged states none, so the writer is not called at all (strict: any call fails).
-        read.Description.ShouldBeNull();
+        ((IDescribedConfiguration)read).Description.ShouldBeNull();
 
         var written = await Provider().Written(read, null!, TestContext.Current.CancellationToken);
 

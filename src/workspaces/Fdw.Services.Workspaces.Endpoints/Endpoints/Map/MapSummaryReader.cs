@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -82,10 +83,20 @@ internal static class MapSummaryReader
     /// <param name="records">The domain list.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The total, or the failure of the read.</returns>
-    public static async Task<IGenericResult<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, CancellationToken cancellationToken = default)
+    public static Task<IGenericResult<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, CancellationToken cancellationToken = default)
+        where TDomain : DomainConfiguration
+        => Total(records, null, cancellationToken);
+
+    /// <summary>One query for the total of the domain rows a filter keeps: a page of one row is asked for, and only its total is read.</summary>
+    /// <typeparam name="TDomain">The domain's record.</typeparam>
+    /// <param name="records">The domain list.</param>
+    /// <param name="filter">The rows counted; none counts every row.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The total, or the failure of the read.</returns>
+    public static async Task<IGenericResult<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, IFilterExpression? filter, CancellationToken cancellationToken = default)
         where TDomain : DomainConfiguration
     {
-        var page = await records.Get(new DomainQuery(null, null, 0, 1, true, null), cancellationToken).ConfigureAwait(false);
+        var page = await records.Get(new DomainQuery(filter, null, 0, 1, true, null), cancellationToken).ConfigureAwait(false);
         return page.IsFailure
             ? page.ToNewResult<int?>()
             : GenericResult<int?>.Success(page.Value!.Total);

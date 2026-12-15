@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Microsoft.Extensions.Logging;
@@ -19,12 +20,12 @@ public static class FlowComponentEvaluation
 {
     /// <summary>
     /// Runs the component on the ports given, counts the rows that go through them, and judges those figures, the run time and, when it fails, the failure's code
-    /// against the evaluations attached to the subject. The caller owns the ports, as it does for <see cref="IFlowComponent.Run"/>.
+    /// against the evaluations attached to the component, through the evaluations of components (FDW-9496). The caller owns the ports, as it does for <see cref="IFlowComponent.Run"/>.
     /// </summary>
     /// <param name="component">The component.</param>
     /// <param name="ports">The component's ports.</param>
-    /// <param name="subject">The component as the subject of its evaluations.</param>
-    /// <param name="evaluator">The evaluator of component subjects.</param>
+    /// <param name="subject">Which component of which run it is, as the subject of its evaluations.</param>
+    /// <param name="evaluations">The evaluations of components.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the run and the judging.</param>
     /// <returns>
@@ -33,7 +34,7 @@ public static class FlowComponentEvaluation
     /// (<see cref="EvaluatedFailures.FindingsOf"/>). A cancelled run is not judged.
     /// </returns>
     public static async Task<IGenericResult<EvaluationFindings>> Evaluate(
-        this IFlowComponent component, IFlowPorts ports, EvaluationSubject subject, IEvaluator<ComponentEvaluationSubjectKind> evaluator,
+        this IFlowComponent component, IFlowPorts ports, ComponentRunSubject subject, IEvaluations<ComponentRun> evaluations,
         ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         var log = logger ?? NullLogger.Instance;
@@ -45,7 +46,7 @@ public static class FlowComponentEvaluation
             return ran.ToNewResult<EvaluationFindings>();
         }
 
-        var judged = await evaluator.Report(subject, counted.Figures(component, Stopwatch.GetElapsedTime(started), ran.IsSuccess ? null : ran), cancellationToken).ConfigureAwait(false);
+        var judged = await evaluations.Judge(counted.RunOf(component, Stopwatch.GetElapsedTime(started), ran.IsSuccess ? null : ran, subject), cancellationToken).ConfigureAwait(false);
         if (!judged.IsSuccess && cancellationToken.IsCancellationRequested)
         {
             return judged.ToNewResult<EvaluationFindings>();

@@ -24,6 +24,12 @@ CREATE TABLE calc.CalculationEntity
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Name under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_CalculationEntity_Name
+    ON calc.CalculationEntity(Name);
+GO
+
 -- Why current-only: the domain row is re-versioned when a field its list shows changes (FDW-1006), so the
 -- same Id is on the retired version and the current one. Nothing cites this row's Id with a Foreign key (every
 -- other table hangs from its RowId), so no unfiltered unique index is needed for one.

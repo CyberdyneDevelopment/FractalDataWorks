@@ -22,6 +22,12 @@ CREATE TABLE conn.MsSqlRateLimit
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by MsSqlConnectionLimitRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_MsSqlRateLimit_MsSqlConnectionLimitRowId
+    ON conn.MsSqlRateLimit(MsSqlConnectionLimitRowId);
+GO
+
 CREATE INDEX IX_MsSqlRateLimit_MsSqlConnectionLimitId
     ON conn.MsSqlRateLimit(MsSqlConnectionLimitId);
 GO

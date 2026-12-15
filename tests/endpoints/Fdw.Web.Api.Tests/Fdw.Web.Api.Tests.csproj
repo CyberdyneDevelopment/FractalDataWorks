@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl.Projects\Fdw.Services.Etl.Projects.csproj" />
     <ProjectReference Include="..\..\pipelines\Fdw.Services.Etl.TestDouble\Fdw.Services.Etl.TestDouble.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Reqnroll.xunit.v3" />

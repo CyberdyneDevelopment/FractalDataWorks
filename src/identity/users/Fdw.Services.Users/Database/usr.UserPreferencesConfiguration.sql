@@ -28,6 +28,12 @@ CREATE TABLE usr.UserPreferencesConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_UserPreferencesConfiguration_Id
+    ON usr.UserPreferencesConfiguration(Id);
+GO
+
 CREATE INDEX IX_UserPreferencesConfiguration_IsCurrent
     ON usr.UserPreferencesConfiguration(IsCurrent);
 GO

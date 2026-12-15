@@ -60,6 +60,11 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
     {
         try
         {
+            // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
+            var claim = QueryClaims.Refused(command, container.Name, "REST", logger);
+            if (claim.IsFailure)
+                return Task.FromResult(claim.ToNewResult<HttpRequestMessage>());
+
             if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
             {
                 return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(

@@ -2,19 +2,19 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Operations.Abstractions.Escalation;
-using Fdw.Operations.Configuration;
+using Fdw.Operations.Policies;
 
 namespace Fdw.Operations.Escalation;
 
 /// <summary>
-/// Internal adapter mapping <see cref="EscalationLevelConfiguration"/> to <see cref="IEscalationLevel"/>.
+/// Internal adapter mapping <see cref="AlertPolicyLevelConfiguration"/> to <see cref="IEscalationLevel"/>.
 /// </summary>
 [ExcludeFromCodeCoverage]
 internal sealed class EscalationLevelRecord : IEscalationLevel
 {
-    private readonly EscalationLevelConfiguration _config;
+    private readonly AlertPolicyLevelConfiguration _config;
 
-    internal EscalationLevelRecord(EscalationLevelConfiguration config)
+    internal EscalationLevelRecord(AlertPolicyLevelConfiguration config)
     {
         _config = config;
     }

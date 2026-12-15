@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Buffering;
 using Fdw.Services.Etl.Projects.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -71,6 +72,12 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
             {
                 OrchestrationNodeOrchestratorLog.OrchestratorException(
                     _logger, ex, request.RootNodeId.ToString("N"), request.ExecutionId);
+            }
+            finally
+            {
+                // Why drained here too (FDW-9639): a run that ended by a stop or a fault has not drained its node records; they are written before its scope, which
+                // holds their inner writer, is disposed. A run that ended has drained already, and a second drain returns at once. None: the drain limit ends the wait.
+                _ = await scope.ServiceProvider.GetRequiredService<BufferedRunWriters>().Drain(CancellationToken.None).ConfigureAwait(false);
             }
         }
     }

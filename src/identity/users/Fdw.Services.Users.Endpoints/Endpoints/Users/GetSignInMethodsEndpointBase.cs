@@ -226,7 +226,7 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
     // Every kind's keys, or the failure of the kind that could not list its own: an answer without them would say the account holds none.
     private async Task<IGenericResult> AddKeys(SignInMethodsResponse response, Guid userId, CancellationToken ct)
     {
-        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, userId, ct).ConfigureAwait(false);
+        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, userId, _logger, ct).ConfigureAwait(false);
         if (keys.IsFailure || keys.Value is null)
             return keys;
 

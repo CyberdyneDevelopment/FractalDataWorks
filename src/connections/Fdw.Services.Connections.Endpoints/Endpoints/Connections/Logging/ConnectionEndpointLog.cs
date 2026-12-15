@@ -43,13 +43,9 @@ public static partial class ConnectionEndpointLog
     [MessageLogging(EventId = 41000, Level = LogLevel.Warning, Message = "Rejected modification of system connection '{connectionName}' — system configurations are read-only")]
     public static partial IGenericMessage SystemConnectionReadOnly(ILogger logger, string connectionName);
 
-    /// <summary>Logs when a health check is recorded for a connection.</summary>
-    [MessageLogging(EventId = 11003, Level = LogLevel.Trace, Message = "Recorded health check for connection '{connectionName}': healthy={isHealthy}")]
-    public static partial IGenericMessage HealthCheckRecorded(ILogger logger, string connectionName, bool isHealthy);
-
-    /// <summary>Logs when recording a health check fails.</summary>
-    [MessageLogging(EventId = 71003, Level = LogLevel.Warning, Message = "Failed to record health check for connection '{connectionName}': {error}")]
-    public static partial IGenericMessage HealthCheckRecordFailed(ILogger logger, string connectionName, string error);
+    /// <summary>Logs when a connection test's health record is queued to be written after the test answers (FDW-9639).</summary>
+    [MessageLogging(EventId = 19650, Level = LogLevel.Trace, Message = "Queued the health check record of connection '{connectionName}': healthy={isHealthy}")]
+    public static partial IGenericMessage HealthCheckQueued(ILogger logger, string connectionName, bool isHealthy);
 
     /// <summary>Logs when a connection is not found while retrieving health history.</summary>
     [MessageLogging(EventId = 31001, Level = LogLevel.Warning, Message = "Connection '{connectionName}' not found when retrieving health history")]

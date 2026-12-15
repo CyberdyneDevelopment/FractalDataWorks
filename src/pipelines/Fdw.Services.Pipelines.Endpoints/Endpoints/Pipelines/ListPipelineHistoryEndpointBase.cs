@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Fdw.Results;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -79,19 +80,6 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
                 PipelineEndpointLog.HistorySuccessAndStatusBothGiven(EndpointLogger, successAsked, req.Status))).ConfigureAwait(false);
             return;
         }
-
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
-        {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
-            return;
-        }
-
         OnFetchingExecutionHistory(req.PipelineName);
 
         var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
@@ -103,7 +91,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
 
         var filter = HistoryFilter(req);
 
-        var rows = await PipelineExecutionHistory.Page(DataGateway, EndpointLogger, scope, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
+        var rows = await PipelineExecutionHistory.Page(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
         if (rows.IsFailure)
         {
             OnExecutionHistoryFetchFailed(rows.CurrentMessage);
@@ -111,7 +99,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
             return;
         }
 
-        var total = await PipelineExecutionHistory.Count(DataGateway, EndpointLogger, scope, filter, ct).ConfigureAwait(false);
+        var total = await PipelineExecutionHistory.Count(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, filter, ct).ConfigureAwait(false);
         if (total.IsFailure)
         {
             OnExecutionHistoryFetchFailed(total.CurrentMessage);

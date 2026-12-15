@@ -397,6 +397,15 @@ public static partial class MsSqlConnectionLogger
     public static partial IGenericMessage SqlStatementFailed(ILogger logger, Exception ex, string commandText, int errorNumber, string errorMessage);
 
     /// <summary>
+    /// Logs when SQL Server could not plan a statement because no index of its table satisfies the statement's index hint (error 8622, FDW-9487): a
+    /// configuration write forces a seek on the key it matches on, so the database lacks that key's index. Why 61007: the Configuration category (500); the
+    /// database the service runs on is built wrong, and the caller cannot correct it.
+    /// </summary>
+    [MessageLogging(EventId = 61007, Level = LogLevel.Error,
+        Message = "SQL Server could not plan '{commandText}': no index of its table satisfies the statement's index hint (error 8622); the database lacks the index on the key the write matches on")]
+    public static partial IGenericMessage SqlIndexHintUnsatisfiable(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
     /// Logs an unhandled SQL error with full context for diagnosis.
     /// </summary>
     [MessageLogging(EventId = 71017, Level = LogLevel.Error, Message = "Unhandled SQL error {errorNumber} on '{commandText}': {errorMessage}")]

@@ -25,8 +25,9 @@ internal static class EscalationMessage
     /// <summary>Gets the body a level's notification carries.</summary>
     /// <param name="alert">The alert.</param>
     /// <param name="level">The level the policy states.</param>
+    /// <param name="policyName">The name of the alert's policy, read from the policy: the alert keeps its Id (FDW-9493).</param>
     /// <returns>The level's template with its tokens replaced, or the alert's message when the level states none.</returns>
-    public static string BodyOf(EscalationAlertRow alert, IEscalationLevel level)
+    public static string BodyOf(EscalationAlertRow alert, IEscalationLevel level, string policyName)
     {
         return level.MessageTemplate is not { Length: > 0 } template
             ? alert.Message
@@ -34,7 +35,7 @@ internal static class EscalationMessage
                 .Replace("{Subject}", alert.Subject, StringComparison.Ordinal)
                 .Replace("{Message}", alert.Message, StringComparison.Ordinal)
                 .Replace("{Level}", level.Level.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
-                .Replace("{Policy}", alert.PolicyName, StringComparison.Ordinal)
+                .Replace("{Policy}", policyName, StringComparison.Ordinal)
                 .Replace("{SubjectKind}", alert.SubjectKind, StringComparison.Ordinal)
                 .Replace("{SubjectName}", alert.SubjectName, StringComparison.Ordinal)
                 .Replace("{Evaluation}", alert.EvaluationName, StringComparison.Ordinal);

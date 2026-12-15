@@ -38,7 +38,7 @@ public sealed class LanguageModelBaseTests
     {
         var model = StubLanguageModel.Replying(StubLanguageModelConfiguration.Carrying(["Chat"], Efforts), TestRequests.Plain);
         var request = new LanguageModelRequest(
-            [new LanguageModelMessage(MessageRoles.ByName("User"), [new TextPart("hi")])], [], ReasoningEfforts.ByName("Medium"), 0, null);
+            [new LanguageModelMessage(MessageRoles.ByName("User"), [new TextPart("hi")])], [], ReasoningEfforts.ByName("Medium"), 0, null, parallelToolCalls: true);
 
         var result = await model.Reply(request, TestContext.Current.CancellationToken);
 

@@ -104,6 +104,30 @@ public static class FailureMessageExtensions
     }
 
     /// <summary>
+    /// Gets the code that says why a result failed: the downstream's own code when the failure relays one
+    /// (<see cref="ResultDetailKeys.UpstreamCode"/> in its details), otherwise the code of its <see cref="FailureReason"/>.
+    /// </summary>
+    /// <param name="result">A failed result.</param>
+    /// <returns>The code, or none when the failure states none.</returns>
+    /// <exception cref="InvalidOperationException">The result succeeded.</exception>
+    /// <remarks>
+    /// Why the relayed code leads (FDW-9505): a client that relays a downstream's refusal answers its own code for how the call ended
+    /// (an <c>UpstreamResourceNotFound</c> for every 404) and keeps the downstream's code in its details. The downstream's code is the one
+    /// that says why, so a record of the failure (a schedule fire's execution item) keeps it, as the HTTP answer relays it beside its own.
+    /// </remarks>
+    public static string? ReasonCode(this IGenericResult result)
+    {
+        if (result.IsSuccess)
+        {
+            throw new InvalidOperationException("A successful result has no failure reason.");
+        }
+
+        return result.Details is { } details && details.Data.TryGetValue(ResultDetailKeys.UpstreamCode, out var relayed) && relayed is string { Length: > 0 } upstream
+            ? upstream
+            : result.FailureReason().Code;
+    }
+
+    /// <summary>
     /// Gets why a result has no value to read: its failure reason when it failed, or the named <see cref="MissingValue"/> failure
     /// when it succeeded with a null value. The reader for a guard of the form <c>!result.IsSuccess || result.Value is null</c>.
     /// </summary>

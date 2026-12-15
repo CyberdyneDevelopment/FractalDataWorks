@@ -37,6 +37,12 @@ CREATE TABLE sec.AzureKeyVaultSecretManagerConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_AzureKeyVaultSecretManagerConfiguration_Id
+    ON sec.AzureKeyVaultSecretManagerConfiguration(Id);
+GO
+
 CREATE INDEX IX_AzureKeyVaultSecretManagerConfiguration_IsCurrent
     ON sec.AzureKeyVaultSecretManagerConfiguration(IsCurrent);
 GO

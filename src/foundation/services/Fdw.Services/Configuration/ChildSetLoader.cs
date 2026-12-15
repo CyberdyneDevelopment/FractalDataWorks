@@ -39,6 +39,7 @@ internal sealed class ChildSetLoader
     private readonly Func<string, IGenericResult<IDataContainer>> _lookupContainer;
     private readonly Func<string, string, IGenericResult<(string ChildColumn, string OwnerColumn)>> _foreignKeyToOwner;
     private readonly Func<IChildCascadeDescriptor, string, IGenericResult<string>> _childContainer;
+    private readonly Func<string, string, string, IGenericResult<string>> _cascadeOwner;
 
     /// <summary>Initializes a new instance of the <see cref="ChildSetLoader"/> class.</summary>
     /// <param name="gateways">Supplies the gateway onto the configuration store.</param>
@@ -47,13 +48,15 @@ internal sealed class ChildSetLoader
     /// <param name="lookupContainer">Finds a container by name in the data store's configuration.</param>
     /// <param name="foreignKeyToOwner">Finds the Foreign key a child container declares to its owner container.</param>
     /// <param name="childContainer">Finds the container a child collection's rows live in.</param>
+    /// <param name="cascadeOwner">Says which container a child collection of an implementation row hangs from: the implementation's or its domain's (FDW-9499).</param>
     internal ChildSetLoader(
         IConfigurationGatewayProvider gateways,
         Func<string> dataStoreName,
         ILogger logger,
         Func<string, IGenericResult<IDataContainer>> lookupContainer,
         Func<string, string, IGenericResult<(string ChildColumn, string OwnerColumn)>> foreignKeyToOwner,
-        Func<IChildCascadeDescriptor, string, IGenericResult<string>> childContainer)
+        Func<IChildCascadeDescriptor, string, IGenericResult<string>> childContainer,
+        Func<string, string, string, IGenericResult<string>> cascadeOwner)
     {
         _gateways = gateways;
         _dataStoreName = dataStoreName;
@@ -61,9 +64,10 @@ internal sealed class ChildSetLoader
         _lookupContainer = lookupContainer;
         _foreignKeyToOwner = foreignKeyToOwner;
         _childContainer = childContainer;
+        _cascadeOwner = cascadeOwner;
     }
 
-    private sealed record ChildPlan(string ChildName, IDataContainer Child, string ChildColumn, string OwnerColumn, string? OwnerPhysical);
+    private sealed record ChildPlan(string ChildName, IDataContainer Child, string ChildColumn, string OwnerColumn, string? OwnerPhysical, bool ByDomain);
 
     private sealed record KeyedOwner(object Value, ConfigurationSetOwner Owner);
 
@@ -73,10 +77,15 @@ internal sealed class ChildSetLoader
     /// <param name="ownerContainer">The container the owners live in.</param>
     /// <param name="levels">How many hops down the cascade to load; at zero the owners are left as they are.</param>
     /// <param name="narrowing">Which rows of one kind of child collection to read, or none to read them all (FDW-4328).</param>
+    /// <param name="domainContainer">
+    /// The domain container above implementation owners, whose rows a child collection may hang from instead (FDW-9499); none for owners further
+    /// down the cascade.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure of the first collection that could not be loaded.</returns>
     internal async Task<IGenericResult> Load(
-        IReadOnlyList<ConfigurationSetOwner> owners, IPocoMapper ownerMapper, string ownerContainer, int levels, ChildNarrowing? narrowing, CancellationToken cancellationToken)
+        IReadOnlyList<ConfigurationSetOwner> owners, IPocoMapper ownerMapper, string ownerContainer, int levels, ChildNarrowing? narrowing, string? domainContainer,
+        CancellationToken cancellationToken)
     {
         if (owners.Count == 0 || levels <= 0)
             return GenericResult.Success();
@@ -85,7 +94,7 @@ internal sealed class ChildSetLoader
         var ownerType = owners[0].Row.GetType();
         foreach (var descriptor in ownerMapper.CascadeChildren.Where(d => !ConfigurationTrees.IsTree(d, ownerType)))
         {
-            var loaded = await LoadChild(owners, ownerMapper, ownerContainer, descriptor, levels, narrowing, cancellationToken).ConfigureAwait(false);
+            var loaded = await LoadChild(owners, ownerMapper, ownerContainer, descriptor, levels, narrowing, domainContainer, cancellationToken).ConfigureAwait(false);
             if (loaded.IsFailure)
                 return loaded;
         }
@@ -129,10 +138,11 @@ internal sealed class ChildSetLoader
         IChildCascadeDescriptor descriptor,
         int levels,
         ChildNarrowing? narrowing,
+        string? domainContainer,
         CancellationToken cancellationToken)
     {
         var ownerTypeName = owners[0].Row.GetType().Name;
-        var plan = Plan(ownerTypeName, ownerContainer, descriptor);
+        var plan = Plan(ownerTypeName, ownerContainer, descriptor, domainContainer);
         if (plan.IsFailure)
             return plan;
 
@@ -154,13 +164,24 @@ internal sealed class ChildSetLoader
         => narrowing is not null && !descriptor.IsPropertyCollection && descriptor.ChildType == narrowing.ChildType ? narrowing : null;
 
     // Where a child collection lives and how it hangs from its owner: its container, the Foreign key it declares to the owner's container, and
-    // the owner's physical key field (the one the Foreign key holds when it holds the row's own key and not its durable Id).
-    private IGenericResult<ChildPlan> Plan(string ownerTypeName, string ownerContainer, IChildCascadeDescriptor descriptor)
+    // the owner's physical key field (the one the Foreign key holds when it holds the row's own key and not its durable Id). A collection of an
+    // implementation row may hang from the domain row above it instead, by the domain's durable Id (FDW-9499); its plan joins to the domain container.
+    private IGenericResult<ChildPlan> Plan(string ownerTypeName, string ownerContainer, IChildCascadeDescriptor descriptor, string? domainContainer)
     {
         var childName = _childContainer(descriptor, ownerTypeName);
         if (childName.IsFailure)
             return childName.ToNewResult<ChildPlan>();
 
+        if (domainContainer is not null)
+        {
+            var holder = _cascadeOwner(ownerContainer, domainContainer, childName.Value!);
+            if (holder.IsFailure)
+                return holder.ToNewResult<ChildPlan>();
+
+            ownerContainer = holder.Value!;
+        }
+
+        var byDomain = domainContainer is not null && string.Equals(ownerContainer, domainContainer, StringComparison.Ordinal);
         var join = _foreignKeyToOwner(ownerContainer, childName.Value!);
         if (join.IsFailure)
             return join.ToNewResult<ChildPlan>();
@@ -174,7 +195,7 @@ internal sealed class ChildSetLoader
             return owner.ToNewResult<ChildPlan>();
 
         return GenericResult<ChildPlan>.Success(new ChildPlan(
-            childName.Value!, child.Value!, join.Value.ChildColumn, join.Value.OwnerColumn, ConfigurationKeys.FieldOf(owner.Value!.Keys, "Physical")));
+            childName.Value!, child.Value!, join.Value.ChildColumn, join.Value.OwnerColumn, ConfigurationKeys.FieldOf(owner.Value!.Keys, "Physical"), byDomain));
     }
 
     // Each owner under the key its children's Foreign key holds. Two owners under one key would hand a child to both.
@@ -199,6 +220,10 @@ internal sealed class ChildSetLoader
 
     private static object? OwnerValue(ConfigurationSetOwner owner, IPocoMapper ownerMapper, ChildPlan plan)
     {
+        // A collection owned by the domain row holds the domain's durable Id, which the set read carried with each implementation row (FDW-9499).
+        if (plan.ByDomain)
+            return owner.DomainId;
+
         if (string.Equals(plan.OwnerColumn, plan.OwnerPhysical, StringComparison.Ordinal))
             return owner.RowId;
 
@@ -351,9 +376,9 @@ internal sealed class ChildSetLoader
             if (rows[i].Number(physical) is not { } rowId)
                 return GenericResult.Failure(DefaultConfigurationProviderLog.SetChildKeyUnreadable(_logger, plan.ChildName, physical));
 
-            owners.Add(new ConfigurationSetOwner(items[i], rowId));
+            owners.Add(new ConfigurationSetOwner(items[i], rowId, null));
         }
 
-        return await Load(owners, childMapper, plan.ChildName, levels, narrowing, cancellationToken).ConfigureAwait(false);
+        return await Load(owners, childMapper, plan.ChildName, levels, narrowing, null, cancellationToken).ConfigureAwait(false);
     }
 }

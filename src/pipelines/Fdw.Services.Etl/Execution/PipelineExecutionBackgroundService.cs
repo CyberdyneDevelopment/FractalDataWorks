@@ -30,6 +30,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -216,7 +217,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             var limits = await PipelineRunLimits.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), request.TenantId, _logger, stoppingToken).ConfigureAwait(false);
             if (limits.IsFailure || limits.Value is null)
             {
-                return new RunAdmission(null, new PipelineRunRefusal("RunLimitRefused", string.Concat(limits.CurrentMessage)), run);
+                return new RunAdmission(null, new PipelineRunRefusal(PipelineRunOutcomes.RunLimitRefused, string.Concat(limits.CurrentMessage)), run);
             }
 
             var pipeline = await scope.ServiceProvider.GetRequiredService<IPipelineConfigurationProvider>()
@@ -224,7 +225,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             var claim = PipelineRunClaims.For(request, pipeline.IsSuccess ? pipeline.Value : null, limits.Value, _logger);
             if (claim.IsFailure || claim.Value is null)
             {
-                return new RunAdmission(null, new PipelineRunRefusal("RunClaimRefused", string.Concat(claim.CurrentMessage)), run);
+                return new RunAdmission(null, new PipelineRunRefusal(PipelineRunOutcomes.RunClaimRefused, string.Concat(claim.CurrentMessage)), run);
             }
 
             var place = _scheduler.Queue(claim.Value, request.HeldUntil);
@@ -253,7 +254,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         PipelineRunSchedulerLog.RunRefused(_logger, request.PipelineName, place.RefusedLimit);
         return new RunAdmission(
             null,
-            new PipelineRunRefusal("RunRefused", $"Pipeline '{request.PipelineName}' already has {place.RefusedLimit} runs active, its limit, and its overflow behavior is Refuse."),
+            new PipelineRunRefusal(PipelineRunOutcomes.RunRefused, $"Pipeline '{request.PipelineName}' already has {place.RefusedLimit} runs active, its limit, and its overflow behavior is Refuse."),
             run);
     }
 
@@ -308,8 +309,9 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             await PipelineRequestProcessor.HandleCancellation(
                 scope.ServiceProvider.GetRequiredService<IExecutionTracker>(),
                 scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>(),
+                scope.ServiceProvider.GetRequiredService<IHostPipelineRuns>(),
                 scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>(),
-                request, orgId, PipelineRequestProcessor.CancelledCode, PipelineRequestProcessor.CancelledReason, _completionSignaler, _logger).ConfigureAwait(false);
+                request, orgId, PipelineRunOutcomes.Cancelled, PipelineRequestProcessor.CancelledReason, _completionSignaler, _logger).ConfigureAwait(false);
             _ = await _requests.Forget(request.ExecutionId, stoppingToken).ConfigureAwait(false);
         }
     }

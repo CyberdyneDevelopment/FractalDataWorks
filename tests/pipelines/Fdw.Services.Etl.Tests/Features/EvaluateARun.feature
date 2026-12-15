@@ -1,5 +1,7 @@
+@FDW-7477 @FDW-9496
 Feature: Evaluating a run
-  Evaluate runs a pipeline or a component and answers what its evaluations came to. An unmet evaluation is a condition, not an error (FDW-7477).
+  Evaluate runs a pipeline or a component and answers what its evaluations came to. An unmet evaluation is a condition, not an error (FDW-7477). Each
+  component's run is judged by the evaluations of a component's run (FDW-9496), so an evaluation that could not judge it is said in the answer.
 
   Scenario: An unmet evaluation is answered and the run still succeeds
     Given a flow that loads 3 rows from "source" into "sink"
@@ -25,6 +27,14 @@ Feature: Evaluating a run
     And "load/sink" reported that result code
     And "load/source" reported no result code
     And the answer has the unmet rule of "load/sink"
+
+  Scenario: An evaluation that could not judge a component's run is said, with its reason
+    Given a flow that loads 3 rows from "source" into "sink"
+    And the component "sink" has an evaluation that cannot judge its run, saying "fewer than 5 runs recorded"
+    When the flow is run and its evaluations are collected
+    Then the run succeeds
+    And the answer has no unmet rule
+    And the answer says "load/sink" was not judged by "history", saying "fewer than 5 runs recorded"
 
   Scenario: Figures that cannot be judged are said
     Given a flow that loads 3 rows from "source" into "sink"
@@ -68,12 +78,6 @@ Feature: Evaluating a run
     Then the evaluation fails with that code
     And the component reported that result code
     And the failure lists the unmet rule
-
-  Scenario: The evaluator of components refuses another kind of subject
-    Given the evaluator of component subjects
-    When a pipeline's figures are reported to it
-    Then the evaluation fails
-    And nothing was judged
 
   Scenario: An Evaluate that is refused answers what Execute answers
     Given a graph pipeline

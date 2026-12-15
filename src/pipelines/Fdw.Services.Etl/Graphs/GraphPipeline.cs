@@ -5,13 +5,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Buffering;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
+using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Etl.Graphs.Logging;
@@ -59,7 +62,7 @@ public sealed class GraphPipeline : EtlPipelineBase
     private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy? _joinPolicy;
     private readonly IExecutionTracker? _tracker;
     private readonly RunningFlows? _runningFlows;
-    private readonly IEvaluator? _evaluations;
+    private readonly IEvaluations<ComponentRun>? _evaluations;
     private readonly TimeProvider? _clock;
     private readonly FlowBuildContributions? _contributions;
     private readonly IPipelineRunOutputs? _runOutputs;
@@ -84,7 +87,7 @@ public sealed class GraphPipeline : EtlPipelineBase
     /// <param name="settings">The effective settings the transformations are compiled under (optional, as above).</param>
     /// <param name="tracker">Records how the steps of a tracked run went as child executions of the run (optional: an untracked host passes none and nothing is recorded).</param>
     /// <param name="runningFlows">What the live view reads: the run is listed there, component by component, while it runs (optional: a host without the view passes none).</param>
-    /// <param name="evaluations">Judges what each component took in, passed on, rejected and how long it ran against the evaluations of the run's tenant (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
+    /// <param name="evaluations">Judges what each component took in, passed on, rejected and how long it ran against the evaluations attached to it (FDW-9496) (a run refuses without it, and a host that runs pipelines refuses to start without it).</param>
     /// <param name="clock">The run's clock, which its Compute stages' calculations read the time from (optional; a Compute calculation that reads the time fails with ClockMissing without it).</param>
     /// <param name="contributions">The build contributions the host registered, which a component type from another package reads its services from (FDW-6132; optional: absent is a host that registered none).</param>
     /// <param name="runStream">Keeps the pieces the run gives the person it acts as (FDW-6140; optional: a host that keeps none writes none).</param>
@@ -108,7 +111,7 @@ public sealed class GraphPipeline : EtlPipelineBase
         IEffectiveSettingsProvider? settings = null,
         IExecutionTracker? tracker = null,
         RunningFlows? runningFlows = null,
-        IEvaluator? evaluations = null,
+        IEvaluations<ComponentRun>? evaluations = null,
         TimeProvider? clock = null,
         FlowBuildContributions? contributions = null,
         IPipelineRunOutputs? runOutputs = null,
@@ -261,7 +264,13 @@ public sealed class GraphPipeline : EtlPipelineBase
         // pipelines without the evaluator is miswired, and a figure and an alert belong to a tenant, so a run that has none cannot be judged.
         if (_evaluations is not { } evaluator)
         {
-            return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the evaluation evaluator"));
+            return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the evaluations of components"));
+        }
+
+        // The clock stamps the moment each figure of the run is judged at (FDW-9493); a host that judges runs without one is miswired the same way.
+        if (_clock is not { } clock)
+        {
+            return GenericResult.Failure(GraphLog.RunDependencyMissing(_logger, Name, "the clock"));
         }
 
         if (options.TenantId is not { } tenantId)
@@ -279,7 +288,7 @@ public sealed class GraphPipeline : EtlPipelineBase
 
         // The tables the run looks up because they are not recorded are held for this run only and gone when its steps end, however they end (FDW-7988).
         using var held = RunContainers.Open(result.ExecutionId);
-        return await RunSteps(options, result, _dataGateways, new EvaluationScope(evaluator, tenantId, findings), RunOptions(options, live), cancellationToken).ConfigureAwait(false);
+        return await RunSteps(options, result, _dataGateways, new EvaluationScope(evaluator, tenantId, findings, clock), RunOptions(options, live), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult> RunSteps(
@@ -306,16 +315,10 @@ public sealed class GraphPipeline : EtlPipelineBase
             return scope;
         }
 
-        var commitReportInterval = await CommitReportInterval(cancellationToken).ConfigureAwait(false);
-        if (commitReportInterval.IsFailure)
+        var runSettings = await RunSettingsOf(options, cancellationToken).ConfigureAwait(false);
+        if (runSettings.IsFailure || runSettings.Value is not { } read)
         {
-            return commitReportInterval;
-        }
-
-        var unmatchedKeySample = await UnmatchedKeySampleSize(cancellationToken).ConfigureAwait(false);
-        if (unmatchedKeySample.IsFailure)
-        {
-            return unmatchedKeySample;
+            return runSettings;
         }
 
         var joinTextRule = await JoinTextRule(cancellationToken).ConfigureAwait(false);
@@ -330,8 +333,8 @@ public sealed class GraphPipeline : EtlPipelineBase
             scope.Value,
             [],
             _logger,
-            commitReportInterval.Value,
-            unmatchedKeySample.Value,
+            read.CommitReportInterval,
+            read.UnmatchedKeySample,
             joinTextRule,
             _contributions is null ? FlowBuildContributions.None : _contributions,
             _etlGateway,
@@ -352,7 +355,25 @@ public sealed class GraphPipeline : EtlPipelineBase
         }
 
         var tally = new FlowRunTally(EvaluationReporting(evaluations, result.ExecutionId));
-        var ran = await pipeline.Value.Run(StepContextOf(options, result.ExecutionId, variables.Value, tally, flowOptions), cancellationToken).ConfigureAwait(false);
+
+        // The step records are written in the background while the steps run (BufferedFlowReporter over ExecutionFlowReporter, FDW-9639). Why the run drains them
+        // before it returns: the tracker lives in the run's scope, which ends with the run, and the run's end reads and closes its step records (the failure report,
+        // a cancel, the open records). The drain is bounded by ReportDrainSeconds; past it the writer logs how many were not written and the run returns its own result.
+        using var reporter = ReporterOf(options);
+        IGenericResult ran;
+        try
+        {
+            ran = await pipeline.Value.Run(StepContextOf(options, result.ExecutionId, variables.Value, tally, flowOptions, reporter, read.StreamRetention), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (reporter is not null)
+            {
+                // Why None: a cancelled run still writes its cancelled steps' records while the drain lasts; the declared limit is what ends it.
+                _ = await reporter.Drain(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
         if (ran.IsFailure)
         {
             return ran;
@@ -392,12 +413,12 @@ public sealed class GraphPipeline : EtlPipelineBase
         }
 
         return new RunEvaluationFlowExecutor(
-            _flowExecutor, Name, evaluations.TenantId, executionId, componentIds, evaluations.Evaluator, TimeSpan.FromSeconds(EvaluationDrainSeconds), _logger,
+            _flowExecutor, Name, evaluations.TenantId, executionId, componentIds, evaluations.Evaluator, TimeSpan.FromSeconds(EvaluationDrainSeconds), evaluations.Clock, _logger,
             evaluations.Findings);
     }
 
-    // What a run is judged by: the evaluator, the tenant whose evaluations apply, and what an Evaluate collects the judgements in (none for an Execute).
-    private readonly record struct EvaluationScope(IEvaluator Evaluator, Guid TenantId, RunEvaluationFindings? Findings);
+    // What a run is judged by: the evaluations of components, the tenant whose evaluations apply, and what an Evaluate collects the judgements in (none for an Execute).
+    private readonly record struct EvaluationScope(IEvaluations<ComponentRun> Evaluator, Guid TenantId, RunEvaluationFindings? Findings, TimeProvider Clock);
 
     // Rows read are the rows that left a source; rows that reached a destination are the rows transformed on the way; rows
     // loaded are what the destinations' loads affected. Each is summed across every flow the run ran.
@@ -473,6 +494,18 @@ public sealed class GraphPipeline : EtlPipelineBase
     public required int EvaluationDrainSeconds { get; init; }
 
     /// <summary>
+    /// Gets how many step records of a run wait to be written before a step that reports one waits for room (FDW-9639): the capacity of the run's
+    /// <see cref="BufferedFlowReporter"/>, which the graph pipeline type declares and the factory hands over. At least 1.
+    /// </summary>
+    public required int ReportQueueCapacity { get; init; }
+
+    /// <summary>
+    /// Gets how long, in seconds, the end of a run waits for its step records to be written (FDW-9639): the drain limit of the run's
+    /// <see cref="BufferedFlowReporter"/>, which the graph pipeline type declares and the factory hands over. At least 1.
+    /// </summary>
+    public required int ReportDrainSeconds { get; init; }
+
+    /// <summary>
     /// Gets how often, in seconds, a destination writes what it has committed when the settings state no interval (FDW-4957): the default the graph
     /// pipeline type declares, handed over by the factory. 0 writes after every commit.
     /// </summary>
@@ -483,6 +516,21 @@ public sealed class GraphPipeline : EtlPipelineBase
     /// the factory. 0 carries only the count.
     /// </summary>
     public required int UnmatchedKeySample { get; init; }
+
+    // The settings the run reads, once, when it starts (FDW-9639): its steps use these and read none. A run one of them refuses does not start.
+    private async Task<IGenericResult<RunSettings>> RunSettingsOf(PipelineExecutionOptions options, CancellationToken cancellationToken)
+    {
+        var commitReportInterval = await CommitReportInterval(cancellationToken).ConfigureAwait(false);
+        if (commitReportInterval.IsFailure)
+            return commitReportInterval.ToNewResult<RunSettings>();
+        var unmatchedKeySample = await UnmatchedKeySampleSize(cancellationToken).ConfigureAwait(false);
+        if (unmatchedKeySample.IsFailure)
+            return unmatchedKeySample.ToNewResult<RunSettings>();
+        var streamRetention = await StreamRetentionOf(options, cancellationToken).ConfigureAwait(false);
+        return streamRetention.IsFailure
+            ? streamRetention.ToNewResult<RunSettings>()
+            : GenericResult<RunSettings>.Success(new RunSettings(commitReportInterval.Value, unmatchedKeySample.Value, streamRetention.Value));
+    }
 
     // How many unmatched keys a report of this run carries (FDW-4988): the installation's setting when one is stated, else the type's declared default. Read once
     // per run; a stated value below zero refuses the run.
@@ -534,18 +582,33 @@ public sealed class GraphPipeline : EtlPipelineBase
         return GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(CommittedReportSeconds));
     }
 
-    // A run that is tracked records how its steps went under its execution; an untracked run records nothing.
-    private ExecutionFlowReporter? ReporterOf(PipelineExecutionOptions options) =>
+    // A run that is tracked records how its steps went under its execution, through a writer of the run (BufferScopes.Run) that its end drains; an untracked
+    // run records nothing. Why Wait: no step record is dropped or put out of order, so a step that reports into a full queue waits for room.
+    private BufferedFlowReporter? ReporterOf(PipelineExecutionOptions options) =>
         _tracker is { } tracker && options.ExecutionId is { } runId
-            ? new ExecutionFlowReporter(tracker, runId, options.TenantId, _logger)
+            ? new BufferedFlowReporter(
+                new ExecutionFlowReporter(tracker, runId, options.TenantId, _logger),
+                new BufferedWriterOptions(FullQueueRules.Wait, ReportQueueCapacity, TimeSpan.FromSeconds(ReportDrainSeconds)),
+                _logger)
             : null;
 
     // A run is tracked when it states who it is for; only then may a step start another pipeline as a child of this run. An
     // untracked run has no identity, and a step that needs one refuses.
-    private static FlowRunIdentity? IdentityOf(PipelineExecutionOptions options, Guid executionId) =>
+    private static FlowRunIdentity? IdentityOf(PipelineExecutionOptions options, Guid executionId, TimeSpan? streamRetention) =>
         options.ExecutionId is not null && options.TenantId is { } tenantId && options.RunRoles is { } roles
-            ? new FlowRunIdentity(executionId, tenantId, roles) { PersonId = options.PersonId, ContinuesRun = options.ContinuesRun }
+            ? new FlowRunIdentity(executionId, tenantId, roles) { PersonId = options.PersonId, ContinuesRun = options.ContinuesRun, StreamRetention = streamRetention }
             : null;
+
+    // How long the run's stream keeps its pieces, read once when the run starts (FDW-9639) and carried on its identity; none for a run that keeps no stream (no
+    // stream, no person) or that has no settings to read it from, whose stream then reads it itself. A run whose stream's retention is not set does not start.
+    private async Task<IGenericResult<TimeSpan?>> StreamRetentionOf(PipelineExecutionOptions options, CancellationToken cancellationToken)
+    {
+        if (_runStream is null || _settings is null || options.PersonId is null || options.TenantId is not { } tenantId)
+            return GenericResult<TimeSpan?>.Success(null);
+
+        var read = await RunStreamRetention.Read(_settings, tenantId, _logger, cancellationToken).ConfigureAwait(false);
+        return read.IsFailure ? read.ToNewResult<TimeSpan?>() : GenericResult<TimeSpan?>.Success(read.Value);
+    }
 
     // Whether this run's merge joins and lookups ignore case (FDW-8053), as the answer it is: only those steps refuse to build on a failed one.
     private async Task<IGenericResult<bool>> JoinTextRule(CancellationToken cancellationToken) =>
@@ -555,8 +618,11 @@ public sealed class GraphPipeline : EtlPipelineBase
 
     // What the run's steps run with: its variables and tally, who it is for, and what pauses, limits and streams it.
     private FlowStepContext StepContextOf(
-        PipelineExecutionOptions options, Guid executionId, FlowVariables variables, FlowRunTally tally, FlowRunOptions flowOptions) =>
-        new(variables, tally, flowOptions, _runStarter?.Invoke(), IdentityOf(options, executionId), ReporterOf(options), null, options.PauseGate, options.StepLimit, _runStream);
+        PipelineExecutionOptions options, Guid executionId, FlowVariables variables, FlowRunTally tally, FlowRunOptions flowOptions, IFlowReporter? reporter, TimeSpan? streamRetention) =>
+        new(variables, tally, flowOptions, _runStarter?.Invoke(), IdentityOf(options, executionId, streamRetention), reporter, null, options.PauseGate, options.StepLimit, _runStream);
+
+    // What a run read of its settings when it started (FDW-9639).
+    private sealed record RunSettings(TimeSpan CommitReportInterval, int UnmatchedKeySample, TimeSpan? StreamRetention);
 
     private static int Saturate(long value) => value > int.MaxValue ? int.MaxValue : (int)value;
 }

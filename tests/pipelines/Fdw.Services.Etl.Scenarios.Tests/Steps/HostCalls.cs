@@ -58,11 +58,19 @@ internal static class HostCalls
             component => component.GetProperty("name").GetString()!, component => component.GetProperty("id").GetGuid(), StringComparer.Ordinal);
     }
 
-    internal static async Task<RunRecord> RunToItsEnd(ScenarioState state, string pipeline, CancellationToken cancellationToken)
+    internal static async Task<RunRecord> RunToItsEnd(ScenarioState state, string pipeline, CancellationToken cancellationToken) =>
+        await WaitForTheEnd(state, pipeline, await Start(state, pipeline, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+
+    // Starts a run of the pipeline and answers its execution, without waiting for it (FDW-9502: a sweep judges a run while it runs).
+    internal static async Task<Guid> Start(ScenarioState state, string pipeline, CancellationToken cancellationToken)
     {
         var started = await state.ExpectAsync(HttpMethod.Post, "/etl/trigger/pipeline", ScenarioBodies.Run(pipeline), [200, 202], cancellationToken).ConfigureAwait(false);
         using var accepted = started.Json();
-        var execution = accepted.RootElement.GetProperty("executionId").GetGuid();
+        return accepted.RootElement.GetProperty("executionId").GetGuid();
+    }
+
+    internal static async Task<RunRecord> WaitForTheEnd(ScenarioState state, string pipeline, Guid execution, CancellationToken cancellationToken)
+    {
         var last = "no record yet";
         var waited = Stopwatch.StartNew();
         while (waited.Elapsed < ScenarioHost.Seconds(ScenarioHost.WaitVariable))

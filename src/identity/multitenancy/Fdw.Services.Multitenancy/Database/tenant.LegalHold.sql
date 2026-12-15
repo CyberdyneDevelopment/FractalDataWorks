@@ -24,6 +24,12 @@ CREATE TABLE tenant.LegalHold
     );
 GO
 
+-- FDW-9487: a configuration write closes or deletes this table's rows by Id with a forced seek (WITH (FORCESEEK)); without an index a close can
+-- seek on, the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_LegalHold_Id
+    ON tenant.LegalHold(Id);
+GO
+
 CREATE INDEX IX_LegalHold_TenantId
     ON tenant.LegalHold(TenantId);
 GO

@@ -378,6 +378,34 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     public virtual IDataCommand Supersede(string dataStoreName, string pathName, Guid id)
         => new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [id], markDeleted: false);
 
+    /// <summary>Builds the claim of a configuration record's current row by its durable id (FDW-9487).</summary>
+    /// <param name="id">The configuration's durable id.</param>
+    /// <remarks>
+    /// The same row <see cref="Get(string, string, Guid, DateTimeOffset?)"/> reads, read with <see cref="IQueryCommand.ClaimsRows"/>: the row is
+    /// read under an update lock that the unit of work it runs in holds until it ends, found by an index seek. A write of an existing member
+    /// claims the member's row before it writes any of the member's rows, so a second write of the same member waits at its own claim until
+    /// the first unit ends, and then reads what that unit committed. It is read inside a unit of work only: a gateway refuses a claim sent to it
+    /// on its own (DATAABSTRACTIONS-62042), since there the lock would end with the statement.
+    /// </remarks>
+    public virtual IDataCommand Claim(Guid id)
+        => new QueryCommand<TConfig>
+        {
+            Filter = new FilterExpression
+            {
+                Root = new FilterGroup
+                {
+                    Operator = LogicalOperator.And,
+                    Nodes =
+                    [
+                        new FilterCondition { PropertyName = IdColumn, Operator = FilterOperators.ByName("Equal"), Value = id },
+                        new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
+                        new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
+                    ],
+                },
+            },
+            ClaimsRows = true,
+        };
+
     // The caller's filter narrows the current rows; it never widens them.
     private static FilterExpression QueryFilter(DomainQuery query)
     {

@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,23 +38,21 @@ public sealed class PermissionClaimsPreProcessor : IGlobalPreProcessor
         if (context.HttpContext.User?.Identity?.IsAuthenticated != true)
             return Task.CompletedTask;
 
-        var policyName = GetPolicyName(context.HttpContext);
-        if (string.IsNullOrEmpty(policyName))
-            return Task.CompletedTask;
-
-        if (!TryParsePermissions(policyName, out var permissions))
+        // What the route asks for is read once, by the reader the target check shares (FDW-9788).
+        var permissions = RoutePermissions.Of(context.HttpContext);
+        if (permissions.Count == 0)
             return Task.CompletedTask;
 
         var permClaims = context.HttpContext.User.FindAll("perm").ToList();
         if (permClaims.Count == 0)
             return Task.CompletedTask;
 
-        var requiredPermission = string.Join(PermissionPolicyName.Alternative, permissions.Select(p => $"{p.Resource}:{p.Action}"));
+        var requiredPermission = string.Join(PermissionPolicyName.Alternative, permissions);
 
         // The same rule every other check uses, so no grant is refused here and admitted by the policy handler,
         // or the other way round. A policy that lists several permissions is met by any one of them.
         var held = permClaims.Select(c => c.Value).ToList();
-        var hasPermission = permissions.Any(p => PermissionCoverage.Covers(held, $"{p.Resource}:{p.Action}"));
+        var hasPermission = permissions.Any(p => PermissionCoverage.Covers(held, p));
 
         if (!hasPermission)
         {
@@ -74,32 +70,4 @@ public sealed class PermissionClaimsPreProcessor : IGlobalPreProcessor
         return Task.CompletedTask;
     }
 
-    private static string? GetPolicyName(HttpContext httpContext)
-    {
-        var endpoint = httpContext.GetEndpoint();
-        if (endpoint is null)
-            return null;
-
-        var authorizeData = endpoint.Metadata
-            .OfType<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
-            .FirstOrDefault();
-
-        return authorizeData?.Policy;
-    }
-
-    private static bool TryParsePermissions(string policyName, out IReadOnlyList<(string Resource, string Action)> permissions)
-    {
-        permissions = [];
-
-        if (policyName.StartsWith("epPolicy:", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // The platform-admin policy is shaped like a permission but is not one: no token carries it as a perm
-        // claim, so treating it as one would refuse every caller. The policy provider answers it from the
-        // Admin role and the global-tenant claim.
-        if (string.Equals(policyName, AuthConstants.PlatformAdminPolicy, StringComparison.Ordinal))
-            return false;
-
-        return PermissionPolicyName.TryParse(policyName, out permissions);
-    }
 }

@@ -169,7 +169,7 @@ public abstract class CreateWorkspaceNoteEndpointBase : CrudCreateEndpointBase<C
             CreateDate = now,
         };
 
-        var saved = await _notes.Save(config, "Note", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saved = await _notes.Create(config, "Note", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceNoteResponse>();
 
         WorkspaceNoteLog.NoteWritten(Logger, request.Name, noteKind.Name, config.Id, config.SubjectType, config.SubjectId);

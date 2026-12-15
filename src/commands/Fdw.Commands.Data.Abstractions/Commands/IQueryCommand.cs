@@ -58,6 +58,17 @@ public interface IQueryCommand : IDataCommand
     bool ReadsForWrite { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the query claims the rows it reads (FDW-9487): it reads them under an update lock that is held until
+    /// the unit of work it runs in ends, and finds them by an index seek, never by a scan. A second claim of the same rows waits until the
+    /// first unit ends and then reads what that unit committed. A write that claims its member's row before it writes any of the member's
+    /// rows cannot deadlock with another write of the same member. A connection kind honours a claim by its query (SQL Server, PostgreSQL)
+    /// or by a unit of work that holds the whole store until it ends (a file store, whose units cannot overlap); a kind that can do neither
+    /// refuses it (SQLite, OData, REST, HTTP). The cache never answers a claim. A claim sent to a gateway outside a unit of work is refused there
+    /// (DATAABSTRACTIONS-62042), since nothing would be held past the statement.
+    /// </summary>
+    bool ClaimsRows { get; }
+
+    /// <summary>
     /// Gets whether a query that names no columns also returns the container's Metadata columns (who
     /// created or changed a row and when, its tenant). Off by default: a read returns the detail (FDW-988).
     /// </summary>

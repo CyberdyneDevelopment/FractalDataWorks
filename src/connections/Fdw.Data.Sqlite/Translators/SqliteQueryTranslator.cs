@@ -66,6 +66,11 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
             if (container == null)
                 return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
+            // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
+            var claim = QueryClaims.Refused(command, container.Name, "SQLite", logger);
+            if (claim.IsFailure)
+                return Task.FromResult(claim.ToNewResult<SqliteCommand>());
+
             if (container.Path is not IDatabasePath dbPath)
                 return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 

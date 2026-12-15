@@ -82,7 +82,7 @@ internal sealed class UserAudienceSteps
     [Then("the answer's code is {string}")]
     public void ThenTheAnswersCodeIs(string code) => _scenario.AnswerCode.ShouldBe(code);
 
-    [Then("the answer says {string}")]
+    [Then("the audience answer is {string}")]
     public void ThenTheAnswerSays(string text) => _scenario.AnswerDetail.ShouldBe(text);
 
     [Then("the stored audience of {string} is {string}")]

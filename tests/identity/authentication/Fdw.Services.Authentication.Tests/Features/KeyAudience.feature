@@ -1,7 +1,8 @@
-@FDW-8366 @P0 @Security
+@FDW-8366 @FDW-9652 @P0 @Security
 Feature: A key carries the audience its owner states
   A user may state one audience: the tenant it serves, apart from the tenant it acts in.
-  Every key of the user carries it as the audience claim, whatever the key's kind. It changes nothing else about the request.
+  Every key of the user carries it as an RFC 9396 authorization detail of type tenant, whatever the key's kind, and never as a claim of
+  its own (FDW-9652). It changes nothing else about the request.
   A user who states none has keys that carry none.
 
   Scenario Outline: A key of any kind carries its owner's audience
@@ -10,7 +11,7 @@ Feature: A key carries the audience its owner states
     And the user has <a key>
     When a request presents <the key>
     Then the request is signed in as the user
-    And the request carries the audience "larosai"
+    And the request serves the tenant "larosai"
     And the request still acts in the user's own tenant
 
     Examples:
@@ -23,7 +24,7 @@ Feature: A key carries the audience its owner states
     And the user has <a key>
     When a request presents <the key>
     Then the request is signed in as the user
-    And the request carries no audience
+    And the request serves no tenant
 
     Examples:
       | a key                                    | the key                   |

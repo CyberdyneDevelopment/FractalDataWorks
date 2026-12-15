@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Claims.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Execution;
@@ -12,6 +13,7 @@ using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Abstractions.Steps;
+using Fdw.Services.Authentication.Authorization;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.TokenManagers.Abstractions;
@@ -105,9 +107,21 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     public Task<IGenericResult<FlowResult>> Run(
         AuthenticationFlow flow, CancellationToken cancellationToken = default)
+        => Run(flow, AccessRequest.None, cancellationToken);
+
+    /// <summary>Runs <paramref name="flow"/> from its first step for a sign-in that states what the token is to be for (FDW-9648).</summary>
+    /// <param name="flow">The flow to run.</param>
+    /// <param name="request">The RFC 8707 resources and RFC 9396 authorization details asked for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <remarks>
+    /// The request is checked at the terminal check, against what the steps established, and not before: what the caller is granted is
+    /// only known once the steps ran. It rides on the context, so a flow suspended on a redirect still answers it when it resumes.
+    /// </remarks>
+    public Task<IGenericResult<FlowResult>> Run(
+        AuthenticationFlow flow, AccessRequest request, CancellationToken cancellationToken = default)
         => flow is null
             ? Task.FromResult(GenericResult<FlowResult>.Failure(RunnerLog.FlowMissing(_logger)))
-            : Execute(flow, new AuthenticationContext(), 0, cancellationToken);
+            : Execute(flow, new AuthenticationContext { Requested = request }, 0, cancellationToken);
 
     /// <summary>Resumes a suspended flow.</summary>
     /// <param name="resumeToken">The token handed out when it suspended.</param>
@@ -382,17 +396,49 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             return GenericResult<FlowResult>.Failure(RunnerLog.InsufficientAssurance(
                 _logger, flow.Name, context.AchievedAcr ?? LogPlaceholders.NoLevel, flow.MinimumAcr ?? LogPlaceholders.NoLevel));
 
-        RunnerLog.TerminalPassed(_logger, flow.Name, flow.Audience);
+        var assertion = Assertion(flow, context);
+        if (assertion.IsFailure)
+            return assertion.ToNewResult<FlowResult>();
 
-        var assertion = new IssuanceRequest
+        RunnerLog.TerminalPassed(_logger, flow.Name, assertion.Value!.Audience);
+
+        var issued = await IssueAndConfirm(flow, assertion.Value!, context.AccessReadAt, cancellationToken).ConfigureAwait(false);
+        if (issued.IsFailure)
+            return issued.ToNewResult<FlowResult>();
+
+        // The one place every sign-in passes: past the terminal check and issued, so a refused or suspended flow, or one that
+        // failed to issue, is not recorded. The sign-in is queued with who was calling, read now from the request in hand, and written after the flow returns
+        // (FDW-9639); a row that cannot be written is logged by the log and does not undo a sign-in that was correct (FDW-2729).
+        await _signIns.Record(
+            new SignInEntry(context.Principal.Id, flow.SessionServiceName, flow.Name, DateTimeOffset.UtcNow, _signIns.Caller()), cancellationToken).ConfigureAwait(false);
+
+        RunnerLog.FlowCompleted(_logger, flow.Name,
+            string.Join(", ", context.AchievedMethods), context.AchievedAcr ?? LogPlaceholders.NoLevel);
+
+        return GenericResult<FlowResult>.Success(new FlowResult.Completed(issued.Value!));
+    }
+
+    // What the token asserts, built from a context that passed the terminal check, with what the sign-in asked for answered (FDW-9648).
+    private IGenericResult<IssuanceRequest> Assertion(AuthenticationFlow flow, AuthenticationContext context)
+    {
+        var audience = Audience(flow, context.Requested);
+        if (audience.IsFailure)
+            return audience.ToNewResult<IssuanceRequest>();
+
+        var details = Details(flow, context);
+        if (details.IsFailure)
+            return details.ToNewResult<IssuanceRequest>();
+
+        return GenericResult<IssuanceRequest>.Success(new IssuanceRequest
         {
-            PrincipalId = context.Principal.Id,
+            PrincipalId = context.Principal!.Id,
             TenantId = context.Principal.TenantId,
-            Audience = flow.Audience,
+            Audience = audience.Value!,
             Scopes = [],
             AuthenticationMethods = context.AchievedMethods,
             Acr = context.AchievedAcr,
             ValidUntil = context.ClaimsValidUntil,
+            AuthorizationDetails = AuthorizationDetailClaims.Values(details.Value!),
 
             // I6 — an external claim is advisory. A provider naming a role does not grant one,
             // so only what this platform states or derived itself reaches the token.
@@ -400,28 +446,46 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             // Every value of a repeated type is carried, not the first: permissions and roles
             // arrive as many claims of one type, and keeping one would mint a token that
             // verifies and then refuses everything its holder is actually entitled to.
+            //
+            // The authorization details are not among them: they were answered above and travel
+            // as the one JSON array the RFC states.
             Claims = context.Claims.Claims
-                .Where(StatedByThePlatform)
+                .Where(c => StatedByThePlatform(c) && !IsAuthorizationDetail(c))
                 .GroupBy(c => c.Type, StringComparer.Ordinal)
                 .ToDictionary(
                     g => g.Key,
                     g => (IReadOnlyList<string>)[.. g.Select(c => c.Value)],
                     StringComparer.Ordinal),
-        };
-
-        var issued = await IssueAndConfirm(flow, assertion, context.AccessReadAt, cancellationToken).ConfigureAwait(false);
-        if (issued.IsFailure)
-            return issued.ToNewResult<FlowResult>();
-
-        // The one place every sign-in passes: past the terminal check and issued, so a refused or suspended flow, or one that
-        // failed to issue, is not recorded. A failure to record is reported and does not undo a sign-in that was correct (FDW-2729).
-        var recorded = await _signIns.Record(context.Principal.Id, flow.SessionServiceName, flow.Name, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
-            RunnerLog.SignInNotRecorded(_logger, flow.Name, context.Principal.Id.ToString("D"));
-
-        RunnerLog.FlowCompleted(_logger, flow.Name,
-            string.Join(", ", context.AchievedMethods), context.AchievedAcr ?? LogPlaceholders.NoLevel);
-
-        return GenericResult<FlowResult>.Success(new FlowResult.Completed(issued.Value!));
+        });
     }
+
+    // RFC 8707: a resource narrows the token's aud to itself, and must be an audience the flow mints for. A flow mints for one audience, so
+    // a resource that is not it, or two different resources, are refused with invalid_target; never answered with the flow's own audience.
+    private IGenericResult<string> Audience(AuthenticationFlow flow, AccessRequest request)
+    {
+        foreach (var resource in request.Resources)
+        {
+            if (!string.Equals(resource, flow.Audience, StringComparison.Ordinal))
+                return GenericResult<string>.Failure(AuthorizationDetailsLog.TargetNotMinted(_logger, resource, flow.Name, flow.Audience));
+        }
+
+        return GenericResult<string>.Success(flow.Audience);
+    }
+
+    // RFC 9396: what the caller is granted is what this platform's steps contributed as authorization_details, and the token carries it
+    // all when nothing was asked, or the asked-for details each covered by it. A granted detail that cannot be read is a step breaking its
+    // contract, this host's fault, and never a refusal of the caller.
+    private IGenericResult<IReadOnlyList<AuthorizationDetail>> Details(AuthenticationFlow flow, AuthenticationContext context)
+    {
+        var granted = AuthorizationDetailClaims.Read(
+            context.Claims.Values(ClaimDefinitions.authorization_details.Name, ClaimSources.Local, ClaimSources.Derived), _logger);
+        if (granted.IsFailure)
+            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(
+                RunnerLog.GrantedDetailsUnreadable(_logger, flow.Name, granted.FailureReason().Message));
+
+        return AuthorizationDetailsGrant.Narrow(granted.Value!, context.Requested.AuthorizationDetails, _logger);
+    }
+
+    private static bool IsAuthorizationDetail(Claim claim)
+        => string.Equals(claim.Type, ClaimDefinitions.authorization_details.Name, StringComparison.Ordinal);
 }

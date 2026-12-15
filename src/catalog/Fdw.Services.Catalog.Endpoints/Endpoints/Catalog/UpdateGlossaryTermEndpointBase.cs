@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Quality;
 using Fdw.Services.Quality.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -15,14 +16,17 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
 {
     private readonly IGlossaryTermConfigurationProvider _provider;
     private readonly ICategoryConfigurationProvider _categories;
+    private readonly ITenantContext _tenant;
 
     /// <summary>Initializes a new instance of the <see cref="UpdateGlossaryTermEndpointBase"/> class.</summary>
     /// <param name="provider">The configuration provider for quality and catalog data.</param>
     /// <param name="categories">Reads the Glossary category tree the terms are organised in.</param>
-    protected UpdateGlossaryTermEndpointBase(IGlossaryTermConfigurationProvider provider, ICategoryConfigurationProvider categories)
+    /// <param name="tenant">The tenant the writer acts in, which a category the request gives must be readable by (FDW-9615).</param>
+    protected UpdateGlossaryTermEndpointBase(IGlossaryTermConfigurationProvider provider, ICategoryConfigurationProvider categories, ITenantContext tenant)
     {
         _provider = provider;
         _categories = categories;
+        _tenant = tenant;
     }
 
     /// <summary>Gets the authorization policy required for write operations.</summary>
@@ -79,6 +83,18 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
         {
             await Send.ResultAsync(GlossaryCategoryLinks.Failure(target, HttpContext)).ConfigureAwait(false);
             return;
+        }
+
+        // Only a category the request gives is judged, as only a category given a new parent is: a term that keeps its category keeps it
+        // (FDW-9615).
+        if (req.Category is not null)
+        {
+            var scope = GlossaryCategoryLinks.Scoped(category.Value.Tree, category.Value.Id, _tenant, Logger);
+            if (scope.IsFailure)
+            {
+                await Send.ResultAsync(GlossaryCategoryLinks.Failure(scope, HttpContext)).ConfigureAwait(false);
+                return;
+            }
         }
 
         var merged = await CheckMerged(req, config, ct).ConfigureAwait(false);

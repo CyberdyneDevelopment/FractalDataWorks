@@ -74,35 +74,21 @@ public sealed class ScheduleRunAs : IScheduleRunAs
 
     private async Task<IGenericResult<ScheduledRunPerson>> Judge(ScheduledFire fire, Guid grantId, CancellationToken cancellationToken)
     {
-        var read = await _grants.Read(grantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } grant)
+        // Why one refusal for a grant that is not there and one that could not be read: the grant service's own message says which, and the schedule's fire is refused either way.
+        var refusals = new RunGrantRefusals(
+            reason => ScheduleRunAsLog.ScheduleGrantNotRead(_logger, fire.ScheduleId, grantId, fire.ExecutionId, reason),
+            ended => ScheduleRunAsLog.ScheduleGrantExpired(_logger, fire.ScheduleId, grantId, fire.ExecutionId, ended),
+            notAllowed => ScheduleRunAsLog.ScheduleGrantNotCovering(_logger, fire.ScheduleId, grantId, fire.ExecutionId, notAllowed));
+        var judged = await RunGrantJudgment.Judge(
+            _grants, _services, _time, grantId, new RunPersonSubject(fire.ExecutionId, fire.PipelineName, fire.RunRoles), fire.TenantId, refusals, _logger, cancellationToken)
+            .ConfigureAwait(false);
+        if (judged.IsFailure)
         {
-            // Why one refusal for both: the grant service's own message says whether the grant is not there or could not be read, and the schedule's fire is refused either way.
-            return GenericResult<ScheduledRunPerson>.Failure(ScheduleRunAsLog.ScheduleGrantNotRead(_logger, fire.ScheduleId, grantId, fire.ExecutionId, read.CurrentMessage));
+            return judged.ToNewResult<ScheduledRunPerson>();
         }
 
-        if (grant.HasEnded(_time.GetUtcNow()))
-        {
-            return GenericResult<ScheduledRunPerson>.Failure(ScheduleRunAsLog.ScheduleGrantExpired(
-                _logger, fire.ScheduleId, grantId, fire.ExecutionId, grant.IsRevoked ? "was revoked" : $"ended at {grant.ExpiresAt:O}"));
-        }
-
-        var carried = await PipelineRunPerson.Judge(
-            _services, new RunPersonSubject(fire.ExecutionId, fire.PipelineName, fire.RunRoles), grant.PersonId, fire.TenantId, _logger, cancellationToken).ConfigureAwait(false);
-        if (carried.IsFailure || carried.Value is not { } permissions)
-        {
-            return carried.ToNewResult<ScheduledRunPerson>();
-        }
-
-        var notAllowed = grant.NotAllowed(permissions);
-        if (notAllowed.Count > 0)
-        {
-            return GenericResult<ScheduledRunPerson>.Failure(ScheduleRunAsLog.ScheduleGrantNotCovering(
-                _logger, fire.ScheduleId, grantId, fire.ExecutionId, string.Join(", ", notAllowed)));
-        }
-
-        ScheduleRunAsLog.ActsAsPerson(_logger, fire.ScheduleId, fire.PipelineName, fire.ExecutionId, grant.PersonId, grantId);
-        return GenericResult<ScheduledRunPerson>.Success(new ScheduledRunPerson(grant.PersonId));
+        ScheduleRunAsLog.ActsAsPerson(_logger, fire.ScheduleId, fire.PipelineName, fire.ExecutionId, judged.Value, grantId);
+        return GenericResult<ScheduledRunPerson>.Success(new ScheduledRunPerson(judged.Value));
     }
 
     private async Task<IGenericResult<ScheduleGrantLinkRecord>> ReadSchedule(ScheduledFire fire, CancellationToken cancellationToken)

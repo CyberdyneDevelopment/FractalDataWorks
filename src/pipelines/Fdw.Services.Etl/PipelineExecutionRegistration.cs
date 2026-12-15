@@ -4,6 +4,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Buffering;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
@@ -26,6 +27,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
+using Fdw.Results;
+using Fdw.Services.Pipelines.Logging;
 
 namespace Fdw.Services.Etl;
 
@@ -47,21 +51,32 @@ public static class PipelineExecutionRegistration
     /// <remarks>
     /// The orchestrator (Fdw.Services.Etl.Projects) takes IPipelineExecutionQueue as a hard constructor dependency to dispatch leaf-node runs, so every host
     /// that registers a graph pipeline type or the orchestration gets a working queue. The Pipeline domain registers the run contract (<c>IPipelineRuns</c>)
-    /// itself; this registers its Queued runner and the run starter over it.
+    /// itself; this registers its Queued runner and the run starter over it. Which run services the host carries out is what its PipelineRuns row states, which
+    /// the Host domain read and registered as <see cref="IHostPipelineRuns"/> before this runs.
     /// </remarks>
     /// <param name="services">The service collection.</param>
-    public static void RegisterPipelineExecutionQueue(IServiceCollection services)
+    /// <param name="loggerFactory">The logger factory the failure is logged through.</param>
+    /// <returns>A failure when the host's pipeline runs were not registered; success otherwise.</returns>
+    public static IGenericResult RegisterPipelineExecutionQueue(IServiceCollection services, ILoggerFactory? loggerFactory = null)
     {
+        if (RegisteredHostPipelineRuns.Of(services) is not { } runs)
+            return GenericResult.Failure(PipelineTypesLog.HostPipelineRunsNotRegistered(
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(typeof(PipelineExecutionRegistration))));
+
         // The requests of the runs that wait for approval (FDW-1937), kept beside the queue they would have entered.
         services.TryAddSingleton<IPipelineRunHolds, PipelineRunHolds>();
 
         if (services.Any(d => d.ServiceType == typeof(IPipelineExecutionQueue)))
-            return;
+            return GenericResult.Success();
 
-        // Why only a host that names its operational store hosts the services that run pipelines (FDW-3975): the ETL host names the store its runs are kept in. A host that only
-        // sends runs to it, the scheduler, has no queue to consume, no stored requests to take up again (a second host taking up the ETL host's runs would run them twice) and
-        // no alerts to time, and it cannot read the store it does not name, so these services would only log that.
-        var hostsRuns = PipelineTypes.OperationalConnection is { Length: > 0 };
+        // Why only a host whose row says it carries out runs hosts the services that run pipelines (FDW-3975): the ETL host's row says so. A host that only sends runs
+        // to it, the scheduler, states that it carries out none: it has no queue to consume, no stored requests to take up again (a second host taking up the ETL host's
+        // runs would run them twice) and no alerts to time.
+        var hostsAtOnceRuns = runs.HostsAtOnceRuns;
+
+        // Why a host that names its store may still take up no queued runs: an interactive host (an API serving chat turns) carries out at-once runs beside the ETL
+        // host, and taking up the ETL host's queued runs, its escalations and its sweeps as well would run them twice. Its row says so (HostsQueuedRuns).
+        var hostsQueuedRuns = runs.HostsQueuedRuns;
 
         // The numbers of the durable claim are read when the host starts (FDW-9102), by a hosted service registered ahead of every service that claims, so it starts first: hosted services start
         // in the order they are registered, and the stored runs the executor takes up at start are claimed.
@@ -87,7 +102,7 @@ public static class PipelineExecutionRegistration
         services.TryAddSingleton<WaitEvaluationMonitor>();
         services.TryAddSingleton<IPipelineWaitObserver>(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
         services.TryAddSingleton<IPipelineRunStopCheck>(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
-        if (hostsRuns)
+        if (hostsQueuedRuns)
         {
             services.AddHostedService(provider => provider.GetRequiredService<WaitEvaluationMonitor>());
         }
@@ -117,19 +132,23 @@ public static class PipelineExecutionRegistration
         // follows it, since the default of the generic host (30 seconds) would end the host before the runs have had their time.
         services.AddSingleton(PipelineStopGrace.Create);
         services.AddHostedService(provider => provider.GetRequiredService<PipelineStopGrace>());
-        if (hostsRuns)
-        {
+        if (hostsQueuedRuns)
             services.AddHostedService<PipelineExecutionBackgroundService>();
+        if (hostsAtOnceRuns)
             services.AddHostedService(provider => provider.GetRequiredService<PipelineAtOnceRuns>());
+        if (hostsQueuedRuns)
             services.AddHostedService<PipelineComponentsPublisher>();
-        }
 
         // The timer that sends the levels of open escalation alerts as they fall due (FDW-3863). Only the host that runs pipelines runs it: the alerts are opened by evaluations
         // judged there, and a host that serves requests only has no use for a timer.
         services.TryAddSingleton(TimeProvider.System);
-        if (hostsRuns)
+        if (hostsQueuedRuns)
         {
             services.AddHostedService<Fdw.Operations.Escalation.EscalationBackgroundService>();
+
+            // The sweep that judges the pipelines ExecutionMonitor evaluations watch (FDW-9502): a run that never starts or never ends raises no event, so only a timer sees it.
+            // Its interval is the ExecutionMonitor type's SweepSeconds, which the type registers.
+            services.AddHostedService<ExecutionMonitorRunSweep>();
         }
 
         RegisterRunStarter(services);
@@ -139,7 +158,7 @@ public static class PipelineExecutionRegistration
         // What a run's row states about where the run came from (FDW-6519): the host's application name and the slot of the one reader of the slot file.
         services.TryAddSingleton<IPipelineRunOrigins, PipelineRunOrigins>();
 
-        RegisterRunClaims(services);
+        RegisterRunClaims(services, runs);
 
         // The runner of the Queued run mode (FDW-6131), beside the queue it feeds. Registered by implementation type, so a second registration is a no-op.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineRunner, QueuedPipelineRunner>());
@@ -152,6 +171,29 @@ public static class PipelineExecutionRegistration
 
         // The row-flow engine (FDW-1386). It holds no per-run state, so one executor serves every run.
         services.TryAddSingleton<Fdw.Services.Etl.Abstractions.Flow.IFlowExecutor, Fdw.Services.Etl.Flow.FlowExecutor>();
+        return GenericResult.Success();
+    }
+
+    /// <summary>
+    /// Registers the writers of a run's records (FDW-9639), once: the run's records (its move to Running, its failure kind, its metrics row and Complete) and its
+    /// failure report, each a generated buffered writer of the run (<see cref="BufferScopes.Run"/>) over its inner writer in the run's DI scope. The run's owner,
+    /// <see cref="PipelineRequestProcessor"/>, drains them before anything at the run's end reads what they wrote.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="records">The options of the run's records writer, which the graph pipeline type declares.</param>
+    /// <param name="reports">The options of the run's failure report writer, which the graph pipeline type declares.</param>
+    internal static void RegisterRunRecords(IServiceCollection services, BufferedWriterOptions records, BufferedWriterOptions reports)
+    {
+        if (services.Any(d => d.ServiceType == typeof(IPipelineRunRecords)))
+            return;
+
+        BufferedPipelineRunRecords.Register(services, BufferScopes.Run, records, provider => new PipelineRunRecords(
+            provider.GetRequiredService<Fdw.Operations.Abstractions.Execution.IExecutionTracker>(),
+            provider.GetRequiredService<IDataGatewayProvider>(),
+            provider.GetRequiredService<IHostPipelineRuns>(),
+            provider.GetService<ILogger<PipelineRunRecords>>()));
+        BufferedPipelineFailureReports.Register(services, BufferScopes.Run, reports, provider => new PipelineFailureReports(
+            provider.GetRequiredService<PipelineFailureReporter>()));
     }
 
     // The starter, in a method of its own so the registration of the queue stays within the method length the build allows.
@@ -207,6 +249,8 @@ public static class PipelineExecutionRegistration
 
         // Who a schedule's fire acts as (FDW-6144): the person the schedule's stored grant names, judged as a run that starts is.
         services.TryAddScoped<IScheduleRunAs, ScheduleRunAs>();
+        // Who a start that names a stored grant acts as: the person the grant names, judged as a schedule's fire is, for a run started with no signed-in caller and no schedule.
+        services.TryAddScoped<IGrantedRunPerson, GrantedRunPerson>();
         // The pieces a run gives the person it is for (FDW-6140): kept in order with a sequence a client resumes from, read by that person only (and the audience the host registers).
         services.TryAddScoped<IRunStream, RunStream>();
 
@@ -215,7 +259,7 @@ public static class PipelineExecutionRegistration
     }
 
     // The durable claim of runs and the hold on a key, in a method of their own so the registration of the queue stays within the method length the build allows.
-    private static void RegisterRunClaims(IServiceCollection services)
+    private static void RegisterRunClaims(IServiceCollection services, IHostPipelineRuns runs)
     {
         // The durable claim of runs (FDW-6629): the three OpsDb procedures called through the data gateway, with the four settings. A host that runs pipelines judges them when it
         // starts (FDW-6939), so a setting that is not usable stops the host at start. They are read once, when the host starts, by the holder (FDW-9102): a singleton factory cannot await the
@@ -225,12 +269,12 @@ public static class PipelineExecutionRegistration
         // routes, before the hosted service has read the settings at start (hs876, FDW-9172). A service takes the holder and reads Settings when it is used.
         services.TryAddScoped<IPipelineKeyHolds>(provider => new PipelineKeyHoldService(
             provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
-            PipelineTypes.OperationalConnection,
+            runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
             provider.GetService<ILogger<PipelineKeyHoldService>>()));
         services.TryAddScoped<IPipelineRunClaimService>(provider => new PipelineRunClaimService(
             provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
-            PipelineTypes.OperationalConnection,
+            runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
             provider.GetService<ILogger<PipelineRunClaimService>>(),
             provider.GetService<IPipelineLapsedClaims>()));
@@ -252,7 +296,7 @@ public static class PipelineExecutionRegistration
         services.TryAddSingleton<IHalfDonePipelines, PipelineHalfDonePipelines>();
         services.TryAddSingleton<PipelineAtOnceRecovery>();
         services.TryAddSingleton<IPipelineLapsedClaims>(provider => provider.GetRequiredService<PipelineAtOnceRecovery>());
-        if (PipelineTypes.OperationalConnection is { Length: > 0 })
+        if (runs.HostsAtOnceRuns)
         {
             services.AddHostedService<PipelineAtOnceRecoveryService>();
         }

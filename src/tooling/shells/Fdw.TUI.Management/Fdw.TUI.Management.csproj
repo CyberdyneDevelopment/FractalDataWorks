@@ -55,12 +55,12 @@
     <ProjectReference Include="..\..\..\identity\authorization\Fdw.Services.Authorization.Clients\Fdw.Services.Authorization.Clients.csproj" />
     <ProjectReference Include="..\..\..\configuration\Fdw.Services.Settings.Clients\Fdw.Services.Settings.Clients.csproj" />
     <ProjectReference Include="..\..\..\identity\multitenancy\Fdw.Services.Multitenancy.Clients\Fdw.Services.Multitenancy.Clients.csproj" />
-    <ProjectReference Include="..\..\..\observability\quality\Fdw.Services.Quality.Clients\Fdw.Services.Quality.Clients.csproj" />
     <ProjectReference Include="..\..\..\pipelines\Fdw.Services.Etl.Projects.Clients\Fdw.Services.Etl.Projects.Clients.csproj" />
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
     <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.Messages\Fdw.Messages.csproj" />
     <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.MessageLogging.Abstractions\Fdw.MessageLogging.Abstractions.csproj" />
     <ProjectReference Include="..\Fdw.TUI.Management.App\Fdw.TUI.Management.App.csproj" />
+    <ProjectReference Include="..\..\..\pipelines\Fdw.Operations.Clients\Fdw.Operations.Clients.csproj" />
   </ItemGroup>
 
 </Project>

@@ -103,10 +103,69 @@ public sealed class ExecutionItemRecord : IExecutionItem
     /// <inheritdoc />
     public Guid TenantId => _data.TenantId;
 
+    /// <inheritdoc />
+    public Guid? SubjectId => _data.SubjectId;
+
+    /// <inheritdoc />
+    public DateTimeOffset? DueAt => _data.DueAt;
+
     /// <summary>
     /// Gets the underlying POCO data.
     /// </summary>
     internal ExecutionItem Data => _data;
+
+    /// <summary>
+    /// Creates the <see cref="ExecutionItem"/> POCO of an item a caller starts (FDW-9639): the caller's Id, its starting state, and its tree.
+    /// </summary>
+    /// <param name="start">What the caller states of the item.</param>
+    /// <param name="parentId">The parent's Id, or null for a root.</param>
+    /// <param name="rootId">The root of the item's tree.</param>
+    /// <param name="tenantId">The tenant the item belongs to.</param>
+    /// <returns>The POCO, in the starting state and not yet timed.</returns>
+    internal static ExecutionItem StartPoco(ExecutionItemStart start, Guid? parentId, Guid rootId, Guid tenantId) => new()
+    {
+        Id = start.Id,
+        ParentExecutionItemId = parentId,
+        RootExecutionItemId = rootId,
+        ItemType = start.ItemType.Name,
+        Name = start.Name,
+        State = start.StartingState.Name,
+        CorrelationId = start.CorrelationId,
+        TriggerSource = start.TriggerSource,
+        Parameters = start.Parameters is { Count: > 0 } parameters ? JsonSerializer.Serialize(parameters) : null,
+        CreatedAt = DateTimeOffset.UtcNow,
+        TenantId = tenantId,
+        SubjectId = start.SubjectId,
+        DueAt = start.DueAt
+    };
+
+    /// <summary>
+    /// Copies a held item into a POCO a change writes (FDW-9639). Why a copy and not the item read: a held item is not read again, and the change writes only
+    /// the fields it names, so the copy carries what the change starts from.
+    /// </summary>
+    /// <param name="item">The item as the caller holds it.</param>
+    /// <param name="tenantId">The tenant the caller holds it in.</param>
+    /// <returns>The POCO.</returns>
+    internal static ExecutionItem PocoOf(IExecutionItem item, Guid tenantId) => new()
+    {
+        Id = item.Id,
+        ParentExecutionItemId = item.ParentId,
+        RootExecutionItemId = item.RootId,
+        ItemType = item.ItemType.Name,
+        Name = item.Name,
+        State = item.State.Name,
+        CorrelationId = item.CorrelationId,
+        TriggerSource = item.TriggerSource,
+        Parameters = item.Parameters.Count > 0 ? JsonSerializer.Serialize(item.Parameters) : null,
+        CreatedAt = item.CreatedAt,
+        StartedAt = item.StartedAt,
+        CompletedAt = item.CompletedAt,
+        ResultCode = item.ResultCode,
+        ResultMessage = item.ResultMessage,
+        TenantId = tenantId,
+        SubjectId = item.SubjectId,
+        DueAt = item.DueAt
+    };
 
     /// <summary>
     /// Creates an <see cref="ExecutionItem"/> POCO from parameters.
@@ -117,6 +176,8 @@ public sealed class ExecutionItemRecord : IExecutionItem
         Guid? parentId,
         Guid rootId,
         Guid tenantId,
+        Guid? subjectId,
+        DateTimeOffset? dueAt,
         string? correlationId,
         string? triggerSource,
         IReadOnlyDictionary<string, object?>? parameters)
@@ -139,7 +200,9 @@ public sealed class ExecutionItemRecord : IExecutionItem
             TriggerSource = triggerSource,
             Parameters = parametersJson,
             CreatedAt = DateTimeOffset.UtcNow,
-            TenantId = tenantId
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            DueAt = dueAt
         };
     }
 }

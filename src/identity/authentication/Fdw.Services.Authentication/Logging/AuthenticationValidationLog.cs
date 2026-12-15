@@ -281,14 +281,27 @@ public static partial class AuthenticationValidationLog
         Message = "A {kind} owned by user '{userId}' was refused: the owner does not hold '{permission}', which this API key service requires of that kind")]
     public static partial IGenericMessage ApiKeyNotPermitted(ILogger logger, string kind, string userId, string permission);
 
-    /// <summary>Logged when the sign-in of an authenticated API key or personal access token request could not be recorded (FDW-2729).</summary>
-    // Error, not Warning: the request is authenticated and goes on, but the log of sign-ins is now missing one that happened.
-    [MessageLogging(EventId = 91500, Level = LogLevel.Error,
-        Message = "The sign-in of user '{userId}' by {kind} was not recorded; the request is authenticated")]
-    public static partial IGenericMessage KeySignInNotRecorded(ILogger logger, string kind, string userId);
 
     /// <summary>Logged when the ApiKey service row a scheme was taken for cannot be read (FDW-910).</summary>
     [MessageLogging(EventId = 61500, Level = LogLevel.Error,
         Message = "API key service '{serviceName}' could not be read, so no key is accepted by it: {reason}")]
     public static partial IGenericMessage ApiKeyServiceUnreadable(ILogger logger, string serviceName, string reason);
+
+    /// <summary>
+    /// Logged when an API key's stored authorization details ask for more than its owner is granted now (FDW-9648): the owner's grant shrank
+    /// since the key was made, and the key is refused rather than carrying less than it states.
+    /// </summary>
+    [MessageLogging(EventId = 51133, Level = LogLevel.Warning,
+        Message = "The {credential} '{description}' of '{userId}' states authorization details its owner is not granted now, and is refused: {reason}",
+        ClientMessage = "This key states authorization details its owner is no longer granted")]
+    public static partial IGenericMessage ApiKeyDetailsBeyondGrant(ILogger logger, string credential, string description, string userId, string reason);
+
+    /// <summary>
+    /// Logged when a source of authorization details cannot say what an API key's owner is granted (FDW-9715): the key would be checked
+    /// against less than its owner holds, so it is refused.
+    /// </summary>
+    [MessageLogging(EventId = 51335, Level = LogLevel.Error,
+        Message = "The authorization detail source '{source}' could not read what '{userId}' is granted, so the API key is refused: {reason}",
+        ClientMessage = "This key's authorization details could not be checked, so the key is refused")]
+    public static partial IGenericMessage DetailSourceFailed(ILogger logger, string source, string userId, string reason);
 }

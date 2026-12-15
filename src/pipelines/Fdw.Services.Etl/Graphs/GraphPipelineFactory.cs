@@ -21,6 +21,7 @@ using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Graphs;
@@ -50,7 +51,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     private readonly IEffectiveSettingsProvider? _settings;
     private readonly IExecutionTracker? _tracker;
     private readonly RunningFlows? _runningFlows;
-    private readonly IEvaluator? _evaluations;
+    private readonly IEvaluations<ComponentRun>? _evaluations;
     private readonly TimeProvider? _clock;
     private readonly FlowBuildContributions _contributions;
 
@@ -95,7 +96,7 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
         IEffectiveSettingsProvider? settings = null,
         IExecutionTracker? tracker = null,
         RunningFlows? runningFlows = null,
-        IEvaluator? evaluations = null,
+        IEvaluations<ComponentRun>? evaluations = null,
         TimeProvider? clock = null,
         IEnumerable<IFlowBuildContribution>? contributions = null,
         IPipelineRunOutputs? runOutputs = null,
@@ -133,6 +134,18 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     /// type declares, resolved when it registered this factory. At least 1.
     /// </summary>
     public required int EvaluationDrainSeconds { get; init; }
+
+    /// <summary>
+    /// Gets how many step records of a run wait to be written before a step that reports one waits for room (FDW-9639): the room the graph pipeline type
+    /// declares, resolved when it registered this factory. At least 1.
+    /// </summary>
+    public required int ReportQueueCapacity { get; init; }
+
+    /// <summary>
+    /// Gets how long, in seconds, the end of a run waits for its step records to be written (FDW-9639): the limit the graph pipeline type declares,
+    /// resolved when it registered this factory. At least 1.
+    /// </summary>
+    public required int ReportDrainSeconds { get; init; }
 
     /// <summary>
     /// Gets how often, in seconds, a destination writes what it has committed when the settings state no interval (FDW-4957): the default the graph
@@ -180,6 +193,8 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
                 _joinPolicy)
             {
                 EvaluationDrainSeconds = EvaluationDrainSeconds,
+                ReportQueueCapacity = ReportQueueCapacity,
+                ReportDrainSeconds = ReportDrainSeconds,
                 CommittedReportSeconds = CommittedReportSeconds,
                 UnmatchedKeySample = UnmatchedKeySample,
             };

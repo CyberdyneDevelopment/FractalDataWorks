@@ -136,6 +136,24 @@ public sealed class SoftDeleteOptionsTests
     }
 
     [Fact]
+    public void OnlyTheKeyMatchesModeSeeksRows()
+    {
+        Assert.True(SoftDeleteModes.KeyMatches.SeeksRows);
+        Assert.False(SoftDeleteModes.FilterMatches.SeeksRows);
+        Assert.False(SoftDeleteModes.MarkerMatches.SeeksRows);
+        Assert.False(SoftDeleteModes.AbsentFromSource.SeeksRows);
+        Assert.False(SoftDeleteModes.AbsentFromStage.SeeksRows);
+    }
+
+    [Fact]
+    public void KeyMatchesTakesNoMarkerAndNoSourceSet()
+    {
+        Assert.Null(new SoftDeleteOptions("IsCurrent", SoftDeleteModes.KeyMatches) { FlagValue = false }.FirstProblem());
+        Assert.NotNull(new SoftDeleteOptions("IsCurrent", SoftDeleteModes.KeyMatches) { Marker = new SoftDeleteMarker("Status", "gone"), FlagValue = false }.FirstProblem());
+        Assert.NotNull(new SoftDeleteOptions("IsCurrent", SoftDeleteModes.KeyMatches) { AbsentFromSource = Keys("Code"), FlagValue = false }.FirstProblem());
+    }
+
+    [Fact]
     public void ADeleteAndAnUpdateCarrySoftDeleteOptions()
     {
         var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.AbsentFromSource) { AbsentFromSource = Keys("Code"), FlagValue = true };

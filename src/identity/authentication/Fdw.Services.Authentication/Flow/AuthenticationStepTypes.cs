@@ -33,6 +33,7 @@ using Fdw.Services.Users.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Linq;
 using Fdw.Services.Authorization;
@@ -161,9 +162,14 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                     sp.GetService<ILogger<AesGcmEncryptionCommandExecutor>>()));
 
             builder.Services.TryAddSingleton<IAuthenticationExecutionStore, DatabaseExecutionStore>();
-            builder.Services.TryAddSingleton<ISignInLog, DatabaseSignInLog>();
+            var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<AuthenticationStepTypes>());
+            if (signIns.IsFailure)
+                return signIns.ToNewResult<IHostApplicationBuilder>();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
             builder.Services.TryAddSingleton<IAuthorizationCodeStore, DatabaseAuthorizationCodeStore>();
+            // The authorization details an API key was created with (FDW-9649), in AuthDb beside the other authentication state: the key routes
+            // store and list them, and a key's token carries them.
+            builder.Services.TryAddSingleton<Fdw.Services.Authentication.Abstractions.Methods.IApiKeyAuthorizationDetailStore, Fdw.Services.Authentication.ApiKeys.ApiKeyAuthorizationDetailStore>();
             // How far a session's stored idle expiry may fall behind its last request before it is written
             // again (FDW-983): stated here, where the store is registered. The same value is stated where the
             // Session authentication type registers it; TryAdd keeps whichever body runs first.

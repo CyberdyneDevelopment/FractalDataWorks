@@ -7,7 +7,7 @@ namespace Fdw.Operations.Abstractions.Evaluations;
 public abstract class EvaluationSubjectKindBase : TypeOptionBase<EvaluationSubjectKindBase>, IEvaluationSubjectKind
 {
     /// <summary>Initializes a new instance of the <see cref="EvaluationSubjectKindBase"/> class.</summary>
-    /// <param name="name">The option name; the kind that <see cref="EvaluationSubject.Kind"/> and <see cref="IEvaluation.SubjectKind"/> state.</param>
+    /// <param name="name">The option name; the kind an evaluation link and an <see cref="Fdw.Operations.Abstractions.Policies.IEvaluationSubject"/> state.</param>
     /// <param name="description">What the kind is.</param>
     /// <param name="pathName">The path (schema) of the link table.</param>
     /// <param name="containerName">The name of the link table.</param>

@@ -102,7 +102,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         _place = place;
         _commands = new ImplementationConfigurationCommand<TConfiguration>(
             tableName);
-        _children = new ChildSetLoader(_gatewayProvider, () => DataStoreName, _logger, LookupContainer, ForeignKeyToOwner, ChildContainer);
+        _children = new ChildSetLoader(_gatewayProvider, () => DataStoreName, _logger, LookupContainer, ForeignKeyToOwner, ChildContainer, CascadeOwner);
     }
 
 
@@ -192,6 +192,10 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
 
         var childContainer = ChildContainer(descriptor, ownerType.Name);
         if (childContainer.IsFailure) return childContainer.ToNewResult<IReadOnlyList<TChild>>();
+
+        var held = HeldBy(ownerContainer, filter, childContainer.Value!);
+        if (held.IsFailure) return held.ToNewResult<IReadOnlyList<TChild>>();
+        (ownerContainer, filter) = held.Value;
 
         var join = ForeignKeyToOwner(ownerContainer, childContainer.Value!);
         if (join.IsFailure) return join.ToNewResult<IReadOnlyList<TChild>>();
@@ -375,7 +379,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         var owned = OwnedBy(plan, domainByKey.Value, ownRows.Value!, built.Value!);
         if (owned.IsFailure) return owned.ToNewResult<Dictionary<Guid, TConfiguration>>();
 
-        var children = await _children.Load(owned.Value!.Owners, plan.Mapper, _commands.TableName, levels, narrowing, ct).ConfigureAwait(false);
+        var children = await _children.Load(owned.Value!.Owners, plan.Mapper, _commands.TableName, levels, narrowing, plan.Domain.Name, ct).ConfigureAwait(false);
         return children.IsFailure
             ? children.ToNewResult<Dictionary<Guid, TConfiguration>>()
             : GenericResult<Dictionary<Guid, TConfiguration>>.Success(owned.Value.ByDomain);
@@ -421,7 +425,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
             if (rows[i].Number(plan.OwnPhysical) is not { } rowId || built[i] is not TConfiguration record)
                 return GenericResult<OwnedRows>.Failure(DefaultConfigurationProviderLog.SetChildKeyUnreadable(_logger, plan.Own.Name, plan.OwnPhysical));
 
-            owners.Add(new ConfigurationSetOwner(record, rowId));
+            owners.Add(new ConfigurationSetOwner(record, rowId, domain.Id));
             byDomain[domain.Id] = record;
         }
 
@@ -468,10 +472,12 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
 
         // The version this write replaced keeps its children, retired with it: they are current only
         // under the current owner row, and the new version's children are inserted fresh below.
-        var replaced = await RetireCollections(typeof(TConfiguration), own.Value, written.Value.Retired, markDeleted: false, unit, cancellationToken).ConfigureAwait(false);
+        // A collection the domain row owns (FDW-9499) hangs from the domain's durable Id, so it is kept here and written under the domain row below.
+        var domainRow = new DomainRow(domain, domainKeyValues);
+        var replaced = await RetireCollections(typeof(TConfiguration), own.Value, written.Value.Retired, markDeleted: false, domainRow, unit, cancellationToken).ConfigureAwait(false);
         if (!replaced.IsSuccess) return replaced.ToNewResult<ConfigurationWriteResult>();
 
-        var cascade = await CascadeCollections(record, own.Value, keys, unit, cancellationToken).ConfigureAwait(false);
+        var cascade = await CascadeCollections(record, own.Value, keys, domainRow, unit, cancellationToken).ConfigureAwait(false);
         return cascade.IsSuccess ? written : cascade.ToNewResult<ConfigurationWriteResult>();
     }
 
@@ -580,7 +586,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         DefaultConfigurationProviderLog.ImplementationUnderDomain(
             _logger, typeof(TConfiguration).Name, own.Value.Name, markDeleted ? "deleted" : "superseded", domain.Name, retired.Value!.Retired.Count);
 
-        return await RetireCollections(typeof(TConfiguration), own.Value, retired.Value.Retired, markDeleted, unit, cancellationToken).ConfigureAwait(false);
+        return await RetireCollections(typeof(TConfiguration), own.Value, retired.Value.Retired, markDeleted, new DomainRow(domain, domainKeyValues), unit, cancellationToken).ConfigureAwait(false);
     }
 
     // An implementation row is always reached through its domain: the id is the DOMAIN row's, and
@@ -889,6 +895,11 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         if (childContainer.IsFailure)
             return childContainer;
 
+        var held = HeldBy(ownerContainer, owner, childContainer.Value!);
+        if (held.IsFailure)
+            return held;
+
+        (ownerContainer, owner) = held.Value;
         var join = ForeignKeyToOwner(ownerContainer, childContainer.Value!);
         if (join.IsFailure)
             return join;
@@ -1149,6 +1160,94 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         return GenericResult<(string, string)>.Success((key.KeyFields[0].LocalField.Name, referenced.Name));
     }
 
+    // The domain row above this implementation's row, as a write reached it: its container and the key values of its current version.
+    private sealed record DomainRow(IDataContainer Container, IReadOnlyDictionary<string, object?> KeyValues);
+
+    // Which container a child collection of this implementation's row hangs from (FDW-9499): its own, or the domain container above it when the
+    // child declares its owner key to the domain row and no key to the implementation's. A collection every implementation of a domain shares (an
+    // evaluation's rules) is written under the domain row, so a new implementation never edits its table. Which one is configuration, never a guess:
+    // a child with keys to both is refused, and one the domain row owns must reference the domain's durable Id, so it outlives the domain's versions.
+    private IGenericResult<string> CascadeOwner(string ownContainer, string domainContainer, string childContainer)
+    {
+        var domain = LookupContainer(domainContainer);
+        if (domain.IsFailure) return domain.ToNewResult<string>();
+
+        var byDomain = DeclaresKeyTo(domain.Value!, childContainer, ownerOnly: true);
+        if (byDomain.IsFailure) return byDomain.ToNewResult<string>();
+        if (!byDomain.Value) return GenericResult<string>.Success(ownContainer);
+
+        var own = LookupContainer(ownContainer);
+        if (own.IsFailure) return own.ToNewResult<string>();
+
+        var byOwn = DeclaresKeyTo(own.Value!, childContainer, ownerOnly: false);
+        if (byOwn.IsFailure) return byOwn.ToNewResult<string>();
+        if (byOwn.Value)
+            return GenericResult<string>.Failure(DefaultConfigurationProviderLog.ChildOwnerAmbiguous(_logger, childContainer, ownContainer, domainContainer));
+
+        var binding = ConfigurationWriteScope.OwnerBinding(_logger, domain.Value!, childContainer);
+        if (binding.IsFailure) return binding.ToNewResult<string>();
+        if (!ConfigurationWriteScope.HoldsDurableId(domain.Value!, binding.Value!.Key))
+            return GenericResult<string>.Failure(
+                DefaultConfigurationProviderLog.DomainChildNotDurable(_logger, childContainer, domainContainer, binding.Value.Key.KeyName));
+
+        DefaultConfigurationProviderLog.ChildOwnedByDomain(_logger, childContainer, domainContainer, ownContainer);
+        return GenericResult<string>.Success(domainContainer);
+    }
+
+    // Whether the child container declares a key to the parent: any key, or only one it declares as its owner key.
+    private static IGenericResult<bool> DeclaresKeyTo(IDataContainer parent, string childContainer, bool ownerOnly)
+    {
+        var referencing = parent.ReferencingKeys;
+        if (referencing.IsFailure) return referencing.ToNewResult<bool>();
+
+        return GenericResult<bool>.Success(referencing.Value!.Any(binding =>
+            string.Equals(binding.Owner.Name, childContainer, StringComparison.Ordinal) && binding.Key.KeyFields.Count > 0 && (!ownerOnly || binding.Key.IsOwner)));
+    }
+
+    // Whether a collection of this implementation's row hangs from the domain row a write reached it by; none is given below that row.
+    private IGenericResult<bool> OwnedByDomain(string ownerContainer, DomainRow? domain, string childContainer)
+    {
+        if (domain is null)
+            return GenericResult<bool>.Success(false);
+
+        var holder = CascadeOwner(ownerContainer, domain.Container.Name, childContainer);
+        return holder.IsFailure
+            ? holder.ToNewResult<bool>()
+            : GenericResult<bool>.Success(string.Equals(holder.Value, domain.Container.Name, StringComparison.Ordinal));
+    }
+
+    // The row a collection is written under: the owner's, or the domain row's when the domain row owns the collection.
+    private IGenericResult<(IDataContainer Container, IReadOnlyDictionary<string, object?> KeyValues)> Holder(
+        Type ownerType, IChildCascadeDescriptor descriptor, IDataContainer ownerContainer, IReadOnlyDictionary<string, object?> ownerKeyValues, DomainRow? domain)
+    {
+        if (domain is null)
+            return GenericResult<(IDataContainer, IReadOnlyDictionary<string, object?>)>.Success((ownerContainer, ownerKeyValues));
+
+        var childName = ChildContainer(descriptor, ownerType.Name);
+        if (childName.IsFailure) return childName.ToNewResult<(IDataContainer, IReadOnlyDictionary<string, object?>)>();
+
+        var byDomain = OwnedByDomain(ownerContainer.Name, domain, childName.Value!);
+        if (byDomain.IsFailure) return byDomain.ToNewResult<(IDataContainer, IReadOnlyDictionary<string, object?>)>();
+
+        return GenericResult<(IDataContainer, IReadOnlyDictionary<string, object?>)>.Success(
+            byDomain.Value ? (domain.Container, domain.KeyValues) : (ownerContainer, ownerKeyValues));
+    }
+
+    // The container and owner filter a read of one collection joins to: the owner's, or, for a collection of this implementation's row that the
+    // domain row owns, the domain row the read reached the implementation row by, filtered on the same durable Id (FDW-9499).
+    private IGenericResult<(string Container, OwnerFilter Filter)> HeldBy(string ownerContainer, OwnerFilter owner, string childContainer)
+    {
+        if (owner.Hop is not { } hop)
+            return GenericResult<(string, OwnerFilter)>.Success((ownerContainer, owner));
+
+        var holder = CascadeOwner(ownerContainer, hop.DomainContainer, childContainer);
+        if (holder.IsFailure) return holder.ToNewResult<(string, OwnerFilter)>();
+
+        return string.Equals(holder.Value, hop.DomainContainer, StringComparison.Ordinal)
+            ? GenericResult<(string, OwnerFilter)>.Success((hop.DomainContainer, owner with { Hop = null }))
+            : GenericResult<(string, OwnerFilter)>.Success((ownerContainer, owner));
+    }
+
     // A container is found wherever the data store declares it: a child need not be in this provider's
     // path (transform.FieldMappingTransformation hangs from data.DataSetFieldMapping). A container is
     // found here by its name alone, so one name must be held in one path; none, or more than one, is a
@@ -1181,11 +1280,13 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     // Reads and writes of a container target the path the store declares it in.
     private DataStoreTarget ContainerTarget(IDataContainer container) => new(DataStoreName, container.Parent.Name, container.Name);
 
-    // Writes every child the record carries under the row whose key values the owner's write returned.
+    // Writes every child the record carries under the row whose key values the owner's write returned. For this implementation's own row the
+    // domain row is given too: a collection the domain row owns is written under the domain row's key values instead (FDW-9499).
     private async Task<IGenericResult> CascadeCollections(
         IGenericConfiguration owner,
         IDataContainer ownerContainer,
         IReadOnlyDictionary<string, object?> ownerKeyValues,
+        DomainRow? domain,
         ConfigurationWriteScope unit,
         CancellationToken ct)
     {
@@ -1200,12 +1301,16 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         var descriptors = mapper.CascadeChildren.Where(d => !ConfigurationTrees.IsTree(d, owner.GetType())).ToList();
         for (var c = 0; c < descriptors.Count; c++)
         {
-            var treatment = TreatmentOf(owner, descriptors[c], ownerContainer);
+            var holder = Holder(owner.GetType(), descriptors[c], ownerContainer, ownerKeyValues, domain);
+            if (holder.IsFailure) return holder;
+            var (holderContainer, holderKeyValues) = holder.Value;
+
+            var treatment = TreatmentOf(owner, descriptors[c], holderContainer);
             if (treatment.IsFailure) return treatment;
 
             var result = descriptors[c].IsPropertyCollection
-                ? await SaveKvpChild(owner, descriptors[c], ownerContainer, ownerKeyValues, treatment.Value, unit, ct).ConfigureAwait(false)
-                : await SaveListChildren(owner, descriptors[c], ownerContainer, ownerKeyValues, treatment.Value, unit, ct).ConfigureAwait(false);
+                ? await SaveKvpChild(owner, descriptors[c], holderContainer, holderKeyValues, treatment.Value, unit, ct).ConfigureAwait(false)
+                : await SaveListChildren(owner, descriptors[c], holderContainer, holderKeyValues, treatment.Value, unit, ct).ConfigureAwait(false);
             if (!result.IsSuccess) return result;
         }
 
@@ -1364,7 +1469,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         if (result.IsFailure) return result;
 
         unit.Removals?.Retired(descriptor.ChildType, childId);
-        return await RetireCollections(descriptor.ChildType, child, result.Value!.Retired, markDeleted: false, unit, ct).ConfigureAwait(false);
+        return await RetireCollections(descriptor.ChildType, child, result.Value!.Retired, markDeleted: false, null, unit, ct).ConfigureAwait(false);
     }
 
     // What follows the retire of one owner's children: they are recorded for a provider that observes them, then their own children are retired.
@@ -1374,7 +1479,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     {
         var recorded = RecordRetired(childType, child, rows, unit);
         return recorded.IsSuccess
-            ? await RetireCollections(childType, child, rows, markDeleted, unit, ct).ConfigureAwait(false)
+            ? await RetireCollections(childType, child, rows, markDeleted, null, unit, ct).ConfigureAwait(false)
             : recorded;
     }
 
@@ -1449,7 +1554,13 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         unit.Removals?.Wrote(childCfg.GetType(), childCfg.Id);
         DefaultConfigurationProviderLog.ChildWritten(
             _logger, childCfg.GetType().Name, command.ContainerName, ownerContainer.Name, ConfigurationWriteScope.Describe(foreignKey.Value!));
-        return await CascadeCollections(childCfg, childContainer.Value!, keys, unit, ct).ConfigureAwait(false);
+
+        // The version of the child this write replaced keeps its rows: they are closed with it, as the implementation row's are (FDW-9855), or they
+        // stay current and a unique index on their Id refuses the ones written under the new row. An insert replaces none.
+        var closed = await RetireCollections(childCfg.GetType(), childContainer.Value!, written.Value.Retired, markDeleted: false, null, unit, ct).ConfigureAwait(false);
+        if (!closed.IsSuccess) return closed;
+
+        return await CascadeCollections(childCfg, childContainer.Value!, keys, null, unit, ct).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult> SaveKvpChild(
@@ -1497,11 +1608,14 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
 
     // Retires, under each retired owner row, the rows of every child container the owner's type carries,
     // marking them deleted, then those rows' own children in turn.
+    // Retires the children of the owners retired. For this implementation's own rows the domain row is given too: a collection the domain row
+    // owns hangs from its durable Id, so a replaced version keeps it and only a delete of the member retires it (FDW-9499).
     private async Task<IGenericResult> RetireCollections(
         Type ownerType,
         IDataContainer ownerContainer,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> retiredOwners,
         bool markDeleted,
+        DomainRow? domain,
         ConfigurationWriteScope unit,
         CancellationToken ct)
     {
@@ -1520,7 +1634,12 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
             var childContainer = ChildContainer(descriptors[c], ownerType.Name);
             if (childContainer.IsFailure) return childContainer;
 
-            var retired = await RetireUnder(descriptors[c], childContainer.Value!, ownerContainer, retiredOwners, markDeleted, unit, ct).ConfigureAwait(false);
+            var byDomain = OwnedByDomain(ownerContainer.Name, domain, childContainer.Value!);
+            if (byDomain.IsFailure) return byDomain;
+
+            var retired = byDomain.Value && domain is { } owning
+                ? await RetireUnder(descriptors[c], childContainer.Value!, owning.Container, [owning.KeyValues], markDeleted, unit, ct).ConfigureAwait(false)
+                : await RetireUnder(descriptors[c], childContainer.Value!, ownerContainer, retiredOwners, markDeleted, unit, ct).ConfigureAwait(false);
             if (!retired.IsSuccess) return retired;
         }
 

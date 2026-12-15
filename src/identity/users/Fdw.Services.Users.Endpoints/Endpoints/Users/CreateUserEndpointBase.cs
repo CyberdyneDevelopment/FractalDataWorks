@@ -498,7 +498,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
             ? GenericResult<ApiKeyIssued>.Failure(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger)
             : await ApiKeyIssuance.Mint(
                 kind, HttpContext.RequestServices,
-                new ApiKeyMint { UserId = userId, UserName = username, Label = method.Label, ExpiresAt = method.ExpiresAt }, ct).ConfigureAwait(false);
+                userId, username, method.Label, method.ExpiresAt, [], EndpointLogger, ct).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult> AssignRole(Guid userId, string roleName, Guid tenantId, CancellationToken ct)

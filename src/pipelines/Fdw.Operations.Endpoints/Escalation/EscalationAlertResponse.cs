@@ -21,8 +21,8 @@ public sealed class EscalationAlertResponse
     /// <summary>Gets or sets the evaluation's name.</summary>
     public string EvaluationName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the escalation policy the alert follows.</summary>
-    public string PolicyName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the Id of the Alert policy the alert follows (FDW-9493).</summary>
+    public Guid PolicyId { get; set; }
 
     /// <summary>Gets or sets the state: Firing, Acknowledged or Resolved.</summary>
     public string State { get; set; } = string.Empty;
@@ -62,7 +62,7 @@ public sealed class EscalationAlertResponse
         return new EscalationAlertResponse
         {
             Id = alert.Id, TenantId = alert.TenantId, SubjectKind = alert.SubjectKind, SubjectName = alert.SubjectName, EvaluationName = alert.EvaluationName,
-            PolicyName = alert.PolicyName, State = alert.State, CurrentLevel = alert.CurrentLevel, LevelReachedAt = alert.LevelReachedAt, FiredAt = alert.FiredAt,
+            PolicyId = alert.PolicyId, State = alert.State, CurrentLevel = alert.CurrentLevel, LevelReachedAt = alert.LevelReachedAt, FiredAt = alert.FiredAt,
             AcknowledgedBy = alert.AcknowledgedBy, AcknowledgedAt = alert.AcknowledgedAt, ResolvedBy = alert.ResolvedBy, ResolvedAt = alert.ResolvedAt,
             Subject = alert.Subject, Message = alert.Message,
         };

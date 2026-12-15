@@ -17,11 +17,13 @@ internal sealed class ScenarioState : IDisposable
     // Why: every name a scenario writes is its own, so a run never meets what an earlier run left, an alert's cooldown included.
     internal string Suffix { get; } = Guid.NewGuid().ToString("N");
 
-    internal string? ScheduleName { get; set; }
+    // The scenario's Alert policy, which its alerting rules refer to.
+    internal Guid? AlertPolicyId { get; set; }
 
-    internal string? PolicyName { get; set; }
+    // Every policy the scenario made, removed at its end (FDW-9493).
+    internal List<Guid> Policies { get; } = [];
 
-    internal Guid? PolicyId { get; set; }
+    internal Guid AlertPolicy => AlertPolicyId ?? throw new InvalidOperationException("The scenario alerts before it makes its Alert policy.");
 
     internal Subject? Pipeline { get; set; }
 

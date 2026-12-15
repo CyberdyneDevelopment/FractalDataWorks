@@ -1,6 +1,4 @@
-using System.Linq;
 using FluentValidation;
-using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Configuration;
 using Fdw.Validation;
 
@@ -16,33 +14,10 @@ public sealed class EvaluationRuleConfigurationValidator : FdwConfigurationValid
     /// </summary>
     public EvaluationRuleConfigurationValidator()
     {
-        RuleFor(x => x.Escalation)
+        RuleFor(x => x.PolicyId)
             .NotEmpty()
-            .WithMessage("Escalation is required")
-            .MaximumLength(100)
-            .WithMessage("Escalation must not exceed 100 characters")
-            .Must(escalation => string.IsNullOrEmpty(escalation) || !ReferenceEquals(ResultPolicies.ByName(escalation), ResultPolicies.NotFound))
-            .WithMessage(x => $"Escalation '{x.Escalation}' is not an escalation type");
-
-        RuleFor(x => x.EscalationPolicy)
-            .MaximumLength(256)
-            .WithMessage("EscalationPolicy must not exceed 256 characters");
-
-        RuleFor(x => x.EscalationPolicy)
-            .NotEmpty()
-            .When(x => ResultPolicies.ByName(x.Escalation) is { } escalation && !ReferenceEquals(escalation, ResultPolicies.NotFound) && escalation.NeedsPolicy)
-            .WithMessage(x => $"The escalation '{x.Escalation}' needs an escalation policy and none is named");
-
-        RuleFor(x => x.Notifications)
-            .NotEmpty()
-            .When(x => ResultPolicies.ByName(x.Escalation) is { } escalation && !ReferenceEquals(escalation, ResultPolicies.NotFound) && escalation.NeedsNotificationRules)
-            .WithMessage(x => $"The escalation '{x.Escalation}' needs notification rules and none is named");
-
-        RuleFor(x => x.Notifications)
-            .Must(notifications => notifications.Select(notification => notification.Ordinal).Distinct().Count() == notifications.Count)
-            .WithMessage("The Ordinal of each notification must differ from the others");
+            .WithMessage("PolicyId is required: a rule fires a policy, none is assumed");
 
         RuleForEach(x => x.FilterGroups).SetValidator(new EvaluationFilterGroupConfigurationValidator());
-        RuleForEach(x => x.Notifications).SetValidator(new EvaluationRuleNotificationConfigurationValidator());
     }
 }

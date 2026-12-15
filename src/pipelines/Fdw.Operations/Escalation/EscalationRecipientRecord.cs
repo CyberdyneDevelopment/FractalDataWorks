@@ -1,18 +1,18 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Operations.Abstractions.Escalation;
-using Fdw.Operations.Configuration;
+using Fdw.Operations.Policies;
 
 namespace Fdw.Operations.Escalation;
 
 /// <summary>
-/// Internal adapter mapping <see cref="EscalationLevelRecipientConfiguration"/> to <see cref="IEscalationRecipient"/>.
+/// Internal adapter mapping <see cref="AlertPolicyLevelRecipientConfiguration"/> to <see cref="IEscalationRecipient"/>.
 /// </summary>
 [ExcludeFromCodeCoverage]
 internal sealed class EscalationRecipientRecord : IEscalationRecipient
 {
-    private readonly EscalationLevelRecipientConfiguration _config;
+    private readonly AlertPolicyLevelRecipientConfiguration _config;
 
-    internal EscalationRecipientRecord(EscalationLevelRecipientConfiguration config)
+    internal EscalationRecipientRecord(AlertPolicyLevelRecipientConfiguration config)
     {
         _config = config;
     }

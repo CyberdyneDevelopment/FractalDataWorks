@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
     <ProjectReference Include="..\..\tooling\mcp\Fdw.WebMcp.Abstractions\Fdw.WebMcp.Abstractions.csproj" />
     <ProjectReference Include="..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.Abstractions\Fdw.Services.SecretManagers.Abstractions.csproj" />
+    <ProjectReference Include="..\..\identity\authentication\Fdw.Services.Authentication\Fdw.Services.Authentication.csproj" />
 
   </ItemGroup>
 

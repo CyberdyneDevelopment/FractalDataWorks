@@ -9,11 +9,17 @@ using Xunit;
 
 namespace Fdw.Services.Authentication.Tests.Steps;
 
-/// <summary>The steps of ApiKeyKinds.feature and KeyAudience.feature: what the API key handler makes of a presented key (FDW-8372, FDW-8366).</summary>
+/// <summary>
+/// The steps of ApiKeyKinds.feature, KeyAudience.feature and KeyAuthorizationDetails.feature: what the API key handler makes of a presented key
+/// (FDW-8372, FDW-8366, FDW-9652, FDW-9649).
+/// </summary>
 [Binding]
 internal sealed class PresentedKeySteps
 {
     private const string Suffix = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+
+    // The custom claim FDW-9652 retired: no key carries it.
+    private const string RetiredAudienceClaim = "audience";
 
     private readonly PresentedKeyScenario _scenario;
 
@@ -34,6 +40,19 @@ internal sealed class PresentedKeySteps
 
     [Given("personal access tokens have the same format as agent keys")]
     public void GivenOneFormat() => _scenario.TokenFormat = PresentedKeyScenario.AgentKeyFormat;
+
+    [Given("the user's keys were created with the details of the tenant {string}, and the details are stored")]
+    public void GivenTheKeysStateStoredDetails(string tenant)
+    {
+        _scenario.StatesDetails = true;
+        _scenario.StoredTenants.Add(tenant);
+    }
+
+    [Given("the user's keys were created with authorization details, and none are stored")]
+    public void GivenTheKeysStateMissingDetails() => _scenario.StatesDetails = true;
+
+    [Then("the request carries no authorization details")]
+    public void ThenItCarriesNoDetails() => _scenario.Carried(ClaimDefinitions.authorization_details.Name).ShouldBeEmpty();
 
     [Given("the users cannot be read")]
     public void GivenTheUsersCannotBeRead() => _scenario.UsersUnreadable = true;
@@ -68,12 +87,22 @@ internal sealed class PresentedKeySteps
     [Then("the request says no agent is driving")]
     public void ThenNoAgentIsDriving() => _scenario.Carried(ClaimDefinitions.agent.Name).ShouldBeEmpty();
 
-    [Then("the request carries the audience {string}")]
-    public void ThenItCarriesTheAudience(string tenant)
-        => _scenario.Carried(ClaimDefinitions.audience.Name).ShouldBe([_scenario.Tenant(tenant).ToString()]);
+    [Then("the request serves the tenant {string}")]
+    public void ThenItServesTheTenant(string tenant)
+    {
+        _scenario.Carried(ClaimDefinitions.authorization_details.Name)
+            .ShouldBe([$$"""{"type":"tenant","identifiers":["{{_scenario.Tenant(tenant)}}"]}"""]);
+        _scenario.Served().ShouldBe(_scenario.Tenant(tenant));
+        _scenario.Carried(RetiredAudienceClaim).ShouldBeEmpty();
+    }
 
-    [Then("the request carries no audience")]
-    public void ThenItCarriesNoAudience() => _scenario.Carried(ClaimDefinitions.audience.Name).ShouldBeEmpty();
+    [Then("the request serves no tenant")]
+    public void ThenItServesNoTenant()
+    {
+        _scenario.Carried(ClaimDefinitions.authorization_details.Name).ShouldBeEmpty();
+        _scenario.Served().ShouldBeNull();
+        _scenario.Carried(RetiredAudienceClaim).ShouldBeEmpty();
+    }
 
     [Then("the request still acts in the user's own tenant")]
     public void ThenItActsInItsOwnTenant() => _scenario.Carried(ClaimDefinitions.tenantId.Name).ShouldBe([_scenario.OwnTenant.ToString()]);

@@ -27,6 +27,18 @@ CREATE TABLE settings.RoleSettingConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by TenantRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_RoleSettingConfiguration_TenantRowId
+    ON settings.RoleSettingConfiguration(TenantRowId);
+GO
+
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_RoleSettingConfiguration_Id
+    ON settings.RoleSettingConfiguration(Id);
+GO
+
 CREATE INDEX IX_RoleSettingConfiguration_IsCurrent
     ON settings.RoleSettingConfiguration(IsCurrent);
 GO

@@ -1154,6 +1154,31 @@ public sealed class RecursiveCascadeSaveTests
         gateway.Transaction.RolledBack.ShouldBeTrue();
     }
 
+    // A child under its owner's durable Id is written as a new version of itself. The rows under the replaced version's row are closed
+    // then, or they stay current and a unique index on their Id refuses the ones written under the new row (FDW-9855).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASaveThatReplacesAChildsVersionClosesTheRowsUnderTheReplacedOne()
+    {
+        var stored = StoredMember();
+        var gateway = new RecordingGateway
+        {
+            StoredRow = stored,
+            DataStores = [RecordingGateway.TestRootStoreWithDurableOperations()],
+            ReplacedOperationRowId = 7,
+        };
+        var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(RootWith(stored.Id, KeptMap), "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        // A retire by Foreign key states the rows' fields: the mappings under the replaced operation version (RowId 7).
+        gateway.Retires.ShouldContain(retire => retire.FieldValues != null
+            && retire.FieldValues.Any(field => string.Equals(field.Key, "TestOpRowId", StringComparison.Ordinal) && Equals(field.Value, 7)));
+    }
+
     internal static TestRootImplementationProvider ImplementationProvider(IConfigurationGateway gateway)
         => new(GatewayProviderFor(gateway));
 
@@ -1173,6 +1198,8 @@ public sealed class RecursiveCascadeSaveTests
 
         public string Implementation { get; set; } = "Default";
 
+        // Read only where a store declares the operations under the implementation's durable Id; a collection under its row has no mode.
+        [ConfigurationChildCascade(typeof(AuthoritativeChildCascade))]
         public IList<TestOpConfiguration> Operations { get; set; } = [];
     }
 
@@ -1626,6 +1653,9 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>The rows each container's retire answers, and the version a write of the root replaces, by container (FDW-8006).</summary>
         public Dictionary<string, List<Dictionary<string, object?>>> RetiredRows { get; init; } = new(StringComparer.Ordinal);
 
+        /// <summary>The RowId of the version a write of an operation replaces; null when an operation's write replaces none (FDW-9855).</summary>
+        public int? ReplacedOperationRowId { get; init; }
+
         /// <summary>The field values each save command carried, by the record it saved.</summary>
         public Dictionary<object, IReadOnlyDictionary<string, object?>> SavedFields { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -1725,6 +1755,8 @@ public sealed class RecursiveCascadeSaveTests
                 : [];
             if (data is TestRootConfiguration && RetiredRows.TryGetValue("TestRoot", out var replaced))
                 retired = [.. replaced];
+            if (data is TestOpConfiguration operation && ReplacedOperationRowId is { } rowId)
+                retired = [new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = rowId, ["Id"] = operation.Id }];
             return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult(retired, written)));
         }
 
@@ -1743,6 +1775,20 @@ public sealed class RecursiveCascadeSaveTests
             var map = Container("TestMap", [], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestOpRowId")]);
             var op = Container("TestOp", [Owns(map, "TestOpRowId")], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootRowId")]);
             var implementation = Container("TestRoot", [Owns(op, "TestRootRowId")],
+                [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootDomainRowId")]);
+            var domain = Container("TestRootDomain", [Owns(implementation, "TestRootDomainRowId")],
+                [Key("Physical", "RowId"), Key("Logical", "Id")]);
+
+            return Store([domain, implementation, op, map]);
+        }
+
+        // The store with the operations under the implementation's durable Id, so an operation outlives the implementation's versions,
+        // and the mappings under the operation's row (FDW-9855).
+        internal static IDataStore TestRootStoreWithDurableOperations()
+        {
+            var map = Container("TestMap", [], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestOpRowId")]);
+            var op = Container("TestOp", [Owns(map, "TestOpRowId")], [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootId")]);
+            var implementation = Container("TestRoot", [Owns(op, "TestRootId", "Id", declaredOwner: true)],
                 [Key("Physical", "RowId"), Key("Logical", "Id"), Key("Foreign", "TestRootDomainRowId")]);
             var domain = Container("TestRootDomain", [Owns(implementation, "TestRootDomainRowId")],
                 [Key("Physical", "RowId"), Key("Logical", "Id")]);
@@ -1777,15 +1823,16 @@ public sealed class RecursiveCascadeSaveTests
             return container.Object;
         }
 
-        // The key the owned container declares, naming the owner's Physical key (RowId) it references.
-        private static ReferencingKeyBinding Owns(IDataContainer owned, string foreignKeyColumn)
+        // The key the owned container declares, naming the owner's key it references: its Physical key (RowId) unless stated. A key that
+        // references the owner's Id holds the child only when it is declared the owner key (FDW-4240).
+        private static ReferencingKeyBinding Owns(IDataContainer owned, string foreignKeyColumn, string referencedColumn = "RowId", bool declaredOwner = false)
         {
             var referenced = new Mock<IDataField>();
-            referenced.Setup(f => f.Name).Returns("RowId");
-            return new ReferencingKeyBinding(Key("Foreign", foreignKeyColumn, referenced.Object), owned);
+            referenced.Setup(f => f.Name).Returns(referencedColumn);
+            return new ReferencingKeyBinding(Key("Foreign", foreignKeyColumn, referenced.Object, declaredOwner), owned);
         }
 
-        private static IContainerKey Key(string keyType, string column, IDataField? referenced = null)
+        private static IContainerKey Key(string keyType, string column, IDataField? referenced = null, bool declaredOwner = false)
         {
             var local = new Mock<IDataField>();
             local.Setup(f => f.Name).Returns(column);
@@ -1802,6 +1849,7 @@ public sealed class RecursiveCascadeSaveTests
             var key = new Mock<IContainerKey>();
             key.Setup(k => k.KeyType).Returns(type);
             key.Setup(k => k.KeyName).Returns($"{keyType}_{column}");
+            key.Setup(k => k.IsOwner).Returns(declaredOwner);
             key.Setup(k => k.KeyFields).Returns([keyField.Object]);
             return key.Object;
         }

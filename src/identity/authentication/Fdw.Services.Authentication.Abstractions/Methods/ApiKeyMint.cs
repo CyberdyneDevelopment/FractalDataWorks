@@ -16,4 +16,11 @@ public sealed class ApiKeyMint
 
     /// <summary>Gets when the key expires; null when it does not.</summary>
     public DateTime? ExpiresAt { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the key is created with RFC 9396 authorization details (FDW-9649). The kind stores it on the key row, so a
+    /// key that states details and whose details are missing is refused when it is presented, never read as stating none (which carries
+    /// everything its owner is granted).
+    /// </summary>
+    public required bool StatesAuthorizationDetails { get; init; }
 }

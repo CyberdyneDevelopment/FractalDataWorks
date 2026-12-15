@@ -107,4 +107,7 @@ public sealed class QueryCommand<T> : DataCommandBase<IEnumerable<T>>, IQueryCom
 
     /// <inheritdoc />
     public bool ReadsForWrite { get; init; }
+
+    /// <inheritdoc />
+    public bool ClaimsRows { get; init; }
 }

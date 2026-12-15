@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
@@ -18,7 +19,8 @@ namespace Fdw.Services.Users;
 /// <summary>Supplies the Users configuration.</summary>
 public sealed class UserConfigurationProvider
     : DomainConfigurationProviderBase<IUserImplementationConfiguration, UserDomainConfiguration>,
-      IUserConfigurationProvider
+      IUserConfigurationProvider,
+      IConfigurationFieldSearch
 {
     /// <summary>Initializes a new instance of the <see cref="UserConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -35,6 +37,10 @@ public sealed class UserConfigurationProvider
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
     }
+
+    /// <inheritdoc />
+    /// <remarks>A user has no description, so a list search looks at these fields alone (RUI-1642).</remarks>
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(UserDomainConfiguration.Name), nameof(UserDomainConfiguration.Email)];
 
     /// <inheritdoc/>
     public Task<IGenericResult<IUserImplementationConfiguration>> Change(

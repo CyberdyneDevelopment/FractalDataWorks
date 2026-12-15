@@ -83,9 +83,21 @@ public sealed class FlowExecutor : IFlowExecutor
         // component of the stage waits for that, so a stage's record exists before anything in it runs.
         var gates = graph.Components.Select(component => graph.RankOf(component.Name)).Distinct()
             .ToDictionary(rank => rank, rank => new StageGate(() => options.Stages is { } observer ? observer.StageStarting(rank, stop.Token) : Task.CompletedTask));
+
+        // Why the end of each stage is told by its last component (FDW-9639): the stage's record is completed when the stage ends, with its own end, and not
+        // when the whole flow has ended.
+        var ends = new FlowStageEnds(graph, options.Stages, run, stopwatch, cancellationToken);
         var components = await Task.WhenAll(
             graph.Components.Select(component => RunComponent(
-                run, component, options, stop, WaitFor(graph, component, finished), finished[component.Name], graph.RankOf(component.Name), gates[graph.RankOf(component.Name)], live)))
+                run,
+                component,
+                options,
+                stop,
+                WaitFor(graph, component, finished),
+                finished[component.Name],
+                graph.RankOf(component.Name),
+                new ComponentStages(gates[graph.RankOf(component.Name)], ends),
+                live)))
             .ConfigureAwait(false);
 
         return Outcome(run, stopwatch.Elapsed, components, cancellationToken);
@@ -110,39 +122,36 @@ public sealed class FlowExecutor : IFlowExecutor
     // the record of the run needs that to say which component failed and how far the rows got (FDW-1691).
     private FlowRunOutcome Outcome(FlowRun run, TimeSpan elapsed, FlowComponentReport[] components, CancellationToken caller)
     {
-        var links = run.Links.Select(l => l.Count).ToList();
-
         // Why the caller's cancel is decided first (FDW-3784): a component that fails because the run was cancelled did not fail the run, and a
         // report naming it as the failed component would record a cancelled run as a failed one. The report keeps what each component did.
+        var report = run.ReportOf(elapsed, components, caller.IsCancellationRequested);
         if (caller.IsCancellationRequested)
         {
-            return new FlowRunOutcome(GenericResult.Failure(FlowLog.RunCancelled(_logger)), new FlowRunReport(links, elapsed, components, null, run.Rejections));
+            return new FlowRunOutcome(GenericResult.Failure(FlowLog.RunCancelled(_logger)), report);
         }
 
-        var report = new FlowRunReport(links, elapsed, components, run.FailedComponent, run.Rejections);
         if (run.Failure is { } failure)
         {
             return new FlowRunOutcome(failure, report);
         }
 
-        FlowLog.RunFinished(_logger, links.Count, links.Sum(l => l.Rows), (long)elapsed.TotalMilliseconds);
+        FlowLog.RunFinished(_logger, report.Links.Count, report.Links.Sum(l => l.Rows), (long)elapsed.TotalMilliseconds);
         return new FlowRunOutcome(GenericResult.Success(), report);
     }
 
     // One component, one task. Whatever happens it closes its outputs and releases what it left unread, so no neighbour waits on it.
     private async Task<FlowComponentReport> RunComponent(
-        FlowRun run, IFlowComponent component, FlowRunOptions options, CancellationTokenSource stop, Task before, TaskCompletionSource done, int stage, StageGate stageStarted,
+        FlowRun run, IFlowComponent component, FlowRunOptions options, CancellationTokenSource stop, Task before, TaskCompletionSource done, int stage, ComponentStages stages,
         IFlowLiveGraph? live)
     {
         var ports = run.PortsOf(component.Name);
         var started = DateTimeOffset.UtcNow;
-        var ended = started;
         var succeeded = false;
         IGenericResult? failure = null;
         try
         {
             await before.WaitAsync(stop.Token).ConfigureAwait(false);
-            await stageStarted.Enter().WaitAsync(stop.Token).ConfigureAwait(false);
+            await stages.Started.Enter().WaitAsync(stop.Token).ConfigureAwait(false);
 
             started = DateTimeOffset.UtcNow;
             live?.ComponentStarted(component.Name);
@@ -172,32 +181,43 @@ public sealed class FlowExecutor : IFlowExecutor
         {
             ports.FinishOutputs();
             await Release(ports, component.Name, stop.Token).ConfigureAwait(false);
+        }
 
-            // Why the end is taken before the completion is set: a source that waits for this one starts after it, so its start is
-            // never before this end.
-            ended = DateTimeOffset.UtcNow;
-            live?.ComponentEnded(component.Name, succeeded);
+        // Why the end is taken before the completion is set: a source that waits for this one starts after it, so its start is
+        // never before this end.
+        var report = new FlowComponentReport(component.Name, started, DateTimeOffset.UtcNow, succeeded, stage);
+        live?.ComponentEnded(component.Name, succeeded);
 
-            // Why told before the completion is set: a component of a later stage starts when this one's completion is set, and an action among them may report
-            // the rows this component carried (FDW-2041).
-            var counts = run.Links.Select(link => link.Count).ToList();
-            if (options.Progress is IFlowRunOutcomeProgress told)
-            {
-                told.ComponentFinished(component, counts, ended - started, failure);
-            }
-            else if (options.Progress is IFlowRunTimedProgress timed)
-            {
-                timed.ComponentFinished(component, counts, ended - started);
-            }
-            else
-            {
-                options.Progress?.ComponentFinished(component, counts);
-            }
-
+        // Why told before the completion is set: a component of a later stage starts when this one's completion is set, and an action among them may report
+        // the rows this component carried (FDW-2041); and the stage's record is completed before the next stage's is opened (FDW-9639).
+        Tell(options.Progress, component, [.. run.Links.Select(link => link.Count)], report.EndedAt - started, failure);
+        try
+        {
+            await stages.Ends.Finished(report).ConfigureAwait(false);
+        }
+        finally
+        {
             done.TrySetResult();
         }
 
-        return new FlowComponentReport(component.Name, started, ended, succeeded, stage);
+        return report;
+    }
+
+    // Tells whatever counts the rows of the run that a component has finished, with as much as it takes: its outcome, its run time, or the counts alone.
+    private static void Tell(IFlowRunProgress? progress, IFlowComponent component, IReadOnlyList<FlowLinkCount> counts, TimeSpan took, IGenericResult? failure)
+    {
+        if (progress is IFlowRunOutcomeProgress told)
+        {
+            told.ComponentFinished(component, counts, took, failure);
+        }
+        else if (progress is IFlowRunTimedProgress timed)
+        {
+            timed.ComponentFinished(component, counts, took);
+        }
+        else
+        {
+            progress?.ComponentFinished(component, counts);
+        }
     }
 
     // Why Task.CompletedTask when nothing is stated: a component with no stage and no completion line waits for nothing. A component in a stage waits for every
@@ -258,6 +278,9 @@ public sealed class FlowExecutor : IFlowExecutor
         run.Fail(component, failure);
         stop.Cancel();
     }
+
+    // What a component tells of its stage: the gate that tells the stage is starting, and what tells it has ended.
+    private sealed record ComponentStages(StageGate Started, FlowStageEnds Ends);
 
     // Tells the observer a stage is starting, once, however many of its components ask: the first to ask starts the telling and every one waits on it.
     private sealed class StageGate

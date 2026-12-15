@@ -13,7 +13,7 @@ public sealed class AbsentFromSourceSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="AbsentFromSourceSoftDeleteMode"/> class.
     /// </summary>
     public AbsentFromSourceSoftDeleteMode()
-        : base("AbsentFromSource", "Flag the rows whose keys are absent from the source set", requiresMarker: false)
+        : base("AbsentFromSource", "Flag the rows whose keys are absent from the source set", requiresMarker: false, seeksRows: false)
     {
     }
 

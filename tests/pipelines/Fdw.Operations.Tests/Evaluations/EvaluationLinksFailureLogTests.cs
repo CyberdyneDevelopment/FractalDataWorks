@@ -9,12 +9,13 @@ using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Quality.Evaluations.QualityNotNull;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Tests.Evaluations;
 
 /// <summary>
-/// FDW-8921: each refusal EvaluationLinks makes (an unknown subject kind, an evaluation of another kind, an evaluation that does not exist, a subject that
+/// FDW-8921: each refusal EvaluationLinks makes (an unknown subject kind, an evaluation whose type does not attach at the kind (FDW-9589), an evaluation that does not exist, a subject that
 /// does not exist or was retired, a link that exists, a link that is absent) writes its line when it is made, and the line's event is the code's. The
 /// failures are made by the EvaluationRuleFailures factories, so a line proves the factory logs through the logger it is given.
 /// </summary>
@@ -25,9 +26,10 @@ public sealed class EvaluationLinksFailureLogTests
     private static readonly Guid EvaluationId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
 
     private static EvaluationLinks Links(
-        LinksLogger logger, string evaluationSubjectKind, bool evaluationExists, ICitedState cited, IEnumerable<EvaluationLinkConfiguration> existingLinks)
+        LinksLogger logger, bool evaluationExists, ICitedState cited, IEnumerable<EvaluationLinkConfiguration> existingLinks)
     {
-        var stored = new EvaluationImplementationConfiguration { Id = EvaluationId, Name = "Slow", SubjectKind = evaluationSubjectKind };
+        // A QualityNotNull, a type that attaches only at a data set (FDW-9589).
+        var stored = new QualityNotNullEvaluationConfiguration { Id = EvaluationId, Name = "Slow", Domain = "Evaluation", Implementation = "QualityNotNull" };
         var evaluations = new Mock<IEvaluationConfigurationProvider>();
         evaluations
             .Setup(t => t.Get("Slow", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
@@ -61,7 +63,7 @@ public sealed class EvaluationLinksFailureLogTests
     {
         var logger = new LinksLogger();
 
-        var attached = await Links(logger, "DataSet", true, CitedStates.Current, []).Attach("NoSuchKind", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, true, CitedStates.Current, []).Attach("NoSuchKind", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(attached, logger, "EvaluationSubjectKindUnknown");
     }
@@ -69,13 +71,13 @@ public sealed class EvaluationLinksFailureLogTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Logging")]
-    public async Task AnEvaluationOfAnotherKindWritesItsLineWhenItIsRefused()
+    public async Task AnEvaluationWhoseTypeDoesNotAttachAtTheKindWritesItsLineWhenItIsRefused()
     {
         var logger = new LinksLogger();
 
-        var attached = await Links(logger, "Connection", true, CitedStates.Current, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, true, CitedStates.Current, []).Attach("Connection", Subject, "Slow", TestContext.Current.CancellationToken);
 
-        ShouldBeRefusedWithItsLine(attached, logger, "EvaluationSubjectKindMismatch");
+        ShouldBeRefusedWithItsLine(attached, logger, "EvaluationSubjectNotJudged");
     }
 
     [Fact]
@@ -85,7 +87,7 @@ public sealed class EvaluationLinksFailureLogTests
     {
         var logger = new LinksLogger();
 
-        var attached = await Links(logger, "DataSet", false, CitedStates.Current, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, false, CitedStates.Current, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(attached, logger, "EvaluationNotFound");
     }
@@ -97,7 +99,7 @@ public sealed class EvaluationLinksFailureLogTests
     {
         var logger = new LinksLogger();
 
-        var attached = await Links(logger, "DataSet", true, CitedStates.Absent, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, true, CitedStates.Absent, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(attached, logger, "EvaluationSubjectNotFound");
     }
@@ -109,7 +111,7 @@ public sealed class EvaluationLinksFailureLogTests
     {
         var logger = new LinksLogger();
 
-        var attached = await Links(logger, "DataSet", true, CitedStates.Retired, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, true, CitedStates.Retired, []).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(attached, logger, "EvaluationSubjectRetired");
     }
@@ -122,7 +124,7 @@ public sealed class EvaluationLinksFailureLogTests
         var logger = new LinksLogger();
         var held = new EvaluationLinkConfiguration { Id = Guid.NewGuid(), SubjectId = Subject, EvaluationId = EvaluationId };
 
-        var attached = await Links(logger, "DataSet", true, CitedStates.Current, [held]).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var attached = await Links(logger, true, CitedStates.Current, [held]).Attach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(attached, logger, "EvaluationLinkExists");
     }
@@ -134,7 +136,7 @@ public sealed class EvaluationLinksFailureLogTests
     {
         var logger = new LinksLogger();
 
-        var detached = await Links(logger, "DataSet", true, CitedStates.Current, []).Detach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
+        var detached = await Links(logger, true, CitedStates.Current, []).Detach("DataSet", Subject, "Slow", TestContext.Current.CancellationToken);
 
         ShouldBeRefusedWithItsLine(detached, logger, "EvaluationLinkAbsent");
     }

@@ -58,4 +58,9 @@ public static class FailureCategory
     /// <param name="result">The result.</param>
     /// <returns>True when the failure is in the forbidden category.</returns>
     public static bool IsForbidden(IGenericResult result) => ReferenceEquals(Of(result), ResultCategories.Forbidden);
+
+    /// <summary>Says whether a failed result is a "conflict": the store refused the write because of what another write made first (FDW-9487).</summary>
+    /// <param name="result">The result.</param>
+    /// <returns>True when the failure is in the conflict category.</returns>
+    public static bool IsConflict(IGenericResult result) => ReferenceEquals(Of(result), ResultCategories.Conflict);
 }

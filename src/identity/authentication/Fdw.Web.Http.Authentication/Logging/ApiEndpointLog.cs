@@ -29,4 +29,22 @@ public static partial class ApiEndpointLog
         Level = LogLevel.Error,
         Message = "The endpoint of API client '{clientName}' states a slot placeholder that cannot be filled, so its requests cannot be sent: {reason}")]
     public static partial IGenericMessage EndpointNotFilled(ILogger logger, string clientName, string reason);
+
+    /// <summary>
+    /// Reports that a client was asked for over a connection the platform does not hold, so it cannot be sent anywhere.
+    /// </summary>
+    [MessageLogging(
+        EventId = 60102,
+        Level = LogLevel.Error,
+        Message = "The platform has no connection named '{connectionName}', so no API client can be sent over it: {reason}")]
+    public static partial IGenericMessage EndpointConnectionMissing(ILogger logger, string connectionName, string reason);
+
+    /// <summary>
+    /// Reports that a client was asked for over a connection that is not an HTTP connection, so it states no address to send to.
+    /// </summary>
+    [MessageLogging(
+        EventId = 60103,
+        Level = LogLevel.Error,
+        Message = "The connection '{connectionName}' is a {implementation} connection, not an Http connection, so no API client can be sent over it.")]
+    public static partial IGenericMessage EndpointConnectionNotHttp(ILogger logger, string connectionName, string implementation);
 }

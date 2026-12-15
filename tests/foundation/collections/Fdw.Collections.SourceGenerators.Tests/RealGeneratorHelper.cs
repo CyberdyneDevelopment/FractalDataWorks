@@ -45,6 +45,32 @@ internal static class RealGeneratorHelper
     }
 
     /// <summary>
+    /// Runs <paramref name="generators"/> together over <paramref name="source"/>, parsed and generated as C# preview (the
+    /// extension blocks TypeOptionExtensionGenerator writes are C# 14), and returns the compilation with their output added,
+    /// the diagnostics they reported, and the run result, whose GeneratedTrees say which files each generator added.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics, GeneratorDriverRunResult RunResult) RunAll(
+        IReadOnlyList<IIncrementalGenerator> generators,
+        string source)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var compilation = CSharpCompilation.Create(
+            assemblyName: "OptionNames" + Guid.NewGuid().ToString("N"),
+            syntaxTrees: [CSharpSyntaxTree.ParseText(source, parseOptions)],
+            references: References.Value,
+            options: new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        var driver = CSharpGeneratorDriver.Create(
+                generators.Select(g => g.AsSourceGenerator()),
+                parseOptions: parseOptions)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        return (output, diagnostics, driver.GetRunResult());
+    }
+
+    /// <summary>
     /// Emits <paramref name="compilation"/>, loads it, and reads the static NotFound of <paramref name="collectionTypeName"/>.
     /// </summary>
     /// <remarks>

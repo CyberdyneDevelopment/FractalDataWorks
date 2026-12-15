@@ -107,21 +107,11 @@ internal sealed class OwnSlotRecoveryScenario
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(_tracker.Object).AddSingleton(accessor.Object)
             .AddSingleton(environment.Object).AddSingleton(hosts.Object).AddSingleton<IPipelineRunOrigins>(TestRunOrigins.Create(HostName, Slot))
             .AddSingleton(TestRunOrigins.Role(Slot)).BuildServiceProvider();
-        var store = new PipelineRunRequestStore(services.GetRequiredService<IServiceScopeFactory>(), _logger);
+        var store = new PipelineRunRequestStore(services.GetRequiredService<IServiceScopeFactory>(), new StatedPipelineRuns("Ops"), _logger);
 
-        // The operational connection is one static that many test classes set; the feature is tagged nonparallelizable, and the value is given back.
-        var before = PipelineTypes.OperationalConnection;
-        PipelineTypes.OperationalConnection = "Ops";
-        try
-        {
-            var recovered = await store.Recover(TestContext.Current.CancellationToken);
-            recovered.IsSuccess.ShouldBeTrue(string.Concat(recovered.CurrentMessage));
-            Recovered = recovered.Value;
-        }
-        finally
-        {
-            PipelineTypes.OperationalConnection = before;
-        }
+        var recovered = await store.Recover(TestContext.Current.CancellationToken);
+        recovered.IsSuccess.ShouldBeTrue(string.Concat(recovered.CurrentMessage));
+        Recovered = recovered.Value;
     }
 
     public IReadOnlyList<string> TakenUp => Recovered is not { } recovery

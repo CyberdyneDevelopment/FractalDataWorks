@@ -75,7 +75,7 @@ public partial class UserImplementationConfiguration
 
     /// <summary>
     /// Gets or sets the tenant the user serves (FDW-8366), apart from the tenant it acts in: every credential of the user carries it as
-    /// the audience claim, and it scopes no row. Null states no audience.
+    /// an RFC 9396 <c>tenant</c> authorization detail (FDW-9652), and it scopes no row. Null states no audience.
     /// </summary>
     public Guid? AudienceTenantId { get; set; }
 

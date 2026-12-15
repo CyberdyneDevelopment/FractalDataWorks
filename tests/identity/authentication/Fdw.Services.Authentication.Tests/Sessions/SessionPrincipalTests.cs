@@ -22,6 +22,7 @@ public sealed class SessionPrincipalTests
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly Guid TenantId = Guid.NewGuid();
     private static readonly Guid SessionId = Guid.CreateVersion7();
+    private const string LarosaiDetail = """{"type":"tenant","identifiers":["6f1c2d4e-0b7a-4c5e-9d3f-2a8b1c0e7f64"]}""";
     private static readonly DateTimeOffset SessionEnds = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds());
 
     [Fact]
@@ -51,6 +52,32 @@ public sealed class SessionPrincipalTests
         request.Claims[ClaimDefinitions.perm.Name].ShouldBe(["read:things", "write:things"]);
         request.Claims[ClaimDefinitions.roles.Name].ShouldBe(["Admin", "Operator"]);
         request.Claims[ClaimDefinitions.globalTenant.Name].ShouldBe(["true"]);
+    }
+
+    // FDW-9648: the session's details are one JSON claim per detail, as a bearer token's principal carries the array, and a token minted for
+    // the session caller carries them again as the array, not as claims of strings.
+    [Fact]
+    public void The_principal_carries_each_authorization_detail_as_one_json_claim_and_reads_them_back()
+    {
+        var identity = Identity(Session());
+
+        var carried = identity.FindAll(ClaimDefinitions.authorization_details.Name).ShouldHaveSingleItem();
+        carried.Value.ShouldBe(LarosaiDetail);
+        carried.ValueType.ShouldBe("JSON");
+
+        var request = SessionPrincipal.Assertion(identity, SessionEnds.AddHours(1), NullLogger.Instance).Value!;
+        request.AuthorizationDetails.ShouldBe([LarosaiDetail]);
+        request.Claims.Keys.ShouldNotContain(ClaimDefinitions.authorization_details.Name);
+    }
+
+    [Fact]
+    public void A_session_stored_before_authorization_details_carries_none()
+    {
+        var session = Session();
+        var identity = Identity(session with { Assertion = session.Assertion with { AuthorizationDetails = [] } });
+
+        identity.FindAll(ClaimDefinitions.authorization_details.Name).ShouldBeEmpty();
+        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger.Instance).Value!.AuthorizationDetails.ShouldBeEmpty();
     }
 
     [Fact]
@@ -149,6 +176,7 @@ public sealed class SessionPrincipalTests
                 AuthenticationMethods = ["pwd", "otp"],
                 Acr = "urn:fdw:acr:mfa",
                 ValidUntil = SessionEnds,
+                AuthorizationDetails = [LarosaiDetail],
                 Claims = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
                 {
                     [ClaimDefinitions.perm.Name] = ["read:things", "write:things"],

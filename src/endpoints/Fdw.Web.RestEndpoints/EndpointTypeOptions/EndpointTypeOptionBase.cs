@@ -5,10 +5,12 @@ using Fdw.Collections;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Web.RestEndpoints.Security;
 using Fdw.WebMcp.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 
@@ -297,6 +299,15 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         if (!force && ((Registered && !ServiceTypePhaseForce.IsForced) || SkipRegistration))
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
+        }
+
+        // The targets its request declares for the authorization_details check (FDW-9650) are checked before the endpoint is routed: a type that is
+        // not an authorization detail type, or a property that cannot be read, would refuse every call or check nothing, so it stops the host here.
+        var targets = AuthorizationTargets.CheckEndpoint(
+            EndpointType, loggerFactory?.CreateLogger<AuthorizationTargetPreProcessor>() ?? NullLogger<AuthorizationTargetPreProcessor>.Instance);
+        if (targets.IsFailure)
+        {
+            return targets.ToNewResult<IHostApplicationBuilder>();
         }
 
         Registered = true;

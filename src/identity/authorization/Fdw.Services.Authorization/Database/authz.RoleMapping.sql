@@ -20,6 +20,12 @@ CREATE TABLE authz.RoleMapping
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Name under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_RoleMapping_Name
+    ON authz.RoleMapping(Name);
+GO
+
 CREATE INDEX IX_RoleMapping_Id
     ON authz.RoleMapping(Id);
 GO

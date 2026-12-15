@@ -288,15 +288,41 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
     }
 
+    // The services this collection needs registered only while a condition holds (FDW-9498), set from the concrete collection's static constructor.
+    private static readonly List<(Func<bool> Applies, ServiceRequirement Requirement)> _conditionalRequirements = new();
+
+    /// <summary>
+    /// Declares a service this collection needs registered only while <paramref name="applies"/> holds, such as a part of the collection a host can leave out (FDW-9498). Its Initialize
+    /// fails, with <paramref name="message"/>, when the condition holds and the built host has no registration for the service; when the condition does not hold the service is not asked for.
+    /// </summary>
+    /// <typeparam name="TRequired">The service that must be registered while the condition holds.</typeparam>
+    /// <param name="applies">Whether the requirement applies, asked when Initialize runs: read from what the collection's Register did or from the options it declares.</param>
+    /// <param name="message">The coded message for the service being absent: the collection's own <c>[MessageLogging]</c> method, passed as a method group.</param>
+    /// <remarks>It is checked with the requirements <see cref="Requires{TRequired}"/> declares, around whatever Initialize body is current, so a host that replaces a body is still checked.</remarks>
+    protected static void RequiresWhen<TRequired>(Func<bool> applies, Func<ILogger, IGenericMessage> message)
+    {
+        lock (_gate)
+            _conditionalRequirements.Add((applies, new ServiceRequirement(typeof(TRequired), message)));
+    }
+
     // The body Initialize runs: the declared requirements first, then the current Initialize func, then the declared domain providers built and their attaches asked for (FDW-8314,
     // FDW-8391). The providers are asked after the func because a provider's factory may need what the func sets up, and only of the options whose Register ran.
     private static IGenericResult<IHost> CheckRequirementsThenInitialize(IHost host, ILoggerFactory? loggerFactory)
     {
         ServiceRequirement[] own;
+        (Func<bool> Applies, ServiceRequirement Requirement)[] conditional;
         lock (_gate)
+        {
             own = _requirements.ToArray();
+            conditional = _conditionalRequirements.ToArray();
+        }
 
-        var checkedHost = ServiceRequirements.Check(host, loggerFactory, own.Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)), CollectionName);
+        var checkedHost = ServiceRequirements.Check(
+            host,
+            loggerFactory,
+            own.Concat(conditional.Where(declared => declared.Applies()).Select(declared => declared.Requirement))
+                .Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)),
+            CollectionName);
         if (checkedHost.IsFailure)
             return checkedHost;
 

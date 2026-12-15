@@ -9,7 +9,7 @@ namespace Fdw.Services.TokenManagers.Logging;
 /// MessageLogging for minting tokens.
 /// </summary>
 /// <remarks>
-/// EventId range: 91180–91194, 91199–91200, 91204, 91209–91210. The token itself never appears here. It is a
+/// EventId range: 91180–91194, 91199–91200, 91204, 91209–91211. The token itself never appears here. It is a
 /// bearer credential, and anything that reaches a log reaches whoever can read logs.
 /// </remarks>
 [MessageLoggingTypeCode("TOKENMANAGER")]
@@ -197,4 +197,14 @@ internal static partial class IssuerLog
         Message = "Refused to mint a token for '{audience}' naming principal {principalId}: its claims stopped being true at {validUntil}")]
     internal static partial IGenericMessage ClaimsAlreadyExpired(
         ILogger<JwtTokenIssuer> logger, string audience, Guid principalId, DateTimeOffset validUntil);
+
+    /// <summary>The authorization details a token was to carry are not each one JSON object (FDW-9648).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="audience">Who it was for.</param>
+    /// <param name="reason">What is wrong with them.</param>
+    // Error: the runner and the session write these values, so one that cannot be read is a defect, and a token carrying them as strings
+    // would look to a resource server like a token with no details.
+    [MessageLogging(EventId = 91211, Level = LogLevel.Error,
+        Message = "Refused to mint a token for '{audience}': its authorization_details are not each one JSON object ({reason})")]
+    internal static partial IGenericMessage AuthorizationDetailsUnreadable(ILogger<JwtTokenIssuer> logger, string audience, string reason);
 }

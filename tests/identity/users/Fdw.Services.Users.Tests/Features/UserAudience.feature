@@ -42,7 +42,7 @@ Feature: Setting the tenant a user serves
     When the caller clears the audience of "dana"
     Then the answer is 500
     And the answer's code is "TOKENMANAGER-91207"
-    And the answer says "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them."
+    And the audience answer is "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them."
     And "dana" has no stored audience
     And the change is recorded from "larosai" to no audience
 
@@ -55,7 +55,7 @@ Feature: Setting the tenant a user serves
     When the caller clears the audience of "dana"
     Then the answer is 500
     And the answer's code is "TOKENMANAGER-91207"
-    And the answer says "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value."
+    And the audience answer is "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value."
     And "dana" has no stored audience
 
   Scenario: The same request sent again ends the sign-ins that could not be ended
@@ -120,7 +120,7 @@ Feature: Setting the tenant a user serves
     When the caller sets the audience of "dana" to "larosai"
     Then the answer is 502
     And the answer's code is "OPERATIONS-72700"
-    And the answer says "The audience of user 'dana' was changed and is stored, but the change could not be recorded. Sending the same request again records it with the new audience as both the old and the new value."
+    And the audience answer is "The audience of user 'dana' was changed and is stored, but the change could not be recorded. Sending the same request again records it with the new audience as both the old and the new value."
     And the stored audience of "dana" is "larosai"
     And the sign-ins "dana" had are ended after the change is stored
 

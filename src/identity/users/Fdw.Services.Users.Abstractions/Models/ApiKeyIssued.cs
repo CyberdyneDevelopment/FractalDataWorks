@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 
 namespace Fdw.Services.Users.Clients.Models;
 
@@ -25,4 +26,9 @@ public class ApiKeyIssued
 
     /// <summary>Gets or sets the moment the key stops working, when it expires at all.</summary>
     public DateTime? ExpiresAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the RFC 9396 authorization details the key was created with (FDW-9649), the JSON array; <c>[]</c> for a key given none.
+    /// </summary>
+    public JsonElement AuthorizationDetails { get; set; }
 }

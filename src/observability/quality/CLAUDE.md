@@ -1,6 +1,6 @@
 # The quality domain
 
-Data quality: quality rules, their service, endpoints and clients.
+Data quality: the Quality evaluation types, running them on data sets, and the recorded runs.
 
 This folder, `public/src/observability/quality/`, holds the domain's fractaldataworks projects; its tests are under `public/tests/observability/quality/`, and its reference-servicetypes implementations under `reference-servicetypes/public/src/observability/quality/`.
 
@@ -10,7 +10,6 @@ fractaldataworks:
 
 - `Fdw.Services.Quality`
 - `Fdw.Services.Quality.Abstractions`
-- `Fdw.Services.Quality.Clients`: API client and registration types for data-quality rule and dashboard operations.
 - `Fdw.Services.Quality.Endpoints`: HTTP endpoints for the Quality domain, extracted from Fdw.Web.Api.
 
 reference-servicetypes:
@@ -42,7 +41,6 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 Run a test project from the repository root:
 
 - `dotnet test public/tests/observability/quality/Fdw.Services.Quality.Abstractions.Tests/Fdw.Services.Quality.Abstractions.Tests.csproj -c Release`
-- `dotnet test public/tests/observability/quality/Fdw.Services.Quality.Clients.Tests/Fdw.Services.Quality.Clients.Tests.csproj -c Release`
 - `dotnet test public/tests/observability/quality/Fdw.Services.Quality.Tests/Fdw.Services.Quality.Tests.csproj -c Release`
 
 ## Dependencies

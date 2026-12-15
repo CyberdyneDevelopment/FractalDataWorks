@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using System;
+using Fdw.Services.Buffering;
 
 namespace Fdw.Services.Etl.Abstractions.Execution;
 
@@ -11,6 +12,7 @@ namespace Fdw.Services.Etl.Abstractions.Execution;
 /// The pieces a run gives the person it is for (FDW-6140): each text a step writes, each step's start and end, each step skipped. They are kept in order with a sequence that only grows, so a client that dropped asks
 /// again from the last sequence it received and nothing is lost or repeated; only the person (and the host's audience) reads them.
 /// </summary>
+[MustStayInline("FDW-6140: a piece of the run's stream that cannot be kept fails the step, so the step waits for each piece to be kept.")]
 public interface IRunStream
 {
     /// <summary>Writes a piece for the person the run acts as.</summary>

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -57,19 +58,6 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <inheritdoc/>
     public override async Task HandleAsync(GetPipelineExecutionRequest req, CancellationToken ct)
     {
-        
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
-        {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
-            return;
-        }
-
         OnFetchingExecutionRecord(req.ExecutionId);
 
         var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
@@ -80,7 +68,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
         }
 
         // A run of a tenant the caller does not reach answers as a run that does not exist.
-        var result = await PipelineExecutionHistory.ById(DataGateway, EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
+        var result = await PipelineExecutionHistory.ById(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {

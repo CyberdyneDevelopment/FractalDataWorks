@@ -13,6 +13,7 @@ using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Users;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Steps;
+using Fdw.Services.Authentication.Authorization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -141,7 +142,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
     /// <summary>
     /// Authenticates a key through its kind: the kind validates it, the owner's acting claims are resolved, the kind's configured
-    /// permission is checked, and the claims are the owner's <c>sub</c>, the kind's own, the acting ones, then the owner's audience.
+    /// permission is checked, and the claims are the owner's <c>sub</c>, the kind's own, the acting ones, then the RFC 9396 details it carries of its owner's grant.
     /// </summary>
     /// <param name="kind">The kind that recognised the key.</param>
     /// <param name="raw">The key as presented.</param>
@@ -171,10 +172,16 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return refused;
         }
 
-        var audience = await AudienceClaims(validation.UserId).ConfigureAwait(false);
-        if (audience is null)
+        var granted = await Granted(validation.UserId).ConfigureAwait(false);
+        if (granted is null)
         {
-            return AuthenticateResult.Fail("The key's owner could not be read.");
+            return AuthenticateResult.Fail("The key's owner's grants could not be read.");
+        }
+
+        var details = DetailClaims(kind.Credential, validation, granted);
+        if (details is null)
+        {
+            return AuthenticateResult.Fail("The key states more than its owner is granted.");
         }
 
         // A kind's own claims sit BESIDE sub and never replace it: an agent acts on behalf of its owner, so its sub IS that person's, and
@@ -182,7 +189,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         var claims = new List<Claim> { new(ClaimDefinitions.sub.Name, validation.UserId.ToString()) };
         claims.AddRange(validation.Claims);
         claims.AddRange(acting.Value.Claims);
-        claims.AddRange(audience);
+        claims.AddRange(details);
 
         AuthenticationValidationLog.ApiKeyAccepted(_log, kind.Credential, validation.Description, validation.UserId.ToString(), acting.Value.Permissions.Count);
 
@@ -263,15 +270,16 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     }
 
     /// <summary>
-    /// The audience claim of the credential's owner (FDW-8366): the tenant it serves, apart from the one it acts in. Empty when the owner
-    /// states none, and null to refuse when the owner cannot be read: the key would otherwise act without saying whom it serves.
+    /// The RFC 9396 details the credential's owner is granted: the tenant it serves, apart from the one it acts in (FDW-8366), as a
+    /// <c>tenant</c> detail (FDW-9652), plus what every registered <see cref="IAuthorizationDetailSource"/> grants (FDW-9715). None when the owner states none, and null to refuse when the owner cannot be read: the key would
+    /// otherwise act without saying whom it serves.
     /// </summary>
     /// <param name="userId">The owner the credential is bound to.</param>
     /// <remarks>
     /// A platform lookup made before the request has a caller, so it runs in the system context <see cref="AuthenticateAsync"/> holds over the
     /// whole authentication, as the tenant lookup does. The service it takes is registered by its own domain.
     /// </remarks>
-    private async Task<List<Claim>?> AudienceClaims(Guid userId)
+    private async Task<IReadOnlyList<AuthorizationDetail>?> Granted(Guid userId)
     {
         var users = _context!.RequestServices.GetService<IUserConfigurationProvider>();
         if (users is null)
@@ -287,9 +295,47 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return null;
         }
 
-        return owner.Value.AudienceTenantId is { } served
-            ? [new Claim(ClaimDefinitions.audience.Name, served.ToString())]
-            : [];
+        var granted = new List<AuthorizationDetail>();
+        if (owner.Value.AudienceTenantId is { } served)
+        {
+            granted.Add(ServedTenant.Detail(served));
+        }
+
+        // What the host's own sources grant (FDW-9715): every registered source is asked, and one that fails refuses the key, since
+        // checking the key against less than the owner is granted would let a key through on a partial answer.
+        foreach (var source in _context.RequestServices.GetServices<IAuthorizationDetailSource>())
+        {
+            var answered = await source.Granted(userId, _context.RequestAborted).ConfigureAwait(false);
+            if (answered.IsFailure || answered.Value is null)
+            {
+                AuthenticationValidationLog.DetailSourceFailed(_log, source.GetType().Name, userId.ToString(), answered.NoValueReason().Message);
+                return null;
+            }
+
+            granted.AddRange(answered.Value);
+        }
+
+        return granted;
+    }
+
+    /// <summary>
+    /// The <c>authorization_details</c> claims the key carries (FDW-9648): the details it was created with, each covered by what its owner is
+    /// granted now, or everything granted when it states none. Null to refuse a key that states more than the owner is granted now.
+    /// </summary>
+    /// <param name="credential">The key's kind, for the log.</param>
+    /// <param name="validation">What validating the key found, with its stored details.</param>
+    /// <param name="granted">The details the owner is granted.</param>
+    private IReadOnlyList<Claim>? DetailClaims(string credential, ApiKeyValidation validation, IReadOnlyList<AuthorizationDetail> granted)
+    {
+        var carried = AuthorizationDetailsGrant.Narrow(granted, validation.AuthorizationDetails, _log);
+        if (carried.IsFailure)
+        {
+            AuthenticationValidationLog.ApiKeyDetailsBeyondGrant(
+                _log, credential, validation.Description, validation.UserId.ToString(), carried.FailureReason().Message);
+            return null;
+        }
+
+        return AuthorizationDetailClaims.Claims(carried.Value!);
     }
 
     /// <summary>
@@ -332,7 +378,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     // a login flow issued a session or a token or a key was presented. Recorded only here, once the credential is valid, its owner's
     // permissions are resolved and the service's requirement is met, so a refused key records nothing. Once per request: the scheme can
     // be asked to authenticate more than once for one request, and that is one sign-in. A request already authenticated is not undone by
-    // a failure to record it, as for a login (FDW-2729); the failure is reported.
+    // a failure to record it, as for a login (FDW-2729); the log of sign-ins reports the failure.
     private async Task RecordSignIn(Guid userId, string credential)
     {
         if (!_context!.Items.TryAdd(SignInRecordedKey, true))
@@ -347,12 +393,10 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return;
         }
 
+        // The sign-in is queued with who was calling, read now from the request in hand, and written after the request has gone on (FDW-9639); a row that cannot be
+        // written is logged by the log of sign-ins.
         var serviceName = _scheme!.Name[ApiKeyAuthenticationType.SchemePrefix.Length..];
-        var recorded = await signIns.Record(userId, serviceName, credential, DateTimeOffset.UtcNow, _context.RequestAborted).ConfigureAwait(false);
-        if (recorded.IsFailure)
-        {
-            AuthenticationValidationLog.KeySignInNotRecorded(_log, credential, userId.ToString());
-        }
+        await signIns.Record(new SignInEntry(userId, serviceName, credential, DateTimeOffset.UtcNow, signIns.Caller()), _context.RequestAborted).ConfigureAwait(false);
     }
 
     private AuthenticateResult Success(IEnumerable<Claim> claims)

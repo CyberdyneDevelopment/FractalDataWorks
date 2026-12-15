@@ -20,6 +20,12 @@ CREATE TABLE conn.HttpRequestTimeout
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by HttpConnectionLimitRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_HttpRequestTimeout_HttpConnectionLimitRowId
+    ON conn.HttpRequestTimeout(HttpConnectionLimitRowId);
+GO
+
 CREATE INDEX IX_HttpRequestTimeout_HttpConnectionLimitId
     ON conn.HttpRequestTimeout(HttpConnectionLimitId);
 GO

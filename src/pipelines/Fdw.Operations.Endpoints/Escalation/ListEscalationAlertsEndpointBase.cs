@@ -98,7 +98,7 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
 
     private static bool Matches(EscalationAlert alert, EscalationAlertListRequest req) =>
         (req.Open is not { } open || open == !string.Equals(alert.State, EscalationAlertStates.Resolved, StringComparison.Ordinal))
-        && (req.Policy is null || string.Equals(alert.PolicyName, req.Policy, StringComparison.Ordinal))
+        && (req.PolicyId is not { } policyId || alert.PolicyId == policyId)
         && (req.SubjectKind is null || string.Equals(alert.SubjectKind, req.SubjectKind, StringComparison.Ordinal))
         && (req.SubjectName is null || string.Equals(alert.SubjectName, req.SubjectName, StringComparison.Ordinal));
 

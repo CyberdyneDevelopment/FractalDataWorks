@@ -6,7 +6,7 @@ namespace Fdw.Operations.Endpoints.Evaluations;
 
 /// <summary>
 /// MessageLogging for the evaluation endpoints (FDW-3948): creating, replacing and deleting an evaluation, and attaching and detaching it.
-/// EventId range: 7300-7309.
+/// EventId range: 7300-7309; 7307 since FDW-9546; 101009, a 403, since FDW-9867.
 /// </summary>
 [MessageLoggingTypeCode("EVALUATIONS")]
 public static partial class EvaluationEndpointLog
@@ -38,4 +38,14 @@ public static partial class EvaluationEndpointLog
     /// <summary>Logs an evaluation being detached from a subject.</summary>
     [MessageLogging(EventId = 7305, Level = LogLevel.Information, Message = "Detaching evaluation '{name}' from {kind} '{subject}'")]
     public static partial IGenericMessage Detaching(ILogger logger, string name, string kind, string subject);
+
+    /// <summary>Logs an evaluation being turned on or off (FDW-9546).</summary>
+    [MessageLogging(EventId = 7307, Level = LogLevel.Information, Message = "Setting evaluation '{name}' enabled to {isEnabled}")]
+    public static partial IGenericMessage SettingEnabled(ILogger logger, string name, bool isEnabled);
+
+    /// <summary>A call on an evaluation whose type states a permission the caller does not hold (FDW-9867).</summary>
+    [MessageLogging(EventId = 101009, Level = LogLevel.Warning,
+        Message = "Permission denied for userId='{userId}' (reference '{referenceId}'): the evaluation type '{type}' requires the permission '{requiredPermission}'",
+        ClientMessage = "This needs the permission '{requiredPermission}', which you do not hold.")]
+    public static partial IGenericMessage PermissionRequired(ILogger logger, string userId, string referenceId, string type, string requiredPermission);
 }

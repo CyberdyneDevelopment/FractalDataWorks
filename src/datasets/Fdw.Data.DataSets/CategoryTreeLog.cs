@@ -33,4 +33,9 @@ public static partial class CategoryTreeLog
     [MessageLogging(EventId = 14214, Level = LogLevel.Trace,
         Message = "[CategoryTree] Labelled category {categoryId} of the {type} type: '{path}'")]
     public static partial IGenericMessage Labelled(ILogger logger, string type, Guid categoryId, string path);
+
+    /// <summary>Traces a category found readable by everyone who can read what is filed under it (FDW-9615).</summary>
+    [MessageLogging(EventId = 14215, Level = LogLevel.Trace,
+        Message = "[CategoryTree] Category {categoryId} of the {type} type is readable by everyone who can read what is filed under it")]
+    public static partial IGenericMessage Scoped(ILogger logger, string type, Guid categoryId);
 }

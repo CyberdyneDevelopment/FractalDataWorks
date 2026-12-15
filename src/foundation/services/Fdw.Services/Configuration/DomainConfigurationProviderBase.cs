@@ -294,6 +294,19 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             : await ComposeOne(member, provider => provider.Get(member.Id, levels, narrowing, ct), levels, null, options, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Whether a current member of this name is in the domain table, without reading its implementation. A read by name answers nothing both when there is no
+    /// member and when the member's implementation holds no record; a caller to whom those differ asks this.
+    /// </summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <returns>Whether the member is there, or the failure of the read.</returns>
+    protected async Task<IGenericResult<bool>> HasDomainRow(string name, CancellationToken ct = default)
+    {
+        var row = await DomainRow(_commands.Get(DataStoreName, PathName, name), name, ct).ConfigureAwait(false);
+        return row.IsFailure ? row.ToNewResult<bool>() : GenericResult<bool>.Success(row.Value is not null);
+    }
+
     /// <inheritdoc/>
     public string Container => PathName + "." + _commands.TableName;
 
@@ -1488,6 +1501,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     //   - a save that changes no list field and no name (the reused domain row): the implementation's rows only.
     // So every write of an existing member locks the implementation's rows before the domain row (FDW-9382), and a rename, a re-version and a delete of one member
     // cannot wait on each other in opposite order.
+    // Before any of that, every write of an existing member claims it (FDW-9487, ClaimMember in ExistingDomainRow): an update-locked read of its current domain row by
+    // Id, held until the unit ends. The order of locks on one member is then one: the claim, then the implementation's rows, then the domain row. A second write of
+    // the member waits at its claim and holds nothing of the member while it waits; run r9487f round 12 (optimized locking off) had 36 deadlocks of two writes of one
+    // member, one holding the current-row index key and the other the clustered row.
     // What a write keeps in other tables comes after the member's own rows in every write, in one order: its placement (PlaceMinted, UnplaceDeleted), then what
     // other domains keep about it (a save's Written, a delete's RemoveReferences: its descriptions, a role's grants). In run scn5 a delete that retired a
     // permission's description first and a create of another permission that wrote its description last each held the table the other read next, and the
@@ -1537,7 +1554,8 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var domainRow = current.Value is { } found
             ? await CurrentDomainRow(found, implementationConfiguration, writable.Value!, domainContainer.Value!, unit, ct).ConfigureAwait(false)
             : await RenamedOrMintedDomainRow(name, domain, implementationName, implementationConfiguration, unit, ct).ConfigureAwait(false);
-        if (domainRow.IsFailure) return domainRow;
+        if (domainRow.IsFailure)
+            return DomainRowRefused(domainRow, current.Value is null, name, mayReplace);
         var domainId = domainRow.Value.Id;
 
         implementationConfiguration.Id = domainId;
@@ -1549,6 +1567,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         var saved = await writable.Value!.Save(implementationConfiguration, domainContainer.Value!, domainRow.Value.Keys, unit, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved;
+
+        var kept = await ReusedRowStillCurrent(domainRow.Value, saved.Value, name, unit, ct).ConfigureAwait(false);
+        if (kept.IsFailure) return kept;
 
         var after = await AfterImplementationSaved(implementationConfiguration, name, domainId, domainRow.Value.Action, unit, ct).ConfigureAwait(false);
         if (after.IsFailure) return after;
@@ -1687,6 +1708,109 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 DefaultConfigurationProviderLog.ProviderCannotJoinWrite(_logger, name, provider.GetType().ToString()));
     }
 
+    // A new member's domain row refused by the store as a conflict: the read in this unit found no row under the name, and the table's unique index on the
+    // current name (or Id) refused the insert, so another request made the member after that read. Under READ_COMMITTED_SNAPSHOT a read takes no lock and two
+    // writes of one new name both read none (FDW-9487); the index is what keeps one member under a name. A Create answers as it does when its read finds the
+    // member (CreateTargetExists); a Save, which would have replaced it, answers that the member was made at the same time. Neither is retried.
+    // Any other refusal, and any refusal of an existing member's domain row, is returned as it is.
+    private IGenericResult DomainRowRefused(IGenericResult refused, bool minted, string name, bool mayReplace)
+    {
+        if (!minted || !FailureCategory.IsConflict(refused))
+            return refused;
+
+        DefaultConfigurationProviderLog.MintRefusedAsConflict(_logger, typeof(TImplementationConfiguration).Name, name);
+        return GenericResult.Failure(mayReplace
+            ? DefaultConfigurationProviderLog.SaveMadeConcurrently(_logger, typeof(TImplementationConfiguration).Name, name)
+            : DefaultConfigurationProviderLog.CreateTargetExists(_logger, typeof(TImplementationConfiguration).Name, name));
+    }
+
+    // Whether two answers for one domain row are the same version of it: every field both carry holds the same value. A new version has a new Physical key
+    // (RowId), so a row another write put in place of the one read differs there. Binary values are compared by content.
+    private static bool SameVersion(IReadOnlyDictionary<string, object?> read, IReadOnlyDictionary<string, object?> other, out int compared)
+    {
+        compared = 0;
+        foreach (var field in read)
+        {
+            if (!other.TryGetValue(field.Key, out var value)) continue;
+            compared++;
+            var same = field.Value is byte[] left && value is byte[] right ? left.AsSpan().SequenceEqual(right) : Equals(field.Value, value);
+            if (!same) return false;
+        }
+
+        return true;
+    }
+
+    // A retire of a member's domain row by its durable Id closes whatever version is current when the retire runs, and answers the rows it closed (their
+    // Logical key and the fields children hang from). Under READ_COMMITTED_SNAPSHOT the read this unit made takes no lock, so another write may have put a new
+    // version in place since (FDW-9487): the retire then waited for that write and closed its version, not the one read. That is refused as a conflict, and the
+    // unit rolls back, so the other write's version is current again and nothing this write did lands. A retire that answers rows sharing no field with the read
+    // cannot be judged and fails.
+    private IGenericResult RetiredTheReadVersion(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> retired, IReadOnlyDictionary<string, object?> read, string name)
+    {
+        foreach (var row in retired)
+        {
+            if (!SameVersion(read, row, out var compared))
+                return GenericResult.Failure(
+                    DefaultConfigurationProviderLog.MemberReplacedConcurrently(_logger, typeof(TImplementationConfiguration).Name, name));
+            if (compared == 0)
+                return GenericResult.Failure(
+                    DefaultConfigurationProviderLog.RetireNotComparable(_logger, typeof(TImplementationConfiguration).Name, name, _commands.TableName));
+        }
+
+        return GenericResult.Success();
+    }
+
+    // A write that keeps the member's domain row hangs its implementation from the version of that row it read, and writes no domain row, so no retire of
+    // it can catch a version another write put in place (FDW-9487). Its implementation write retires the rows under that version: one or more when the
+    // version is still current, none when another write re-versioned the member after this write read it (or the member never had an implementation,
+    // which this write repairs). On none, the domain row is read again in the unit, after the implementation write waited for any write that held it:
+    // another version, or none, means the implementation just written hangs from a retired row, and the write is refused as a conflict.
+    private async Task<IGenericResult> ReusedRowStillCurrent(
+        (Guid Id, IReadOnlyDictionary<string, object?> Keys, string Action) domainRow, ConfigurationWriteResult? saved,
+        string name, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (!string.Equals(domainRow.Action, ReusedAction, StringComparison.Ordinal) || saved is { Retired.Count: > 0 })
+            return GenericResult.Success();
+
+        var now = await DomainRowFields(domainRow.Id, unit, ct).ConfigureAwait(false);
+        if (now.IsFailure) return now;
+
+        if (now.Value is not { } row || !SameVersion(domainRow.Keys, row, out _))
+            return GenericResult.Failure(DefaultConfigurationProviderLog.MemberReplacedConcurrently(_logger, typeof(TImplementationConfiguration).Name, name));
+
+        DefaultConfigurationProviderLog.ReusedRowStillCurrent(_logger, typeof(TImplementationConfiguration).Name, name);
+        return GenericResult.Success();
+    }
+
+    // Retires the current version of a member's domain row for the new version that follows it, and fails when there is none (another write removed the member
+    // after this unit read it) or when the version it closed is not the one read (RetiredTheReadVersion).
+    private async Task<IGenericResult> RetireReadDomainRow(
+        TDomain current, IReadOnlyDictionary<string, object?> read, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var retired = await unit.Write(_commands.Supersede(DataStoreName, PathName, current.Id), Target, ct).ConfigureAwait(false);
+        if (retired.IsFailure) return retired;
+        if (retired.Value!.Retired.Count == 0)
+            return GenericResult.Failure(
+                DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, current.Id.ToString()));
+
+        return RetiredTheReadVersion(retired.Value.Retired, read, current.Name);
+    }
+
+    // Marks a member's domain row deleted, and fails when the version it closed is not the one the delete read (RetiredTheReadVersion). A retire that answered
+    // nothing found the member already removed, which is what the delete asks for: the answer is then the implementation's delete, as it was before this
+    // method was taken out of DeleteRows (FDW-9487, FDW007).
+    private async Task<IGenericResult> DeleteReadDomainRow(
+        TDomain row, IReadOnlyDictionary<string, object?> read, IGenericResult implementationRemoved, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var closed = await unit.Write(_commands.Delete(DataStoreName, PathName, row.Id), Target, ct).ConfigureAwait(false);
+        if (closed.IsFailure) return closed;
+
+        return closed.Value is { } answer
+            ? RetiredTheReadVersion(answer.Retired, read, row.Name)
+            : implementationRemoved;
+    }
+
     // What the kind of write requires of the member the record names: a Save requires nothing, an Update requires one, a Create requires none.
     private Task<IGenericResult> CheckTarget(
         TDomain? holder, Guid recordId, string name, bool mayCreate, bool mayReplace, ConfigurationWriteScope unit, CancellationToken ct)
@@ -1798,11 +1922,8 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var superseded = await superseding.Supersede(domainContainer, stored.Value.Keys, unit, ct).ConfigureAwait(false);
         if (superseded.IsFailure) return superseded.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
 
-        var retired = await unit.Write(_commands.Supersede(DataStoreName, PathName, current.Id), Target, ct).ConfigureAwait(false);
+        var retired = await RetireReadDomainRow(current, stored.Value.Keys, unit, ct).ConfigureAwait(false);
         if (retired.IsFailure) return retired.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
-        if (retired.Value!.Retired.Count == 0)
-            return GenericResult<(Guid, IReadOnlyDictionary<string, object?>, string)>.Failure(
-                DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, current.Id.ToString()));
 
         var written = await unit.Write(
             _commands.Insert(DataStoreName, PathName, wanted, Carried(stored.Value.Keys)), Target, ct).ConfigureAwait(false);
@@ -1922,17 +2043,57 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         return carried;
     }
 
-    /// <summary>The key values of a domain row that already exists, read with all its configured fields.</summary>
+    /// <summary>The key values of a domain row that already exists, read with all its configured fields, and the member claimed.</summary>
+    /// <remarks>
+    /// The first read of every write of an existing member: a save that re-versions, moves or reuses the domain row (CurrentDomainRow), a
+    /// rename by Id (RenamedOrMintedDomainRow) and a delete (DeleteRows); a change of some fields (ChangeIn) claims the same way. Nothing of
+    /// the member is written before it, so the claim it ends with comes before every write of the member's rows (see ClaimMember).
+    /// </remarks>
     private async Task<IGenericResult<(Guid Id, IReadOnlyDictionary<string, object?> Keys)>> ExistingDomainRow(
         TDomain row, ConfigurationWriteScope unit, CancellationToken ct)
     {
         var fields = await DomainRowFields(row.Id, unit, ct).ConfigureAwait(false);
         if (!fields.IsSuccess) return fields.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>)>();
 
-        return fields.Value is { } values
-            ? GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Success((row.Id, values))
-            : GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Failure(
+        if (fields.Value is not { } values)
+            return GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Failure(
                 DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, row.Id.ToString()));
+
+        var claimed = await ClaimMember(row, values, unit, ct).ConfigureAwait(false);
+        return claimed.IsSuccess
+            ? GenericResult<(Guid, IReadOnlyDictionary<string, object?>)>.Success((row.Id, values))
+            : claimed.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>)>();
+    }
+
+    // A write claims the member it writes before it writes any of the member's rows (FDW-9487): an update-locked, row-locked read of the
+    // member's current domain row by Id, found by an index seek and held until the unit ends. Two writes of one member then never hold
+    // the member's rows in opposite order (round 12: one held the current-row index key and waited for the clustered row, the other held
+    // the clustered row and waited for the index key): the second waits here, before it holds any of them. When the first unit ends, the
+    // claim reads what it committed, and a member the first write replaced or removed is not written over: another version than the one
+    // this write read answers MemberReplacedConcurrently (409), and no current row answers DomainRowNotFound, unless a plain read now finds
+    // one, which a replacement under another row is. A create claims nothing: the table's unique index answers two creates of one member.
+    private async Task<IGenericResult> ClaimMember(
+        TDomain row, IReadOnlyDictionary<string, object?> read, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var claimed = await unit.Read<IEnumerable<Dictionary<string, object?>>>(_commands.Claim(row.Id), Target, ct).ConfigureAwait(false);
+        if (!claimed.IsSuccess) return claimed;
+
+        if (claimed.Value?.FirstOrDefault() is { } held)
+        {
+            if (!SameVersion(read, held, out _))
+                return GenericResult.Failure(
+                    DefaultConfigurationProviderLog.MemberReplacedConcurrently(_logger, typeof(TImplementationConfiguration).Name, row.Name));
+
+            DefaultConfigurationProviderLog.MemberClaimed(_logger, typeof(TImplementationConfiguration).Name, row.Name, _commands.TableName);
+            return GenericResult.Success();
+        }
+
+        var now = await DomainRowFields(row.Id, unit, ct).ConfigureAwait(false);
+        if (now.IsFailure) return now;
+
+        return GenericResult.Failure(now.Value is null
+            ? DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, row.Id.ToString())
+            : DefaultConfigurationProviderLog.MemberReplacedConcurrently(_logger, typeof(TImplementationConfiguration).Name, row.Name));
     }
 
     // A domain row's configured fields, its keys among them; null when no current row has the id.
@@ -2043,8 +2204,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         IGenericResult removed = await writable.Delete(domainContainer.Value!, domainRow.Value.Keys, unit, ct).ConfigureAwait(false);
         if (removed.IsFailure) return removed;
 
-        removed = await unit.Write(
-            _commands.Delete(DataStoreName, PathName, row.Id), Target, ct).ConfigureAwait(false);
+        // The version this delete read is the one it removes (FDW-9487): an update that committed after the read re-versioned the member and hangs its
+        // implementation from the new version, which this delete must not mark deleted beside a current implementation. A retire that closed nothing found the
+        // member already removed, which is what the delete asks for.
+        removed = await DeleteReadDomainRow(row, domainRow.Value.Keys, removed, unit, ct).ConfigureAwait(false);
         if (removed.IsFailure) return removed;
 
         // A member that is placed is unplaced in this unit (FDW-8470), and what other domains hold about it is removed in this unit (FDW-5222): a member
@@ -2146,6 +2309,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var keys = await DomainRowFields(id, unit, ct).ConfigureAwait(false);
         if (keys.IsFailure) return keys.ToNewResult<TImplementationConfiguration>();
         if (keys.Value is not { } domainKeys) return GenericResult<TImplementationConfiguration>.Failure(ChangedWhileRead(id));
+
+        // Claimed before the version is superseded, as every write of an existing member is (FDW-9487, see ClaimMember).
+        var claimed = await ClaimMember(row, domainKeys, unit, ct).ConfigureAwait(false);
+        if (claimed.IsFailure) return claimed.ToNewResult<TImplementationConfiguration>();
 
         // The version goes first, as a write of its own: when it is no longer current, nothing is inserted, so no unique index is reached.
         // The save after it finds no current row to close and writes the new version.

@@ -32,12 +32,14 @@ public class ContractParityTests
             typeof(Fdw.Services.Data.Clients.Models.CreateDataSetPayload),
             typeof(Fdw.Services.Data.Endpoints.CreateDataSetRequest));
 
+        // FDW-9867: an evaluation is created and replaced with one body.
         yield return Pair(
-            typeof(Fdw.Services.Quality.Clients.Models.CreateQualityRulePayload),
-            typeof(Fdw.Services.Quality.Endpoints.CreateQualityRuleRequest),
-            // Client expresses the rule body as a single Expression; server splits it across typed
-            // fields (Pattern/MinValue/...). Only assert the shared identity fields are present.
-            ignoreClient: new[] { "Expression" });
+            typeof(Fdw.Operations.Clients.Models.EvaluationDetailPayload),
+            typeof(Fdw.Operations.Endpoints.Evaluations.EvaluationPayload));
+
+        yield return Pair(
+            typeof(Fdw.Operations.Clients.Models.EvaluationDetailRulePayload),
+            typeof(Fdw.Operations.Endpoints.Evaluations.EvaluationRulePayload));
 
         // Wave-2: connection update — ServiceType is a client-side routing discriminator only.
         yield return Pair(

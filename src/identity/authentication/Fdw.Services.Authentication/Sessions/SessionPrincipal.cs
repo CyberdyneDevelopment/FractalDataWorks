@@ -46,12 +46,14 @@ internal static class SessionPrincipal
         JwtRegisteredClaimNames.Acr,
         JwtRegisteredClaimNames.Aud,
         JwtRegisteredClaimNames.Exp,
+        ClaimDefinitions.authorization_details.Name,
     };
 
     /// <summary>The claims a session's principal carries.</summary>
     /// <param name="session">The live session.</param>
     /// <returns>
-    /// The same claims JwtTokenIssuer puts in a token minted from the same assertion, plus <c>sid</c> and <c>sessionStarted</c>.
+    /// The same claims JwtTokenIssuer puts in a token minted from the same assertion, plus <c>sid</c> and <c>sessionStarted</c>. The
+    /// <c>authorization_details</c> array is one claim per detail, as a bearer token's principal carries it.
     /// </returns>
     /// <remarks>
     /// A principal cannot tell which way it arrived except by the session's own two claims. A claim the assertion repeats
@@ -80,6 +82,10 @@ internal static class SessionPrincipal
 
         if (!string.IsNullOrWhiteSpace(assertion.Acr))
             claims.Add(new Claim(JwtRegisteredClaimNames.Acr, assertion.Acr));
+
+        // One claim per detail, its JSON object, as a bearer token's principal carries the array (FDW-9648).
+        claims.AddRange(assertion.AuthorizationDetails.Select(detail =>
+            new Claim(ClaimDefinitions.authorization_details.Name, detail, JsonClaimValueTypes.Json)));
 
         var set = claims.Select(c => c.Type).ToHashSet(StringComparer.Ordinal);
         foreach (var (type, values) in assertion.Claims)
@@ -152,6 +158,7 @@ internal static class SessionPrincipal
             AuthenticationMethods = [.. identity.FindAll(JwtRegisteredClaimNames.Amr).Select(c => c.Value)],
             Acr = identity.FindFirst(JwtRegisteredClaimNames.Acr)?.Value,
             ValidUntil = sessionEnds < notAfter ? sessionEnds : notAfter,
+            AuthorizationDetails = [.. identity.FindAll(ClaimDefinitions.authorization_details.Name).Select(c => c.Value)],
             Claims = identity.Claims
                 .Where(c => !Bookkeeping.Contains(c.Type))
                 .GroupBy(c => c.Type, StringComparer.Ordinal)

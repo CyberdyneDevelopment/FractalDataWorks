@@ -14,6 +14,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -64,6 +65,7 @@ internal static class PipelineExecutionHistory
 
     /// <summary>Reads one page of the runs a filter selects, newest first.</summary>
     /// <param name="gateway">The gateway onto the operational store.</param>
+    /// <param name="runs">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger the endpoint reports through.</param>
     /// <param name="scope">The tenants whose runs the caller reaches.</param>
     /// <param name="filter">Which runs, or nothing for every run the caller reaches.</param>
@@ -72,9 +74,9 @@ internal static class PipelineExecutionHistory
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The page, or the failure of the read.</returns>
     internal static async Task<IGenericResult<IReadOnlyList<PipelineExecutionDbRecord>>> Page(
-        IDataGateway gateway, ILogger logger, ExecutionTenantScope scope, IFilterExpression? filter, int skip, int take, CancellationToken cancellationToken = default)
+        IDataGateway gateway, IHostPipelineRuns runs, ILogger logger, ExecutionTenantScope scope, IFilterExpression? filter, int skip, int take, CancellationToken cancellationToken = default)
     {
-        if (PipelineServiceTypes.OperationalConnection is not { Length: > 0 } connection)
+        if (runs.OperationalConnection is not { Length: > 0 } connection)
             return GenericResult<IReadOnlyList<PipelineExecutionDbRecord>>.Failure(PipelineEndpointLog.HistoryConnectionNotConfigured(logger));
 
         var read = await gateway.Execute<IEnumerable<PipelineExecutionDbRecord>>(
@@ -101,16 +103,18 @@ internal static class PipelineExecutionHistory
 
     /// <summary>Reads one run by its id, among the runs the caller reaches.</summary>
     /// <param name="gateway">The gateway onto the operational store.</param>
+    /// <param name="runs">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger the endpoint reports through.</param>
     /// <param name="scope">The tenants whose runs the caller reaches.</param>
     /// <param name="executionId">The run's id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The run; success with no run when there is none the caller reaches, which answers as a run that does not exist; or the failure of the read.</returns>
     internal static async Task<IGenericResult<PipelineExecutionDbRecord?>> ById(
-        IDataGateway gateway, ILogger logger, ExecutionTenantScope scope, Guid executionId, CancellationToken cancellationToken = default)
+        IDataGateway gateway, IHostPipelineRuns runs, ILogger logger, ExecutionTenantScope scope, Guid executionId, CancellationToken cancellationToken = default)
     {
         var read = await Page(
             gateway,
+            runs,
             logger,
             scope,
             new FilterExpression { Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = executionId } },
@@ -128,14 +132,15 @@ internal static class PipelineExecutionHistory
     /// the number of runs stored.
     /// </summary>
     /// <param name="gateway">The gateway onto the operational store.</param>
+    /// <param name="runs">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger the endpoint reports through.</param>
     /// <param name="scope">The tenants whose runs the caller reaches.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The names, compared without case, or the failure of the read.</returns>
     internal static async Task<IGenericResult<IReadOnlySet<string>>> RunningPipelines(
-        IDataGateway gateway, ILogger logger, ExecutionTenantScope scope, CancellationToken cancellationToken = default)
+        IDataGateway gateway, IHostPipelineRuns runs, ILogger logger, ExecutionTenantScope scope, CancellationToken cancellationToken = default)
     {
-        if (PipelineServiceTypes.OperationalConnection is not { Length: > 0 } connection)
+        if (runs.OperationalConnection is not { Length: > 0 } connection)
             return GenericResult<IReadOnlySet<string>>.Failure(PipelineEndpointLog.HistoryConnectionNotConfigured(logger));
 
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
@@ -162,15 +167,16 @@ internal static class PipelineExecutionHistory
 
     /// <summary>Counts the runs a filter selects.</summary>
     /// <param name="gateway">The gateway onto the operational store.</param>
+    /// <param name="runs">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger the endpoint reports through.</param>
     /// <param name="scope">The tenants whose runs the caller reaches.</param>
     /// <param name="filter">Which runs, or nothing for every run the caller reaches.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The number of runs, or the failure of the read.</returns>
     internal static async Task<IGenericResult<int>> Count(
-        IDataGateway gateway, ILogger logger, ExecutionTenantScope scope, IFilterExpression? filter, CancellationToken cancellationToken = default)
+        IDataGateway gateway, IHostPipelineRuns runs, ILogger logger, ExecutionTenantScope scope, IFilterExpression? filter, CancellationToken cancellationToken = default)
     {
-        if (PipelineServiceTypes.OperationalConnection is not { Length: > 0 } connection)
+        if (runs.OperationalConnection is not { Length: > 0 } connection)
             return GenericResult<int>.Failure(PipelineEndpointLog.HistoryConnectionNotConfigured(logger));
 
         var counted = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(

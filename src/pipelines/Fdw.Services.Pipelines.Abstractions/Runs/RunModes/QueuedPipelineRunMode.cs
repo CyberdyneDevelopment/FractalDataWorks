@@ -11,4 +11,7 @@ public sealed class QueuedPipelineRunMode : PipelineRunModeBase
         : base("Queued", "The run is recorded, its request kept and queued, and the host's executor runs it when its turn comes.")
     {
     }
+
+    /// <inheritdoc />
+    public override bool UsesQueue => true;
 }

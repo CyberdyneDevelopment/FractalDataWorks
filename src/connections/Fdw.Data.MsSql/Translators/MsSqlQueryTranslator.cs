@@ -42,6 +42,9 @@ namespace Fdw.Data.MsSql;
 [TypeOption(typeof(MsSqlDataCommandTranslators), "Query", RestrictToCurrentCompilation = true)]
 public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
 {
+    /// <summary>The table hint a claim (FDW-9487) is read under: an update lock on each row read, row locks only, and an index seek.</summary>
+    internal const string ClaimHint = " WITH (UPDLOCK, ROWLOCK, FORCESEEK)";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="MsSqlQueryTranslator"/> class.
     /// </summary>
@@ -163,6 +166,11 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         List<string>? returnedFieldNames,
         ILogger logger)
     {
+        // A claim (FDW-9487) reads one container by its filter; one that joins, stacks, groups or pages is refused before anything is built.
+        var claim = QueryClaims.OneContainer(command, container.Name, "SQL Server", logger);
+        if (claim.IsFailure)
+            return claim.ToNewResult<SqlCommand>();
+
         if (command.Unions is { Count: > 0 })
             return UnionStatement(command, container, dialect, logger);
 
@@ -196,6 +204,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
                 command.Projection,
                 command.Ordering,
                 command.Paging,
+                command.ClaimsRows,
                 returnedFieldNames,
                 logger);
         }
@@ -230,11 +239,18 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         IProjectionExpression? projection,
         IOrderingExpression? ordering,
         IPagingExpression? paging,
+        bool claimsRows,
         List<string>? returnedFieldNames,
         ILogger logger)
     {
         var selectClause = BuildSelectClause(container, projection, returnedFieldNames, null, dialect);
-        var fromClause = $"FROM {BuildQualifiedTableName(dbPath)}";
+
+        // A claim (FDW-9487) takes an update lock on each row it reads, held until the transaction ends, and finds the rows by an index seek:
+        // a second claim of the same row waits for the first unit to end, then reads what it committed. With no index to seek on, the server
+        // refuses the read (Msg 8622, answered 500 MSSQL-61007) and never scans.
+        var fromClause = claimsRows
+            ? $"FROM {BuildQualifiedTableName(dbPath)}{ClaimHint}"
+            : $"FROM {BuildQualifiedTableName(dbPath)}";
 
         var sql = new StringBuilder();
         sql.Append(selectClause);

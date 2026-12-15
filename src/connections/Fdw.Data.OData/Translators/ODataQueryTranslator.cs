@@ -72,6 +72,11 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
 
             ODataQueryTranslatorLog.Translating(logger, container.Name);
 
+            // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
+            var claim = QueryClaims.Refused(command, container.Name, "OData", logger);
+            if (claim.IsFailure)
+                return Task.FromResult(claim.ToNewResult<HttpRequestMessage>());
+
             if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name, logger) is { } refused)
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(refused);
 

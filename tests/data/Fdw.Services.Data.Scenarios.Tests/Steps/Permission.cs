@@ -39,4 +39,13 @@ internal enum Permission
 
     /// <summary>A person who may read and change workspaces, data sets and data stores, to make two workspaces, promote between them and read what moved (FDW-8982).</summary>
     Promote,
+
+    /// <summary>A person of the scenarios' own tenant who may read, make and delete categories (FDW-9615).</summary>
+    Glossary,
+
+    /// <summary>
+    /// A person who acts in the global tenant and may make and delete categories and glossary terms (FDW-9615): what it writes is shared, and it reads
+    /// every tenant's categories, so it can try to file a shared term under one tenant's own category.
+    /// </summary>
+    GlossaryGlobal,
 }

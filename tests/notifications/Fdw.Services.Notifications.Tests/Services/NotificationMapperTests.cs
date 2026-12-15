@@ -1,4 +1,5 @@
 using System;
+using Fdw.Configuration;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Notifications.Configuration;
 using Fdw.Services.Notifications.Endpoints;
@@ -11,7 +12,7 @@ namespace Fdw.Services.Notifications.Tests.Services;
 /// </summary>
 public sealed class NotificationMapperTests
 {
-    private sealed class StoredNotification : INotificationImplementationConfiguration
+    private sealed class StoredNotification : INotificationImplementationConfiguration, IDescribedConfiguration
     {
         public Guid Id { get; set; }
 
@@ -30,6 +31,25 @@ public sealed class NotificationMapperTests
         public Guid? SecretReferenceStatedBy { get; set; }
 
         public string? Description { get; set; }
+    }
+
+    private sealed class UndescribedNotification : INotificationImplementationConfiguration
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Domain { get; set; } = string.Empty;
+
+        public string Implementation { get; set; } = string.Empty;
+
+        public bool IsEnabled { get; set; }
+
+        public string? SecretManagerName { get; set; }
+
+        public string? SecretKeyName { get; set; }
+
+        public Guid? SecretReferenceStatedBy { get; set; }
     }
 
     [Fact]
@@ -65,6 +85,18 @@ public sealed class NotificationMapperTests
         var detail = NotificationMapper.ToDetail(new StoredNotification { Name = "Alerts", Description = "pages the on-call" });
 
         detail.Description.ShouldBe("pages the on-call");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ADetailOfANotificationWhoseKindHoldsNoDescriptionCarriesNone()
+    {
+        var detail = NotificationMapper.ToDetail(new UndescribedNotification { Name = "Mail", Implementation = "GraphMail", IsEnabled = true });
+
+        detail.Description.ShouldBeNull();
+        detail.Name.ShouldBe("Mail");
+        detail.IsEnabled.ShouldBeTrue();
     }
 
     [Fact]

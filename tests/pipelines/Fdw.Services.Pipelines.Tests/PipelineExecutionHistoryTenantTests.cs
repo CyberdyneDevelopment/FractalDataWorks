@@ -18,6 +18,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Hosts;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests;
 
@@ -38,16 +40,13 @@ public sealed class PipelineExecutionHistoryTenantTests
 
     private static readonly PipelineExecutionDbRecord[] Store = [OrdersOfA, BillingOfA, OrdersOfB, OfTheSystemTenant];
 
-    public PipelineExecutionHistoryTenantTests()
-    {
-        PipelineServiceTypes.OperationalConnection = "OpsDb";
-    }
+    private static readonly IHostPipelineRuns Runs = new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false);
 
     [Fact]
     public async Task A_page_for_one_tenant_reads_only_its_runs_even_when_another_tenant_uses_the_same_pipeline_name()
     {
         var read = await PipelineExecutionHistory.Page(
-            Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), 0, 100, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value!.Select(run => run.Id).ShouldBe([OrdersOfB.Id]);
@@ -57,7 +56,7 @@ public sealed class PipelineExecutionHistoryTenantTests
     public async Task A_page_asked_with_no_condition_still_reads_only_the_callers_tenant()
     {
         var read = await PipelineExecutionHistory.Page(
-            Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantA), null, 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), null, 0, 100, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value!.Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id], ignoreOrder: true);
@@ -67,7 +66,7 @@ public sealed class PipelineExecutionHistoryTenantTests
     public async Task A_count_for_one_tenant_counts_only_its_runs()
     {
         var counted = await PipelineExecutionHistory.Count(
-            Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), TestContext.Current.CancellationToken);
 
         counted.IsSuccess.ShouldBeTrue();
         counted.Value.ShouldBe(1);
@@ -76,8 +75,8 @@ public sealed class PipelineExecutionHistoryTenantTests
     [Fact]
     public async Task The_pipelines_running_are_those_of_the_callers_tenant()
     {
-        var forB = await PipelineExecutionHistory.RunningPipelines(Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantB), TestContext.Current.CancellationToken);
-        var forA = await PipelineExecutionHistory.RunningPipelines(Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantA), TestContext.Current.CancellationToken);
+        var forB = await PipelineExecutionHistory.RunningPipelines(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), TestContext.Current.CancellationToken);
+        var forA = await PipelineExecutionHistory.RunningPipelines(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), TestContext.Current.CancellationToken);
 
         forB.IsSuccess.ShouldBeTrue();
         forB.Value!.Count.ShouldBe(0);
@@ -88,9 +87,9 @@ public sealed class PipelineExecutionHistoryTenantTests
     [Fact]
     public async Task A_run_of_another_tenant_read_by_its_id_is_no_run_at_all()
     {
-        var ofOther = await PipelineExecutionHistory.ById(Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantB), OrdersOfA.Id, TestContext.Current.CancellationToken);
-        var missing = await PipelineExecutionHistory.ById(Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
-        var own = await PipelineExecutionHistory.ById(Gateway(), NullLogger.Instance, ExecutionTenantScope.Only(TenantA), OrdersOfA.Id, TestContext.Current.CancellationToken);
+        var ofOther = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), OrdersOfA.Id, TestContext.Current.CancellationToken);
+        var missing = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+        var own = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), OrdersOfA.Id, TestContext.Current.CancellationToken);
 
         ofOther.IsSuccess.ShouldBeTrue();
         ofOther.Value.ShouldBeNull();
@@ -102,9 +101,9 @@ public sealed class PipelineExecutionHistoryTenantTests
     [Fact]
     public async Task A_caller_that_reaches_every_tenant_reads_every_run_and_one_that_reaches_every_tenant_but_the_system_tenant_reads_all_the_others()
     {
-        var everything = await PipelineExecutionHistory.Page(Gateway(), NullLogger.Instance, ExecutionTenantScope.Everything, null, 0, 100, TestContext.Current.CancellationToken);
+        var everything = await PipelineExecutionHistory.Page(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Everything, null, 0, 100, TestContext.Current.CancellationToken);
         var everyBut = await PipelineExecutionHistory.Page(
-            Gateway(), NullLogger.Instance, ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId), null, 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId), null, 0, 100, TestContext.Current.CancellationToken);
 
         everything.Value!.Count.ShouldBe(4);
         everyBut.Value!.Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id, OrdersOfB.Id], ignoreOrder: true);

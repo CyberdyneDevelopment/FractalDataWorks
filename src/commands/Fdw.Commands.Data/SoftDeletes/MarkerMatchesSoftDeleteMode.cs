@@ -14,7 +14,7 @@ public sealed class MarkerMatchesSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="MarkerMatchesSoftDeleteMode"/> class.
     /// </summary>
     public MarkerMatchesSoftDeleteMode()
-        : base("MarkerMatches", "Flag the rows whose marker column equals the marker value", requiresMarker: true)
+        : base("MarkerMatches", "Flag the rows whose marker column equals the marker value", requiresMarker: true, seeksRows: false)
     {
     }
 

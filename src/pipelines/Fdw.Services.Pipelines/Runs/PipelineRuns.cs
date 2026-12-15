@@ -41,6 +41,7 @@ public sealed class PipelineRuns : IPipelineRuns
     private readonly IExecutionRunControl _runControl;
     private readonly IExecutionTracker _tracker;
     private readonly IAuthenticationContextAccessor _authentication;
+    private readonly IGrantedRunPerson? _grantedPerson;
     private readonly ConcurrentDictionary<Guid, IPipelineRunner> _awaitable = new();
     private readonly ILogger<PipelineRuns> _logger;
 
@@ -51,19 +52,24 @@ public sealed class PipelineRuns : IPipelineRuns
     /// <param name="tracker">Reads a run's execution record, to say what state it is in.</param>
     /// <param name="authentication">The caller of a start, whose person the run acts as (FDW-6137).</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="grantedPerson">
+    /// Judges the stored grant a start names (<see cref="PipelineStart.RunGrantId"/>); none in a host that registers no pipeline execution services, which refuses such a start.
+    /// </param>
     public PipelineRuns(
         IPipelineConfigurationProvider pipelines,
         IEnumerable<IPipelineRunner> runners,
         IExecutionRunControl runControl,
         IExecutionTracker tracker,
         IAuthenticationContextAccessor authentication,
-        ILogger<PipelineRuns>? logger = null)
+        ILogger<PipelineRuns>? logger = null,
+        IGrantedRunPerson? grantedPerson = null)
     {
         _pipelines = pipelines;
         _runners = [.. runners];
         _runControl = runControl;
         _tracker = tracker;
         _authentication = authentication;
+        _grantedPerson = grantedPerson;
         _logger = logger ?? NullLogger<PipelineRuns>.Instance;
     }
 
@@ -83,7 +89,7 @@ public sealed class PipelineRuns : IPipelineRuns
         if (runner.IsFailure || runner.Value is not { } chosen)
             return runner.ToNewResult<Guid>();
 
-        var person = PersonOf(start, pipeline);
+        var person = await PersonOf(start, pipeline, cancellationToken).ConfigureAwait(false);
         if (person.IsFailure)
             return person.ToNewResult<Guid>();
 
@@ -150,10 +156,14 @@ public sealed class PipelineRuns : IPipelineRuns
         read.WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotFound(_logger, label, null)));
 
     // The person the run acts as (FDW-6137). A start that releases a held run acts as the person who asked for it, kept by the server with the run's request,
-    // never as the caller releasing it. A schedule's fire acts as the person its stored grant names, once the server judged the grant (FDW-6144). Any other start acts as its caller, and only its caller: a start that names a person (a start a run makes names its
+    // never as the caller releasing it. A schedule's fire acts as the person its stored grant names, once the server judged the grant (FDW-6144). A start that names a
+    // stored grant acts as the person the grant names, judged here. Any other start acts as its caller, and only its caller: a start that names a person (a start a run makes names its
     // run's) must name its caller, and a caller that is no person (the system, a run acting as no person, a machine client) starts a run that acts as none.
-    private IGenericResult<Guid?> PersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline)
+    private async Task<IGenericResult<Guid?>> PersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
     {
+        if (start.RunGrantId is { } grantId)
+            return await GrantedPersonOf(start, pipeline, grantId, cancellationToken).ConfigureAwait(false);
+
         var released = start.Opened is { ReleasesHeldRun: true };
         var granted = start.Opened is { ActsAsGrantedPerson: true };
         var (person, source) = released
@@ -170,6 +180,35 @@ public sealed class PipelineRuns : IPipelineRuns
         if (person is { } runAs)
             PipelineRunsLog.RunActsAsPerson(_logger, pipeline.Name, runAs, source);
 
+        return GenericResult<Guid?>.Success(person);
+    }
+
+    // The person of the stored grant a start names: the grant is the one source of the person, so a start that also releases a held run or carries a schedule's grant is
+    // refused, and so is one whose caller, or whose named person, is another person than the grant's.
+    private async Task<IGenericResult<Guid?>> GrantedPersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, Guid grantId, CancellationToken cancellationToken)
+    {
+        if (start.Opened is { ReleasesHeldRun: true } || start.Opened is { ActsAsGrantedPerson: true })
+        {
+            var other = start.Opened.ReleasesHeldRun ? "releases a held run" : "carries the grant of a schedule's fire";
+            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunGrantNotAlone(_logger, pipeline.Name, grantId, other));
+        }
+
+        if (_grantedPerson is not { } judge)
+            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunGrantCannotBeJudged(_logger, pipeline.Name, grantId));
+
+        var judged = await judge.Judge(new GrantedRunStart(grantId, pipeline.Name, start.TenantId, start.RunRoles), cancellationToken).ConfigureAwait(false);
+        if (judged.IsFailure)
+            return judged.ToNewResult<Guid?>();
+
+        var person = judged.Value;
+        var source = $"the person of the stored grant {grantId:D}, person '{person}'";
+        if (RunPerson.Of(_authentication.Current) is { } caller && caller != person)
+            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunPersonMismatch(_logger, pipeline.Name, caller, source));
+
+        if (start.PersonId is { } named && named != person)
+            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunPersonMismatch(_logger, pipeline.Name, named, source));
+
+        PipelineRunsLog.RunActsAsPerson(_logger, pipeline.Name, person, $"the person of the stored grant {grantId:D}");
         return GenericResult<Guid?>.Success(person);
     }
 

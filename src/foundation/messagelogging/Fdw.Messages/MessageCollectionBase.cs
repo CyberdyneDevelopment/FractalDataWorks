@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
 using Fdw.Collections;
 #if NET8_0_OR_GREATER
 using System.Collections.Frozen;
@@ -80,7 +81,7 @@ public abstract class MessageCollectionBase<T> where T : class, IGenericMessage,
     /// </summary>
     private static void EnsureLookupsInitialized()
     {
-        if (_lookupByName != null) return;
+        if (Volatile.Read(ref _lookupByName) != null) return;
 
         // Handle duplicates with "last value wins" semantics
         var nameDict = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
@@ -92,12 +93,14 @@ public abstract class MessageCollectionBase<T> where T : class, IGenericMessage,
             idDict[item.Id] = item;     // Overwrites duplicates
         }
 
+        // Why _lookupByName is published last, through Volatile.Write (FDW-9830): it is the guard above, so a thread that reads it non-null goes on to read _lookupById without
+        // a lock; assigned first, it let Get(int) find _lookupById still null.
 #if NET8_0_OR_GREATER
-        _lookupByName = nameDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         _lookupById = idDict.ToFrozenDictionary();
+        Volatile.Write(ref _lookupByName, nameDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
 #else
-        _lookupByName = new ReadOnlyDictionary<string, T>(nameDict);
         _lookupById = new ReadOnlyDictionary<int, T>(idDict);
+        Volatile.Write(ref _lookupByName, new ReadOnlyDictionary<string, T>(nameDict));
 #endif
     }
 

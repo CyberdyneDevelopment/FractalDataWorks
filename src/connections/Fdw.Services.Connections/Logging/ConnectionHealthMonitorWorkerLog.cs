@@ -23,6 +23,22 @@ public static partial class ConnectionHealthMonitorWorkerLog
     [MessageLogging(EventId = 12202, Level = LogLevel.Error, Message = "Failed to load connection configurations during the health monitor pass: {reason}")]
     public static partial IGenericMessage LoadConnectionsFailed(ILogger logger, string reason);
 
+    /// <summary>Logs that a check of a connection was judged against the evaluations attached to it (FDW-9498).</summary>
+    [MessageLogging(EventId = 12242, Level = LogLevel.Trace, Message = "The check of connection '{connectionName}' was judged by {evaluations} evaluation(s); {fired} rule(s) fired")]
+    public static partial IGenericMessage CheckJudged(ILogger logger, string connectionName, int evaluations, int fired);
+
+    /// <summary>Logs that a check of a connection could not be judged; the check is recorded and the pass continues (FDW-9498).</summary>
+    [MessageLogging(EventId = 12243, Level = LogLevel.Error, Message = "The check of connection '{connectionName}' was not judged; the pass continues: {reason}")]
+    public static partial IGenericMessage CheckNotJudged(ILogger logger, string connectionName, string reason);
+
+    /// <summary>Logs that the tenant of a connection could not be read, so its check was not judged (FDW-9498).</summary>
+    [MessageLogging(EventId = 12244, Level = LogLevel.Error, Message = "The tenant of connection '{connectionName}' could not be read, so its check was not judged: {reason}")]
+    public static partial IGenericMessage CheckTenantNotRead(ILogger logger, string connectionName, string reason);
+
+    /// <summary>Logs that judging a check of a connection threw; the pass continues (FDW-9498).</summary>
+    [MessageLogging(EventId = 12246, Level = LogLevel.Error, Message = "Judging the check of connection '{connectionName}' threw; the pass continues: {reason}")]
+    public static partial IGenericMessage CheckJudgingThrew(ILogger logger, Exception exception, string connectionName, string reason);
+
     /// <summary>Logs that a specific connection is about to be probed.</summary>
     [MessageLogging(EventId = 12203, Level = LogLevel.Trace, Message = "Probing connection '{connectionName}' during the health monitor pass")]
     public static partial IGenericMessage ProbingConnection(ILogger logger, string connectionName);

@@ -18,7 +18,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <c>ResiliencyServiceTypes.Register</c> did not give the test its own result (FDW-9146): the collection hands each option its <c>Register</c> without <c>force</c>, and the option the
 /// collection holds is one instance for the whole process that remembers it has run, so the first test to register it got the factory and every later one got a builder with none.
 /// </remarks>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyServiceExtensionsTests
 {
     [Fact]

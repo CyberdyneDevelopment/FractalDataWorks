@@ -19,7 +19,9 @@ public sealed class TestItemType : ExecutionItemTypeBase
             hierarchyLevel: 0,
             canHaveChildren: true,
             canHaveParent: false,
-            canContainSelf: false)
+            canContainSelf: false,
+            subjectKind: ExecutionSubjectKinds.None,
+            handsWorkOn: false)
     {
     }
 }

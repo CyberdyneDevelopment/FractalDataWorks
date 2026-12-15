@@ -878,6 +878,18 @@ public static partial class EtlLog
         string? message);
 
     /// <summary>
+    /// Logs a run whose metrics row is not written because the host names no operational store: its PipelineRuns row is missing.
+    /// Non-fatal: the run's end is still recorded on its execution item.
+    /// </summary>
+    [MessageLogging(
+        EventId = 61171,
+        Level = LogLevel.Error,
+        Message = "The metrics row of execution {executionId} is not written: the host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing")]
+    public static partial IGenericMessage MetricsRowStoreNotNamed(
+        ILogger logger,
+        Guid executionId);
+
+    /// <summary>
     /// Logs when the execution tracker Complete call in CompleteWithMetrics fails.
     /// Non-fatal — broadcast and signaler still run.
     /// </summary>

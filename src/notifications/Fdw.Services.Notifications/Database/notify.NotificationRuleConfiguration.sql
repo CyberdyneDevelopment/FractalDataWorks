@@ -32,6 +32,12 @@ CREATE TABLE notify.NotificationRuleConfiguration
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_NotificationRuleConfiguration_Id
+    ON notify.NotificationRuleConfiguration(Id);
+GO
+
 CREATE INDEX IX_NotificationRuleConfiguration_IsCurrent
     ON notify.NotificationRuleConfiguration(IsCurrent);
 GO

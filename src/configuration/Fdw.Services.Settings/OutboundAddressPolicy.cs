@@ -12,15 +12,18 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Settings;
 
 /// <summary>
-/// Allows an address only when the platform administrator's server setting lists its scheme, host and port (FDW-9221).
+/// Allows an address only when the platform administrator's server setting lists its scheme, host and port (FDW-9221), or lists <c>*</c> (FDW-9896).
 /// </summary>
 /// <remarks>
 /// The list is the server setting <see cref="SettingDefinitions.AllowedOutboundAddresses"/>, read at the server tier only (no tenant or role is
 /// passed, so no override is read) and written only by a platform administrator. A setting that is not stated, or that lists nothing, allows no
-/// address. Entries are compared by scheme, host and port; no entry states a class of addresses and nothing here knows a range.
+/// address. The entry <c>*</c> allows every address. Every other entry is compared by scheme, host and port; none states a range, and an entry that is
+/// not an address refuses every address, <c>*</c> listed or not.
 /// </remarks>
 public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
 {
+    private const string AnyAddressEntry = "*";
+
     private readonly ILogger<OutboundAddressPolicy> _logger;
     private readonly IEffectiveSettingsProvider _settings;
 
@@ -53,6 +56,12 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
                 continue;
 
             position++;
+            if (string.Equals(entry, AnyAddressEntry, StringComparison.Ordinal))
+            {
+                listed = true;
+                continue;
+            }
+
             if (!TryRead(entry, out var entryScheme, out var entryHost, out var entryPort))
             {
                 return GenericResult.Failure(

@@ -22,6 +22,18 @@ CREATE TABLE conn.ConnectorParameter
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by ConnectorRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_ConnectorParameter_ConnectorRowId
+    ON conn.ConnectorParameter(ConnectorRowId);
+GO
+
+-- FDW-9487: the configuration providers read this table by Id under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_ConnectorParameter_Id
+    ON conn.ConnectorParameter(Id);
+GO
+
 CREATE INDEX IX_ConnectorParameter_ConnectorId
     ON conn.ConnectorParameter(ConnectorId);
 GO

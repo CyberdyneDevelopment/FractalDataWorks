@@ -7,6 +7,7 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Pipelines;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Execution;
 
@@ -15,15 +16,14 @@ namespace Fdw.Services.Etl.Tests.Execution;
 /// refuse every run for a person. A host that does not run pipelines (the scheduler, the API) is not asked.
 /// </summary>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class PipelineRunPersonJudgeServiceGapsTests : IDisposable
+public sealed class PipelineRunPersonJudgeServiceGapsTests
 {
-    private readonly string? _before = PipelineTypes.OperationalConnection;
+    private readonly StatedPipelineRuns _pipelineRuns = new();
 
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
-
-    private static ServiceProvider Host(params Type[] registered)
+    private ServiceProvider Host(params Type[] registered)
     {
         var services = new ServiceCollection();
+        services.AddSingleton<IHostPipelineRuns>(_pipelineRuns);
         foreach (var service in registered)
             services.AddSingleton(service, _ => Mock.Of<object>());
         return services.BuildServiceProvider();
@@ -34,7 +34,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests : IDisposable
     [Trait("Category", "Etl")]
     public void AHostThatRunsPipelinesAndRegistersNoJudgeServiceNamesEachOneAndDoesNotStart()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
+        _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host();
 
         var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
@@ -51,7 +51,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests : IDisposable
     [Trait("Category", "Etl")]
     public void AHostThatRunsPipelinesAndRegistersOnlyTheTenantProviderIsToldTheOtherThree()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
+        _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host(typeof(ITenantProvider));
 
         var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
@@ -65,7 +65,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests : IDisposable
     [Trait("Category", "Etl")]
     public void AHostThatRunsPipelinesAndRegistersAllFourIsNotTold()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
+        _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host(typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(IUserPermissions), typeof(IRoleGrants));
 
         PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ShouldBeEmpty();
@@ -76,7 +76,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests : IDisposable
     [Trait("Category", "Etl")]
     public void AHostThatRunsNoPipelinesIsNotAskedForTheJudgeServices()
     {
-        PipelineTypes.OperationalConnection = null;
+        _pipelineRuns.OperationalConnection = null;
         using var host = Host();
 
         PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ShouldBeEmpty();

@@ -274,6 +274,51 @@ public class AuthenticationFlowAdministrationTests
         flows[2].CanChangeRequiredPermissionReason.ShouldNotBeNull();
     }
 
+    // ---------------------------------------------------------------- a step that relays one of several authorities
+
+    private static readonly AuthenticationFlowAdministrator SignedInWithCorpMfa = new() { UserId = AdminId, AuthenticationMethods = ["mfa"] };
+
+    [Fact]
+    public async Task GetStepRowsNamingDifferentAuthoritiesStateEachFlowsMethods()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        var flows = result.Value!;
+        flows.Single(f => f.Name == "CorpLogin").AuthenticationMethods.ShouldBe(["mfa"]);
+        flows.Single(f => f.Name == "PartnerLogin").AuthenticationMethods.ShouldBe(["otp"]);
+        flows.ShouldAllBe(f => f.Problem == null);
+    }
+
+    [Fact]
+    public async Task SetEnabledSwitchingOffTheFlowWhoseAuthorityProvesTheAdministratorsMethodIsRefused()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.SetEnabled("CorpLogin", isEnabled: false, SignedInWithCorpMfa, TestContext.Current.CancellationToken);
+
+        result.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("ChangeLocksOutAdministrator"));
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SetEnabledSwitchingOffTheOtherAuthoritysFlowIsAllowed()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.SetEnabled("PartnerLogin", isEnabled: false, SignedInWithCorpMfa, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        harness.Saved!.IsEnabled.ShouldBeFalse();
+    }
+
     // ---------------------------------------------------------------- descriptions (FDW-6208)
 
     private static DescriptionEntry Text(Guid flowId, string name, string text)
@@ -462,6 +507,7 @@ public class AuthenticationFlowAdministrationTests
                 })
                 .Add("gate", new AdministrableGate())
                 .Add("readonly-gate", new ReadOnlyGate())
+                .Add("federated", new TwoAuthorityStep())
                 .Add("authorizes", new HostileStep
                 {
                     Name = "authorizes",

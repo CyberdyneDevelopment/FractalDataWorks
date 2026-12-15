@@ -17,4 +17,8 @@ public sealed class UnrunPipelineRunMode : PipelineRunModeBase
         : base("Unrun", "A run mode no runner carries out; a test double, never used by a host.")
     {
     }
+
+    /// <inheritdoc />
+    /// <remarks>No queue: a host is asked for its runner whether or not it takes up queued runs (FDW-6244).</remarks>
+    public override bool UsesQueue => false;
 }

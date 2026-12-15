@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions.Results;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -34,6 +36,8 @@ namespace Fdw.Services.Connections;
 /// generic-closed; not a resolvable cref target),
 /// and records history through <see cref="IConnectionHealthService"/> — the same two writes
 /// <c>TestConnectionEndpointBase</c> performs for a manual test, just on a timer instead of a click.
+/// After recording a check it reports it as a <see cref="ConnectionCheck"/> to the evaluations attached to the connection, through
+/// <see cref="IEvaluations{TSubject}"/>, under the connection's own tenant (FDW-9498).
 /// <para>
 /// Why a scan interval separate from each row's own interval: each row's own
 /// <see cref="IConnectionImplementationConfiguration.HealthCheckIntervalSeconds"/> is the domain value that governs
@@ -285,11 +289,13 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     // for that tick -- and, out of ExecuteAsync, end monitoring for the life of the host. Each
     // connection is its own boundary: what it cannot answer is recorded against it, and the pass goes
     // on. Host shutdown is the one thing let through, and it is never recorded as a result.
+    // The check is recorded, then judged: a record that failed does not stop the judging, and a judging that failed does not undo the record.
     private async Task ProbeAndPersist(IServiceProvider services, IConnectionImplementationConfiguration connection, CancellationToken ct)
     {
         ConnectionHealthMonitorWorkerLog.ProbingConnection(_logger, connection.Name);
 
-        _lastChecked[connection.Id] = DateTimeOffset.UtcNow;
+        var checkedAt = DateTimeOffset.UtcNow;
+        _lastChecked[connection.Id] = checkedAt;
 
         // A probe cut short by shutdown measured nothing; recording it would mark a healthy
         // connection unhealthy on every restart.
@@ -305,6 +311,41 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         {
             ConnectionHealthMonitorWorkerLog.PersistHistoryThrew(_logger, ex, connection.Name, ex.Message);
         }
+
+        try
+        {
+            await Judge(services, connection, checkedAt, outcome.Success, outcome.ResponseTimeMs, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckJudgingThrew(_logger, ex, connection.Name, ex.Message);
+        }
+    }
+
+    // The check as a ConnectionCheck of the connection's own tenant, judged by the evaluations attached to the connection (FDW-9498). A check that never reached a
+    // probe has no latency. What stops the judging is logged against the connection and never stands in for a tenant or a measurement.
+    private async Task Judge(
+        IServiceProvider services, IConnectionImplementationConfiguration connection, DateTimeOffset checkedAt, bool succeeded, int? responseTimeMs, CancellationToken ct)
+    {
+        // Both are required services: the connection domain registers the tenants, and its Initialize refuses a host without the evaluations (FDW-9533).
+        var tenant = await services.GetRequiredService<IConnectionTenants>().TenantOf(connection.Id, ct).ConfigureAwait(false);
+        if (tenant.IsFailure)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckTenantNotRead(_logger, connection.Name, tenant.NoValueReason().Message);
+            return;
+        }
+
+        var judged = await services.GetRequiredService<IEvaluations<ConnectionCheck>>().Judge(
+            new ConnectionCheck(
+                connection.Id, connection.Name, tenant.Value, checkedAt, succeeded, responseTimeMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null),
+            ct).ConfigureAwait(false);
+        if (judged.IsFailure || judged.Value is not { } report)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckNotJudged(_logger, connection.Name, judged.NoValueReason().Message);
+            return;
+        }
+
+        ConnectionHealthMonitorWorkerLog.CheckJudged(_logger, connection.Name, report.EvaluationsJudged, report.Fired.Count);
     }
 
     // Null when the connection's type has no probe: there is nothing to record for it.

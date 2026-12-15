@@ -20,6 +20,12 @@ CREATE TABLE conn.MsSqlQueryTimeout
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by MsSqlConnectionLimitRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_MsSqlQueryTimeout_MsSqlConnectionLimitRowId
+    ON conn.MsSqlQueryTimeout(MsSqlConnectionLimitRowId);
+GO
+
 CREATE INDEX IX_MsSqlQueryTimeout_MsSqlConnectionLimitId
     ON conn.MsSqlQueryTimeout(MsSqlConnectionLimitId);
 GO

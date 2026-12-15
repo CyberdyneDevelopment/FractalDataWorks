@@ -19,7 +19,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 public sealed class PipelineRequestProcessorTests
 {
     private static PipelineRequestProcessor CreateSut() =>
-        new(Mock.Of<IPipelineRunRequestStore>(), Mock.Of<IServiceScopeFactory>(), NullLogger<PipelineRequestProcessor>.Instance);
+        new(Mock.Of<IPipelineRunRequestStore>(), Mock.Of<IServiceScopeFactory>(), new StatedPipelineRuns(), NullLogger<PipelineRequestProcessor>.Instance);
 
     private static PipelineExecutionRequest CreateRequest(Guid? tenantId) => new()
     {

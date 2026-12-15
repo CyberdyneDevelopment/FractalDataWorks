@@ -33,10 +33,10 @@ internal sealed class DomainList
         ["secret managers"] = new("secret managers", "secret-managers", null, PageItems, "name") { ReadByPlatformAdministrator = true },
         ["authentication flows"] = new("authentication flows", "auth/flows", null, null, "name"),
         ["organization roles"] = new("organization roles", "organizations/{organization}/roles", null, "roles", "name"),
-        ["quality rules"] = new("quality rules", "quality/rules", null, null, "id"),
+        ["evaluations"] = new("evaluations", "evaluations", null, PageItems, "name"),
         ["annotations"] = new("annotations", "catalog/datasets/{FDW_SCENARIO_ANNOTATED_DATA_SET}/annotations", null, null, "dataSetName"),
         ["categories"] = new("categories", "categories", null, "categories", "name") { ChildrenAt = "children" },
-        ["escalation policies"] = new("escalation policies", "escalation/policies", null, null, "name"),
+        ["policies"] = new("policies", "policies", null, PageItems, "name"),
     };
 
     private readonly string _route;

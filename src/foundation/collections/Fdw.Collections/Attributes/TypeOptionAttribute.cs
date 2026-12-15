@@ -14,7 +14,11 @@ public sealed class TypeOptionAttribute : Attribute
     /// Initializes a new instance of the <see cref="TypeOptionAttribute"/> class.
     /// </summary>
     /// <param name="collectionType">The type of the collection this option belongs to.</param>
-    /// <param name="name">The name for the method/property in the generated collection.</param>
+    /// <param name="name">
+    /// The name for the method/property in the generated collection, used unchanged as a C# identifier: it must be one
+    /// (letters, digits and underscores, not starting with a digit, not a C# keyword). A name that is not, such as
+    /// <c>orchestration-node</c>, is refused by the generator with TC016 (FDW-9813).
+    /// </param>
     public TypeOptionAttribute(Type collectionType, string name)
     {
         CollectionType = collectionType;
@@ -27,7 +31,7 @@ public sealed class TypeOptionAttribute : Attribute
     public Type CollectionType { get; }
 
     /// <summary>
-    /// Gets the name for the method/property in the generated collection.
+    /// Gets the name for the method/property in the generated collection; a valid C# identifier (TC016).
     /// </summary>
     public string Name { get; }
 

@@ -52,9 +52,19 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     protected override string ResourceName => "users";
 
     /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of users in name order. ?q= finds text in the username and the email; ?match= says how the text is compared; " +
+        "?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => _userProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false, null), ct);
+        => _userProvider.Get(
+            new DomainQuery(Search.IdFilter(nameof(UserDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)

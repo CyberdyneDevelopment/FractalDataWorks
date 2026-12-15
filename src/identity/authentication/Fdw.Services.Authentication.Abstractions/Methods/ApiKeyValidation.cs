@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Claims;
+using Fdw.Claims.Abstractions;
 
 namespace Fdw.Services.Authentication.Abstractions.Methods;
 
@@ -18,4 +19,11 @@ public sealed class ApiKeyValidation
 
     /// <summary>Gets the claims a key of this kind adds beside its owner's (an agent key: agent, agentLabel, agentKeyId); none for a kind that adds none.</summary>
     public required IReadOnlyList<Claim> Claims { get; init; }
+
+    /// <summary>
+    /// Gets the RFC 9396 authorization details the key was created with (FDW-9648): what it asks to carry of what its owner is granted. None
+    /// asks for everything the owner is granted, as a key created before stored details does. A kind sets it from the key's stored details
+    /// (FDW-9649); the handler checks it against the owner's grant each time the key is presented.
+    /// </summary>
+    public IReadOnlyList<AuthorizationDetail> AuthorizationDetails { get; init; } = [];
 }

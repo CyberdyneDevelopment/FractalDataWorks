@@ -16,6 +16,7 @@ public interface IScheduleRunRecorder
 {
     /// <summary>Records a fire on the current row of a schedule.</summary>
     /// <param name="schedule">The schedule the fire is of, as it was read for this fire: its durable Id, name, tenant and the count of failed fires so far.</param>
+    /// <param name="scheduledAt">When the schedule was due to fire (FDW-9494): a fire's evaluations judge it with this.</param>
     /// <param name="lastRunTime">When the fire ran.</param>
     /// <param name="nextRunTime">When the schedule fires next; null when it does not.</param>
     /// <param name="lastRunStatus">How the fire ended.</param>
@@ -24,5 +25,6 @@ public interface IScheduleRunRecorder
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; a coded failure when the schedule has no current row, the write fails, or the evaluations that judge the count could not be read or judged (the fire's outcome is written first and stands).</returns>
     Task<IGenericResult> RecordRun(
-        IScheduleImplementationConfiguration schedule, DateTimeOffset lastRunTime, DateTimeOffset? nextRunTime, string lastRunStatus, bool fireFailed, CancellationToken cancellationToken = default);
+        IScheduleImplementationConfiguration schedule, DateTimeOffset scheduledAt, DateTimeOffset lastRunTime, DateTimeOffset? nextRunTime, string lastRunStatus, bool fireFailed,
+        CancellationToken cancellationToken = default);
 }

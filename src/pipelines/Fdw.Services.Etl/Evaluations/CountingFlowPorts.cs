@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 
@@ -34,8 +35,13 @@ internal sealed class CountingFlowPorts : IFlowPorts
         }
     }
 
-    /// <summary>The figures of the component's run, named as <see cref="ComponentIoEvaluationType"/> names them.</summary>
-    public Dictionary<string, object?> Figures(IFlowComponent component, TimeSpan runTime, IGenericResult? failure)
+    /// <summary>The component's run (FDW-9496): the rows it read, passed on and rejected through these ports, how long it ran and the code it failed with.</summary>
+    /// <param name="component">The component.</param>
+    /// <param name="runTime">How long it ran.</param>
+    /// <param name="failure">The failed result it ended with, or <see langword="null"/> when it did not fail.</param>
+    /// <param name="subject">Which component of which run it is.</param>
+    /// <returns>The component's run; its result code is absent when it did not fail or its failure carries no code.</returns>
+    public ComponentRun RunOf(IFlowComponent component, TimeSpan runTime, IGenericResult? failure, ComponentRunSubject subject)
     {
         var errors = component is IFlowErrorOutputs outputs ? outputs.ErrorOutputs : [];
         long rejected;
@@ -46,18 +52,8 @@ internal sealed class CountingFlowPorts : IFlowPorts
             passedOn = _written.Values.Sum() - rejected;
         }
 
-        var figures = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            [ComponentIoEvaluationType.RowsIn] = Interlocked.Read(ref _read),
-            [ComponentIoEvaluationType.RowsOut] = passedOn,
-            [ComponentIoEvaluationType.Rejected] = rejected,
-            [ComponentIoEvaluationType.RunTime] = runTime,
-        };
-        if (RunEvaluationProgress.ResultCodeOf(failure) is { } code)
-        {
-            figures[ComponentIoEvaluationType.ResultCode] = code;
-        }
-
-        return figures;
+        return new ComponentRun(
+            subject.ComponentId, subject.Name, subject.TenantId, subject.RunId, subject.At,
+            Interlocked.Read(ref _read), passedOn, rejected, runTime, RunEvaluationProgress.ResultCodeOf(failure));
     }
 }

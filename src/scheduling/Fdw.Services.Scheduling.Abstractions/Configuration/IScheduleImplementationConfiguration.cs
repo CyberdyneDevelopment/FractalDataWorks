@@ -58,6 +58,12 @@ public interface IScheduleImplementationConfiguration : IImplementationConfigura
     int? TimeoutSeconds { get; set; }
 
     /// <summary>
+    /// Gets or sets the name of the platform's HTTP connection the schedule's fires are sent to: the host that runs its pipeline.
+    /// None for a schedule whose fires go where the scheduler host's <c>PipelineJobDispatch</c> row sends them.
+    /// </summary>
+    string? DispatchConnectionName { get; set; }
+
+    /// <summary>
     /// Gets or sets the stored grant the schedule's runs act under (FDW-6144): the id of a <c>pipe.RunGrant</c>, which holds the person the runs act as, what they may do while the person is away and
     /// when that ends. None for a schedule whose runs act as no person, as they always have.
     /// </summary>

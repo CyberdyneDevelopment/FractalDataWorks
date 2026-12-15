@@ -23,6 +23,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Hosts;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests;
 
@@ -113,7 +115,6 @@ public class BulkPipelineStatusEndpointTests
         internal static async Task<(int Status, Dictionary<string, bool> Executing)> Ask(
             bool pipelinesRead, IGenericResult<IEnumerable<Dictionary<string, object?>>> running, ExecutionTenantScope reach)
         {
-            PipelineServiceTypes.OperationalConnection = "OpsDb";
             AskedTenants = [];
             var main = new Mock<IDataGateway>();
             main.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -133,6 +134,7 @@ public class BulkPipelineStatusEndpointTests
                     context.AddTestServices(services =>
                     {
                         services.AddSingleton(gateways.Object);
+                        services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false));
                         services.AddSingleton(scopes.Object);
                         services.AddSingleton(new Mock<IAuthenticationContextAccessor>().Object);
                     });

@@ -31,6 +31,18 @@ CREATE TABLE notify.NotificationCondition
     );
 GO
 
+-- FDW-9487: a configuration write closes or deletes this table's rows by Id with a forced seek (WITH (FORCESEEK)); without an index a close can
+-- seek on, the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_NotificationCondition_Id
+    ON notify.NotificationCondition(Id);
+GO
+
+-- FDW-9487: the configuration providers read this table by NotificationRuleConfigurationRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_NotificationCondition_NotificationRuleConfigurationRowId
+    ON notify.NotificationCondition(NotificationRuleConfigurationRowId);
+GO
+
 CREATE INDEX IX_NotificationCondition_ConditionType
     ON notify.NotificationCondition(ConditionType);
 GO

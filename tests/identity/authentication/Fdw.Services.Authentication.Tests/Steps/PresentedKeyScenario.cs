@@ -4,12 +4,14 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Claims.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Methods;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Steps;
+using Fdw.Services.Authentication.Authorization;
 using Fdw.Services.Authentication.Validation;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -18,13 +20,16 @@ using Fdw.Services.Users.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Shouldly;
 
 namespace Fdw.Services.Authentication.Tests.Steps;
 
 /// <summary>
-/// What one scenario of ApiKeyKinds.feature or KeyAudience.feature holds (FDW-8372, FDW-8366): the user, the keys, and what the real
-/// handler made of the key a request presented. The stores behind the handler are stand-ins.
+/// What one scenario of ApiKeyKinds.feature, KeyAudience.feature or KeyAuthorizationDetails.feature holds (FDW-8372, FDW-8366, FDW-9649): the
+/// user, the keys and their stored authorization details, and what the real handler made of the key a request presented. The stores behind the
+/// handler are stand-ins; the key kinds are the real ones.
 /// </summary>
 internal sealed class PresentedKeyScenario
 {
@@ -36,6 +41,21 @@ internal sealed class PresentedKeyScenario
     // no caller would be seen there even if the handler left the system's in place.
     private readonly IAuthenticationContextAccessor _accessor =
         new Mock<IAuthenticationContextAccessor>().SetupProperty(accessor => accessor.Current).Object;
+
+    /// <summary>Gets the id of the user's agent key.</summary>
+    public Guid AgentKeyId { get; } = Guid.CreateVersion7();
+
+    /// <summary>Gets the id of the user's personal access token.</summary>
+    public Guid TokenId { get; } = Guid.CreateVersion7();
+
+    /// <summary>Gets or sets a value indicating whether the keys' rows say they were created with authorization details (FDW-9649).</summary>
+    public bool StatesDetails { get; set; }
+
+    /// <summary>Gets the tenants of the <c>tenant</c> authorization details stored for both keys; none stored when empty.</summary>
+    public List<string> StoredTenants { get; } = [];
+
+    /// <summary>Gets the sources of authorization details the host registered (FDW-9715); none registered when empty.</summary>
+    public List<IAuthorizationDetailSource> Sources { get; } = [];
 
     /// <summary>Gets the user who owns the keys.</summary>
     public Guid UserId { get; } = Guid.CreateVersion7();
@@ -101,12 +121,15 @@ internal sealed class PresentedKeyScenario
             .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(AgentKeyFormat, StringComparison.Ordinal)));
         AgentKeys.Setup(s => s.ValidateKey(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<AgentKeyValidationResult>.Success(
-                new AgentKeyValidationResult { IsValid = true, UserId = UserId, KeyId = Guid.CreateVersion7(), AgentKeyId = 7, Label = AgentLabel }));
+                new AgentKeyValidationResult
+                {
+                    IsValid = true, UserId = UserId, KeyId = AgentKeyId, AgentKeyId = 7, Label = AgentLabel, StatesAuthorizationDetails = StatesDetails,
+                }));
         Tokens.Setup(s => s.IsPersonalAccessToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(TokenFormat, StringComparison.Ordinal)));
         Tokens.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<PersonalAccessTokenValidationResult>.Success(
-                new PersonalAccessTokenValidationResult { IsValid = true, UserId = UserId, TokenId = Guid.CreateVersion7() }));
+                new PersonalAccessTokenValidationResult { IsValid = true, UserId = UserId, TokenId = TokenId, StatesAuthorizationDetails = StatesDetails }));
 
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(c => c.Get("ApiKey", It.IsAny<CancellationToken>()))
@@ -140,6 +163,30 @@ internal sealed class PresentedKeyScenario
     public IReadOnlyList<string> Carried(string type)
         => Result?.Principal is { } principal ? [.. principal.FindAll(type).Select(claim => claim.Value)] : [];
 
+    /// <summary>The tenant the signed-in request serves, read from its tenant authorization detail; none when it serves none.</summary>
+    /// <returns>The tenant, or none.</returns>
+    public Guid? Served()
+    {
+        var served = ServedTenant.Of(Result.ShouldNotBeNull().Principal.ShouldNotBeNull(), NullLogger.Instance);
+        served.IsSuccess.ShouldBeTrue(served.CurrentMessage);
+        return served.Value;
+    }
+
+    // The details stored for the user's two keys: the scenario's tenants, the same for either key; none when it states none.
+    private IApiKeyAuthorizationDetailStore Details()
+    {
+        var store = new Mock<IApiKeyAuthorizationDetailStore>();
+        store.Setup(s => s.Read(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid keyId, CancellationToken _) =>
+            {
+                IReadOnlyList<AuthorizationDetail> stored = keyId == AgentKeyId || keyId == TokenId
+                    ? [.. StoredTenants.Select(name => new AuthorizationDetail("tenant", [], [], [], [Tenant(name).ToString()], []))]
+                    : [];
+                return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(stored);
+            });
+        return store.Object;
+    }
+
     private void Read(string what) => ReadsBeforeSignIn[what] = _accessor.Current is { IsSystemContext: true };
 
     private ServiceProvider Services()
@@ -166,9 +213,16 @@ internal sealed class PresentedKeyScenario
             return GenericResult<ITenant>.Success(tenant.Object);
         });
 
-        return new ServiceCollection()
+        var registered = new ServiceCollection();
+        foreach (var source in Sources)
+        {
+            registered.AddSingleton(source);
+        }
+
+        return registered
             .AddSingleton(AgentKeys.Object)
             .AddSingleton(Tokens.Object)
+            .AddSingleton(Details())
             .AddSingleton(users.Object)
             .AddSingleton(resolver.Object)
             .AddSingleton(tenants.Object)

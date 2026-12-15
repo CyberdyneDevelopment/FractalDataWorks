@@ -12,22 +12,20 @@ internal sealed class EvaluationSteps(ScenarioState state)
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
-    [Given("an escalation policy with one level, due at once, scoped to a schedule of the pipeline")]
-    public async Task GivenAPolicy()
-    {
-        var schedule = "scn-schedule-" + state.Suffix;
-        var made = await state.ExpectAsync(
-            HttpMethod.Post, "/schedules", ScenarioBodies.Schedule(schedule, state.RunPipeline), [200, 201], Cancel).ConfigureAwait(false);
-        state.ScheduleName = schedule;
-        using var scheduled = made.Json();
+    // The run a scenario started without waiting for it (FDW-9502).
+    private Guid? _started;
 
-        var name = "scn-policy-" + state.Suffix;
-        var answer = await state.ExpectAsync(
-            HttpMethod.Post, "/escalation/policies", ScenarioBodies.Policy(name, scheduled.RootElement.GetProperty("id").GetGuid()), [200, 201], Cancel)
-            .ConfigureAwait(false);
+    [Given("an Alert policy with one level, due at once")]
+    public async Task GivenAnAlertPolicy() => state.AlertPolicyId = await MakePolicy(ScenarioBodies.AlertPolicy("scn-alert-" + state.Suffix)).ConfigureAwait(false);
+
+    // A policy is made through POST /policies (FDW-9493), which answers it with its Id; it is kept for the scenario's end before anything else is asked.
+    private async Task<Guid> MakePolicy(object body)
+    {
+        var answer = await state.ExpectAsync(HttpMethod.Post, "/policies", body, [201], Cancel).ConfigureAwait(false);
         using var created = answer.Json();
-        state.PolicyName = name;
-        state.PolicyId = created.RootElement.GetProperty("id").GetGuid();
+        var id = created.RootElement.GetProperty("id").GetGuid();
+        state.Policies.Add(id);
+        return id;
     }
 
     [Given("a pipeline of these components")]
@@ -50,21 +48,63 @@ internal sealed class EvaluationSteps(ScenarioState state)
         Attach(
             alias, state.RunPipeline,
             ScenarioBodies.Evaluation(
-                Named(alias), "PipelineRun", [new { name = "CountedOutcomes", value = new[] { "Failed" } }],
-                ScenarioBodies.Condition("consecutiveFailures", "Equal", failures), "Alert", state.PolicyName));
+                Named(alias), "PipelineRun", new { outcomes = new[] { "Failed" } },
+                ScenarioBodies.Condition("consecutiveFailures", "Equal", failures), state.AlertPolicy));
 
     [Given("an evaluation {string} on the component {string} that alerts when it passes on fewer than {int} rows")]
     public Task GivenAnAlertOnRows(string alias, string component, int rows) =>
         Attach(
             alias, state.Component(component),
             ScenarioBodies.Evaluation(
-                Named(alias), "ComponentIo", [], ScenarioBodies.Condition("rowsOut", "LessThan", rows), "Alert", state.PolicyName));
+                Named(alias), "ComponentIo", new { }, ScenarioBodies.Condition("rowsOut", "LessThan", rows), state.AlertPolicy));
 
     [Given("an evaluation {string} on the component {string} that stops the run when it passes on fewer than {int} rows")]
-    public Task GivenAStopOnRows(string alias, string component, int rows) =>
+    public async Task GivenAStopOnRows(string alias, string component, int rows)
+    {
+        var stop = await MakePolicy(ScenarioBodies.StopRunPolicy("scn-stop-" + state.Suffix)).ConfigureAwait(false);
+        await Attach(
+            alias, state.Component(component),
+            ScenarioBodies.Evaluation(Named(alias), "ComponentIo", new { }, ScenarioBodies.Condition("rowsOut", "LessThan", rows), stop)).ConfigureAwait(false);
+    }
+
+    // FDW-9501: Stated limits read no samples, so the first run already judges the rows the component passed against the high limit.
+    [Given("an HCL-LCL evaluation {string} on the component {string} that alerts when its rows out are above {int}")]
+    public Task GivenAnHclLclOnRows(string alias, string component, int highLimit) =>
         Attach(
             alias, state.Component(component),
-            ScenarioBodies.Evaluation(Named(alias), "ComponentIo", [], ScenarioBodies.Condition("rowsOut", "LessThan", rows), "StopRun", null));
+            ScenarioBodies.Evaluation(
+                Named(alias), "HclLcl", new { measuredFact = "rowsOut", limitSource = "Stated", highLimit }, ScenarioBodies.Condition("outside", "Equal", true),
+                state.AlertPolicy));
+
+    // FDW-9501: Computed limits read the samples the host keeps in ops.EvaluationSample, so the evaluation judges only once a run finds enough of them kept by
+    // the runs before it: a write and a read through the real store on the real OpsDb. Each run passes the same rows, so the limits hold the value and the rule
+    // does not fire.
+    [Given("a Computed HCL-LCL evaluation {string} on the component {string} that needs {int} samples of its rows out")]
+    public Task GivenAComputedHclLclOnRows(string alias, string component, int samples) =>
+        Attach(
+            alias, state.Component(component),
+            ScenarioBodies.Evaluation(
+                Named(alias), "HclLcl", new { measuredFact = "rowsOut", limitSource = "Computed", sigmaMultiplier = 3, sampleCount = samples, minimumSamples = samples },
+                ScenarioBodies.Condition("outside", "Equal", true), state.AlertPolicy));
+
+    // FDW-9502: a Stated run limit is judged by the ETL host's ExecutionMonitor sweep while the run runs; nothing ends the run first, so the sweep is the only judge.
+    [Given("an ExecutionMonitor evaluation {string} on the pipeline that alerts when a run overruns {int} seconds")]
+    public Task GivenAnExecutionMonitorOnThePipeline(string alias, int seconds) =>
+        Attach(
+            alias, state.RunPipeline,
+            ScenarioBodies.Evaluation(
+                Named(alias), "ExecutionMonitor", new { expectationSource = "Stated", runWithinSeconds = seconds }, ScenarioBodies.Condition("overrun", "Equal", true),
+                state.AlertPolicy));
+
+    [When("the pipeline is started")]
+    public async Task WhenThePipelineIsStarted() => _started = await HostCalls.Start(state, state.RunPipeline.Name, Cancel).ConfigureAwait(false);
+
+    [Then("the started run ends {string}")]
+    public async Task ThenTheStartedRunEnds(string ending)
+    {
+        state.Run = await HostCalls.WaitForTheEnd(state, state.RunPipeline.Name, Assert.IsType<Guid>(_started), Cancel).ConfigureAwait(false);
+        Assert.True(string.Equals(state.Run.State, ending, StringComparison.Ordinal), $"{state.Run.ResultCode} {state.Run.ResultMessage}");
+    }
 
     // Why "not equal to none": a component reports a result code only when it fails, and no code is the text none, so the rule fires on any code.
     [Given("an evaluation {string} on the component {string} that alerts on any result code")]
@@ -72,7 +112,7 @@ internal sealed class EvaluationSteps(ScenarioState state)
         Attach(
             alias, state.Component(component),
             ScenarioBodies.Evaluation(
-                Named(alias), "ComponentIo", [], ScenarioBodies.Condition("resultCode", "NotEqual", "none"), "Alert", state.PolicyName));
+                Named(alias), "ComponentIo", new { }, ScenarioBodies.Condition("resultCode", "NotEqual", "none"), state.AlertPolicy));
 
     // Why (FDW-8238): the ETL host learns a policy written on the API host only at its next cache-change poll, and a rule that fires before it finds no policy.
     [Given("the policy has had time to reach the host that runs the pipeline")]
@@ -81,6 +121,16 @@ internal sealed class EvaluationSteps(ScenarioState state)
     [When("the pipeline is run")]
     public async Task WhenThePipelineIsRun() =>
         state.Run = await HostCalls.RunToItsEnd(state, state.RunPipeline.Name, Cancel).ConfigureAwait(false);
+
+    [When("the pipeline is run {int} more times")]
+    public async Task WhenThePipelineIsRunAgain(int times)
+    {
+        for (var run = 0; run < times; run++)
+        {
+            state.Run = await HostCalls.RunToItsEnd(state, state.RunPipeline.Name, Cancel).ConfigureAwait(false);
+            Assert.True(string.Equals(state.Run?.State, "Completed", StringComparison.Ordinal), $"run {run + 2} ended {state.Run?.State}: {state.Run?.ResultMessage}");
+        }
+    }
 
     [Then("the pipeline answers the evaluation {string}")]
     public Task ThenThePipelineAnswersIt(string alias) => Answers(state.RunPipeline, alias);

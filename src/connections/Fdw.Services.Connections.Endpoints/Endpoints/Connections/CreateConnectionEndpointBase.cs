@@ -180,7 +180,7 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
         // Name, Domain and Implementation are not set on the record: Save stamps them from its own
         // arguments, and the implementation row does not persist them -- they belong to the domain row,
         // whose Id Save stamps back onto this instance.
-        var connectionSave = await _connectionProvider.Save(connection, "Connection", request.ServiceType, request.Name, ct).ConfigureAwait(false);
+        var connectionSave = await _connectionProvider.Create(connection, "Connection", request.ServiceType, request.Name, ct).ConfigureAwait(false);
         if (connectionSave.IsFailure)
         {
             // The connection was not saved, so nothing names the secrets just written.

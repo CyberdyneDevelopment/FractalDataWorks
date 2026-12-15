@@ -17,7 +17,7 @@ public sealed class AbsentFromStageSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="AbsentFromStageSoftDeleteMode"/> class.
     /// </summary>
     public AbsentFromStageSoftDeleteMode()
-        : base("AbsentFromStage", "Flag the rows whose keys have no row in the load's stage", requiresMarker: false)
+        : base("AbsentFromStage", "Flag the rows whose keys have no row in the load's stage", requiresMarker: false, seeksRows: false)
     {
     }
 

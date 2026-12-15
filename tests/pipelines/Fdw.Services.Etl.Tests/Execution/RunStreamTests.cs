@@ -30,7 +30,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 /// writes none); a read after a sequence answers the pieces that follow it; only the person the pieces are addressed to reads them, or whoever the host's audience names; the two settings are required.
 /// </summary>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class RunStreamTests : IDisposable
+public sealed class RunStreamTests
 {
     private static readonly Guid Tenant = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Person = Guid.Parse("66666666-0000-0000-0000-000000000006");
@@ -38,7 +38,7 @@ public sealed class RunStreamTests : IDisposable
     private static readonly Guid First = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid Second = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
-    private readonly string? _before = PipelineTypes.OperationalConnection;
+    private readonly StatedPipelineRuns _pipelineRuns = new("OpsDb");
     private readonly List<IDataCommand> _commands = [];
     private readonly List<EtlPipelineRunStreamRecord> _stored = [];
     private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
@@ -51,7 +51,6 @@ public sealed class RunStreamTests : IDisposable
 
     public RunStreamTests()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
         SettingIs(SettingDefinitions.RunStreamRetentionSeconds, 3600);
         SettingIs(SettingDefinitions.RunStreamPageSize, 2);
 
@@ -72,8 +71,6 @@ public sealed class RunStreamTests : IDisposable
         item.SetupGet(i => i.Parameters).Returns(parameters);
         _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
     }
-
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
 
     private void SettingIs(string name, int value)
     {
@@ -110,7 +107,7 @@ public sealed class RunStreamTests : IDisposable
             .ReturnsAsync(() => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(_stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after).Take(_take).ToList()));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
-        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
+        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, _pipelineRuns, NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
     }
 
     // The fake store answers what the query asked for, which the test states: the rows after this sequence, at most this many.

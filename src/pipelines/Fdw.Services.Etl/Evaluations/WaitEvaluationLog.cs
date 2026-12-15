@@ -96,6 +96,21 @@ public static partial class WaitEvaluationLog
         Message = "The evaluations on waiting runs of the {kind} a run of '{pipeline}' is held by were not read, so it is not taken")]
     public static partial IGenericMessage HoldEvaluationsNotRead(ILogger logger, string pipeline, string kind);
 
+    /// <summary>Logs a matching rule whose policy did not act, so the run is not taken (FDW-9493): a hold the policy keeps was not opened.</summary>
+    [MessageLogging(EventId = 92168, Level = LogLevel.Error,
+        Message = "The policy of rule {rule} of the evaluation '{evaluation}' did not act on a run of '{pipeline}', so it is not taken: {reason}")]
+    public static partial IGenericMessage HoldPolicyNotActed(ILogger logger, string pipeline, string evaluation, int rule, string? reason);
+
+    /// <summary>Logs the open holds of the subject a run belongs to that were not read, so it is not taken (FDW-9493).</summary>
+    [MessageLogging(EventId = 92169, Level = LogLevel.Error,
+        Message = "The open holds of the {kind} a run of '{pipeline}' belongs to were not read, so it is not taken: {reason}")]
+    public static partial IGenericMessage HoldsNotRead(ILogger logger, string pipeline, string kind, string? reason);
+
+    /// <summary>Logs a run held by a hold a policy keeps open (FDW-9493), though no rule holds now.</summary>
+    [MessageLogging(EventId = 22168, Level = LogLevel.Warning,
+        Message = "A run of '{pipeline}' is held: the evaluation '{evaluation}' opened a hold on the {kind} that is still open")]
+    public static partial IGenericMessage RunHeldByOpenHold(ILogger logger, string pipeline, string evaluation, string kind);
+
     /// <summary>Logs a waiting run that names a schedule but not its Id, so it is not counted against the evaluations of the schedule (FDW-3975).</summary>
     [MessageLogging(EventId = 32163, Level = LogLevel.Warning,
         Message = "A waiting run of '{pipeline}' names the schedule '{schedule}' but not its Id, so it is not counted against the evaluations of that schedule")]
@@ -105,6 +120,16 @@ public static partial class WaitEvaluationLog
     [MessageLogging(EventId = 32166, Level = LogLevel.Error,
         Message = "A run of '{pipeline}' names the schedule '{schedule}' but not its Id, so the evaluations of that schedule cannot say whether it is held; it is not taken")]
     public static partial IGenericMessage HoldScheduleIdMissing(ILogger logger, string pipeline, string schedule);
+
+    /// <summary>Logs a run whose level is owned by a kind that is not one of the kinds a level can have, so no subject can be built to judge it (FDW-9495).</summary>
+    [MessageLogging(EventId = 22169, Level = LogLevel.Error,
+        Message = "A run of '{pipeline}' is held by the level of '{owner}', whose kind is not one of the kinds a level can have; it is not taken")]
+    public static partial IGenericMessage HoldOwnerKindUnknown(ILogger logger, string pipeline, string owner);
+
+    /// <summary>Logs a host that runs graph pipelines but registered no evaluations of the run queue, so a run that waits could not be judged (FDW-9495).</summary>
+    [MessageLogging(EventId = 22170, Level = LogLevel.Critical,
+        Message = "The host runs graph pipelines but registered no IEvaluations<RunQueue>, so the runs that wait could not be judged against Waits evaluations; the host does not start")]
+    public static partial IGenericMessage RunQueueEvaluationsNotRegistered(ILogger logger);
 
     /// <summary>Error: a wait evaluation level needs its owner kind; an empty kind is refused.</summary>
     [MessageLogging(EventId = 21800, Level = LogLevel.Error,

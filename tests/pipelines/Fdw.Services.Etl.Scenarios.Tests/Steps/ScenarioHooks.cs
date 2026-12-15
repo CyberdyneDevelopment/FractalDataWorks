@@ -49,14 +49,9 @@ internal sealed class ScenarioHooks(ScenarioState state)
             await Remove(HttpMethod.Delete, $"/evaluations/{evaluation}", null, left).ConfigureAwait(false);
         }
 
-        if (state.PolicyId is { } policy)
+        foreach (var policy in state.Policies)
         {
-            await Remove(HttpMethod.Delete, $"/escalation/policies/{policy}", null, left).ConfigureAwait(false);
-        }
-
-        if (state.ScheduleName is { } schedule)
-        {
-            await Remove(HttpMethod.Delete, $"/schedules/{schedule}", null, left).ConfigureAwait(false);
+            await Remove(HttpMethod.Delete, $"/policies/{policy}", null, left).ConfigureAwait(false);
         }
 
         if (state.Pipeline is { } pipeline)

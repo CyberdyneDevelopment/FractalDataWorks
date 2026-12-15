@@ -60,6 +60,29 @@ public sealed class MsSqlSoftDeleteTranslatorTests
     }
 
     [Fact]
+    public async Task KeyMatchesForcesTheUpdateToSeek()
+    {
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.KeyMatches) { DeletedAtColumn = "DeletedAt", FlagValue = true };
+
+        var result = await Run(options);
+
+        Assert.True(result.IsSuccess);
+        Assert.Contains(" AS t WITH (FORCESEEK) WHERE ", result.Value!.CommandText, System.StringComparison.Ordinal);
+        Assert.Contains("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)", result.Value.CommandText, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FilterMatchesLeavesThePlanToTheOptimizer()
+    {
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await Run(options);
+
+        Assert.True(result.IsSuccess);
+        Assert.DoesNotContain("FORCESEEK", result.Value!.CommandText, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AFalseFlagValueClosesTheRowsInsteadOfFlaggingThem()
     {
         var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = false };

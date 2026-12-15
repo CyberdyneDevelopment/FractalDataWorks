@@ -52,9 +52,18 @@ CREATE TABLE sched.ScheduleConfiguration
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- Last, so that adding it to a table under row security changes the table in place.
+        -- The platform's Http connection the schedule's fires are sent to: the host that runs its pipeline. Null sends them over the scheduler host's PipelineJobDispatch connection.
+        ,DispatchConnectionName VARCHAR(200)   NULL
         ,CONSTRAINT FK_ScheduleConfiguration_Schedule FOREIGN KEY (ScheduleRowId) REFERENCES sched.Schedule(RowId)
         ,CONSTRAINT PK_ScheduleConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
+GO
+
+-- FDW-9487: the configuration providers read this table by ScheduleRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_ScheduleConfiguration_ScheduleRowId
+    ON sched.ScheduleConfiguration(ScheduleRowId);
 GO
 
 CREATE INDEX IX_ScheduleConfiguration_Id ON sched.ScheduleConfiguration(Id);

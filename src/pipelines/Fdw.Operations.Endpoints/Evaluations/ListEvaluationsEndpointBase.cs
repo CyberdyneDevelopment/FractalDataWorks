@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Operations.Configuration;
+using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Models;
 using Microsoft.Extensions.Logging;
+using System.Linq;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
@@ -32,6 +37,9 @@ public abstract class ListEvaluationsEndpointBase : CrudPageEndpointBase<IEvalua
     /// <inheritdoc />
     protected override string ResourceName => "evaluations";
 
+    /// <summary>Gets the policy the route requires: any type's read permission; the list then keeps the types the caller may read.</summary>
+    protected override string ReadPolicy => EvaluationPermissions.AnyOf(EvaluationTypes.All().Values, EvaluationPermissions.Read);
+
     /// <inheritdoc />
     protected override bool Searchable => true;
 
@@ -39,13 +47,42 @@ public abstract class ListEvaluationsEndpointBase : CrudPageEndpointBase<IEvalua
     protected override string EndpointDescription =>
         "Streams one page of evaluations in name order, sized by ?skip= and ?take=. ?q= finds text in the name and in the description, as ?match= says and as far as " +
         "the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?total=true adds how many evaluations the selections keep in all. hasMore says whether " +
-        "another page follows.";
+        "another page follows. ?type= keeps the evaluations of the types it states, and may repeat. The list holds only the types the caller may read; stating another is refused.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<IEvaluationImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
-        _evaluations.Get(
-            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
-            ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct);
+    protected override async Task<IGenericResult<ConfigurationPage<IEvaluationImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    {
+        var readable = await EvaluationAccess.TypesHeld(HttpContext, EvaluationTypes.All().Values, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
+        var stated = new List<object?>();
+        foreach (var type in HttpContext.Request.Query["type"])
+        {
+            if (type is null || ReferenceEquals(EvaluationTypes.ByName(type), EvaluationTypes.NotFound))
+            {
+                return EvaluationRefusal.Of<ConfigurationPage<IEvaluationImplementationConfiguration>>("the list", $"'{type}' is not an evaluation type", Logger);
+            }
+
+            var allowed = await EvaluationAccess.Require(HttpContext, type, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
+            if (allowed.IsFailure)
+            {
+                return allowed.ToNewResult<ConfigurationPage<IEvaluationImplementationConfiguration>>();
+            }
+
+            stated.Add(EvaluationTypes.ByName(type).Name);
+        }
+
+        IFilterNode ofTypes = new FilterCondition
+        {
+            PropertyName = nameof(DomainConfiguration.Implementation),
+            Operator = FilterOperators.ByName("In"),
+            Value = stated.Count > 0 ? stated : [.. readable.Order(StringComparer.Ordinal)],
+        };
+        var filter = Search.IdFilter(nameof(DomainConfiguration.Id));
+        return await _evaluations.Get(
+            new DomainQuery(
+                new FilterExpression { Root = filter?.Root is { } ids ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [ids, ofTypes] } : ofTypes },
+                null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     protected override Task<IGenericResult<EvaluationSummaryResponse>> ToSummary(IEvaluationImplementationConfiguration item, CancellationToken ct) =>

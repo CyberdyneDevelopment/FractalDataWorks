@@ -31,8 +31,8 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
         _open = open;
     }
 
-    /// <summary>Gets or sets what happens just before this host retires a version; it runs once.</summary>
-    internal Func<Task>? OnRetiring { get; set; }
+    /// <summary>Gets or sets what happens just before this host claims a member (FDW-9487), in the unit of its write; it runs once.</summary>
+    internal Func<Task>? OnClaiming { get; set; }
 
     /// <summary>Gets or sets what happens just before this host commits; it runs once.</summary>
     internal Func<Task>? OnCommitting { get; set; }
@@ -140,12 +140,12 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
         => DataStores[0].Paths.Single(path => string.Equals(path.Name, target.Path, StringComparison.Ordinal))
             .Containers.Single(container => string.Equals(container.Name, target.Container, StringComparison.Ordinal));
 
-    /// <summary>Runs, once, what the test has happen before a version is retired.</summary>
+    /// <summary>Runs, once, what the test has happen before a member is claimed.</summary>
     /// <returns>A task that ends when it has happened.</returns>
-    internal Task BeforeRetiring()
+    internal Task BeforeClaiming()
     {
-        var happens = OnRetiring;
-        OnRetiring = null;
+        var happens = OnClaiming;
+        OnClaiming = null;
         return happens is null ? Task.CompletedTask : happens();
     }
 

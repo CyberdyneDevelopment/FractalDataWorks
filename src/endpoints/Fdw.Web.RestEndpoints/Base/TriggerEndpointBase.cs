@@ -182,6 +182,8 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
                 ItemType,
                 req.Name,
                 RunTenantOf(req),
+                subjectId: null,
+                dueAt: null,
                 parentId: null,
                 correlationId: correlationId,
                 triggerSource: triggerSource,

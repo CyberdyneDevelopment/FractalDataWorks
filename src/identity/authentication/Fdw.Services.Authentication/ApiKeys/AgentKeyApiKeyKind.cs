@@ -57,11 +57,18 @@ public sealed class AgentKeyApiKeyKind : ApiKeyKindBase
         }
 
         var key = validated.Value;
+        var details = await ApiKeyKindServices.Details(services, Name, key.IsValid, key.StatesAuthorizationDetails, key.KeyId, cancellationToken).ConfigureAwait(false);
+        if (details.IsFailure)
+        {
+            return details.ToNewResult<ApiKeyValidation>();
+        }
+
         return GenericResult<ApiKeyValidation>.Success(new ApiKeyValidation
         {
             IsValid = key.IsValid,
             UserId = key.UserId,
             Description = key.Label,
+            AuthorizationDetails = details.Value!,
             Claims =
             [
                 new Claim(ClaimDefinitions.agent.Name, "true"),
@@ -83,7 +90,7 @@ public sealed class AgentKeyApiKeyKind : ApiKeyKindBase
             return keys.ToNewResult<ApiKeyMinted>();
         }
 
-        var created = await keys.Value!.CreateKey(mint.UserId, mint.UserName, mint.Label, mint.ExpiresAt, cancellationToken).ConfigureAwait(false);
+        var created = await keys.Value!.CreateKey(mint.UserId, mint.UserName, mint.Label, mint.ExpiresAt, mint.StatesAuthorizationDetails, cancellationToken).ConfigureAwait(false);
         return created.IsFailure || created.Value is null
             ? created.ToNewResult<ApiKeyMinted>()
             : GenericResult<ApiKeyMinted>.Success(new ApiKeyMinted

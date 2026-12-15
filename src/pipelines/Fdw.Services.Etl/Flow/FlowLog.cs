@@ -343,6 +343,23 @@ public static partial class FlowLog
         Message = "Step '{step}' could not make its words or its payload from the variables: {reason}, so nothing was sent")]
     public static partial IGenericMessage SendTextNotRendered(ILogger logger, string step, string reason);
 
+    /// <summary>
+    /// Logs a stage whose record was still open when its level's flow ended (FDW-9639): its end was not recorded when the stage ended, so the end of the flow
+    /// completes it, with the flow's end as its own.
+    /// </summary>
+    /// <remarks>
+    /// Why Warning: the run is not failed and nothing is lost, but the record's end time is the flow's and not the stage's, which a person reading the record
+    /// must know; a stage's end is told by the executor that runs it, so a record left open means an executor that did not tell it.
+    /// </remarks>
+    /// <param name="logger">The logger.</param>
+    /// <param name="stage">The stage's record name: "Stage 1", "No stage".</param>
+    /// <param name="record">The id of the stage's record.</param>
+    /// <param name="stop">Why the flow was stopped, which decides how the record ends: None, Cancelled or HostStopped (FDW-3880).</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 99641, Level = LogLevel.Warning,
+        Message = "The record of '{stage}' ({record}) was still open at the end of its flow; it is ended now as the stop '{stop}' says, with the flow's end as its end")]
+    public static partial IGenericMessage StageClosedAtFlowEnd(ILogger logger, string stage, Guid record, string stop);
+
     /// <summary>Error: a filter needs an expression; an empty expression is refused.</summary>
     [MessageLogging(EventId = 21800, Level = LogLevel.Error,
         Message = "A filter needs an expression, and the expression given is empty")]

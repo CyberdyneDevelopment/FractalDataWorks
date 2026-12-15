@@ -106,6 +106,16 @@ internal sealed class FlowRun
     /// <returns>Its held figures.</returns>
     public FlowHeldCount HeldOf(string component) => _ports[component].Held.Count;
 
+    /// <summary>Reports what the run has done so far (FDW-1691, FDW-9639): the count of each link, the rows rejected, and the component whose failure stopped it.</summary>
+    /// <param name="elapsed">How long the run has taken.</param>
+    /// <param name="components">What each component that has finished did.</param>
+    /// <param name="cancelled">
+    /// Whether the caller cancelled the run (FDW-3784): a component that fails because the run was cancelled did not fail the run, so the report names none.
+    /// </param>
+    /// <returns>The report.</returns>
+    public FlowRunReport ReportOf(TimeSpan elapsed, IReadOnlyList<FlowComponentReport> components, bool cancelled)
+        => new([.. _links.Select(link => link.Count)], elapsed, components, cancelled ? null : FailedComponent, Rejections);
+
     /// <summary>Records a failure; the first one recorded is the run's.</summary>
     /// <param name="component">The component that failed.</param>
     /// <param name="failure">The failure.</param>

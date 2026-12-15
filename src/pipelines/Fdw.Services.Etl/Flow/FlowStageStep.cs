@@ -20,7 +20,8 @@ namespace Fdw.Services.Etl.Flow;
 /// </para>
 /// <para>
 /// A tracked run records the level as one record for each stage number (FDW-2060), "Stage 1", "Stage 2", and "No stage" for the components that have
-/// none, each opened when its stage starts and holding the events of its components; the level itself has no record named after it.
+/// none, each opened when its stage starts and completed, with the events of its components, when its stage ends (FDW-9639); the level itself has no
+/// record named after it.
 /// </para>
 /// </remarks>
 public sealed class FlowStageStep : IFlowStep, IFlowFailureHook
@@ -51,7 +52,7 @@ public sealed class FlowStageStep : IFlowStep, IFlowFailureHook
             bound.Bind(context);
         }
 
-        var records = context.Reporter is { } reporter ? new FlowStageRecords(reporter, context.ReportParent) : null;
+        var records = context.Reporter is { } reporter ? new FlowStageRecords(reporter, context.ReportParent, () => StopOf(context, cancellationToken), _logger) : null;
         if (records is not null)
         {
             foreach (var component in _graph.Components)
@@ -69,10 +70,11 @@ public sealed class FlowStageStep : IFlowStep, IFlowFailureHook
         var ran = await context.Executor.Execute(_graph, options, cancellationToken).ConfigureAwait(false);
 
         // Why a failed flow is recorded too, and without the run's token: a run that was stopped still did something, and the record of
-        // which component failed and how far the rows got is the point of recording it (FDW-1691).
+        // which component failed and how far the rows got is the point of recording it (FDW-1691). Each stage's record was ended when its stage ended
+        // (FDW-9639); the end of the flow ends only a record still open, with the flow's end.
         if (records is not null && ran.Report is { } report)
         {
-            await records.Finish(report, ran.Result, StopOf(context, cancellationToken), ran.Result.IsFailure ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+            await records.Finish(report, ran.Result, DateTimeOffset.UtcNow, ran.Result.IsFailure ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
         }
 
         if (ran.Result.IsFailure)

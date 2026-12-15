@@ -1,4 +1,5 @@
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Data.Abstractions;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Graphs;
 
@@ -19,22 +21,18 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 /// </summary>
 /// <remarks>
 /// The host is one that does not run pipelines (FDW-6528): a host that names its operational store is asked, at Initialize, for the services that judge the person a run
-/// acts as, and this test is about the base's own bodies. <c>PipelineTypes.OperationalConnection</c> is static, so the class is serialized with the others that set it and
-/// states the value it needs, as <c>StartedPipelineDomain</c> does.
+/// acts as, and this test is about the base's own bodies. Its pipeline runs are those of a host with no PipelineRuns row, which the Host domain would have registered.
 /// </remarks>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class GraphPipelineTypeBaseHostTests : IDisposable
+public sealed class GraphPipelineTypeBaseHostTests
 {
-    private readonly string? _before = PipelineTypes.OperationalConnection;
-
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
+    private readonly StatedPipelineRuns _pipelineRuns = new();
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
     public void TwoClosingsOfTheGenericGraphBaseRegisterAndInitializeInOneHost()
     {
-        PipelineTypes.OperationalConnection = null;
         var graph = new GraphPipelineType();
         var request = new RequestGraphPipelineType();
         var domain = new Mock<IPipelineConfigurationProvider>(MockBehavior.Strict);
@@ -43,11 +41,14 @@ public sealed class GraphPipelineTypeBaseHostTests : IDisposable
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
         PlatformHostServices.Add(builder.Services);
+        builder.Services.AddSingleton<IHostPipelineRuns>(_pipelineRuns);
         builder.Services.AddSingleton(domain.Object);
         builder.Services.AddSingleton(new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
-        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<ComponentRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<PipelineRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<RunQueue>>(MockBehavior.Strict).Object);
 
         graph.Configure(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         request.Configure(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
@@ -72,11 +73,11 @@ public sealed class GraphPipelineTypeBaseHostTests : IDisposable
     [Trait("Category", "CoreFramework")]
     public void AGraphTypeWhoseEvaluationDrainLimitIsBelowOneRefusesRegistrationAndSaysWhichKey()
     {
-        PipelineTypes.OperationalConnection = null;
         var request = new RequestGraphPipelineType();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
         PlatformHostServices.Add(builder.Services);
+        builder.Services.AddSingleton<IHostPipelineRuns>(_pipelineRuns);
 
         // Why the declared value is put back: an override is process-wide, and the other tests of this class register the same type.
         var declared = request.DeclaredDefaults[GraphPipelineTypeBase<string, string>.EvaluationDrainSeconds];

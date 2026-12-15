@@ -133,7 +133,7 @@ internal static class MsSqlSoftDeleteSql
             predicates.Add(marked);
         predicates.Add(soft.NotYetFlagged("t"));
 
-        var update = $"UPDATE t SET {string.Join(", ", soft.SetClauses("t", onlyWhenMarked: false))} FROM {target} AS t WHERE ";
+        var update = $"UPDATE t SET {string.Join(", ", soft.SetClauses("t", onlyWhenMarked: false))} FROM {target} AS t{soft.TargetHint} WHERE ";
         if (soft.Options?.AbsentFromStage is { } staged)
         {
             command.CommandText = StagedSweep(staged, dialect, command, update, predicates);

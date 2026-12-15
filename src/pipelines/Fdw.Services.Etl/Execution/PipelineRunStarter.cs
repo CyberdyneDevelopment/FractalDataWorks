@@ -18,6 +18,7 @@ using Fdw.Services.Pipelines.Notifications;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -63,6 +64,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     /// <param name="broadcaster">Announces that the run was triggered.</param>
     /// <param name="origins">Makes what the run's row states about where it came from (FDW-6519).</param>
     /// <param name="settings">The settings the length of a chain of runs is judged against (FDW-6135).</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it (optional; a host that orchestrates has one).</param>
     /// <param name="logger">The logger.</param>
     /// <param name="offers">Reads the pipelines a tenant and a person are offered (FDW-6135); null when the host reads none, and a start that needs an offer is then refused.</param>
@@ -77,6 +79,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         IPipelineStatusBroadcaster broadcaster,
         IPipelineRunOrigins origins,
         IEffectiveSettingsProvider settings,
+        IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<PipelineRunStarter>? logger = null,
         IPipelineOffers? offers = null,
@@ -88,7 +91,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         _outputs = outputs;
         _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
-        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, signaler, (ILogger)_logger);
+        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, signaler, (ILogger)_logger);
         _start = (start, pipeline, ct) => queued.Start(StartOf(start, null), pipeline, ct);
         _await = queued.Await;
     }

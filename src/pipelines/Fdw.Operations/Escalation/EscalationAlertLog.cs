@@ -38,8 +38,8 @@ public static partial class EscalationAlertLog
     public static partial IGenericMessage AlertResolved(ILogger logger, Guid alertId, string actor);
 
     /// <summary>Logs a policy that this host's cached list did not hold, looked for again after the published changes were looked at (FDW-8238).</summary>
-    [MessageLogging(EventId = 11026, Level = LogLevel.Information, Message = "Escalation policy '{policy}' is not in this host's list; looked at the changes other hosts published ({changed} dropped) and read the list again")]
-    public static partial IGenericMessage PolicyLookedForAgain(ILogger logger, string policy, int changed);
+    [MessageLogging(EventId = 11026, Level = LogLevel.Information, Message = "Alert policy {policyId} is not in this host's list; looked at the changes other hosts published ({changed} dropped) and read the list again")]
+    public static partial IGenericMessage PolicyLookedForAgain(ILogger logger, Guid policyId, int changed);
 
     /// <summary>Logs a policy that is not enabled, so no alert can use it (FDW-4874).</summary>
     [MessageLogging(EventId = 21007, Level = LogLevel.Warning, Message = "Escalation policy '{policy}' is not enabled, so no alert can use it",
@@ -56,8 +56,8 @@ public static partial class EscalationAlertLog
     public static partial IGenericMessage StateUnknown(ILogger logger, string state);
 
     /// <summary>Logs a policy that does not exist.</summary>
-    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Escalation policy '{policy}' was not found")]
-    public static partial IGenericMessage PolicyNotFound(ILogger logger, string policy);
+    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Alert policy {policyId} was not found")]
+    public static partial IGenericMessage PolicyNotFound(ILogger logger, Guid policyId);
 
     /// <summary>Logs an alert that does not exist.</summary>
     [MessageLogging(EventId = 31006, Level = LogLevel.Warning, Message = "Escalation alert {alertId} was not found")]

@@ -14,6 +14,7 @@ using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -27,21 +28,24 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
     private const string ContainerName = "PipelineRunOutput";
 
     private readonly IDataGatewayProvider _gateways;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunOutputs"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineRunOutputs(IDataGatewayProvider gateways, ILogger<PipelineRunOutputs>? logger = null)
+    public PipelineRunOutputs(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, ILogger<PipelineRunOutputs>? logger = null)
     {
         _gateways = gateways;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineRunOutputs>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Record(Guid executionId, Guid tenantId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult.Failure(PipelineOutputLog.NotWritten(_logger, executionId, "the operational store is not named"));
@@ -66,7 +70,7 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<PipelineOutputValue>>> Read(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
             return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.NotRead(_logger, executionId, "the operational store is not named"));

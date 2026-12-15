@@ -20,6 +20,12 @@ CREATE TABLE conn.HttpConnectionLimit
     );
 GO
 
+-- FDW-9487: the configuration providers read this table by HttpConnectionConfigurationRowId under the row filter predicate; without an index leading with it every such read
+-- scans the table (scripts/read-key-index-check.py).
+CREATE INDEX IX_HttpConnectionLimit_HttpConnectionConfigurationRowId
+    ON conn.HttpConnectionLimit(HttpConnectionConfigurationRowId);
+GO
+
 CREATE INDEX IX_HttpConnectionLimit_LimitType
     ON conn.HttpConnectionLimit(LimitType);
 GO

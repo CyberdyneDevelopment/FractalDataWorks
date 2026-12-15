@@ -227,6 +227,10 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
             RoleClaimType = ClaimDefinitions.roles.Name,
             NameClaimType = ClaimDefinitions.sub.Name,
 
+            // The identity names its scheme (see JwtBearerAuthenticationHandler, FDW-9787), so a request's credential kind can be read from the
+            // principal alone.
+            AuthenticationType = _scheme!.Name,
+
             // Pinned rather than read from the token's own header: an attacker who chooses the
             // algorithm can choose one this key trivially satisfies.
             ValidAlgorithms = [SecurityAlgorithms.RsaSha256],

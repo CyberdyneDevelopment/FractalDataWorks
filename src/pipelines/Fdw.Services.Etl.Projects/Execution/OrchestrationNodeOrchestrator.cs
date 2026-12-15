@@ -1,4 +1,5 @@
 using Fdw.Services.Abstractions;
+using Fdw.Services.Buffering;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
-using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Logging;
@@ -35,7 +35,7 @@ namespace Fdw.Services.Etl.Projects.Execution;
 /// 2. Transition root ExecutionItem → Running; broadcast.
 /// 3. ExecuteNode(root): if CanHostPipelines → execute pipelines; else → foreach(child) ExecuteNode(child).
 /// 4. Failure policy: ShouldHaltOnChildFailure reads StepFailurePolicy/StageFailurePolicy depending on level.
-/// 5. Root completion: tracker.Complete + BroadcastNodeStatus.
+/// 5. Root completion: the root's end queued, the run's writer drained, then BroadcastNodeStatus. Node records go through IOrchestrationNodeRecords (FDW-9639).
 /// </remarks>
 public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrator
 {
@@ -48,9 +48,21 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
     private readonly IPipelineRunStarter _starter;
     private readonly IPipelineStatusBroadcaster _broadcaster;
     private readonly IPipelineConfigurationProvider _pipelines;
+    private readonly IOrchestrationNodeRecords _records;
+    private readonly BufferedRunWriters _writers;
     private readonly ILogger<OrchestrationNodeOrchestrator> _logger;
 
     /// <summary>Initializes a new instance of <see cref="OrchestrationNodeOrchestrator"/>.</summary>
+    /// <param name="nodeProvider">Reads the node and its children.</param>
+    /// <param name="policyResolver">Resolves each node's policy.</param>
+    /// <param name="resiliencyExecutor">Runs a Stage-band node under its resiliency policy.</param>
+    /// <param name="tracker">Creates each child's execution item, which the pipelines it runs are started under.</param>
+    /// <param name="starter">Starts the pipelines of a leaf node.</param>
+    /// <param name="broadcaster">Tells anyone watching how the run goes.</param>
+    /// <param name="pipelines">Reads the pipelines the run's organization is taken from.</param>
+    /// <param name="records">The writer of the nodes' records, a writer of the run (FDW-9639).</param>
+    /// <param name="writers">The writers of the run's scope, drained before the run tells anyone it ended.</param>
+    /// <param name="logger">The logger.</param>
     public OrchestrationNodeOrchestrator(
         IOrchestrationNodeConfigurationProvider nodeProvider,
         IEffectivePolicyResolver policyResolver,
@@ -59,6 +71,8 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         IPipelineRunStarter starter,
         IPipelineStatusBroadcaster broadcaster,
         IPipelineConfigurationProvider pipelines,
+        IOrchestrationNodeRecords records,
+        BufferedRunWriters writers,
         ILogger<OrchestrationNodeOrchestrator>? logger = null)
     {
         _nodeProvider = nodeProvider;
@@ -68,6 +82,8 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         _starter = starter;
         _broadcaster = broadcaster;
         _pipelines = pipelines;
+        _records = records;
+        _writers = writers;
         _logger = logger ?? NullLogger<OrchestrationNodeOrchestrator>.Instance;
     }
 
@@ -98,17 +114,8 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         OrchestrationNodeOrchestratorLog.NodeExecutionStarted(
             _logger, rootNode.Name, rootNode.NodeTypeId.ToString(System.Globalization.CultureInfo.InvariantCulture), request.ExecutionId, request.TriggerSource);
 
-        // Transition root to Running.
-        var rootTransitionResult = await _tracker.TransitionState(
-            request.ExecutionId,
-            ExecutionStateTypes.Running,
-            "Orchestration started",
-            actor: "OrchestrationNodeOrchestrator",
-            cancellationToken).ConfigureAwait(false);
-        if (!rootTransitionResult.IsSuccess)
-        {
-            OrchestrationNodeOrchestratorLog.RootTransitionStateFailed(_logger, request.ExecutionId, rootTransitionResult.CurrentMessage);
-        }
+        // The root's move to Running is queued (FDW-9639); its children's records follow it in the same writer.
+        await _records.RootRunning(request.ExecutionId, cancellationToken).ConfigureAwait(false);
 
         // The run's organization is that of the pipelines it runs: a node has no owner of its own (FDW-5986).
         var orgId = await OrchestrationOwningOrg.Of(rootNode, _pipelines, _logger, request.ExecutionId, cancellationToken).ConfigureAwait(false);
@@ -174,6 +181,8 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
                 ExecutionItemTypes.ByName(nodeType.Name),
                 child.Name,
                 tenantId: null,
+                subjectId: null,
+                dueAt: null,
                 parentId: parentExecutionItemId,
                 correlationId: parentExecutionItemId.ToString("N"),
                 triggerSource: $"Node:{node.Name}",
@@ -186,29 +195,15 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
             }
 
             var childItem = childItemResult.Value;
-            var childTransitionResult = await _tracker.TransitionState(
-                childItem.Id, ExecutionStateTypes.Running,
-                "Child node execution started", actor: "OrchestrationNodeOrchestrator", cancellationToken)
-                .ConfigureAwait(false);
-            if (!childTransitionResult.IsSuccess)
-            {
-                OrchestrationNodeOrchestratorLog.ChildTransitionStateFailed(_logger, childItem.Id, childTransitionResult.CurrentMessage);
-            }
+            await _records.ChildRunning(childItem.Id, cancellationToken).ConfigureAwait(false);
 
             OrchestrationNodeOrchestratorLog.ChildNodeExecutionStarted(_logger, child.Name, child.Ordinal, childItem.Id);
 
             var childSucceeded = await ExecuteChildNode(child, childPolicy, parentExecutionItemId, childItem.Id, scope, cancellationToken)
                 .ConfigureAwait(false);
 
-            // Why None: the child's record is closed after a cancel too; with the cancelled token the close would be refused and the record would stay Running.
-            var childCompleteResult = await _tracker.Complete(
-                childItem.Id, childSucceeded,
-                childSucceeded ? "Succeeded" : "Failed",
-                cancellationToken: CancellationToken.None).ConfigureAwait(false);
-            if (!childCompleteResult.IsSuccess)
-            {
-                OrchestrationNodeOrchestratorLog.ChildCompleteFailed(_logger, childItem.Id, childCompleteResult.CurrentMessage);
-            }
+            // Why None: the child's record is closed after a cancel too; the queued close is written with none, and None here never ends the wait for room early.
+            await _records.ChildEnded(childItem.Id, childSucceeded, CancellationToken.None).ConfigureAwait(false);
 
             if (!childSucceeded)
             {
@@ -371,14 +366,11 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
         Guid? orgId)
     {
         // Why None: the root record is closed however the node ended, a cancel included, and this method has no token to pass.
-        var rootCompleteResult = await _tracker.Complete(
-            request.ExecutionId, succeeded,
-            succeeded ? "Succeeded" : "Failed",
-            cancellationToken: CancellationToken.None).ConfigureAwait(false);
-        if (!rootCompleteResult.IsSuccess)
-        {
-            OrchestrationNodeOrchestratorLog.RootCompleteFailed(_logger, request.ExecutionId, rootCompleteResult.CurrentMessage);
-        }
+        await _records.RootEnded(request.ExecutionId, succeeded, CancellationToken.None).ConfigureAwait(false);
+
+        // Why drained before the broadcast (FDW-9639): whoever is told the run ended reads its records, so every node record the run queued is written first. The
+        // drain limit the orchestration type declares ends the wait; None, because the run's end is written however the run ended.
+        _ = await _writers.Drain(CancellationToken.None).ConfigureAwait(false);
 
         await _broadcaster.BroadcastStatusChange(
             nodeName, request.ExecutionId, succeeded ? "Succeeded" : "Failed", orgId: orgId)

@@ -98,4 +98,43 @@ public static class CategoryLinks
         CategoryTreeLog.Labelled(logger, type, id, node.Path);
         return GenericResult<CategoryLabel>.Success(new CategoryLabel(node.Node.Name, node.Path));
     }
+
+    /// <summary>
+    /// Checks, before a thing is written, that everyone who can read the thing can read the category it is filed under (FDW-9615): the scope rule
+    /// a category's parent meets (<see cref="CategoryScope"/>). Without it a reader of the thing would meet a category it cannot read, which
+    /// <see cref="Label"/> answers as an unsound tree.
+    /// </summary>
+    /// <param name="tree">The tree of the type, as the writer reads it.</param>
+    /// <param name="type">The category type, which a refusal names.</param>
+    /// <param name="categoryId">The category the thing is to sit under; null when it sits under none.</param>
+    /// <param name="tenantId">The tenant the thing is written in.</param>
+    /// <param name="visibilityGroupId">The organisation the thing belongs to; null when it belongs to the whole tenant.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or the refusal (CategoryInvalid) that names the category.</returns>
+    public static IGenericResult Scoped(CategoryTree tree, string type, Guid? categoryId, Guid tenantId, Guid? visibilityGroupId, ILogger logger)
+    {
+        if (categoryId is not { } id)
+        {
+            return GenericResult.Success();
+        }
+
+        if (tree.Find(id) is not { } held)
+        {
+            return GenericResult<bool>.Failure(
+                DataSetsResultCodes.ByName("CategoryInvalid"), logger,
+                ResultDetails.Create("reason", $"the category {id} is not in the {type} category tree"));
+        }
+
+        if (!CategoryScope.Covers(held.Node, tenantId, visibilityGroupId))
+        {
+            return GenericResult<bool>.Failure(
+                DataSetsResultCodes.ByName("CategoryInvalid"), logger,
+                ResultDetails.Create(
+                    "reason",
+                    $"the category '{held.Node.Name}' belongs to another tenant or organisation, so people who can read what is filed under it could not read it"));
+        }
+
+        CategoryTreeLog.Scoped(logger, type, id);
+        return GenericResult.Success();
+    }
 }

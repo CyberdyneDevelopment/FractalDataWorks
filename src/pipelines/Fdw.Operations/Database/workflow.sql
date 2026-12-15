@@ -1,0 +1,2 @@
+CREATE SCHEMA workflow AUTHORIZATION dbo;
+GO

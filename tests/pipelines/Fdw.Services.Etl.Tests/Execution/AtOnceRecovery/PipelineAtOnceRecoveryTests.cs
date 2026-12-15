@@ -351,7 +351,7 @@ public sealed class PipelineAtOnceRecoveryTests
         }
 
         public Task<IAtOnceRunEnd> Stop(bool withTenant = true) =>
-            new PipelineRequestProcessor(Mock.Of<IPipelineRunRequestStore>(), Mock.Of<IServiceScopeFactory>(), NullLogger<PipelineRequestProcessor>.Instance, Signaler.Object)
+            new PipelineRequestProcessor(Mock.Of<IPipelineRunRequestStore>(), Mock.Of<IServiceScopeFactory>(), new StatedPipelineRuns("OpsDb"), NullLogger<PipelineRequestProcessor>.Instance, Signaler.Object)
                 .InterruptRun(Services, Tracker.Object, Broadcaster.Object, Request(withTenant), null);
 
         private static PipelineExecutionRequest Request(bool withTenant) => new()

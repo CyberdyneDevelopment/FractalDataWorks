@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
+using Fdw.Operations.Evaluations;
 
 namespace Fdw.Operations.Endpoints.Evaluations;
 
@@ -24,10 +25,22 @@ public abstract class GetEvaluationEndpointBase : CrudGetEndpointBase<Evaluation
     /// <inheritdoc />
     protected override string ResourceName => "evaluations";
 
+    /// <summary>Gets the policy the route requires: any type's read permission; the handler then holds the call to the permission of the type it reads.</summary>
+    protected override string ReadPolicy => EvaluationPermissions.AnyOf(EvaluationTypes.All().Values, EvaluationPermissions.Read);
+
     /// <inheritdoc />
     protected override string GetResourceIdentifier(EvaluationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<EvaluationPayload?>> FindByIdentifier(EvaluationNameRequest request, CancellationToken ct) =>
-        EvaluationReads.Find(_evaluations, request.Name, Logger, ct);
+    protected override async Task<IGenericResult<EvaluationPayload?>> FindByIdentifier(EvaluationNameRequest request, CancellationToken ct)
+    {
+        var found = await EvaluationReads.Find(_evaluations, request.Name, Logger, ct).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } evaluation)
+        {
+            return found;
+        }
+
+        var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Type, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
+        return allowed.IsFailure ? allowed.ToNewResult<EvaluationPayload?>() : found;
+    }
 }

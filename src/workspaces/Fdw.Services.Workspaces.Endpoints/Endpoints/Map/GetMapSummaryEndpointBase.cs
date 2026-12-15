@@ -2,11 +2,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Operations;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Data;
 using Fdw.Services.Pipelines;
-using Fdw.Services.Quality;
 using Fdw.Services.Scheduling;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -41,11 +41,11 @@ public abstract class GetMapSummaryEndpointBase : Endpoint<MapRequest, MapSummar
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy access,
         ConnectionConfigurationProvider connections,
-        QualityRuleConfigurationProvider qualityRules,
+        EvaluationConfigurationProvider evaluations,
         ScheduleConfigurationProvider schedules)
     {
         _logger = logger ?? NullLogger<GetMapSummaryEndpointBase>.Instance;
-        _counts = new MapKindCounts(new MapCountProviders(dataSets, dataStores, pipelines, connections, qualityRules, schedules));
+        _counts = new MapKindCounts(new MapCountProviders(dataSets, dataStores, pipelines, connections, evaluations, schedules));
         _scopes = new MapScopeSelector(workspaces, access, _logger);
     }
 

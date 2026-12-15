@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Microsoft.Extensions.Logging;
@@ -14,8 +15,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Etl.Evaluations;
 
 /// <summary>
-/// Reports what each component of a run took in, passed on, rejected, how long it ran and the code it failed with, to the evaluation evaluator, as the
-/// components finish (FDW-3865). The row figures are read from the link counts; the report is queued and made by one consumer, so a component finishing never
+/// Reports what each component of a run took in, passed on, rejected, how long it ran and the code it failed with, as a <see cref="ComponentRun"/> judged through
+/// <see cref="IEvaluations{TSubject}"/> of components (FDW-3865, FDW-9496), as the components finish. The row figures are read from the link counts; the report is queued and made by one consumer, so a component finishing never
 /// waits on an evaluation's consequence. One progress serves one run.
 /// </summary>
 /// <remarks>
@@ -32,8 +33,8 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     private readonly IReadOnlyDictionary<string, Guid> _componentIds;
     private readonly IFlowRunProgress? _inner;
     private readonly ILogger _logger;
-    private readonly Channel<(long Number, EvaluationSubject Subject, IReadOnlyDictionary<string, object?> Values)> _reports =
-        Channel.CreateUnbounded<(long, EvaluationSubject, IReadOnlyDictionary<string, object?>)>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<(long Number, ComponentRun Subject)> _reports =
+        Channel.CreateUnbounded<(long, ComponentRun)>(new UnboundedChannelOptions { SingleReader = true });
 
     // The figures queued and not yet judged, each by its number: whoever takes one out (the consumer when it has judged it, Drain when its limit passed) says
     // what became of it, so no figure is both judged and dropped.
@@ -42,6 +43,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     private readonly SemaphoreSlim _consumed = new(0, 1);
     private readonly CancellationTokenSource _limit = new();
     private readonly TimeSpan _drainLimit;
+    private readonly TimeProvider _clock;
 
     // Two owners dispose the semaphore and the limit: Dispose, and the consumer, which can outlive the run when an evaluator ignores its token.
     private int _owners = 2;
@@ -52,13 +54,14 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     /// <param name="tenantId">The tenant the run belongs to.</param>
     /// <param name="runId">The run's identifier, or <see langword="null"/> when the run has none.</param>
     /// <param name="componentIds">The identifier of each component of the graph by its name, as the run's configuration holds them; an evaluation is attached to a component by it.</param>
-    /// <param name="evaluator">The evaluation evaluator.</param>
+    /// <param name="evaluations">The evaluations of components, which judge each component's run.</param>
     /// <param name="inner">The progress that is told too, or <see langword="null"/>.</param>
     /// <param name="drainLimit">How long <see cref="Drain"/> waits for the figures to be judged, counted from the call; more than zero.</param>
+    /// <param name="clock">The clock the moment each figure is judged at is read from (FDW-9493).</param>
     /// <param name="logger">The logger.</param>
     /// <param name="findings">Collects what the judging came to, for an <c>Evaluate</c>; none for a run that only executes.</param>
     public RunEvaluationProgress(
-        string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluator evaluator, IFlowRunProgress? inner, TimeSpan drainLimit, ILogger? logger = null,
+        string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluations<ComponentRun> evaluations, IFlowRunProgress? inner, TimeSpan drainLimit, TimeProvider clock, ILogger? logger = null,
         RunEvaluationFindings? findings = null)
     {
         _findings = findings;
@@ -70,8 +73,9 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         _tenantId = tenantId;
         _runId = runId;
         _inner = inner;
+        _clock = clock;
         _logger = logger ?? NullLogger.Instance;
-        _ = Consume(evaluator, _limit.Token);
+        _ = Consume(evaluations, _limit.Token);
     }
 
     /// <inheritdoc/>
@@ -130,38 +134,26 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         }
     }
 
-    /// <summary>Reads what a component took in, passed on and rejected from the link counts of the flow, with its run time and failure code.</summary>
+    /// <summary>Reads what a component took in, passed on and rejected from the link counts of the flow, with its run time and failure code, as the component's run.</summary>
     /// <param name="component">The component.</param>
     /// <param name="links">The count of every link in the flow.</param>
     /// <param name="runTime">How long it ran, or <see langword="null"/> when the executor did not say.</param>
     /// <param name="failure">The failed result the component ended with, or <see langword="null"/> when it did not fail.</param>
-    /// <returns>
-    /// The figures, named as <see cref="ComponentIoEvaluationType"/> names them; <c>runTime</c> is left out when it is not known, and <c>resultCode</c> when the
-    /// component did not fail or its failure carries no code.
-    /// </returns>
-    public static IReadOnlyDictionary<string, object?> FiguresOf(
-        IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, IGenericResult? failure = null)
+    /// <param name="subject">Which component of which run it is: its Id, its "pipeline/component" name, the run's tenant and the run, and when it was measured.</param>
+    /// <returns>The component's run; its run time is absent when it is not known, and its result code when it did not fail or its failure carries no code.</returns>
+    public static ComponentRun RunOf(
+        IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, IGenericResult? failure, ComponentRunSubject subject)
     {
         var errors = component is IFlowErrorOutputs outputs ? outputs.ErrorOutputs : [];
         var from = links.Where(link => Same(link.Link.FromComponent, component.Name)).ToList();
         var rejected = from.Where(link => errors.Contains(link.Link.FromOutput, StringComparer.OrdinalIgnoreCase)).Sum(link => link.Rows);
-        var figures = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            [ComponentIoEvaluationType.RowsIn] = links.Where(link => Same(link.Link.ToComponent, component.Name)).Sum(link => link.Rows),
-            [ComponentIoEvaluationType.RowsOut] = from.Sum(link => link.Rows) - rejected,
-            [ComponentIoEvaluationType.Rejected] = rejected,
-        };
-        if (runTime is { } time)
-        {
-            figures[ComponentIoEvaluationType.RunTime] = time;
-        }
-
-        if (ResultCodeOf(failure) is { } code)
-        {
-            figures[ComponentIoEvaluationType.ResultCode] = code;
-        }
-
-        return figures;
+        return new ComponentRun(
+            subject.ComponentId, subject.Name, subject.TenantId, subject.RunId, subject.At,
+            links.Where(link => Same(link.Link.ToComponent, component.Name)).Sum(link => link.Rows),
+            from.Sum(link => link.Rows) - rejected,
+            rejected,
+            runTime,
+            ResultCodeOf(failure));
     }
 
     // The code of what the component called: the first coded failure message of its result, which is the one an HTTP answer reports. None for a result that did
@@ -193,22 +185,22 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         }
 
         var number = Interlocked.Increment(ref _queued);
-        var subject = new EvaluationSubject(ComponentIoEvaluationType.Subject, string.Concat(_pipelineName, "/", component.Name), componentId, _tenantId, _runId);
+        var subject = RunOf(component, links, runTime, failure, new ComponentRunSubject(componentId, string.Concat(_pipelineName, "/", component.Name), _tenantId, _runId, _clock.GetUtcNow()));
         _waiting[number] = subject.Name;
-        if (!_reports.Writer.TryWrite((number, subject, FiguresOf(component, links, runTime, failure))))
+        if (!_reports.Writer.TryWrite((number, subject)))
         {
             // Why taken back: the queue was completed by Drain, so this figure was never queued and nothing is waiting to judge it.
             _ = _waiting.TryRemove(number, out _);
         }
     }
 
-    private async Task Consume(IEvaluator evaluator, CancellationToken limit)
+    private async Task Consume(IEvaluations<ComponentRun> evaluations, CancellationToken limit)
     {
         try
         {
-            await foreach (var (number, subject, values) in _reports.Reader.ReadAllAsync(limit).ConfigureAwait(false))
+            await foreach (var (number, subject) in _reports.Reader.ReadAllAsync(limit).ConfigureAwait(false))
             {
-                var judged = await Judge(evaluator, subject, values, limit).ConfigureAwait(false);
+                var judged = await Judge(evaluations, subject, limit).ConfigureAwait(false);
                 if (_waiting.TryRemove(number, out _))
                 {
                     _findings?.Add(subject.Name, judged);
@@ -228,14 +220,14 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     }
 
     // Judges one figure. A cancel by the limit is not caught here: it ends the consumer, and the figure stays waiting for Drain to say it was dropped.
-    private async Task<IGenericResult<EvaluationReport>> Judge(IEvaluator evaluator, EvaluationSubject subject, IReadOnlyDictionary<string, object?> values, CancellationToken limit)
+    private async Task<IGenericResult<EvaluationReport>> Judge(IEvaluations<ComponentRun> evaluations, ComponentRun subject, CancellationToken limit)
     {
         try
         {
-            var reported = await evaluator.Report(subject, values, limit).ConfigureAwait(false);
+            var reported = await evaluations.Judge(subject, limit).ConfigureAwait(false);
             if (reported.IsFailure)
             {
-                RunEvaluationLog.ReportFailed(_logger, subject.Name, reported.CurrentMessage ?? string.Empty);
+                RunEvaluationLog.ReportFailed(_logger, subject.Name, reported.FailureReason().Message);
             }
 
             return reported;

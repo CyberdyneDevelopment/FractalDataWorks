@@ -102,13 +102,11 @@ public static class CategoryRules
             return CategoryRefusal.Of<bool>("the parent is not a category", logger);
         }
 
-        var parent = held.Node;
-        var shared = parent.VisibilityGroupId is null && parent.TenantId is { } owner && SharedTenants.Shares(owner);
-        var covers = parent.TenantId == tenantId && (parent.VisibilityGroupId is null || parent.VisibilityGroupId == visibilityGroupId);
-        return shared || covers
+        // The same rule judges what a glossary term is filed under (CategoryLinks.Scoped, FDW-9615).
+        return CategoryScope.Covers(held.Node, tenantId, visibilityGroupId)
             ? GenericResult.Success()
             : CategoryRefusal.Of<bool>(
-                $"the parent '{parent.Name}' belongs to another tenant or organisation, so people who can see this category could not see its parent", logger);
+                $"the parent '{held.Node.Name}' belongs to another tenant or organisation, so people who can see this category could not see its parent", logger);
     }
 
     /// <summary>Checks that moving a category under a parent makes no cycle.</summary>

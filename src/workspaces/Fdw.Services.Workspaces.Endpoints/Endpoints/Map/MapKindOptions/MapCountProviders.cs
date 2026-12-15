@@ -17,12 +17,12 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <param name="DataStores">The data store domain.</param>
 /// <param name="Pipelines">The pipeline domain.</param>
 /// <param name="Connections">The connection domain.</param>
-/// <param name="QualityRules">The quality rule domain.</param>
+/// <param name="Evaluations">The evaluation domain, whose Quality evaluations are the quality rules (FDW-9497).</param>
 /// <param name="Schedules">The schedule domain.</param>
 public sealed record MapCountProviders(
     IDomainRecordProvider<DomainConfiguration> DataSets,
     IDomainRecordProvider<DataStoreDomainConfiguration> DataStores,
     IDomainRecordProvider<DomainConfiguration> Pipelines,
     IDomainRecordProvider<ConnectionDomainConfiguration> Connections,
-    IDomainRecordProvider<DomainConfiguration> QualityRules,
+    IDomainRecordProvider<DomainConfiguration> Evaluations,
     IDomainRecordProvider<DomainConfiguration> Schedules);

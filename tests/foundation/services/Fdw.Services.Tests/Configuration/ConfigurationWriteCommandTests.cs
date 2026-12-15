@@ -129,7 +129,7 @@ public sealed class ConfigurationWriteCommandTests
         close.SoftDelete.ShouldNotBeNull().DeletedFlagColumn.ShouldBe("IsCurrent");
         close.SoftDelete.FlagValue.ShouldBeFalse();
         close.SoftDelete.DeletedAtColumn.ShouldBe("ModifyDate");
-        ReferenceEquals(close.SoftDelete.Mode, SoftDeleteModes.FilterMatches).ShouldBeTrue();
+        ReferenceEquals(close.SoftDelete.Mode, SoftDeleteModes.KeyMatches).ShouldBeTrue();
         Conditions(close.Filter).ShouldBe([("Id", (object)RowId), ("IsCurrent", true)]);
 
         steps[2].Command.ShouldBeOfType<InsertCommand<Dictionary<string, object?>>>();

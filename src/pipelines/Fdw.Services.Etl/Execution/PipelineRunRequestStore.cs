@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions.Runs;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -39,14 +40,17 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     private const int PageSize = 100;
 
     private readonly IServiceScopeFactory _scopes;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunRequestStore"/> class.</summary>
     /// <param name="scopes">Makes the scope each call works in, since the data gateways and the execution tracker are scoped.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineRunRequestStore(IServiceScopeFactory scopes, ILogger<PipelineRunRequestStore>? logger = null)
+    public PipelineRunRequestStore(IServiceScopeFactory scopes, IHostPipelineRuns pipelineRuns, ILogger<PipelineRunRequestStore>? logger = null)
     {
         _scopes = scopes;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineRunRequestStore>.Instance;
     }
 
@@ -77,7 +81,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
             var host = await PipelineRunHost.IdOf(scope.ServiceProvider, _logger, cancellationToken).ConfigureAwait(false);
             return host.IsFailure
                 ? host
-                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, host.Value), text.Value, 0, cancellationToken).ConfigureAwait(false);
+                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, host.Value, request.HeldUntil), text.Value, 0, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -149,6 +153,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 ExecutionItemTypes.Job,
                 $"{old.PipelineName}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}",
                 tenantId,
+                subjectId: old.PipelineId,
+                dueAt: null,
                 parentId: null,
                 correlationId: Guid.NewGuid().ToString("N"),
                 triggerSource: old.TriggerSource,
@@ -178,6 +184,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 TimeoutSeconds = old.TimeoutSeconds,
                 // Why the person of the old request: a restart is the old request continued, so the run acts as the person it acted as; without it a restarted run would act as nobody (FDW-6137).
                 PersonId = old.PersonId,
+                // Why what the old run was given: the restarted run is a new execution, and its record says what it was given as the first one's did (FDW-9639).
+                GivenParameters = old.GivenParameters,
                 // Why the first run of the chain, not the run just cut off: a run that is itself a restart carries the chain's first run, so the claims of every step are found in one place (FDW-6139).
                 ContinuesRun = old.ContinuesRun is { } first ? first : old.ExecutionId
             };
@@ -363,8 +371,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         }
     }
 
-    // What a stored request is stamped with: the run it is for, the run's tenant and the host that accepted it (FDW-4084).
-    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid HostId);
+    // What a stored request is stamped with: the run it is for, the run's tenant, the host that accepted it (FDW-4084) and the time a run started due later is held until.
+    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid HostId, DateTimeOffset? HeldUntil = null);
 
     private sealed record Unstarted(
         IReadOnlyList<PipelineExecutionRequest> Waiting, IReadOnlyList<PipelineExecutionRequest> Approvals, IReadOnlyList<InterruptedRun> Interrupted);
@@ -372,7 +380,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     // The gateway and the name of the operational store the table is in; a host that names none cannot keep or read a request.
     private IGenericResult<(IDataGateway Gateway, string Store)> Open(IServiceProvider services)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         return string.IsNullOrWhiteSpace(store)
             ? GenericResult<(IDataGateway Gateway, string Store)>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger))
             : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store));
@@ -385,7 +393,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         var executionId = stamp.ExecutionId;
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineRunRequestRecord>(ContainerName).DataStore(store).Path(PathName)
-                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, Request = text, Restarts = restarts, HostId = stamp.HostId }),
+                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, Request = text, HeldUntil = stamp.HeldUntil, Restarts = restarts, HostId = stamp.HostId }),
             cancellationToken).ConfigureAwait(false);
         if (inserted.IsSuccess)
         {

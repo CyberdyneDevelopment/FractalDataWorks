@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Pipelines;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -29,16 +30,19 @@ public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
 
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _time;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineTriggerKeys"/> class.</summary>
     /// <param name="scopes">Makes the scope each call works in, since the data gateways are scoped.</param>
     /// <param name="time">The clock the retention is measured by.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineTriggerKeys(IServiceScopeFactory scopes, TimeProvider time, ILogger<PipelineTriggerKeys>? logger = null)
+    public PipelineTriggerKeys(IServiceScopeFactory scopes, TimeProvider time, IHostPipelineRuns pipelineRuns, ILogger<PipelineTriggerKeys>? logger = null)
     {
         _scopes = scopes;
         _time = time;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineTriggerKeys>.Instance;
     }
 
@@ -169,7 +173,7 @@ public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
 
     private IGenericResult<(IDataGateway Gateway, string Store)> Open(IServiceProvider services)
     {
-        var store = PipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         return string.IsNullOrWhiteSpace(store)
             ? GenericResult<(IDataGateway Gateway, string Store)>.Failure(PipelineTriggerKeyLog.StoreNotNamed(_logger))
             : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store));

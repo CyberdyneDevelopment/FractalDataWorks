@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Results;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -17,13 +18,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Fdw.Services.Hosts;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests;
 
 /// <summary>
 /// FDW-6244: a pipeline type's run mode is proven when the host starts, not at the first start of a run. A type whose run mode is none of the
 /// <see cref="PipelineRunModes"/> options stops every host at Initialize; a run mode no registered runner carries out stops a host that runs pipelines (one
-/// that names <see cref="PipelineTypes.OperationalConnection"/>). Each gap is its own coded message. The test double's <see cref="UnroutedPipelineType"/>
+/// whose PipelineRuns row names its operational store, <see cref="IHostPipelineRuns.HostsAtOnceRuns"/>). Each gap is its own coded message. The test double's <see cref="UnroutedPipelineType"/>
 /// names an undeclared run mode and <see cref="UnrunPipelineType"/> names a declared one (<see cref="UnrunPipelineRunMode"/>) that no runner carries out. <see cref="ImmediatePipelineType"/>
 /// and the Interactive type run AtOnce, which FDW ships a runner for, so neither is ever listed (FDW-6141).
 /// </summary>
@@ -31,7 +34,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// GraphPipelineType is collected in this assembly too (Fdw.Services.Pipelines.Endpoints references Fdw.Services.Etl), so every host here has its Queued
 /// runner and the services its registration needs; a Queued type is never the one without a runner.
 /// </remarks>
-public sealed class PipelineTypeRunModeChecksTests : IDisposable
+public sealed class PipelineTypeRunModeChecksTests
 {
     // Why every assertion filters by code (FDW-6270): each test starts its own host, but option phases run once per process. Each host forces its
     // options' Register (see Initialize below); their Initialize is left as the domain runs it, so only the first host runs the test double's
@@ -41,18 +44,12 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
     private const string RunModeHasNoRunner = "PIPELINES-60835";
     private const bool Force = true;
 
-    private readonly string? _before = PipelineTypes.OperationalConnection;
-
-    public void Dispose() => PipelineTypes.OperationalConnection = _before;
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
     public void APipelineTypeWhoseRunModeIsNoneOfTheRunModesStopsTheHostAtInitialize()
     {
-        PipelineTypes.OperationalConnection = null;
-
-        var initialized = Initialize(runnerRunMode: null);
+        var initialized = Initialize(store: null, runnerRunMode: null);
 
         initialized.IsFailure.ShouldBeTrue();
         var message = initialized.Messages.Single(m => string.Equals(m.Code, RunModeNotDeclared, StringComparison.Ordinal));
@@ -65,9 +62,7 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
     [Trait("Category", "Configuration")]
     public void ARunModeNoRegisteredRunnerCarriesOutStopsAHostThatRunsPipelinesAtInitialize()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
-
-        var initialized = Initialize(runnerRunMode: null);
+        var initialized = Initialize(store: "OpsDb", runnerRunMode: null);
 
         initialized.IsFailure.ShouldBeTrue();
         // One type runs a declared run mode no runner carries out: the test double's. Each such type is its own message, so each is named once.
@@ -82,9 +77,7 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
     [Trait("Category", "Configuration")]
     public void TheAtOnceRunnerFDWShipsCarriesTheInteractiveAndTheImmediateTypesSoNeitherIsListed()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
-
-        var initialized = Initialize(runnerRunMode: null);
+        var initialized = Initialize(store: "OpsDb", runnerRunMode: null);
 
         var gaps = initialized.Messages.Where(m => string.Equals(m.Code, RunModeHasNoRunner, StringComparison.Ordinal)).ToList();
         gaps.ShouldNotContain(m => m.Message.Contains(InteractivePipelineType.OptionName, StringComparison.Ordinal));
@@ -96,9 +89,7 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
     [Trait("Category", "Configuration")]
     public void ARunModeARegisteredRunnerCarriesOutIsNotRefused()
     {
-        PipelineTypes.OperationalConnection = "OpsDb";
-
-        var initialized = Initialize(runnerRunMode: UnrunPipelineType.RunMode);
+        var initialized = Initialize(store: "OpsDb", runnerRunMode: UnrunPipelineType.RunMode);
 
         initialized.Messages.ShouldNotContain(m => string.Equals(m.Code, RunModeHasNoRunner, StringComparison.Ordinal));
     }
@@ -110,19 +101,20 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
     {
         // The API and the scheduler register this domain without running pipelines; the Queued runner's services (the status broadcaster among them) are
         // not theirs, so they are not asked for it.
-        PipelineTypes.OperationalConnection = null;
-
-        var initialized = Initialize(runnerRunMode: null);
+        var initialized = Initialize(store: null, runnerRunMode: null);
 
         initialized.Messages.ShouldNotContain(m => string.Equals(m.Code, RunModeHasNoRunner, StringComparison.Ordinal));
     }
 
     // Each test's host is built on its own: it registers what a real host registers, and every option is registered for it, whatever an earlier host
     // in this process ran.
-    private static IGenericResult<IHost> Initialize(string? runnerRunMode)
+    private static IGenericResult<IHost> Initialize(string? store, string? runnerRunMode)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
+
+        // What the Host domain registers from the host's PipelineRuns row before the pipeline domains register: a host with no row names no store.
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("Fdw.Etl.Server", store, carriesOutRuns: true, takesQueuedRuns: true));
 
         // What every host that goes through PlatformServices has: the authentication-context accessor (PlatformServiceEntry registers it for every
         // host), and the effective settings, of which the graph pipeline type's run services read the stop grace when the host is built.
@@ -139,7 +131,9 @@ public sealed class PipelineTypeRunModeChecksTests : IDisposable
         var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
         queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
         builder.Services.AddSingleton(queries.Object);
-        builder.Services.AddSingleton(new Mock<IEvaluator>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<ComponentRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<PipelineRun>>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IEvaluations<RunQueue>>(MockBehavior.Strict).Object);
 
         // Why each option is registered here, forced, before the domain registers (FDW-6270): an option's phases run once per process, so a host after the
         // first would otherwise get none of its options' registrations. Registered first, each option is registered once for this host, and the domain's

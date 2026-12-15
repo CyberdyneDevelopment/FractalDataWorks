@@ -44,8 +44,8 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
     /// <inheritdoc/>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
-        if (command is IConfigurationRetireCommand)
-            await _gateway.BeforeRetiring();
+        if (command is IQueryCommand { ClaimsRows: true })
+            await _gateway.BeforeClaiming();
 
         return await Run<T>(command, _gateway.Container(target), cancellationToken);
     }

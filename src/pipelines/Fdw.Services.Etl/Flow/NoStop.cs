@@ -18,8 +18,8 @@ public sealed class NoStop : FlowStopKindBase
     }
 
     /// <inheritdoc />
-    public override Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, CancellationToken cancellationToken = default)
+    public override Task EndRecord(IFlowReporter reporter, Guid record, IGenericResult outcome, bool unfinished, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
-        return reporter.StepFinished(record, unfinished ? outcome : GenericResult.Success(), cancellationToken);
+        return reporter.StepFinished(record, unfinished ? outcome : GenericResult.Success(), endedAt, cancellationToken);
     }
 }

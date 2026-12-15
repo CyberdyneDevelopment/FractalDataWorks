@@ -7,8 +7,9 @@ namespace Fdw.Configuration;
 /// <remarks>
 /// <para>
 /// Why this exists: the domains that already moved their descriptions each declare <c>string? Description { get; set; }</c> on their own implementation contract (the data store,
-/// connection, quality, workspace, notification and the other contracts), so nothing a provider of a polymorphic domain could ask "does this typed body carry a text" through
-/// was shared. It is the one question the identity and secret manager providers need to ask of a body whose kind may or may not hold a text; the other domains are not changed to use it.
+/// connection, quality, workspace and the other contracts), so nothing a provider of a polymorphic domain could ask "does this typed body carry a text" through
+/// was shared. It is the one question the identity, secret manager and notification providers ask of a body whose kind may or may not hold a text: their contracts need no
+/// description, and a body that keeps one implements this interface as well.
 /// </para>
 /// <para>
 /// The text is <see langword="null"/> when a record was read (these domains never fill a record on load) or when the caller stated none. A provider that saves the record treats

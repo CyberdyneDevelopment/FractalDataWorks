@@ -112,6 +112,11 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
                     GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("NoFieldsToProject"), logger));
             }
 
+            // A claim (FDW-9487) reads one container by its filter; one that joins, stacks, groups or pages is refused before anything is built.
+            var claim = QueryClaims.OneContainer(command, container.Name, "PostgreSQL", logger);
+            if (claim.IsFailure)
+                return Task.FromResult(claim.ToNewResult<NpgsqlCommand>());
+
             if (command.Unions is { Count: > 0 })
             {
                 return Task.FromResult(container is IDataContainer stacked
@@ -125,7 +130,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
             }
 
             return Task.FromResult(
-                BuildSelectStatement(container, dbPath, command.Filter, command.Projection, command.Ordering, command.Paging, returnedFieldNames, logger));
+                BuildSelectStatement(container, dbPath, command.Filter, command.Projection, command.Ordering, command.Paging, command.ClaimsRows, returnedFieldNames, logger));
         }
         catch (Exception ex)
         {
@@ -147,6 +152,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         IProjectionExpression? projection,
         IOrderingExpression? ordering,
         IPagingExpression? paging,
+        bool claimsRows,
         IReadOnlyList<string> returnedFieldNames,
         ILogger logger)
     {
@@ -194,6 +200,11 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         {
             command.CommandText += $" {dialect.BuildPagingClause(paging)}";
         }
+
+        // A claim (FDW-9487) locks each row it reads until the transaction ends: a second claim of the same row waits for the first unit to
+        // end, then reads what it committed.
+        if (claimsRows)
+            command.CommandText += " FOR UPDATE";
 
         return GenericResult<NpgsqlCommand>.Success(command);
     }

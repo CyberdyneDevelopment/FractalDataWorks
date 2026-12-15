@@ -7,7 +7,7 @@ namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 /// <summary>
 /// The steps of the lists that read every row (FDW-8147). Their things come from the fixture script, which the run states through
 /// <c>FDW_SCENARIO_EVERY_ROW_&lt;LIST&gt;_NAME</c> (the stored name), <c>_KEY</c> (the value the list shows it by), <c>_WORD</c> (a word of its description) and,
-/// for quality rules and annotations, <c>_CONTAINED_WORD</c>; a broken thing's variables begin <c>FDW_SCENARIO_EVERY_ROW_BROKEN_</c>.
+/// for evaluations and annotations, <c>_CONTAINED_WORD</c>; a broken thing's variables begin <c>FDW_SCENARIO_EVERY_ROW_BROKEN_</c>.
 /// </summary>
 [Binding]
 internal sealed class EveryRowListSteps

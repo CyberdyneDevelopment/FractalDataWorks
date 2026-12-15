@@ -93,7 +93,7 @@ internal sealed class ConfigurationListSteps
 
     [When("the person changes the description of the listed {string} to {string}")]
     public Task Change(string alias, string description)
-        => ConfigurationListCalls.Describe(_state, _lists.Thing(alias).Kind, _lists.Thing(alias).Name, _words.Expand(description), CancellationToken.None);
+        => ConfigurationListCalls.Describe(_state, _lists, _lists.Thing(alias).Kind, _lists.Thing(alias).Name, _words.Expand(description), CancellationToken.None);
 
     [Then("the list answers exactly {string}")]
     public void AnswersExactly(string alias)
@@ -146,7 +146,7 @@ internal sealed class ConfigurationListSteps
 
         // Kept before the call: a thing that was made is removed even when its answer is not the one expected.
         _lists.Things[alias] = new ConfigurationListState.Made(kind, name, description, firstPart);
-        await ConfigurationListCalls.Create(_state, kind, name, description, CancellationToken.None).ConfigureAwait(false);
+        await ConfigurationListCalls.Create(_state, _lists, kind, name, description, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task Ask(Permission person, string kind, string text, string? match) => _state.Last = await ConfigurationListCalls.Search(

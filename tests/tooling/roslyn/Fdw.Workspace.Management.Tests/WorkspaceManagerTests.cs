@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class WorkspaceManagerTests : IDisposable
 {
     private readonly InMemorySessionStore _sessionStore = new();

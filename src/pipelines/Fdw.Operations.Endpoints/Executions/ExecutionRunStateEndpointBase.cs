@@ -154,24 +154,5 @@ public abstract class ExecutionRunStateEndpointBase : Endpoint<ExecutionStateReq
     private Task<FastEndpoints.Void> Refuse(IGenericResult failure) => Send.ResultAsync(ResultHttpStatusMapper.Answer(failure, HttpContext));
 
     /// <summary>Maps an execution item to a detail DTO.</summary>
-    protected virtual ExecutionDetailDto MapToDetailDto(IExecutionItem item)
-    {
-        return new ExecutionDetailDto
-        {
-            Id = item.Id,
-            ParentId = item.ParentId,
-            RootId = item.RootId,
-            ItemType = item.ItemType.Name,
-            Name = item.Name,
-            State = item.State.Name,
-            CorrelationId = item.CorrelationId,
-            TriggerSource = item.TriggerSource,
-            Parameters = item.Parameters,
-            CreatedAt = item.CreatedAt,
-            StartedAt = item.StartedAt,
-            CompletedAt = item.CompletedAt,
-            ResultCode = item.ResultCode,
-            ResultMessage = item.ResultMessage
-        };
-    }
+    protected virtual ExecutionDetailDto MapToDetailDto(IExecutionItem item) => ExecutionDetailDto.Of(item);
 }

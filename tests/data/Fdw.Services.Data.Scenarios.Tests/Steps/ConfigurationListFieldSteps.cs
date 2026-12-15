@@ -67,6 +67,6 @@ internal sealed class ConfigurationListFieldSteps
 
         // Kept before the call: a thing that was made is removed even when its answer is not the one expected.
         _lists.Things[alias] = new ConfigurationListState.Made(kind, name, null, null);
-        await ConfigurationListCalls.Create(_state, kind, name, null, fields, CancellationToken.None).ConfigureAwait(false);
+        await ConfigurationListCalls.Create(_state, _lists, kind, name, null, fields, CancellationToken.None).ConfigureAwait(false);
     }
 }
