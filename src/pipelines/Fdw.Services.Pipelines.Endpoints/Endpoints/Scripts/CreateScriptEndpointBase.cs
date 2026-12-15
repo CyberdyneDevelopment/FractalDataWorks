@@ -39,13 +39,13 @@ public abstract class CreateScriptEndpointBase : CrudCreateEndpointBase<ScriptPa
     protected override async Task<IGenericResult<bool>> CheckExists(ScriptPayload request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value != null);
+        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
     }
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<ScriptPayload>> Create(ScriptPayload request, CancellationToken ct)
     {
-        var script = ScriptPayloadReader.Read(request, Guid.CreateVersion7());
+        var script = ScriptPayloadReader.Read(request, Guid.CreateVersion7(), Logger);
         if (script.IsFailure || script.Value is null)
         {
             return script.ToNewResult<ScriptPayload>();

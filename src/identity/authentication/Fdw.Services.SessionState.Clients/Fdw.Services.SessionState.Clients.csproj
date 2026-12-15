@@ -9,6 +9,8 @@
     <Title>Fdw Session State API Client</Title>
     <Description>HTTP client implementation of ISessionStateService for Blazor UI applications.</Description>
     <PackageTags>session-state;clients;blazor</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

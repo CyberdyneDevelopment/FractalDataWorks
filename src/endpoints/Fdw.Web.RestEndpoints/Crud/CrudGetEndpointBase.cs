@@ -294,7 +294,7 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
         if (!paged.Value)
             return false;
 
-        var paging = PaginationQuery.Parse(HttpContext, Logger);
+        var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             await SendErrorResponse(paging, ct).ConfigureAwait(false);

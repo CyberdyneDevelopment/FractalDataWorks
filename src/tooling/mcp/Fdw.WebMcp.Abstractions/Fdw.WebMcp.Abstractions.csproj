@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>preview</LangVersion>
     <Description>The WebMCP tool marker attribute and the collection endpoint options declare themselves into. Deliberately free of ASP.NET and of Fdw.WebMcp.Hosting so an endpoint package can mark a tool without taking a dependency on the server that serves it.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
 </Project>

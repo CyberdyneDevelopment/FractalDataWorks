@@ -129,8 +129,9 @@ public sealed class MessageLoggingAttribute : Attribute
     /// <summary>
     /// Gets or sets a type code prefix for the generated message code.
     /// The generated code will be "{TypeCode}-{EventId}" (e.g., "FDW-8001").
-    /// Must be 2-6 uppercase alphanumeric characters.
-    /// Defaults to { 'F', 'D', 'W' } when not specified.
+    /// Must be 2-16 uppercase alphanumeric characters.
+    /// A method states it here or its class states it once with <see cref="MessageLoggingTypeCodeAttribute"/>. Nothing is assumed:
+    /// a method with neither does not build (FDW081). The same holds for <see cref="EventId"/>, <see cref="Message"/> and the level.
     /// </summary>
     public char[]? TypeCode { get; set; }
 }

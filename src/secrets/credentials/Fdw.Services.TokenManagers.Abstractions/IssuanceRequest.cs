@@ -61,6 +61,17 @@ public sealed record IssuanceRequest
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Claims { get; init; }
         = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
+    /// <summary>Gets the RFC 9396 authorization details the token carries, each one detail's JSON object (FDW-9648).</summary>
+    /// <remarks>
+    /// <para>
+    /// Apart from <see cref="Claims"/> because the token carries them as one JSON array of objects, the RFC's <c>authorization_details</c>
+    /// claim, never as strings. One value per detail is the shape a principal carries them in, so a session stores and reads them back as
+    /// they are. The runner checked them against what the caller is granted before this is built.
+    /// </para>
+    /// <para>None when the token carries no details; an assertion stored before FDW-9648 reads as none.</para>
+    /// </remarks>
+    public IReadOnlyList<string> AuthorizationDetails { get; init; } = [];
+
     /// <summary>Gets the moment the claims stop being true, or null when nothing ends them.</summary>
     /// <remarks>
     /// A token asserts its claims until it expires, so a token may not outlive them. The issuer mints

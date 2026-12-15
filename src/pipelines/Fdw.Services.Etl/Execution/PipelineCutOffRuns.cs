@@ -26,8 +26,8 @@ internal sealed class PipelineCutOffRuns
 
     public PipelineCutOffRuns(IPipelineRunRequestStore store, IServiceScopeFactory scopes, ILogger? logger = null)
     {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
-        _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
+        _store = store;
+        _scopes = scopes;
         _logger = logger ?? NullLogger.Instance;
     }
 
@@ -37,13 +37,12 @@ internal sealed class PipelineCutOffRuns
     /// <returns>The requests of the new runs, to queue in this order.</returns>
     public async Task<IReadOnlyList<PipelineExecutionRequest>> StartAgain(IReadOnlyList<InterruptedRun> runs, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(runs);
         if (runs.Count == 0)
         {
             return [];
         }
 
-        var limit = ReadLimit();
+        var limit = await ReadLimit(cancellationToken).ConfigureAwait(false);
         var started = new List<PipelineExecutionRequest>();
         foreach (var run in runs)
         {
@@ -102,7 +101,7 @@ internal sealed class PipelineCutOffRuns
     }
 
     // The limit is read for the host under the system context, as the trigger queue's capacity is, since no request is in flight when the host starts.
-    private IGenericResult<int> ReadLimit()
+    private async Task<IGenericResult<int>> ReadLimit(CancellationToken cancellationToken)
     {
         using var scope = _scopes.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
@@ -111,7 +110,7 @@ internal sealed class PipelineCutOffRuns
             accessor.Current = new SystemAuthenticationContext();
         }
 
-        return PipelineRunRestartLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), _logger);
+        return await PipelineRunRestartLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), _logger, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task GiveUp(InterruptedRun run, string reason, CancellationToken cancellationToken)

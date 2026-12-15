@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Services.Settings.Endpoints.Logging;
@@ -16,11 +18,16 @@ namespace Fdw.Services.Settings.Endpoints;
 public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<UpdateServerSettingRequest, ServerSettingDetailDto>
 {
     private readonly IServerSettingConfigurationProvider _provider;
+    private readonly IDescriptionReader _reader;
 
-    /// <inheritdoc />
-    protected UpdateServerSettingEndpointBase(ILogger<UpdateServerSettingEndpointBase> logger, IServerSettingConfigurationProvider provider) : base(logger)
+    /// <summary>Initializes a new instance of the <see cref="UpdateServerSettingEndpointBase"/> class.</summary>
+    /// <param name="logger">Logger for this endpoint.</param>
+    /// <param name="provider">Reads and saves the server settings.</param>
+    /// <param name="reader">Reads the description of the setting before the update, once for the answer (FDW-6208).</param>
+    protected UpdateServerSettingEndpointBase(ILogger<UpdateServerSettingEndpointBase> logger, IServerSettingConfigurationProvider provider, IDescriptionReader reader) : base(logger)
     {
         _provider = provider;
+        _reader = reader;
     }
 
     /// <inheritdoc />
@@ -68,11 +75,17 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             SettingName = setting.Name,
             SettingValue = setting.SettingValue,
             DataType = setting.DataType,
-            Description = setting.Description,
             MinValue = setting.MinValue,
             MaxValue = setting.MaxValue,
             IsActive = setting.IsActive
         };
+
+        // The provider never fills a description on load; one read answers this setting, and a read that fails fails the route (no text stands in).
+        var filled = await _reader.Fill<ServerSettingDetailDto>(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, [detail], item => item.Id, (item, text) => item.Description = text, ct).ConfigureAwait(false);
+        if (filled.IsFailure)
+        {
+            return filled.ToNewResult<ServerSettingDetailDto?>();
+        }
 
         return GenericResult<ServerSettingDetailDto?>.Success(detail);
     }
@@ -101,7 +114,6 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             {
                 Name = request.SettingName,
                 DataType = definition.DataType,
-                Description = definition.Description,
                 IsActive = true
             };
         }
@@ -120,6 +132,9 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
 
         SettingsEndpointLog.UpdatedServerSetting(Logger, request.SettingName);
 
+        // A text the caller stated is what is stored now (a blank removed it); a request that stated none left the stored text as the read before the update showed it.
+        setting.Description = request.Description is null ? existing.Description : (string.IsNullOrWhiteSpace(request.Description) ? null : request.Description);
+
         var detail = new ServerSettingDetailDto
         {
             Id = setting.Id,
@@ -131,6 +146,12 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             MaxValue = setting.MaxValue,
             IsActive = setting.IsActive
         };
+
+        // A value stored on a record that is switched off is not in force, and the answer says so; the caller states isActive to change that (FDW-8356).
+        if (request.SettingValue is not null && !setting.IsActive)
+        {
+            detail.Notice = ((IClientMessage)SettingsEndpointLog.ValueNotInForce(Logger, request.SettingName)).ClientText;
+        }
 
         return GenericResult<ServerSettingDetailDto>.Success(detail);
     }

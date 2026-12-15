@@ -42,18 +42,17 @@ public sealed class ApplyNamingConventionsTranslator : RoslynCommandTranslatorBa
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            ApplyNamingConventionsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult<NamingConventionsData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            ApplyNamingConventionsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<NamingConventionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +60,8 @@ public sealed class ApplyNamingConventionsTranslator : RoslynCommandTranslatorBa
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            ApplyNamingConventionsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<NamingConventionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var violations = new List<NamingViolation>();

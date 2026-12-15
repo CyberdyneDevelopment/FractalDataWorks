@@ -1,9 +1,13 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Services.Pipelines.Endpoints;
 using Fdw.Services.Pipelines.Webhooks;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Etl.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests.Webhooks;
 
@@ -14,7 +18,7 @@ public sealed class WebhookBodyMapperTests
 
     private static List<KeyValuePair<string, string>> Values(string body, params WebhookTriggerParameterMapConfiguration[] maps)
     {
-        var read = WebhookBodyMapper.Map(body, maps);
+        var read = WebhookBodyMapper.Map(body, maps, NullLogger.Instance);
         read.IsSuccess.ShouldBeTrue();
         return [.. read.Value!];
     }
@@ -60,9 +64,22 @@ public sealed class WebhookBodyMapperTests
     [Trait("Category", "Etl")]
     public void ABodyThatIsNotJsonIsRefusedWhenAMappingNeedsIt()
     {
-        var read = WebhookBodyMapper.Map("{ nope", [Map("region", "Region")]);
+        var read = WebhookBodyMapper.Map("{ nope", [Map("region", "Region")], NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Logging")]
+    public void ABodyThatIsNotJsonIsRefusedAndTheRefusalIsLogged()
+    {
+        var logger = new CapturingLogger();
+
+        var read = WebhookBodyMapper.Map("{ nope", [Map("region", "Region")], logger);
+
+        read.IsFailure.ShouldBeTrue();
+        logger.Entries.ShouldContain(entry => string.Equals(entry.Event.Name, EtlResultCodes.ByName("InvalidWebhookCall").Code, StringComparison.Ordinal) && entry.Message.Contains("not JSON", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -70,9 +87,22 @@ public sealed class WebhookBodyMapperTests
     [Trait("Category", "Etl")]
     public void ABodyIsNotReadWhenThereAreNoMappings()
     {
-        var read = WebhookBodyMapper.Map("{ nope", []);
+        var read = WebhookBodyMapper.Map("{ nope", [], NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         read.Value.ShouldBeEmpty();
+    }
+
+    private sealed class CapturingLogger : ILogger
+    {
+        public List<(LogLevel Level, EventId Event, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, eventId, formatter(state, exception)));
     }
 }

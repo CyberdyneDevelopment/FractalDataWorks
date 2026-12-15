@@ -141,6 +141,9 @@ public class TypeInstanceCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member; TypeOptionExtensionGenerator reports TC016 for it (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(options);
+
             // Find child collections for this parent
             var childCollections = collections
                 .Where(c => string.Equals(c.ParentCollectionMatchKey, collection.MatchKey, StringComparison.Ordinal) && c.ChildName != null)

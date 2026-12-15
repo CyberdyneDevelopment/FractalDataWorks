@@ -35,7 +35,7 @@ public sealed class StageComputeSetCheckTests
             [
                 new TableOutputDefinition("Fees", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Amount", Multiply(Field("Notional"), Field("pct")))]),
                 new TableOutputDefinition("Kept", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId")]),
-            ])).IsSuccess.ShouldBeTrue();
+            ]), NullLogger.Instance).IsSuccess.ShouldBeTrue();
         return built;
     }
 

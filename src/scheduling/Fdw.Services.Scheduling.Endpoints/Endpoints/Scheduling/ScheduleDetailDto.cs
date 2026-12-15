@@ -25,6 +25,12 @@ public class ScheduleDetailDto : ResourceDetail
     /// <summary>Gets or sets the interval in seconds for interval-based schedules.</summary>
     public int? IntervalSeconds { get; set; }
 
+    /// <summary>Gets or sets the event an Event schedule waits for (FDW-8584); null for the other kinds.</summary>
+    public string? EventName { get; set; }
+
+    /// <summary>Gets or sets the time a Once schedule fires at (FDW-8584); null for the other kinds.</summary>
+    public DateTimeOffset? OneTimeDateTime { get; set; }
+
     /// <summary>Gets or sets the time zone the schedule's times are expressed in.</summary>
     public string? TimeZoneId { get; set; }
 
@@ -66,4 +72,13 @@ public class ScheduleDetailDto : ResourceDetail
 
     /// <summary>Gets or sets the names of the roles the schedule's runs act with (FDW-1161).</summary>
     public IList<string>? RunRoles { get; set; }
+
+    /// <summary>Gets or sets the grant the schedule's runs act under (FDW-6144); none when they act as the schedule's tenant.</summary>
+    public Guid? RunGrantId { get; set; }
+
+    /// <summary>Gets or sets when an evaluation paused the schedule (FDW-6144); none for a schedule none paused. Together with <see cref="PausedReason"/> it tells a person the rule paused it, not a colleague.</summary>
+    public DateTimeOffset? PausedAt { get; set; }
+
+    /// <summary>Gets or sets why an evaluation paused the schedule: the evaluation, its rule and the values it matched on; none when <see cref="PausedAt"/> is none.</summary>
+    public string? PausedReason { get; set; }
 }

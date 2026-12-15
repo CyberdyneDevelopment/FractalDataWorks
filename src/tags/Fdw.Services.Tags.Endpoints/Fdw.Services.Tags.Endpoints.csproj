@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>preview</LangVersion>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +16,10 @@
     <ProjectReference Include="..\..\endpoints\Fdw.Web.RestEndpoints\Fdw.Web.RestEndpoints.csproj" />
     <ProjectReference Include="..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
     <ProjectReference Include="..\..\foundation\collections\Fdw.Collections\Fdw.Collections.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fdw.Services.Tags.Tests" />
   </ItemGroup>
 
 </Project>

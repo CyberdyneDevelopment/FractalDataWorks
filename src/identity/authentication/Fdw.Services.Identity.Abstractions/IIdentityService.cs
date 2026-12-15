@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -42,6 +43,16 @@ namespace Fdw.Services.Identity.Abstractions;
 /// </remarks>
 public interface IIdentityService : IServiceOption
 {
+    /// <summary>
+    /// Gets the id of the identity row this service was made from, as the session that read it was allowed
+    /// to read it.
+    /// </summary>
+    /// <remarks>
+    /// A name is unique only within a tenant, so the id is what a token issued by this service belongs to:
+    /// <see cref="IdentityTokenKey"/> is made from it.
+    /// </remarks>
+    Guid IdentityId { get; }
+
     /// <summary>
     /// Acquires a token asserting this process's own identity for the audience and scopes described
     /// by <paramref name="request"/>.

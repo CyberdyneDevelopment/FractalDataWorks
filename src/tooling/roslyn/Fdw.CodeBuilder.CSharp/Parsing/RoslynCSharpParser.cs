@@ -6,6 +6,8 @@ using Fdw.CodeBuilder.CSharp.Results;
 using Fdw.Results;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.CodeBuilder.CSharp.Parsing;
 
@@ -14,6 +16,17 @@ namespace Fdw.CodeBuilder.CSharp.Parsing;
 /// </summary>
 public sealed class RoslynCSharpParser : ICodeParser
 {
+    private readonly ILogger<RoslynCSharpParser> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RoslynCSharpParser"/> class.
+    /// </summary>
+    /// <param name="logger">Optional logger the failures of a parse are written to.</param>
+    public RoslynCSharpParser(ILogger<RoslynCSharpParser>? logger = null)
+    {
+        _logger = logger ?? NullLogger<RoslynCSharpParser>.Instance;
+    }
+
     /// <inheritdoc/>
     public string Language => "csharp";
 
@@ -25,7 +38,7 @@ public sealed class RoslynCSharpParser : ICodeParser
     {
         if (string.IsNullOrEmpty(sourceCode))
         {
-            return GenericResult<ISyntaxTree>.Failure(CodeBuilderCSharpResultCodes.ByName("SourceCodeRequired"));
+            return GenericResult<ISyntaxTree>.Failure(CodeBuilderCSharpResultCodes.ByName("SourceCodeRequired"), _logger);
         }
 
         try
@@ -52,13 +65,13 @@ public sealed class RoslynCSharpParser : ICodeParser
         catch (OperationCanceledException ex)
         {
             return GenericResult<ISyntaxTree>.Failure(
-                CodeBuilderCSharpResultCodes.ByName("ParseCancelled"),
+                CodeBuilderCSharpResultCodes.ByName("ParseCancelled"), _logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
         catch (Exception ex)
         {
             return GenericResult<ISyntaxTree>.Failure(
-                CodeBuilderCSharpResultCodes.ByName("ParseFailed"),
+                CodeBuilderCSharpResultCodes.ByName("ParseFailed"), _logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
@@ -83,7 +96,7 @@ public sealed class RoslynCSharpParser : ICodeParser
                 errorCount++;
             }
             return GenericResult.Failure(
-                CodeBuilderCSharpResultCodes.ByName("SyntaxErrors"),
+                CodeBuilderCSharpResultCodes.ByName("SyntaxErrors"), _logger,
                 ResultDetails.Create().With("ErrorCount", errorCount));
         }
 

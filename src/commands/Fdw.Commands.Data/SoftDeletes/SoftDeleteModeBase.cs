@@ -25,14 +25,19 @@ public abstract class SoftDeleteModeBase : TypeOptionBase<SoftDeleteModeBase>, I
     /// <param name="name">The name of this mode.</param>
     /// <param name="description">The description of this mode.</param>
     /// <param name="requiresMarker">Whether this mode selects rows by a marker column and value.</param>
-    protected SoftDeleteModeBase(string name, string description, bool requiresMarker)
+    /// <param name="seeksRows">Whether a connection finds the rows this mode flags by an index seek on the filter's key, never a scan.</param>
+    protected SoftDeleteModeBase(string name, string description, bool requiresMarker, bool seeksRows)
         : base(name, $"Commands:Data:SoftDelete:{name}", $"{name} soft delete", description, "SoftDelete")
     {
         RequiresMarker = requiresMarker;
+        SeeksRows = seeksRows;
     }
 
     /// <inheritdoc />
     public bool RequiresMarker { get; }
+
+    /// <inheritdoc />
+    public bool SeeksRows { get; }
 
     /// <inheritdoc />
     public virtual bool NeedsSourceSet => false;

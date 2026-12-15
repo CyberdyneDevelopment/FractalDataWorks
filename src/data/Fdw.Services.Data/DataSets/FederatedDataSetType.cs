@@ -11,15 +11,21 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Data.DataSets.Results;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
+using Fdw.Web.RestEndpoints.Query;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
 using System.Collections.Immutable;
+using Fdw.ServiceTypes;
+using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -45,22 +51,41 @@ namespace Fdw.Services.Data;
 [TypeOption(typeof(DataSetTypes), "Federated")]
 public sealed class FederatedDataSetType : DataSetTypeBase
 {
+    // The federation strategy a Federated or Graph data set that states none reads under (FDW-6806, FDW-6901): declared here, on the kind a
+    // data set selects; a host changes it with ServiceTypeDefaults.Override before it registers, and its configuration wins over both.
+    private readonly IReadOnlyDictionary<string, object> _defaults;
+
+    /// <inheritdoc />
+    public override IReadOnlyDictionary<string, object> DeclaredDefaults => _defaults;
+
     /// <summary>Initializes a new instance of the <see cref="FederatedDataSetType"/> class.</summary>
     public FederatedDataSetType()
         : base("Federated", "Multi-store dataset joined in memory per the federation strategy",
             typeof(object), Array.Empty<IDataField>(), category: "DataSetStrategy")
     {
+        _defaults = ServiceTypeDefaults.With(base.DeclaredDefaults, (DataSetDeclaredDefaults.FederationDefaultStrategy, "Optimized"));
     }
 
     /// <inheritdoc />
     public override IDataQuery CreateQuery() => new DataQueryBuilder<object>(Name);
 
     /// <inheritdoc />
+    public override bool ConvertsToGraph => true;
+
+    /// <inheritdoc/>
+    /// <remarks>A read takes each source from the data store it states, on that store's connection (FDW-8247, FDW-8269).</remarks>
+    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
+
+    /// <inheritdoc/>
+    /// <remarks>A load writes a data set's one source the same way (<c>LoadTargetResolver.ForDataSet</c>); it refuses a data set with more than one.</remarks>
+    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger) => DataSetExecutionHelpers.SourceReach(dataSet, Name, logger);
+
+    /// <inheritdoc />
     public override async Task<IGenericResult<T>> Execute<T>(
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"));
+            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         if (command is IQueryCommand { Aggregation: not null })
             return GenericResult<T>.Failure(
@@ -71,34 +96,31 @@ public sealed class FederatedDataSetType : DataSetTypeBase
             return DataSetExecutionHelpers.KindMismatch<T>(ctx, "Federated");
 
         IReadOnlyList<DataSetSourceConfiguration> sources =
-            ctx.Config.Sources switch
-            {
-                IReadOnlyList<DataSetSourceConfiguration> list => list,
-                { } other => other.ToList(),
-                _ => [],
-            };
+            ctx.Config.Sources is IReadOnlyList<DataSetSourceConfiguration> list ? list : [.. ctx.Config.Sources ?? []];
         if (sources.Count == 0)
             return GenericResult<T>.Failure(DataGatewayLogger.DataSetNoSources(ctx.Logger, ctx.Config.Name));
 
-        if (string.IsNullOrWhiteSpace(federated.FederationStrategy))
-            return GenericResult<T>.Failure(
-                DataGatewayLogger.FederationStrategyMissing(ctx.Logger, ctx.Config.Name, "no FederationStrategy is configured"));
+        // A join to a source the data set does not have, or by a type that is missing, unknown or joins nothing, is refused before any source
+        // is read, never run as an inner join (FDW-5022, FDW-5049, FDW-5087, FDW-5099).
+        var joinSources = JoinedDataSetRules.Validate(federated, ctx.Logger);
+        if (joinSources.IsFailure)
+            return joinSources.ToNewResult<T>();
 
-        var strategy = FederationStrategies.ByName(federated.FederationStrategy);
-        if (ReferenceEquals(strategy, FederationStrategies.NotFound))
-            return GenericResult<T>.Failure(
-                DataGatewayLogger.FederationStrategyMissing(ctx.Logger, ctx.Config.Name, $"'{federated.FederationStrategy}' is not a registered FederationStrategies member"));
+        // The strategy and its options (FDW-6806, FDW-6901): the data set's own, else the FDW-level settings, else what the strategy declares.
+        var options = FederationResolution.Resolve(ctx.Federation, ctx.Config.Name, federated.FederationStrategy, [.. federated.FederationOptions], ctx.Logger);
+        if (options.IsFailure)
+            return options.ToNewResult<T>();
 
         DataGatewayLogger.ExecutingMultiSourceDataSet(ctx.Logger, ctx.Config.Name, sources.Count);
-        return await ExecuteDistributed<T>(ctx, command, sources, federated.Joins, strategy.IsParallel, ct).ConfigureAwait(false);
+        return await ExecuteDistributed<T>(ctx, command, sources, federated, options.Value!, ct).ConfigureAwait(false);
     }
 
     private static async Task<IGenericResult<T>> ExecuteDistributed<T>(
         DataSetExecutionContext ctx,
         IDataCommand command,
         IReadOnlyList<DataSetSourceConfiguration> sources,
-        IList<DataSetJoinConfiguration> joins,
-        bool isParallel,
+        IFederatedDataSetConfiguration federated,
+        ResolvedFederation options,
         CancellationToken ct)
     {
         DataGatewayLogger.ExecutingDistributedDataSetInternal(ctx.Logger, ctx.Config.Name, sources.Count);
@@ -107,8 +129,17 @@ public sealed class FederatedDataSetType : DataSetTypeBase
         {
             // Ordering and paging are NOT applied here: the join is in memory, so they would have to
             // follow it, and PagesInStore stays false until they do (FDW-876, FDW-884).
-            IFilterExpression? inputFilter = (command as IQueryCommand)?.Filter;
+            // The data set's own filter ANDed with the caller's (FDW-4997), decomposed to each source like any filter.
+            var readFilter = DataSetReadFilter.For(ctx, command);
+            if (readFilter.IsFailure)
+                return readFilter.ToNewResult<T>();
+
+            var inputFilter = readFilter.Value;
             var fieldMappings = PreResolveFieldMappings(sources);
+
+            // A condition on a field the joined rows do not carry would match nothing or be ignored; it is refused (FDW-5049).
+            if (UncarriedField(ctx.Config, inputFilter?.Root, fieldMappings) is { } uncarried)
+                return GenericResult<T>.Failure(DataGatewayLogger.FederatedFieldNotCarried(ctx.Logger, ctx.Config.Name, uncarried));
 
             var decomposed = ctx.Pushdown.DecomposeBySource(inputFilter, ctx.Config, sources, fieldMappings);
             if (!decomposed.IsSuccess)
@@ -120,19 +151,24 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 : ImmutableDictionary<string, IFilterExpression>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase);
             DataGatewayLogger.FilterDecomposed(ctx.Logger, sourceFilters.Count);
 
-            var pulled = await PullAllSources(ctx, sources, sourceFilters, fieldMappings, isParallel, ct).ConfigureAwait(false);
+            var pulled = await PullAllSources(ctx, sources, sourceFilters, fieldMappings, options, ct).ConfigureAwait(false);
             if (!pulled.IsSuccess || pulled.Value is null)
                 return pulled.ToNewResult<T>();
 
-            var joined = JoinRecords(ctx, pulled.Value, sources, joins);
+            // A union stacks the sources' rows; a join joins them; one source is its own rows. JoinedDataSetRules refused, before any pull, a
+            // data set of several sources that states neither, and a statement its joins contradict (FDW-6946).
+            if (SourceCombinationRules.IsUnion(federated))
+                return await ReadUnion<T>(ctx, pulled.Value, sources, inputFilter, ct).ConfigureAwait(false);
+
+            var joined = await JoinRecords(ctx, pulled.Value, sources, federated.Joins, ct).ConfigureAwait(false);
             if (!joined.IsSuccess || joined.Value is null)
                 return joined.ToNewResult<T>();
 
-            // Each source's attached chains run on the joined logical records (FDW-877).
+            // Each source's attached chains run on the joined logical records (FDW-877), after the whole read filter has cut them.
             var chains = await DataSetExecutionHelpers.ResolveChains(ctx, sources, ct).ConfigureAwait(false);
             if (chains.IsFailure)
                 return chains.ToNewResult<T>();
-            var transformed = await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, joined.Value, chains.Value!, ctx.Config.Name, ct).ConfigureAwait(false);
+            var transformed = await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, KeptRows(joined.Value, inputFilter), chains.Value!, ctx.Config.Name, ct).ConfigureAwait(false);
             if (transformed.IsFailure)
                 return transformed.ToNewResult<T>();
 
@@ -145,6 +181,29 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 DataGatewayLogger.FederatedExecutionException(ctx.Logger, ex, ctx.Config.Name));
         }
     }
+
+    // The whole read filter applied to the joined logical rows (FDW-5049): a part no source applied in its store (its field is held by more
+    // than one source, by a source that does not filter, or by one an outer join may leave empty) is applied here, never dropped. A part a
+    // source did apply keeps the same rows, so applying it again changes nothing.
+    private static List<DataRecord> KeptRows(List<DataRecord> rows, IFilterExpression? filter) =>
+        filter?.Root is { } root ? [.. rows.Where(row => InMemoryQuery.Matches(row.ToDictionary(), root))] : rows;
+
+    // The first field a filter names that the joined rows do not carry: neither a stored field of the data set nor a logical name one of
+    // its sources maps; null when every one is carried.
+    private static string? UncarriedField(
+        IDataSetImplementationConfiguration dataSet, IFilterNode? node, Dictionary<string, IReadOnlyDictionary<string, string>> fieldMappings)
+    {
+        if (node is null)
+            return null;
+
+        var carried = dataSet.Fields.Where(f => f.IsCurrent && !f.IsDeleted && !f.IsCalculated).Select(f => f.Name)
+            .Concat(fieldMappings.Values.SelectMany(mappings => mappings.Keys))
+            .ToHashSet(StringComparer.Ordinal);
+        return FilterFieldNames(node).FirstOrDefault(name => !carried.Contains(name));
+    }
+
+    private static IEnumerable<string> FilterFieldNames(IFilterNode node) =>
+        FilterNodeKinds.Conditions(node).Select(condition => condition.PropertyName);
 
     private static Dictionary<string, IReadOnlyDictionary<string, string>> PreResolveFieldMappings(
         IReadOnlyList<DataSetSourceConfiguration> sources)
@@ -163,22 +222,38 @@ public sealed class FederatedDataSetType : DataSetTypeBase
         IReadOnlyList<DataSetSourceConfiguration> sources,
         IReadOnlyDictionary<string, IFilterExpression> sourceFilters,
         Dictionary<string, IReadOnlyDictionary<string, string>> fieldMappings,
-        bool isParallel,
+        ResolvedFederation options,
         CancellationToken ct)
     {
         async Task<(string SourceName, IGenericResult<MaterializedSource> Result)> RunOne(DataSetSourceConfiguration s)
             => (s.SourceName, await PullSource(ctx, s, sourceFilters, fieldMappings, ct).ConfigureAwait(false));
 
+        // In the Priority order each source states when the options say so (ties keep their declared order), else in declared order (FDW-6901).
+        IReadOnlyList<DataSetSourceConfiguration> reads = options.OrdersSources ? [.. sources.OrderBy(s => s.Priority)] : sources;
         (string SourceName, IGenericResult<MaterializedSource> Result)[] results;
 
-        if (isParallel)
+        if (options.ReadsInParallel)
         {
-            results = await Task.WhenAll(sources.Select(RunOne)).ConfigureAwait(false);
+            using var limit = new SemaphoreSlim(options.MaxParallelReads);
+            async Task<(string SourceName, IGenericResult<MaterializedSource> Result)> RunLimited(DataSetSourceConfiguration s)
+            {
+                await limit.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    return await RunOne(s).ConfigureAwait(false);
+                }
+                finally
+                {
+                    limit.Release();
+                }
+            }
+
+            results = await Task.WhenAll(reads.Select(RunLimited)).ConfigureAwait(false);
         }
         else
         {
-            var sequential = new List<(string, IGenericResult<MaterializedSource>)>(sources.Count);
-            foreach (var s in sources)
+            var sequential = new List<(string, IGenericResult<MaterializedSource>)>(reads.Count);
+            foreach (var s in reads)
                 sequential.Add(await RunOne(s).ConfigureAwait(false));
             results = sequential.ToArray();
         }
@@ -286,23 +361,19 @@ public sealed class FederatedDataSetType : DataSetTypeBase
         }
     }
 
-    private static IGenericResult<List<DataRecord>> JoinRecords(
+    private static async Task<IGenericResult<List<DataRecord>>> JoinRecords(
         DataSetExecutionContext ctx,
         Dictionary<string, MaterializedSource> sourceData,
         IReadOnlyList<DataSetSourceConfiguration> sources,
-        IList<DataSetJoinConfiguration> joins)
+        IList<DataSetJoinConfiguration> joins,
+        CancellationToken ct)
     {
+        // No joins is a data set of one source, whose rows are the data set's: SourceCombinationRules refused several sources that state no join.
         if (joins.Count == 0)
-        {
-            DataGatewayLogger.DataSetNoJoins(ctx.Logger, ctx.Config.Name, sources.Count);
-            var all = new List<DataRecord>();
-            foreach (var source in sourceData.Values)
-                all.AddRange(source.Records);
-            return GenericResult<List<DataRecord>>.Success(all);
-        }
+            return GenericResult<List<DataRecord>>.Success([.. sources.SelectMany(source => sourceData[source.SourceName].Records)]);
 
-        List<DataRecord>? accumulated = null;
-        RecordSchema? accumulatedSchema = null;
+        MaterializedSource? accumulated = null;
+        var keyRule = new KeyRule(ctx);
 
         foreach (var join in joins.OrderBy(j => j.Ordinal))
         {
@@ -313,77 +384,255 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 return GenericResult<List<DataRecord>>.Failure(
                     DataGatewayLogger.JoinSourceNotFound(ctx.Logger, ctx.Config.Name, join.RightSourceName));
 
-            var leftRecords = accumulated is null ? left.Records : accumulated;
-            var leftSchema = accumulatedSchema is null ? left.Schema : accumulatedSchema;
+            // The first join starts from its left source's rows; every later one from the rows joined so far.
+            var step = await JoinOne(ctx, join, accumulated is { } soFar ? soFar : left, right, keyRule, ct).ConfigureAwait(false);
+            if (!step.IsSuccess)
+                return step.ToNewResult<List<DataRecord>>();
 
-            // A join field missing from its side would read as null on every record and match nothing: refused, never an empty result (FDW-3629).
-            if (leftSchema.GetFieldOrdinal(join.LeftFieldName) < 0)
-                return GenericResult<List<DataRecord>>.Failure(
-                    DataGatewayLogger.JoinFieldNotFound(ctx.Logger, ctx.Config.Name, join.LeftSourceName, join.LeftFieldName));
-            if (right.Schema.GetFieldOrdinal(join.RightFieldName) < 0)
-                return GenericResult<List<DataRecord>>.Failure(
-                    DataGatewayLogger.JoinFieldNotFound(ctx.Logger, ctx.Config.Name, join.RightSourceName, join.RightFieldName));
-
-            // Both sides' keys usually carry the same logical name; the key is kept once, from the left, as SQL's JOIN ... USING does, so a
-            // left join that matches nothing still reads its own key and not the right side's null (FDW-3629).
-            var sharedKey = string.Equals(join.LeftFieldName, join.RightFieldName, StringComparison.OrdinalIgnoreCase)
-                ? right.Schema.GetFieldOrdinal(join.RightFieldName)
-                : -1;
-            var combinedSchema = CombineSchema(leftSchema, right.Schema, sharedKey);
-
-            accumulated = HashJoin(leftRecords, right.Records, combinedSchema, join.LeftFieldName, join.RightFieldName, join.JoinType, sharedKey);
-            accumulatedSchema = combinedSchema;
-
+            accumulated = step.Value;
             DataGatewayLogger.JoinCompleted(
-                ctx.Logger, join.LeftSourceName, join.LeftFieldName, join.RightSourceName, join.RightFieldName, join.JoinType, accumulated.Count);
+                ctx.Logger, join.LeftSourceName, join.RightSourceName, join.Columns.Count, join.JoinType, step.Value.Records.Count);
         }
 
-        return GenericResult<List<DataRecord>>.Success(accumulated ?? []);
+        return GenericResult<List<DataRecord>>.Success(accumulated is { } joined ? joined.Records : []);
     }
 
-    private static List<DataRecord> HashJoin(
-        List<DataRecord> leftRecords,
-        List<DataRecord> rightRecords,
-        RecordSchema combinedSchema,
-        string leftField,
-        string rightField,
-        string joinType,
-        int sharedKey)
+    // One join: the rows on its left, with the rows of the source it brings in on its right. The join type's own statement decides the rows
+    // (FDW-5087); JoinedDataSetRules refused, before any pull, a type that does not join and column pairs that do not fit it (FDW-6808).
+    private static async Task<IGenericResult<MaterializedSource>> JoinOne(
+        DataSetExecutionContext ctx, DataSetJoinConfiguration join, MaterializedSource left, MaterializedSource right, KeyRule keyRule,
+        CancellationToken ct)
     {
-        var rightLookup = new Dictionary<object, List<DataRecord>>();
-        foreach (var right in rightRecords)
+        var kind = StatedJoinType.Of(join.JoinType);
+        if (!kind.RequiresConditions)
         {
-            var key = right[rightField];
-            if (key is null) continue;
-            if (!rightLookup.TryGetValue(key, out var bucket))
-            {
-                bucket = [];
-                rightLookup[key] = bucket;
-            }
-            bucket.Add(right);
+            // No condition, both sides kept: every left row with every right row (Cross).
+            var everyColumn = CombineSchema(left.Schema, right.Schema, ImmutableDictionary<int, int>.Empty);
+            return GenericResult<MaterializedSource>.Success(
+                new MaterializedSource(CrossJoin(left.Records, right.Records, everyColumn), everyColumn));
         }
 
-        var isLeftOuter = joinType.Equals("Left", StringComparison.OrdinalIgnoreCase);
+        var pairs = join.OrderedColumns();
+        if (MissingJoinField(ctx, join, pairs, left.Schema, right.Schema) is { } missing)
+            return GenericResult<MaterializedSource>.Failure(missing);
+
+        var comparer = await keyRule.Comparer(ct).ConfigureAwait(false);
+        if (!comparer.IsSuccess)
+            return comparer.ToNewResult<MaterializedSource>();
+
+        var sides = JoinSides.Of(pairs, left.Schema, right.Schema);
+        var schema = CombineSchema(left.Schema, right.Schema, sides.SharedKeys);
+        return GenericResult<MaterializedSource>.Success(
+            new MaterializedSource(HashJoin(left.Records, right.Records, schema, sides, kind, comparer.Value!), schema));
+    }
+
+    // A join field missing from its side would read as null on every record and match nothing: refused, never an empty result (FDW-3629).
+    // Every pair is checked (FDW-6810).
+    private static IGenericMessage? MissingJoinField(
+        DataSetExecutionContext ctx, DataSetJoinConfiguration join, IReadOnlyList<DataSetJoinColumnConfiguration> pairs, RecordSchema left, RecordSchema right)
+    {
+        foreach (var pair in pairs)
+        {
+            if (left.GetFieldOrdinal(pair.LeftFieldName) < 0)
+                return DataGatewayLogger.JoinFieldNotFound(ctx.Logger, ctx.Config.Name, join.LeftSourceName, pair.LeftFieldName);
+            if (right.GetFieldOrdinal(pair.RightFieldName) < 0)
+                return DataGatewayLogger.JoinFieldNotFound(ctx.Logger, ctx.Config.Name, join.RightSourceName, pair.RightFieldName);
+        }
+
+        return null;
+    }
+
+    // A union read (FDW-6946): each source's rows cut by the whole read filter and run through that source's own chains (FDW-877), never another
+    // source's, then stacked in the data set's field order.
+    private static async Task<IGenericResult<T>> ReadUnion<T>(
+        DataSetExecutionContext ctx,
+        Dictionary<string, MaterializedSource> pulled,
+        IReadOnlyList<DataSetSourceConfiguration> sources,
+        IFilterExpression? inputFilter,
+        CancellationToken ct)
+    {
+        var transformed = new Dictionary<string, MaterializedSource>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources)
+        {
+            var chains = await ctx.FieldTransformations.ForSource(source, ct).ConfigureAwait(false);
+            if (chains.IsFailure)
+                return chains.ToNewResult<T>();
+
+            var read = pulled[source.SourceName];
+            var applied = await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, KeptRows(read.Records, inputFilter), chains.Value!, ctx.Config.Name, ct)
+                .ConfigureAwait(false);
+            if (applied.IsFailure)
+                return applied.ToNewResult<T>();
+            transformed[source.SourceName] = new MaterializedSource(applied.Value!, read.Schema);
+        }
+
+        var stacked = UnionRecords(ctx, transformed, sources);
+        if (stacked.IsFailure)
+            return stacked.ToNewResult<T>();
+
+        DataGatewayLogger.FederatedExecutionCompleted(ctx.Logger, ctx.Config.Name, stacked.Value!.Count, 0, 0, 0);
+        return ConvertRecordsToType<T>(ctx, stacked.Value!);
+    }
+
+    // The rows of a union (FDW-6946): every source's rows, every one kept, each laid out in the data set's field order, never a source's. Every
+    // source maps every field (SourceCombinationRules, at save and before the pull); a field a source's rows do not carry is refused here too,
+    // never read as null, and a field two sources state different types for is refused, never converted. A source that states no type for a
+    // field is not compared: nothing is assumed about it.
+    private static IGenericResult<List<DataRecord>> UnionRecords(
+        DataSetExecutionContext ctx, Dictionary<string, MaterializedSource> sourceData, IReadOnlyList<DataSetSourceConfiguration> sources)
+    {
+        var fields = ctx.Config.Fields.Where(f => f.IsCurrent && !f.IsDeleted && !f.IsCalculated).OrderBy(f => f.Ordinal).Select(f => f.Name).ToList();
+        var schema = new RecordSchema([.. fields.Select((name, ordinal) => new RecordField(name, ordinal))]);
+        var typed = new Dictionary<string, (string Source, string Type)>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<DataRecord>();
+        foreach (var source in sources)
+        {
+            var read = sourceData[source.SourceName];
+            var ordinals = new int[fields.Count];
+            for (var index = 0; index < fields.Count; index++)
+            {
+                ordinals[index] = read.Schema.GetFieldOrdinal(fields[index]);
+                if (ordinals[index] < 0)
+                    return GenericResult<List<DataRecord>>.Failure(
+                        DataSetsResultCodes.ByName("UnionFieldNotMapped"), ctx.Logger,
+                        ResultDetails.Create("name", ctx.Config.Name, "source", source.SourceName, "field", fields[index]));
+
+                if (UnionTypeMismatch(ctx, typed, source.SourceName, fields[index], read.Schema.Fields[ordinals[index]]) is { } mismatch)
+                    return mismatch;
+            }
+
+            foreach (var record in read.Records)
+            {
+                var values = new object?[fields.Count];
+                for (var index = 0; index < fields.Count; index++)
+                    values[index] = record.Values[ordinals[index]];
+                rows.Add(new DataRecord(schema, values));
+            }
+        }
+
+        DataGatewayLogger.UnionRowsStacked(ctx.Logger, ctx.Config.Name, sources.Count, rows.Count);
+        return GenericResult<List<DataRecord>>.Success(rows);
+    }
+
+    // The refusal of a field whose type this source states differently from an earlier source, or null; the first source to state a type is kept.
+    private static IGenericResult<List<DataRecord>>? UnionTypeMismatch(
+        DataSetExecutionContext ctx,
+        Dictionary<string, (string Source, string Type)> typed,
+        string sourceName,
+        string field,
+        Fdw.Data.Abstractions.IDataField column)
+    {
+        if (column.ExplicitType is not { } type)
+            return null;
+        if (!typed.TryGetValue(field, out var first))
+        {
+            typed[field] = (sourceName, type.Name);
+            return null;
+        }
+
+        return string.Equals(first.Type, type.Name, StringComparison.Ordinal)
+            ? null
+            : GenericResult<List<DataRecord>>.Failure(
+                DataSetsResultCodes.ByName("UnionFieldTypeMismatch"), ctx.Logger,
+                ResultDetails.Create("name", ctx.Config.Name, "field", field, "type", first.Type)
+                    .With("firstSource", first.Source).With("otherType", type.Name).With("source", sourceName));
+    }
+
+    // Where a join reads its keys and lays out a combined row: the key columns on each side in the order of the join's pairs, the left's width
+    // in the combined row, and each right column the left already holds, by its place on the right and the left key's place in the combined
+    // row. A pair whose two columns carry one name shares it: the combined row keeps it once, from the left.
+    private readonly record struct JoinSides(
+        IReadOnlyList<string> LeftFields, IReadOnlyList<string> RightFields, int LeftWidth, IReadOnlyDictionary<int, int> SharedKeys)
+    {
+        public static JoinSides Of(IReadOnlyList<DataSetJoinColumnConfiguration> pairs, RecordSchema left, RecordSchema right)
+        {
+            var shared = new Dictionary<int, int>();
+            foreach (var pair in pairs.Where(pair => string.Equals(pair.LeftFieldName, pair.RightFieldName, StringComparison.OrdinalIgnoreCase)))
+                shared[right.GetFieldOrdinal(pair.RightFieldName)] = left.GetFieldOrdinal(pair.LeftFieldName);
+
+            return new JoinSides([.. pairs.Select(pair => pair.LeftFieldName)], [.. pairs.Select(pair => pair.RightFieldName)], left.FieldCount, shared);
+        }
+    }
+
+    // The rows of a join on a condition, as its type states which sides it keeps (FDW-5087): every pair of rows that matches on every column
+    // pair (FDW-6810), then each left row that matched nothing when it keeps every left row, then each right row that matched nothing when it
+    // keeps every right row.
+    private static List<DataRecord> HashJoin(
+        List<DataRecord> leftRecords, List<DataRecord> rightRecords, RecordSchema combinedSchema, JoinSides sides, IJoinType kind, KeyValuesComparer comparer)
+    {
+        var rightLookup = new Dictionary<object?[], List<int>>(comparer);
+        for (var index = 0; index < rightRecords.Count; index++)
+        {
+            if (!CompositeJoinKey.TryRead(rightRecords[index], sides.RightFields, out var key))
+                continue;
+            if (!rightLookup.TryGetValue(key, out var bucket))
+                rightLookup[key] = bucket = [];
+            bucket.Add(index);
+        }
+
+        var matchedRight = new bool[rightRecords.Count];
         var results = new List<DataRecord>();
         foreach (var left in leftRecords)
         {
-            var key = left[leftField];
-            if (key is not null && rightLookup.TryGetValue(key, out var matches))
+            if (CompositeJoinKey.TryRead(left, sides.LeftFields, out var key) && rightLookup.TryGetValue(key, out var matches))
             {
-                foreach (var right in matches)
-                    results.Add(Merge(left, right, combinedSchema, sharedKey));
+                foreach (var index in matches)
+                {
+                    results.Add(Merge(left, rightRecords[index], combinedSchema, sides.SharedKeys));
+                    matchedRight[index] = true;
+                }
             }
-            else if (isLeftOuter)
+            else if (kind.IncludesAllLeft)
             {
                 results.Add(MergeLeftOuter(left, combinedSchema));
+            }
+        }
+
+        if (kind.IncludesAllRight)
+        {
+            for (var index = 0; index < rightRecords.Count; index++)
+            {
+                if (!matchedRight[index])
+                    results.Add(MergeRightOuter(rightRecords[index], combinedSchema, sides));
             }
         }
 
         return results;
     }
 
-    // The left values, then the right values without the shared key, which the left already holds.
-    private static DataRecord Merge(DataRecord left, DataRecord right, RecordSchema combinedSchema, int sharedKey)
+    // Every left row paired with every right row: a join on no condition that keeps both sides (Cross, FDW-5087).
+    private static List<DataRecord> CrossJoin(List<DataRecord> leftRecords, List<DataRecord> rightRecords, RecordSchema combinedSchema)
+    {
+        var results = new List<DataRecord>(leftRecords.Count * rightRecords.Count);
+        foreach (var left in leftRecords)
+        {
+            foreach (var right in rightRecords)
+                results.Add(Merge(left, right, combinedSchema, ImmutableDictionary<int, int>.Empty));
+        }
+
+        return results;
+    }
+
+    // A right row that matched no left row: the left's columns null, except each shared key, which the right row's own value fills.
+    private static DataRecord MergeRightOuter(DataRecord right, RecordSchema combinedSchema, JoinSides sides)
+    {
+        var values = new object?[combinedSchema.FieldCount];
+        var rightValues = right.Values;
+        foreach (var (rightOrdinal, leftOrdinal) in sides.SharedKeys)
+            values[leftOrdinal] = rightValues[rightOrdinal];
+
+        var next = sides.LeftWidth;
+        for (var i = 0; i < rightValues.Length; i++)
+        {
+            if (!sides.SharedKeys.ContainsKey(i))
+                values[next++] = rightValues[i];
+        }
+
+        return new DataRecord(combinedSchema, values);
+    }
+
+    // The left values, then the right values without the shared keys, which the left already holds.
+    private static DataRecord Merge(DataRecord left, DataRecord right, RecordSchema combinedSchema, IReadOnlyDictionary<int, int> sharedKeys)
     {
         var values = new object?[combinedSchema.FieldCount];
         var leftValues = left.Values;
@@ -393,7 +642,7 @@ public sealed class FederatedDataSetType : DataSetTypeBase
         var next = leftValues.Length;
         for (var i = 0; i < rightValues.Length; i++)
         {
-            if (i != sharedKey)
+            if (!sharedKeys.ContainsKey(i))
                 values[next++] = rightValues[i];
         }
 
@@ -409,8 +658,8 @@ public sealed class FederatedDataSetType : DataSetTypeBase
         return new DataRecord(combinedSchema, values);
     }
 
-    private static RecordSchema CombineSchema(RecordSchema left, RecordSchema right, int sharedKey)
-        => new(left.Fields.Concat(right.Fields.Where((_, ordinal) => ordinal != sharedKey)).ToList());
+    private static RecordSchema CombineSchema(RecordSchema left, RecordSchema right, IReadOnlyDictionary<int, int> sharedKeys)
+        => new(left.Fields.Concat(right.Fields.Where((_, ordinal) => !sharedKeys.ContainsKey(ordinal))).ToList());
 
     private static string? GetContainerName(DataSetSourceConfiguration source)
     {
@@ -446,25 +695,27 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 .Select(r => new Dictionary<string, object?>(r.ToDictionary(), StringComparer.OrdinalIgnoreCase))
                 .ToList());
 
-        return ConvertRecordsToPocos<T>(records, itemType);
+        return ConvertRecordsToPocos<T>(records, itemType, ctx.Logger);
     }
 
-    private static IGenericResult<T> ConvertRecordsToPocos<T>(List<DataRecord> records, Type itemType)
+    private static IGenericResult<T> ConvertRecordsToPocos<T>(List<DataRecord> records, Type itemType, ILogger logger)
     {
         var mapper = PocoMapperCollection.ByName(itemType.Name);
         if (mapper == PocoMapperCollection.NotFound)
             return GenericResult<T>.Failure(
                 DataServiceResultCodes.ByName("MapperNotFound"),
+                logger,
                 ResultDetails.Create("TypeName", itemType.Name));
 
         var list = mapper.CreateList();
         foreach (var record in records)
         {
             var itemResult = mapper.MapFromDictionary(
-                new Dictionary<string, object?>(record.ToDictionary(), StringComparer.OrdinalIgnoreCase));
+                new Dictionary<string, object?>(record.ToDictionary(), StringComparer.OrdinalIgnoreCase), logger);
             if (!itemResult.IsSuccess)
                 return GenericResult<T>.Failure(
                     DataServiceResultCodes.ByName("PocoMappingFailed"),
+                    logger,
                     ResultDetails.Create("TypeName", itemType.Name, "Reason", itemResult.FailureReason().Message));
             list.Add(itemResult.Value!);
         }
@@ -473,6 +724,28 @@ public sealed class FederatedDataSetType : DataSetTypeBase
     }
 
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
+    // How one read's joins match their keys: text by case or without it, as the server configures (FDW-8053). Asked at the first join that has a
+    // condition and kept for the rest, so every join of one read matches alike. A read built without the policy is refused: no case rule is
+    // assumed.
+    private sealed class KeyRule(DataSetExecutionContext ctx)
+    {
+        private IGenericResult<KeyValuesComparer>? _comparer;
+
+        public async Task<IGenericResult<KeyValuesComparer>> Comparer(CancellationToken cancellationToken = default) =>
+            _comparer ??= await Read(cancellationToken).ConfigureAwait(false);
+
+        private async Task<IGenericResult<KeyValuesComparer>> Read(CancellationToken cancellationToken)
+        {
+            if (ctx.JoinPolicy is not { } policy)
+                return GenericResult<KeyValuesComparer>.Failure(DataGatewayLogger.JoinPolicyMissing(ctx.Logger, ctx.Config.Name));
+
+            var ignoresCase = await policy.IgnoresCase(cancellationToken).ConfigureAwait(false);
+            return ignoresCase.IsSuccess
+                ? GenericResult<KeyValuesComparer>.Success(new KeyValuesComparer(ignoresCase.Value))
+                : ignoresCase.ToNewResult<KeyValuesComparer>();
+        }
+    }
+
     private readonly struct MaterializedSource
     {
         public MaterializedSource(List<DataRecord> records, RecordSchema schema)

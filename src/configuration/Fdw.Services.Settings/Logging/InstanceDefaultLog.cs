@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -30,6 +31,15 @@ public static partial class InstanceDefaultLog
         ClientMessage = "The {ownerKind} '{ownerName}' states no {field}, and the settings that would give one are read through it; state {field} in its configuration")]
     public static partial IGenericMessage ReadThroughItself(ILogger logger, string ownerKind, string ownerName, string field, string setting);
 
+    /// <summary>
+    /// Logs a value that is not stated when the settings that would give it are read through the owner being made, with the exception the read
+    /// threw (FDW-5189). <see cref="ReadThroughItself"/> stays as it was for callers that have no exception.
+    /// </summary>
+    [MessageLogging(EventId = 62058, Level = LogLevel.Error,
+        Message = "The {ownerKind} '{ownerName}' states no {field}, and the setting '{setting}' cannot be read yet because the settings are read through the {ownerKind} being made; state {field} in its configuration",
+        ClientMessage = "The {ownerKind} '{ownerName}' states no {field}, and the settings that would give one are read through it; state {field} in its configuration")]
+    public static partial IGenericMessage ReadThroughItselfThrew(ILogger logger, Exception ex, string ownerKind, string ownerName, string field, string setting);
+
     /// <summary>Logs a create body that leaves a value out and takes it from the setting (FDW-3823).</summary>
     [MessageLogging(EventId = 62053, Level = LogLevel.Trace,
         Message = "The {ownerKind} '{ownerName}' takes {field} from the setting '{setting}'")]
@@ -48,8 +58,13 @@ public static partial class InstanceDefaultLog
 
     // Why Warning: the request is refused; the caller must state the value, nothing is stored.
     /// <summary>Logs a create body that leaves out a value only the caller can choose, which has no default (FDW-3823).</summary>
-    [MessageLogging(EventId = 62056, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 22056, Level = LogLevel.Warning,
         Message = "The {ownerKind} '{ownerName}' states no {field}, which is the caller's choice and has no default",
         ClientMessage = "The {ownerKind} '{ownerName}' states no {field}; it is required")]
     public static partial IGenericMessage ChoiceNotStated(ILogger logger, string ownerKind, string ownerName, string field);
+
+    /// <summary>Logs a create body that leaves out a value resolved where the service is built, which is not written into the row (FDW-4904).</summary>
+    [MessageLogging(EventId = 62057, Level = LogLevel.Trace,
+        Message = "The {ownerKind} '{ownerName}' states no {field}; it is left empty and takes its type's default when it is built")]
+    public static partial IGenericMessage LeftForUse(ILogger logger, string ownerKind, string ownerName, string field);
 }

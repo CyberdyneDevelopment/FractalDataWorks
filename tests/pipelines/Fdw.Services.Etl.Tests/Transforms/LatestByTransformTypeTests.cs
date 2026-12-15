@@ -47,6 +47,19 @@ public sealed class LatestByTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land; the token was not even in scope there before.
+        var inputs = new List<IDictionary<string, object?>> { Row("a", 1, "a1"), Row("b", 5, "b5"), Row("a", 3, "a3") };
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig(["Key"], "Version", "Last"), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchKeepsTheRowWithTheLargestOrderValueForLast()
     {
         // Arrange

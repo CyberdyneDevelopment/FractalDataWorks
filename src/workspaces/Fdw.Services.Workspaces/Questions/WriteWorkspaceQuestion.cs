@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Services.Workspaces;
@@ -17,7 +16,7 @@ public sealed class WriteWorkspaceQuestion : WorkspaceQuestionBase
 
     /// <inheritdoc />
     public override bool Grants(WorkspaceStanding held)
-        => held.IsOwner || held.Holds("workspaces:write") || held.Roles.Any(role => role.MayWrite);
+        => held.WritesByStanding || held.Holds("workspaces:write");
 
     /// <inheritdoc />
     /// <remarks>404 when the caller may not view it; 403 once they may and only the change is refused.</remarks>

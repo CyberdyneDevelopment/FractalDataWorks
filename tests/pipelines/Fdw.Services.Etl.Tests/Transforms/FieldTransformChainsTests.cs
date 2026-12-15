@@ -31,7 +31,7 @@ public sealed class FieldTransformChainsTests
             .ReturnsAsync((Guid id, CancellationToken _) =>
                 known.FirstOrDefault(item => item.Id == id) is { } found
                     ? GenericResult<ITransformationImplementationConfiguration>.Success(found)
-                    : GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found")));
+                    : GenericResult<ITransformationImplementationConfiguration>.Success(null!));
         return provider;
     }
 

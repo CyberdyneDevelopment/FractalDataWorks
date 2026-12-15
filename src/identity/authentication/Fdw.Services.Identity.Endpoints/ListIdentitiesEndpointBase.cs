@@ -43,15 +43,27 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
 
     /// <summary>Gets the OpenAPI description for this endpoint.</summary>
     protected override string EndpointDescription =>
-        "Streams one page of the configured managed identities in name order. Never returns credentials or tokens.";
+        "Streams one page of the configured managed identities in name order. Never returns credentials or tokens. ?q= finds text in the name and the " +
+        "description, which the list does not show, as far as the DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
-    /// <summary>Reads one page of identities from the identities domain table.</summary>
+    /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <summary>Reads one page of identities from the identities domain table, held to the tenants the caller reaches.</summary>
     /// <param name="paging">The page the caller asked for.</param>
     /// <param name="ct">Propagated cancellation token.</param>
-    /// <returns>The page, or a structured failure when its rows could not be read.</returns>
-    protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
+    /// <returns>The page, or a structured failure when its rows could not be read or the caller reaches no tenant's identities.</returns>
+    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => Identities.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+    {
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+
+        return await Identities.Get(
+            reach.Value!.Reached(new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search)),
+            ct).ConfigureAwait(false);
+    }
 
     /// <summary>Produces the summary written for one identity.</summary>
     /// <param name="item">The identity, as the identities domain table holds it.</param>

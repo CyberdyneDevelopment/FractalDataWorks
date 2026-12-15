@@ -44,14 +44,14 @@ public sealed class CompoundDataSetTypeTests
         })],
     };
 
-    [Fact]
-    [Trait("Category", "DataSets.FDW3629")]
-    public async Task TheStoreIsAskedToJoinOnPhysicalNamesAndAliasEveryColumnToItsLogicalName()
+    // Reads a Compound data set joining Orders to Customers by the given join type; returns the result and the query the store was sent, if any.
+    private static async Task<(IGenericResult<IEnumerable<IDataRow>> Result, IQueryCommand? Sent)> Read(
+        string joinType, Action<CompoundDataSetConfiguration>? change = null)
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
-        stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<CancellationToken>()))
+        stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
 
         IDataCommand? received = null;
@@ -71,7 +71,8 @@ public sealed class CompoundDataSetTypeTests
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
-                NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation"));
+                NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
 
         var config = new CompoundDataSetConfiguration
         {
@@ -82,27 +83,149 @@ public sealed class CompoundDataSetTypeTests
                 Source("Orders", "Order", 1, ("CustomerId", "cust_id"), ("OrderTotal", "total")),
                 Source("Customers", "Customer", 2, ("CustomerName", "name"), ("Id", "id")),
             ],
-            Joins = [new DataSetJoinConfiguration { LeftSourceName = "Orders", LeftFieldName = "CustomerId", RightSourceName = "Customers", RightFieldName = "Id", JoinType = "Inner", Ordinal = 1 }],
+            SourceCombination = "Join",
+            // A Cross join states no column pair (FDW-6808).
+            Joins =
+            [
+                new DataSetJoinConfiguration
+                {
+                    LeftSourceName = "Orders", RightSourceName = "Customers", JoinType = joinType, Ordinal = 1,
+                    Columns = string.Equals(joinType, "Cross", StringComparison.OrdinalIgnoreCase) ? [] : [new DataSetJoinColumnConfiguration { LeftFieldName = "CustomerId", RightFieldName = "Id" }],
+                },
+            ],
             Fields =
             [
                 new DataSetFieldConfiguration { Name = "OrderTotal" },
                 new DataSetFieldConfiguration { Name = "CustomerName" },
             ],
         };
+        change?.Invoke(config);
         var context = new DataSetExecutionContext(
             config, connections.Object, stores.Object,
             new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance);
 
         var result = await new CompoundDataSetType()
             .Execute<IEnumerable<IDataRow>>(context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
+        return (result, received as IQueryCommand);
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW3629")]
+    public async Task TheStoreIsAskedToJoinOnPhysicalNamesAndAliasEveryColumnToItsLogicalName()
+    {
+        var (result, received) = await Read("Inner");
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sent = received.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull();
+        var sent = received.ShouldNotBeNull();
         var join = sent.Joins.ShouldHaveSingleItem();
         join.TargetContainerName.ShouldBe("Customer");
         join.JoinConditions.ShouldHaveSingleItem().ShouldBe(("cust_id", "id"));
         var projected = sent.Projection.ShouldNotBeNull().Fields;
         projected.Single(f => f.Alias == "OrderTotal").PropertyName.ShouldBe("total");
         projected.Single(f => f.Alias == "CustomerName").PropertyName.ShouldBe("name");
+    }
+
+    private static DataSetJoinColumnConfiguration Pair(int ordinal, string left, string right) =>
+        new() { Ordinal = ordinal, LeftFieldName = left, RightFieldName = right };
+
+    private static void Map(DataSetSourceConfiguration source, params (string Logical, string Physical)[] mappings) =>
+        source.Mappings = [.. source.Mappings, .. mappings.Select(m => new DataSetFieldMappingConfiguration
+        {
+            Id = Guid.CreateVersion7(), Name = m.Logical, LogicalFieldName = m.Logical, PhysicalFieldName = m.Physical,
+        })];
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task AJoinOfSeveralPairsIsOneJoinWithEveryPairInOrderEachMappedThroughItsOwnSource()
+    {
+        var (result, received) = await Read("Inner", dataSet =>
+        {
+            Map(dataSet.Sources[0], ("Region", "order_region"), ("Year", "order_year"));
+            Map(dataSet.Sources[1], ("HomeRegion", "region"), ("JoinedYear", "year"));
+            dataSet.Joins[0].Columns = [Pair(2, "Year", "JoinedYear"), Pair(0, "CustomerId", "Id"), Pair(1, "Region", "HomeRegion")];
+        });
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
+        join.JoinConditions.ShouldBe([("cust_id", "id"), ("order_region", "region"), ("order_year", "year")]);
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task AChainedJoinOfPairsContinuesFromTheContainerItsLeftSourceIsRead()
+    {
+        var (result, received) = await Read("Inner", dataSet =>
+        {
+            Map(dataSet.Sources[1], ("RegionCode", "region_code"), ("Country", "country"));
+            dataSet.Sources = [.. dataSet.Sources, Source("Regions", "Region", 3, ("Code", "code"), ("CountryCode", "country_code"))];
+            dataSet.Joins =
+            [
+                .. dataSet.Joins,
+                new DataSetJoinConfiguration
+                {
+                    LeftSourceName = "Customers", RightSourceName = "Regions", JoinType = "Left", Ordinal = 2,
+                    Columns = [Pair(0, "RegionCode", "Code"), Pair(1, "Country", "CountryCode")],
+                },
+            ];
+        });
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var second = received.ShouldNotBeNull().Joins[1];
+        second.SourceContainerName.ShouldBe("Customer");
+        second.TargetContainerName.ShouldBe("Region");
+        second.JoinConditions.ShouldBe([("region_code", "code"), ("country", "country_code")]);
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task APairItsSourceDoesNotMapIsRefusedBeforeTheStoreIsAskedAnything()
+    {
+        var (result, received) = await Read("Inner", dataSet => dataSet.Joins[0].Columns = [Pair(0, "CustomerId", "Id"), Pair(1, "Region", "Id")]);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code!.Code.ShouldBe("DATASETS-20020");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Region");
+        received.ShouldBeNull("nothing is sent to the store");
+    }
+
+    [Theory]
+    [Trait("Category", "DataSets.FDW5099")]
+    [InlineData("inner", "Inner")]
+    [InlineData("LEFT", "Left")]
+    [InlineData("Full", "Full")]
+    public async Task TheStoreIsSentTheJoinTypesOptionByItsOwnNameNotTheStoredText(string stored, string sentName)
+    {
+        var (result, received) = await Read(stored);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
+        join.JoinType.ShouldBe(sentName);
+        join.JoinConditions.ShouldHaveSingleItem().ShouldBe(("cust_id", "id"));
+    }
+
+    [Fact]
+    [Trait("Category", "DataSets.FDW5099")]
+    public async Task ACrossJoinIsSentWithNoJoinColumns()
+    {
+        var (result, received) = await Read("Cross");
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
+        join.JoinType.ShouldBe("Cross");
+        join.JoinConditions.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "DataSets.FDW5099")]
+    [InlineData("None", "DATASETS-20028")]
+    [InlineData("Inner JOIN x ON 1=1 --", "DATASETS-20029")]
+    [InlineData("", "DATASETS-20030")]
+    public async Task AJoinTypeThatDoesNotJoinIsRefusedBeforeTheStoreIsAskedAnything(string joinType, string code)
+    {
+        var (result, received) = await Read(joinType);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code!.Code.ShouldBe(code);
+        received.ShouldBeNull("nothing is sent to the store");
     }
 }

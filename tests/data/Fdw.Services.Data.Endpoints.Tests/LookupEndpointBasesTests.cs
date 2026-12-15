@@ -86,7 +86,7 @@ public sealed class LookupEndpointBasesTests
     private sealed class ContainerSearch : SearchDataStoreContainersEndpointBase
     {
         public ContainerSearch()
-            : base(NullLogger<SearchDataStoreContainersEndpointBase>.Instance, null!)
+            : base(NullLogger<SearchDataStoreContainersEndpointBase>.Instance, null!, null!)
         {
         }
 
@@ -100,7 +100,7 @@ public sealed class LookupEndpointBasesTests
     private sealed class PathContainers : ListDataStorePathContainersEndpointBase
     {
         public PathContainers()
-            : base(NullLogger<ListDataStorePathContainersEndpointBase>.Instance, null!)
+            : base(NullLogger<ListDataStorePathContainersEndpointBase>.Instance, null!, null!)
         {
         }
 

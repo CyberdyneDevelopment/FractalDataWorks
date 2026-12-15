@@ -42,18 +42,17 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            RenameTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            RenameTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            RenameTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +71,8 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
 
         if (symbol is null)
         {
-            RenameTranslatorLog.NoSymbolFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtPosition"));
+                RoslynResultCodes.ByName("NoSymbolFoundAtPosition"), Logger);
         }
 
         var oldName = symbol.Name;

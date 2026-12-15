@@ -135,7 +135,7 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
             var storeResult = await _credentialService.Store(userId, "Password", req.NewPassword, ct).ConfigureAwait(false);
             if (!storeResult.IsSuccess)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordFailedToResetPassword(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(storeResult, UserEndpointLog.ResetPasswordFailedToResetPassword(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 

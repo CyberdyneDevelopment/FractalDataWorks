@@ -9,6 +9,8 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -23,6 +25,7 @@ public sealed class MsSqlUpdateTranslatorTests
         bool isComputed = false)
     {
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.FieldType).Returns(TestFieldTypes.Text);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(isIdentity);
@@ -38,17 +41,18 @@ public sealed class MsSqlUpdateTranslatorTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
+        // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
-        if (primaryKeyFieldName != null)
-            metadata["SurrogateKeyField"] = primaryKeyFieldName;
+        var keys = primaryKeyFieldName is null ? new List<IContainerKey>() : TestPrimaryKeys.On(primaryKeyFieldName);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Path).Returns(dbPath);
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.Metadata).Returns(metadata);
+        container.Setup(c => c.Keys).Returns(keys);
 
         return container;
     }
@@ -83,7 +87,7 @@ public sealed class MsSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("UPDATE [dbo].[Customers] SET");
@@ -118,7 +122,7 @@ public sealed class MsSqlUpdateTranslatorTests
             primaryKeyFieldName: "Id");
 
         var result = await _sut.Translate(
-            CreateUpdateById(new { Status = "Running" }).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateById(new { Status = "Running" }).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("[Status] = @set_Status");
@@ -139,6 +143,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var result = await _sut.Translate(
             CreateUpdateById(new { Status = "Running", ModifyDate = DateTimeOffset.MinValue }).Object,
             container.Object,
+            NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
@@ -156,7 +161,7 @@ public sealed class MsSqlUpdateTranslatorTests
             primaryKeyFieldName: "Id");
 
         var result = await _sut.Translate(
-            CreateUpdateById(new { Status = "Running" }).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateById(new { Status = "Running" }).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("Modify");
@@ -187,7 +192,7 @@ public sealed class MsSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { Payload = payload });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("WHERE [Hash] = @where_p0");
@@ -218,7 +223,7 @@ public sealed class MsSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("SET [Id]");
@@ -246,7 +251,7 @@ public sealed class MsSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("SET [Id]");
@@ -260,7 +265,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { Name = "Test" });
 
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -273,7 +278,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -282,7 +287,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { Name = "Test" });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -298,7 +303,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns((IFilterExpression?)null);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -311,7 +316,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var container = CreateContainer();
         var genericCommand = new Mock<IDataCommand>();
 
-        var result = await _sut.Translate(genericCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(genericCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -340,7 +345,7 @@ public sealed class MsSqlUpdateTranslatorTests
 
         // Cast to IDataCommand to hit the base overload, which should dispatch to the typed overload
         IDataCommand dataCommand = filterableCommand.Object;
-        var result = await _sut.Translate(dataCommand, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(dataCommand, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("UPDATE");
@@ -366,7 +371,7 @@ public sealed class MsSqlUpdateTranslatorTests
             primaryKeyFieldName: "Id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Name"] = "Updated", ["Email"] = "new@test.com" };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("[Name] = @set_Name");
@@ -387,7 +392,7 @@ public sealed class MsSqlUpdateTranslatorTests
             primaryKeyFieldName: "Id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Email"] = "only@test.com", ["NotAColumn"] = 1 };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("[Email] = @set_Email");
@@ -407,7 +412,7 @@ public sealed class MsSqlUpdateTranslatorTests
         var container = CreateContainer(fields: [CreateField("Id").Object, payload.Object], primaryKeyFieldName: "Id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Payload"] = null };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Parameters["@set_Payload"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarBinary);
@@ -424,7 +429,7 @@ public sealed class MsSqlUpdateTranslatorTests
             primaryKeyFieldName: "Id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Id"] = 42, ["Other"] = "x" };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }

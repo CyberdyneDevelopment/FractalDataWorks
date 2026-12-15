@@ -9,6 +9,7 @@ using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Data.MsSql.ValueSources;
 using Fdw.Data.MsSql.Translators;
 using Fdw.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -28,7 +29,7 @@ public sealed class MsSqlUpsertTranslatorTests
     private async Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(UpsertOptions options, params string[] columns)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns(columns));
-        return await _sut.Translate(new UpsertCommand<Dictionary<string, object?>>(Rows(), options), container.Object, TestContext.Current.CancellationToken);
+        return await _sut.Translate(new UpsertCommand<Dictionary<string, object?>>(Rows(), options), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -107,7 +108,7 @@ public sealed class MsSqlUpsertTranslatorTests
         var rows = new List<Dictionary<string, object?>> { new() { ["Code"] = "A" } };
 
         var result = await _sut.Translate(
-            new UpsertCommand<Dictionary<string, object?>>(rows, Plain()), container.Object, TestContext.Current.CancellationToken);
+            new UpsertCommand<Dictionary<string, object?>>(rows, Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidUpsertOptions");
@@ -228,7 +229,7 @@ public sealed class MsSqlUpsertTranslatorTests
         var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Name"));
 
         var result = await new MsSqlBulkUpsertTranslator().Translate(
-            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(), Plain()), container.Object, TestContext.Current.CancellationToken);
+            new BulkUpsertCommand<Dictionary<string, object?>>(Rows(), Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");

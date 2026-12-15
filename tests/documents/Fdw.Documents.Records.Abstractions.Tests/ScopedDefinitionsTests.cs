@@ -1,5 +1,6 @@
 using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Records.Abstractions.Tests;
 
@@ -19,6 +20,24 @@ public sealed class ScopedDefinitionsTests
         : IDocumentTypeDefinition
     {
         public Guid Id { get; } = Guid.CreateVersion7();
+
+        public string? Description => null;
+
+        public IReadOnlyList<IDocumentTypeAttribute> Attributes { get; } = [];
+
+        public string? Workflow => null;
+
+        public IDefinitionPrincipal? Custodian => null;
+
+        public string? Classification => null;
+
+        public int? HideAfterRecordedDays => null;
+
+        public int? PurgeAfterHiddenDays => null;
+
+        public IReadOnlyList<IDocumentTypeCopyRule> CopyRules { get; } = [];
+
+        public string? SettingsJson => null;
     }
 
     private static DocumentType Platform(string name, bool locked = false) => new("Contract", name, Locked: locked);
@@ -29,7 +48,7 @@ public sealed class ScopedDefinitionsTests
 
     private static EffectiveDefinition<DocumentType> InForce(IReadOnlyList<DocumentType> rows, Guid? organization = null)
     {
-        var effective = ScopedDefinitions.Effective(rows, Rayburn, organization ?? Finance, "Contract");
+        var effective = ScopedDefinitions.Effective(rows, Rayburn, organization ?? Finance, "Contract", NullLogger.Instance);
         effective.IsSuccess.ShouldBeTrue(effective.CurrentMessage);
         return effective.Value.ShouldNotBeNull();
     }
@@ -68,8 +87,8 @@ public sealed class ScopedDefinitionsTests
         IReadOnlyList<DocumentType> rows = [Platform("Platform contract", locked: true), Tenant("Rayburn contract"), Organization("Finance contract")];
 
         var effective = InForce(rows);
-        var tenantMay = ScopedDefinitions.MayDefine(rows, Rayburn, null, "contract", locked: false);
-        var organizationMay = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "contract", locked: false);
+        var tenantMay = ScopedDefinitions.MayDefine(rows, Rayburn, null, "contract", locked: false, logger: NullLogger.Instance);
+        var organizationMay = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "contract", locked: false, logger: NullLogger.Instance);
 
         effective.Definition.Name.ShouldBe("Platform contract");
         effective.LockedAt.ShouldBe(DefinitionLevels.Platform);
@@ -86,8 +105,8 @@ public sealed class ScopedDefinitionsTests
         IReadOnlyList<DocumentType> rows = [Tenant("Rayburn contract", locked: true), Organization("Finance contract"), Tenant("Acme contract", tenant: Acme)];
 
         var effective = InForce(rows);
-        var organizationMay = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "Contract", locked: false);
-        var otherTenantMay = ScopedDefinitions.MayDefine(rows, Acme, Legal, "Contract", locked: false);
+        var organizationMay = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "Contract", locked: false, logger: NullLogger.Instance);
+        var otherTenantMay = ScopedDefinitions.MayDefine(rows, Acme, Legal, "Contract", locked: false, logger: NullLogger.Instance);
 
         effective.Definition.Name.ShouldBe("Rayburn contract");
         effective.LockedAt.ShouldBe(DefinitionLevels.Tenant);
@@ -102,7 +121,7 @@ public sealed class ScopedDefinitionsTests
     {
         IReadOnlyList<DocumentType> rows = [new("Contract", "Finance contract", Rayburn, Finance, Locked: true)];
 
-        var may = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "Contract", locked: true);
+        var may = ScopedDefinitions.MayDefine(rows, Rayburn, Finance, "Contract", locked: true, logger: NullLogger.Instance);
         var effective = InForce(rows);
 
         may.IsSuccess.ShouldBeFalse();
@@ -117,9 +136,9 @@ public sealed class ScopedDefinitionsTests
     {
         IReadOnlyList<DocumentType> rows = [Organization("Finance contract")];
 
-        var finance = ScopedDefinitions.Effective(rows, Rayburn, Finance, "Contract");
-        var legal = ScopedDefinitions.Effective(rows, Rayburn, Legal, "Contract");
-        var otherTenant = ScopedDefinitions.Effective(rows, Acme, Finance, "Contract");
+        var finance = ScopedDefinitions.Effective(rows, Rayburn, Finance, "Contract", NullLogger.Instance);
+        var legal = ScopedDefinitions.Effective(rows, Rayburn, Legal, "Contract", NullLogger.Instance);
+        var otherTenant = ScopedDefinitions.Effective(rows, Acme, Finance, "Contract", NullLogger.Instance);
 
         finance.IsSuccess.ShouldBeTrue(finance.CurrentMessage);
         legal.IsSuccess.ShouldBeFalse();
@@ -132,7 +151,7 @@ public sealed class ScopedDefinitionsTests
     [Trait("Category", "Configuration")]
     public void ACodeNoLevelDefinesIsRefusedNamingItNeverDefaulted()
     {
-        var result = ScopedDefinitions.Effective([Platform("Platform contract")], Rayburn, Finance, "Invoice");
+        var result = ScopedDefinitions.Effective([Platform("Platform contract")], Rayburn, Finance, "Invoice", NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("DocumentDefinitionNotConfigured"));
@@ -146,7 +165,7 @@ public sealed class ScopedDefinitionsTests
     [Trait("Category", "Configuration")]
     public void TwoDefinitionsOfACodeAtOneLevelInForceAreRefusedAsAmbiguous()
     {
-        var result = ScopedDefinitions.Effective([Tenant("One"), Tenant("Two")], Rayburn, Finance, "Contract");
+        var result = ScopedDefinitions.Effective([Tenant("One"), Tenant("Two")], Rayburn, Finance, "Contract", NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("DocumentDefinitionAmbiguous"));
@@ -165,7 +184,7 @@ public sealed class ScopedDefinitionsTests
             new("Memo", "Legal memo", Rayburn, Legal),
         ];
 
-        var all = ScopedDefinitions.All(rows, Rayburn, Finance);
+        var all = ScopedDefinitions.All(rows, Rayburn, Finance, NullLogger.Instance);
 
         all.IsSuccess.ShouldBeTrue(all.CurrentMessage);
         all.Value.ShouldNotBeNull().Select(effective => effective.Definition.Name).ShouldBe(FinanceSees, ignoreOrder: true);

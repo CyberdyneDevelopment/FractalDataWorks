@@ -41,26 +41,24 @@ public sealed class OrganizeUsingsTranslator : RoslynCommandTranslatorBase<Organ
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            OrganizeUsingsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            OrganizeUsingsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            OrganizeUsingsTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
             return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         // Get all using directives

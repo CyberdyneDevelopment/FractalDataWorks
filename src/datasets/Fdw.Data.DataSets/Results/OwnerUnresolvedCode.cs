@@ -20,7 +20,7 @@ public sealed class OwnerUnresolvedCode : DataSetsResultCodeBase
     public OwnerUnresolvedCode()
         : base(90001, "OwnerUnresolved",
             ResultSeverities.ByName("Error"),
-            "DataSet '{name}' cannot be created: the calling user could not be resolved ({reason})",
+            "DataSet '{name}' cannot be written: the calling user could not be resolved ({reason})",
             isRetryable: false)
     {
     }

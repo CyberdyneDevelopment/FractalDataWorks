@@ -41,8 +41,8 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     /// <param name="signIns">Reads when each user last signed in.</param>
     protected ListUsersEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns) : base(logger)
     {
-        _userProvider = userProvider ?? throw new ArgumentNullException(nameof(userProvider));
-        _signIns = signIns ?? throw new ArgumentNullException(nameof(signIns));
+        _userProvider = userProvider;
+        _signIns = signIns;
     }
 
     /// <summary>Gets the user provider.</summary>
@@ -52,9 +52,19 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     protected override string ResourceName => "users";
 
     /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of users in name order. ?q= finds text in the username and the email; ?match= says how the text is compared; " +
+        "?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => _userProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        => _userProvider.Get(
+            new DomainQuery(Search.IdFilter(nameof(UserDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)

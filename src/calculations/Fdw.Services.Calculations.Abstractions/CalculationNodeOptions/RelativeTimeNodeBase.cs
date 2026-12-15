@@ -52,24 +52,24 @@ public abstract class RelativeTimeNodeBase : CalculationNodeBase
     {
         if (node.Name is not { } zoneId || string.IsNullOrWhiteSpace(zoneId))
         {
-            return Invalid(node, $"a {node.Op} needs the time zone in 'name', an IANA id such as America/Chicago; none is assumed");
+            return Invalid(node, scope, $"a {node.Op} needs the time zone in 'name', an IANA id such as America/Chicago; none is assumed");
         }
 
         if (!RelativeTimeZones.TryFind(zoneId, out _, out var reason))
         {
-            return Invalid(node, $"time zone '{zoneId}' is not known to this server: {reason}");
+            return Invalid(node, scope, $"time zone '{zoneId}' is not known to this server: {reason}");
         }
 
         if (node.Mode is null)
         {
             return ModeIsOptional
                 ? GenericResult.Success()
-                : Invalid(node, $"a {node.Op} needs {ModeWord} in 'mode', one of {string.Join(", ", ModeNames)}; none is assumed");
+                : Invalid(node, scope, $"a {node.Op} needs {ModeWord} in 'mode', one of {string.Join(", ", ModeNames)}; none is assumed");
         }
 
         return ModeNames.Contains(node.Mode, StringComparer.Ordinal)
             ? GenericResult.Success()
-            : Invalid(node, $"'{node.Mode}' is not {ModeWord}; use one of {string.Join(", ", ModeNames)}");
+            : Invalid(node, scope, $"'{node.Mode}' is not {ModeWord}; use one of {string.Join(", ", ModeNames)}");
     }
 
     /// <summary>Gets the time zone a node states. Check refuses a node whose zone is missing or unknown before this is asked.</summary>

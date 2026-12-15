@@ -33,6 +33,8 @@
     <Title>Fdw DevSession MCP Server</Title>
     <Description>Stdio MCP server exposing development sessions: isolated copies (branch or worktree), session lifecycle, and strand fencing for concurrent agents working in one session.</Description>
     <PackageDescription>$(Description)</PackageDescription>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
 </Project>

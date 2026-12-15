@@ -6,10 +6,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -51,26 +54,25 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// Translates a command for a connection that states how many parameters a key list may carry before it goes to a table (FDW-4267).
     /// </summary>
     /// <remarks>
-    /// Runs <see cref="DataCommandTranslatorBase{TCommand}.Translate(IDataCommand, IStorageContainer, CancellationToken)"/> inside a
+    /// Runs <see cref="DataCommandTranslatorBase{TCommand}.Translate(IDataCommand, IStorageContainer, ILogger, CancellationToken)"/> inside a
     /// <see cref="KeyListSpillScope"/>; a key list with more values than the setting is carried as one JSON parameter and joined through the dialect's own form,
     /// and the finished command is wrapped with the statements that form needs. This is the only way a connection translates: it binds its setting to its translators.
     /// </remarks>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
     /// <param name="settings">The setting of the connection that asked.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The translated command.</returns>
     public async Task<IGenericResult<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         TranslationSettings settings,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(container);
-        ArgumentNullException.ThrowIfNull(settings);
-
         using var scope = KeyListSpillScope.Begin(settings, container.Path is IDatabasePath path ? SqlNames.QualifiedTable(path) : null);
-        var translated = await Translate(command, container, cancellationToken).ConfigureAwait(false);
+        var translated = await Translate(command, container, logger, cancellationToken).ConfigureAwait(false);
         if (translated.IsSuccess && translated.Value is { } built && scope.HasStatements)
         {
             WrapStatement(built, string.Concat(scope.Before), string.Concat(scope.After));
@@ -178,22 +180,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// Validates that a column/identifier name is safe against SQL injection.
     /// Only alphanumeric characters and underscores are allowed; must start with a letter or underscore.
     /// </summary>
-    protected static bool IsValidColumnName(string columnName)
-    {
-        if (string.IsNullOrWhiteSpace(columnName))
-            return false;
-
-        if (!char.IsLetter(columnName[0]) && columnName[0] != '_')
-            return false;
-
-        for (int i = 1; i < columnName.Length; i++)
-        {
-            if (!char.IsLetterOrDigit(columnName[i]) && columnName[i] != '_')
-                return false;
-        }
-
-        return true;
-    }
+    protected static bool IsValidColumnName(string columnName) => SqlWhereBuilder.IsValidColumnName(columnName);
 
     /// <summary>
     /// Builds a parameterized SQL WHERE clause from a hierarchical filter expression.
@@ -216,6 +203,9 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// (e.g., <c>@</c> for default, <c>@where_</c> to namespace WHERE parameters
     /// when SET parameters are added with a different prefix). Default is <c>@</c>.
     /// </param>
+    /// <param name="related">
+    /// What the statement reads besides its own table; with it the filter can hold related rows conditions. Without it such a condition is refused.
+    /// </param>
     /// <returns>
     /// The SQL WHERE clause body (without the <c>WHERE</c> keyword), or
     /// <see cref="string.Empty"/> when the filter is empty.
@@ -225,19 +215,14 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
         ISqlDialect dialect,
         Action<string, object?> addParam,
         string? primaryTableQualifier = null,
-        string parameterPrefix = "@")
+        string parameterPrefix = "@",
+        SqlRelatedTables? related = null)
     {
         if (filter?.Root == null)
             return string.Empty;
 
-        var context = new SqlBuildContext
-        {
-            Dialect = dialect,
-            AddParam = addParam,
-            ParameterPrefix = parameterPrefix,
-            PrimaryQualifier = primaryTableQualifier
-        };
-        return BuildWhereNode(filter.Root, context);
+        var context = new SqlBuildContext(dialect, addParam, parameterPrefix, primaryTableQualifier) { Related = related };
+        return SqlWhereBuilder.BuildNode(filter.Root, context);
     }
 
     /// <summary>
@@ -265,188 +250,125 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
         return string.Join(", ", clauses);
     }
 
-    // -----------------------------------------------------------------------
-    // Private helpers — WHERE-clause building internals
-    // -----------------------------------------------------------------------
+    /// <summary>
+    /// The first identifier a command's joins name that is not a plain name, or null when every one is (FDW-4991): each join's target and
+    /// source container and both columns of each of its conditions.
+    /// </summary>
+    /// <param name="joins">The command's joins.</param>
+    /// <returns>The first identifier <see cref="IsValidColumnName"/> refuses, or null.</returns>
+    /// <remarks>
+    /// Why before anything is written: a join's names are put into the statement as identifiers, not parameters, so each must be a plain
+    /// name (SQL injection prevention). Checked once here, so a translator answers a bad one with its own coded refusal rather than a throw.
+    /// </remarks>
+    protected static string? InvalidJoinIdentifier(IReadOnlyList<IJoinExpression> joins)
+    {
+        foreach (var join in joins)
+        {
+            if (!IsValidColumnName(join.TargetContainerName))
+                return join.TargetContainerName;
+            if (join.SourceContainerName is { } source && !IsValidColumnName(source))
+                return source;
+            if (join.Gathered is { } gathered && InvalidGatheredIdentifier(gathered) is { } invalidGathered)
+                return invalidGathered;
+
+            foreach (var (left, right) in join.JoinConditions)
+            {
+                if (!IsValidColumnName(left))
+                    return left;
+                if (!IsValidColumnName(right))
+                    return right;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
-    /// State threaded through recursive WHERE-clause building.
+    /// Describes the first join of a query this translator cannot write (FDW-5099), or returns <see langword="null"/> when it can write
+    /// every one.
     /// </summary>
-    private sealed class SqlBuildContext
+    /// <param name="joins">The command's joins.</param>
+    /// <param name="containerName">The queried container, for the message.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>
+    /// <c>JoinTypeNotRecognised</c> for a join type no <see cref="JoinTypes"/> option is named, <c>JoinTypeNotPerformed</c> for an option
+    /// no SQL join keyword states (None), <c>JoinConditionsDoNotFit</c> for a join on a condition with none or a join of every row with every
+    /// row (Cross) with some, or <see langword="null"/>.
+    /// </returns>
+    /// <remarks>
+    /// Why before anything is written: the statement states each join by its option's own <see cref="IJoinType.SqlKeyword"/>, never by the
+    /// text the join carries, so a join type is never put into SQL as given (SQL injection prevention), and one the statement cannot state
+    /// is refused rather than written as some other join.
+    /// </remarks>
+    protected static IGenericMessage? JoinRefusal(IReadOnlyList<IJoinExpression> joins, string containerName, ILogger logger)
     {
-        public required ISqlDialect Dialect { get; init; }
+        if (JoinNameCollision(joins, containerName, logger) is { } collision)
+            return collision;
 
-        public required Action<string, object?> AddParam { get; init; }
-
-        public required string ParameterPrefix { get; init; }
-
-        public int ParameterCounter { get; set; }
-
-        public string? PrimaryQualifier { get; init; }
-    }
-
-    private static string QualifyColumn(string propertyName, ISqlDialect dialect, string? primaryQualifier)
-    {
-        var dot = propertyName.IndexOf('.', StringComparison.Ordinal);
-        if (dot >= 0)
+        foreach (var join in joins)
         {
-            var table = propertyName.Substring(0, dot);
-            var column = propertyName.Substring(dot + 1);
-            if (!IsValidColumnName(table) || !IsValidColumnName(column))
-            {
-                throw new ArgumentException(
-                    $"Invalid qualified column name '{propertyName}'. Only alphanumeric characters and underscores allowed in each part.",
-                    nameof(propertyName));
-            }
-
-            return $"{dialect.QuoteIdentifier(table)}.{dialect.QuoteIdentifier(column)}";
+            var kind = StatedJoinType.Of(join.JoinType);
+            if (ReferenceEquals(kind, JoinTypes.NotFound))
+                return QueryCommandLog.JoinTypeNotRecognised(logger, containerName, join.JoinType, PerformedJoinTypeNames());
+            if (!StatedJoinType.PerformedInSql(kind))
+                return QueryCommandLog.JoinTypeNotPerformed(logger, containerName, kind.Name, PerformedJoinTypeNames());
+            if (kind.RequiresConditions == (join.JoinConditions.Count == 0))
+                return QueryCommandLog.JoinConditionsDoNotFit(logger, containerName, kind.Name, join.JoinConditions.Count);
         }
 
-        if (!IsValidColumnName(propertyName))
-        {
-            throw new ArgumentException(
-                $"Invalid column name '{propertyName}'. Only alphanumeric characters and underscores allowed.",
-                nameof(propertyName));
-        }
-
-        return primaryQualifier is null
-            ? dialect.QuoteIdentifier(propertyName)
-            : $"{dialect.QuoteIdentifier(primaryQualifier)}.{dialect.QuoteIdentifier(propertyName)}";
+        return null;
     }
 
-    private static string BuildWhereNode(IFilterNode node, SqlBuildContext context)
+    // The join types an SQL statement can state, for a refusal's message.
+    private static string PerformedJoinTypeNames() => string.Join(", ", JoinTypes.All().Where(StatedJoinType.PerformedInSql).Select(kind => kind.Name));
+
+    /// <summary>
+    /// Writes one join of a query (FDW-5099): its option's own SQL keyword and the target, then, for a join on a condition, <c>ON</c> each
+    /// condition, the left column qualified with the container the join continues from (the primary table unless the join names one).
+    /// </summary>
+    /// <param name="join">A join <see cref="JoinRefusal"/> accepted.</param>
+    /// <param name="targetQuoted">The target table, quoted and qualified as the dialect writes it.</param>
+    /// <param name="primaryTable">The queried (primary) table.</param>
+    /// <param name="dialect">The SQL dialect for quoting.</param>
+    /// <returns>The join clause with its leading space.</returns>
+    protected static string JoinClause(IJoinExpression join, string targetQuoted, string primaryTable, ISqlDialect dialect)
     {
-        return node switch
-        {
-            FilterCondition condition => BuildWhereCondition(condition, context),
-            FilterGroup group => BuildWhereGroup(group, context),
-            _ => throw new InvalidOperationException($"Unknown filter node type: {node.GetType().Name}")
-        };
+        var kind = StatedJoinType.Of(join.JoinType);
+        if (!kind.RequiresConditions)
+            return $" {kind.SqlKeyword} {targetQuoted}";
+
+        var leftTable = join.SourceContainerName is { } joinedSource ? joinedSource : primaryTable;
+        return $" {kind.SqlKeyword} {targetQuoted} ON " + JoinKeys(join, leftTable, join.TargetContainerName, dialect);
     }
 
-    private static string BuildWhereCondition(FilterCondition condition, SqlBuildContext context)
+    // The ON clause's text: each key condition, the left column under the table the join continues from and the right under the name the target is joined as.
+    private static string JoinKeys(IJoinExpression join, string leftTable, string rightTable, ISqlDialect dialect)
+        => string.Join(" AND ", join.JoinConditions.Select(condition =>
+            $"{dialect.QuoteIdentifier(leftTable)}.{dialect.QuoteIdentifier(condition.LeftField)} = {dialect.QuoteIdentifier(rightTable)}.{dialect.QuoteIdentifier(condition.RightField)}"));
+
+    /// <summary>
+    /// The ORDER BY and paging clauses of a joined SELECT (FDW-4991): each ordered column qualified as the WHERE clause qualifies it, a bare
+    /// one with the primary table and a dotted <c>Container.Col</c> with its own.
+    /// </summary>
+    /// <param name="ordering">The command's ordering, if any.</param>
+    /// <param name="paging">The command's paging, if any.</param>
+    /// <param name="dialect">The SQL dialect for quoting and the paging clause.</param>
+    /// <param name="primaryTableQualifier">The primary table's name, which a bare column belongs to.</param>
+    /// <returns>
+    /// The clauses to append after the WHERE clause, each with its leading space, or <see cref="string.Empty"/> when the command neither
+    /// orders nor pages; <c>Refused</c> when it pages and states no order. A join has no one declared order to page by: the primary
+    /// container's key is not unique once a join repeats its rows, so the order is the caller's to state and none is guessed.
+    /// </returns>
+    protected static (bool Refused, string Clauses) BuildJoinedOrderAndPaging(
+        IOrderingExpression? ordering, IPagingExpression? paging, ISqlDialect dialect, string primaryTableQualifier)
     {
-        var columnName = QualifyColumn(condition.PropertyName, context.Dialect, context.PrimaryQualifier);
+        var ordered = ordering?.OrderedFields is { Count: > 0 } fields ? fields : null;
+        if (ordered is null)
+            return paging is null ? (false, string.Empty) : (true, string.Empty);
 
-        if (condition.Operator.IsPatternMatch)
-            return BuildPatternCondition(columnName, condition, context);
-
-        if (condition.Operator.RequiresValue)
-        {
-            // Special handling for IN operator: expand IEnumerable into individual parameters
-            // Why byte[] is excluded: it is one binary value compared whole, not a list to expand into
-            // one parameter per byte, which produced "= (@p0_0, @p0_1, ...)" and SQL 102 (FDW-889).
-            if (condition.Value is IEnumerable enumerable and not string and not byte[])
-            {
-                var conditionIndex = context.ParameterCounter++;
-                var items = enumerable.Cast<object?>().ToList();
-
-                // A key list longer than the connection's setting is carried as one JSON parameter and joined through the dialect's own table form (FDW-4267).
-                if (TrySpillKeyList(condition, columnName, items, conditionIndex, context) is { } spilled)
-                    return spilled;
-
-                var paramNames = new List<string>();
-                var itemIndex = 0;
-                foreach (var item in items)
-                {
-                    // SQL param name (in SQL text): "@p0_0", "@where_p0_0", etc.
-                    var sqlParamName = $"{context.ParameterPrefix}p{conditionIndex}_{itemIndex++}";
-                    paramNames.Add(sqlParamName);
-                    // AddParam key = SQL name without the leading "@" (or dialect prefix char)
-                    context.AddParam(sqlParamName.Substring(1), item);
-                }
-
-                if (paramNames.Count == 0)
-                {
-                    // Empty IN list — produce a condition that always evaluates to false
-                    return $"{columnName} {condition.Operator.SqlOperator} (SELECT NULL WHERE {context.Dialect.AlwaysFalsePredicate})";
-                }
-
-                return $"{columnName} {condition.Operator.SqlOperator} ({string.Join(", ", paramNames)})";
-            }
-
-            // SQL param name (in SQL text)
-            var singleSqlParamName = $"{context.ParameterPrefix}p{context.ParameterCounter}";
-            // AddParam key = SQL name without the leading "@"
-            var singleParamKey = singleSqlParamName.Substring(1);
-            context.ParameterCounter++;
-
-            // ZERO SQL INJECTION: Value goes into parameter, NOT concatenated into SQL.
-            context.AddParam(singleParamKey, condition.Value);
-            return $"{columnName} {condition.Operator.SqlOperator} {singleSqlParamName}";
-        }
-
-        return $"{columnName} {condition.Operator.SqlOperator}";
-    }
-
-    // A key list with more values than the connection's setting goes to a table: one JSON parameter carries it, the dialect's form reads it back as a subquery, and
-    // the condition keeps its operator (IN or NOT IN). Not spilled, so the values stay parameters: a list at or below the setting, a column of a joined table (its
-    // table is not known here), a dialect with no form, and a list that holds a null (IN and NOT IN read a null as no match, which a table of values would not).
-    // The setting comes from the translation's scope, which the connection always opens (FDW-4267); outside one the scope stops the translation.
-    private static string? TrySpillKeyList(FilterCondition condition, string columnName, List<object?> items, int conditionIndex, SqlBuildContext context)
-    {
-        var scope = KeyListSpillScope.Required;
-        if (scope.SourceTable is null || items.Count <= scope.Settings.MaxParametersBeforeTempTable)
-            return null;
-
-        if (condition.PropertyName.Contains('.', StringComparison.Ordinal) || items.Contains(null) || context.Dialect is not IKeyListSpillDialect spillDialect)
-            return null;
-
-        var jsonParameter = $"{context.ParameterPrefix}kl{conditionIndex}";
-        context.AddParam(jsonParameter.Substring(1), spillDialect.KeyListJson(condition.PropertyName, items));
-        var form = spillDialect.KeyListSpill(Guid.NewGuid().ToString("N"), scope.SourceTable, condition.PropertyName, jsonParameter);
-        scope.Add(form);
-        return $"{columnName} {condition.Operator.SqlOperator} ({form.Subquery})";
-    }
-
-    // A pattern operator (Contains, StartsWith, EndsWith): the operator says where anything may sit around
-    // the value, the dialect says which of its operators matches ignoring case and how that reads the text,
-    // and the pattern -- the escaped text with the wildcards -- is the parameter's value. The statement
-    // carries an ESCAPE clause every time, so the text is read the same way on every engine.
-    private static string BuildPatternCondition(string columnName, FilterCondition condition, SqlBuildContext context)
-    {
-        var op = condition.Operator;
-        var parameterName = $"{context.ParameterPrefix}p{context.ParameterCounter}";
-        context.ParameterCounter++;
-
-        // A caller's number or boolean is matched as its text; a list is not a pattern and is refused
-        // rather than joined into one.
-        object? pattern = condition.Value switch
-        {
-            null => null,
-            string text => LikePattern.Build(text, context.Dialect, op.MatchesAnythingBefore, op.MatchesAnythingAfter),
-            IEnumerable => throw new ArgumentException(
-                $"Operator '{op.Name}' on '{condition.PropertyName}' takes one value, not a list.",
-                nameof(condition)),
-            var other => LikePattern.Build(
-                Convert.ToString(other, CultureInfo.InvariantCulture)!, // never null: `other` is not
-                context.Dialect,
-                op.MatchesAnythingBefore,
-                op.MatchesAnythingAfter),
-        };
-
-        context.AddParam(parameterName.Substring(1), pattern);
-        return $"{columnName} {context.Dialect.PatternMatchOperator} {parameterName} {LikePattern.EscapeClause(context.Dialect)}";
-    }
-
-    private static string BuildWhereGroup(FilterGroup group, SqlBuildContext context)
-    {
-        var clauses = new List<string>();
-        foreach (var childNode in group.Nodes)
-        {
-            var clause = BuildWhereNode(childNode, context);
-            if (!string.IsNullOrEmpty(clause))
-                clauses.Add(clause);
-        }
-
-        if (clauses.Count == 0)
-            return string.Empty;
-
-        if (clauses.Count == 1)
-            return clauses[0]; // Single condition doesn't need parentheses
-
-        var logicalOp = group.Operator == LogicalOperator.Or ? " OR " : " AND ";
-        return $"({string.Join(logicalOp, clauses)})"; // Always wrap groups in parentheses for precedence
+        var clauses = string.Join(", ", ordered.Select(field =>
+            $"{SqlWhereBuilder.QualifyColumn(field.PropertyName, dialect, primaryTableQualifier)} {(field.Direction.IsAscending ? "ASC" : "DESC")}"));
+        return (false, paging is null ? $" ORDER BY {clauses}" : $" ORDER BY {clauses} {dialect.BuildPagingClause(paging)}");
     }
 
     /// <inheritdoc />

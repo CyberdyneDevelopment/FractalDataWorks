@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Services.Etl.Execution.Claims;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -31,6 +32,9 @@ public sealed class PipelineRunPlace
 
     /// <summary>Gets when a held run joins the queue (FDW-3129), or <see langword="null"/> for a run that is not held.</summary>
     public DateTimeOffset? HeldUntil { get; internal set; }
+
+    /// <summary>Gets where the run's claim stands (FDW-8012), or <see langword="null"/> while it holds no claim and asks for none.</summary>
+    public IPipelineRunClaimState? ClaimState { get; internal set; }
 
     // Fires when a held run is due; null for a run that is not held.
     internal ITimer? HoldTimer { get; set; }

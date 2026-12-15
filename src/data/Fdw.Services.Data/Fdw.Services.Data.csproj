@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- Federated dataset implementation with predicate pushdown and hash join -->
+    <!-- FDW083 (FDW-8839, FDW-9012, FDW-9079, FDW-9054): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -39,18 +41,23 @@
     <ProjectReference Include="..\..\workspaces\Fdw.Services.Workspaces.Abstractions\Fdw.Services.Workspaces.Abstractions.csproj" />
     <ProjectReference Include="..\..\configuration\Fdw.Services.Settings\Fdw.Services.Settings.csproj" />
     <ProjectReference Include="..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Descriptions\Fdw.Services.Descriptions.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Descriptions.Abstractions\Fdw.Services.Descriptions.Abstractions.csproj" />
+    <ProjectReference Include="..\Fdw.Data.Options.Abstractions\Fdw.Data.Options.Abstractions.csproj" />
+    <ProjectReference Include="..\..\pipelines\Fdw.Operations.Abstractions\Fdw.Operations.Abstractions.csproj" />
+    <ProjectReference Include="..\..\workspaces\Fdw.Services.Workspaces\Fdw.Services.Workspaces.csproj" />
+    <ProjectReference Include="..\..\identity\authorization\Fdw.Services.Authorization.Abstractions\Fdw.Services.Authorization.Abstractions.csproj" />
+    <ProjectReference Include="..\..\documents\Fdw.Documents.Records.Abstractions\Fdw.Documents.Records.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Logging" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Serilog" />
   </ItemGroup>
 
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
 </Project>

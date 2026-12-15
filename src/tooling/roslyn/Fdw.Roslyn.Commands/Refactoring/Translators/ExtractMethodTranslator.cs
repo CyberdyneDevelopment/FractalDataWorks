@@ -42,18 +42,17 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            ExtractMethodTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            ExtractMethodTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            ExtractMethodTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var startPosition = text.Lines.GetPosition(new LinePosition(command.StartLine - 1, command.StartColumn - 1));
@@ -79,9 +77,8 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (selectedNodes.Count == 0)
         {
-            ExtractMethodTranslatorLog.NoStatementsFoundInSelectedRange(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoStatementsFoundInSelectedRange"));
+                RoslynResultCodes.ByName("NoStatementsFoundInSelectedRange"), Logger);
         }
 
         // Find containing method
@@ -91,9 +88,8 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (containingMethod is null)
         {
-            ExtractMethodTranslatorLog.SelectedCodeNotWithinMethod(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("SelectedCodeNotWithinMethod"));
+                RoslynResultCodes.ByName("SelectedCodeNotWithinMethod"), Logger);
         }
 
         // The containing method declaration is already bound against this semanticModel, so
@@ -106,9 +102,8 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
         var dataFlow = semanticModel.AnalyzeDataFlow(selectedNodes.First(), selectedNodes.Last());
         if (dataFlow is null || !dataFlow.Succeeded)
         {
-            ExtractMethodTranslatorLog.FailedToAnalyzeDataFlow(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDataFlow"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDataFlow"), Logger);
         }
 
         var parameters = dataFlow.DataFlowsIn
@@ -167,9 +162,8 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
         var containingType = containingMethod.Parent as TypeDeclarationSyntax;
         if (containingType is null)
         {
-            ExtractMethodTranslatorLog.CouldNotFindContainingType(Logger, command.FilePath, containingMethod.Identifier.Text);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("CouldNotFindContainingType"));
+                RoslynResultCodes.ByName("CouldNotFindContainingType"), Logger);
         }
 
         var newContainingType = containingType.InsertNodesAfter(

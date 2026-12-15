@@ -610,22 +610,6 @@ public sealed class MessageTemplateTests
         result.Source.ShouldBe(message.Source);
     }
 
-    [Theory]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    [InlineData(MessageSeverity.Information)]
-    [InlineData(MessageSeverity.Warning)]
-    [InlineData(MessageSeverity.Error)]
-    [InlineData(MessageSeverity.Critical)]
-    public void Constructor_ShouldAcceptAllSeverityLevels(MessageSeverity severity)
-    {
-        // Arrange & Act
-        var message = new TestMessage(1, "Test", severity, "Test message");
-
-        // Assert
-        message.Severity.ShouldBe(severity);
-    }
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
@@ -815,31 +799,6 @@ public sealed class MessageTemplateTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_ShouldHandleEmptyCode()
-    {
-        // Arrange & Act
-        var message = new TestMessage(1, "Test", MessageSeverity.Information, "Message", "", "Source");
-
-        // Assert
-        message.Code.ShouldBe("");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_ShouldHandleEmptySource()
-    {
-        // Arrange & Act
-        var message = new TestMessage(1, "Test", MessageSeverity.Information, "Message", "CODE", "");
-
-        // Assert
-        message.Source.ShouldBe("");
-        message.OriginatedIn.ShouldBe("");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
     public void Details_ShouldBeNullByDefault_InBasicConstructor()
     {
         // Arrange & Act
@@ -970,30 +929,6 @@ public sealed class MessageTemplateTests
 
         // Assert
         result.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_ShouldAcceptZeroId()
-    {
-        // Arrange & Act
-        var message = new TestMessage(0, "Test", MessageSeverity.Information, "Message");
-
-        // Assert
-        message.Id.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_ShouldAcceptNegativeId()
-    {
-        // Arrange & Act
-        var message = new TestMessage(-1, "Test", MessageSeverity.Information, "Message");
-
-        // Assert
-        message.Id.ShouldBe(-1);
     }
 
     [Fact]

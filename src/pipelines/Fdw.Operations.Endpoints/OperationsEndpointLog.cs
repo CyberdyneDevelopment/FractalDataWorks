@@ -17,15 +17,15 @@ public static partial class OperationsEndpointLog
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>Logs the start of listing agent actions.</summary>
-    [MessageLogging(EventId = 11016, Level = LogLevel.Trace, Message = "Listing agent actions with status filter '{status}'")]
+    [MessageLogging(EventId = 11016, Level = LogLevel.Trace, Message = "Listing agent actions with status filter '{status}'", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ListingAgentActions(ILogger logger, string status);
 
     /// <summary>Logs a successful list of agent actions.</summary>
-    [MessageLogging(EventId = 11017, Level = LogLevel.Information, Message = "Listed {count} agent actions")]
+    [MessageLogging(EventId = 11017, Level = LogLevel.Information, Message = "Listed {count} agent actions", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage AgentActionsListed(ILogger logger, int count);
 
     /// <summary>Logs a failure to list agent actions.</summary>
-    [MessageLogging(EventId = 91002, Level = LogLevel.Error, Message = "Failed to list agent actions: {message}")]
+    [MessageLogging(EventId = 91002, Level = LogLevel.Error, Message = "Failed to list agent actions: {message}", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ListAgentActionsFailed(ILogger logger, string message);
 
     /// <summary>Logs the start of fetching a single agent action.</summary>
@@ -33,11 +33,11 @@ public static partial class OperationsEndpointLog
     public static partial IGenericMessage GettingAgentAction(ILogger logger, Guid actionId);
 
     /// <summary>Logs that an agent action was not found.</summary>
-    [MessageLogging(EventId = 31003, Level = LogLevel.Warning, Message = "Agent action {actionId} not found", ClientMessage = "Agent action {actionId} not found")]
+    [MessageLogging(EventId = 31003, Level = LogLevel.Warning, Message = "Agent action {actionId} not found", ClientMessage = "Agent action {actionId} not found", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage AgentActionNotFound(ILogger logger, Guid actionId);
 
     /// <summary>Logs the start of a review operation on an agent action.</summary>
-    [MessageLogging(EventId = 11019, Level = LogLevel.Trace, Message = "Reviewing agent action {actionId} as '{decision}'")]
+    [MessageLogging(EventId = 11019, Level = LogLevel.Trace, Message = "Reviewing agent action {actionId} as '{decision}'", TypeCode = new[] { 'O', 'P', 'S', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ReviewingAgentAction(ILogger logger, Guid actionId, string decision);
 
     /// <summary>Logs a successful review of an agent action.</summary>
@@ -63,6 +63,14 @@ public static partial class OperationsEndpointLog
     /// <summary>Logs a failure to get system health.</summary>
     [MessageLogging(EventId = 91004, Level = LogLevel.Error, Message = "Failed to get system health: {message}")]
     public static partial IGenericMessage GetSystemHealthFailed(ILogger logger, string message);
+
+    /// <summary>Logs that this host's HealthMonitor domain was read and holds no current row, so no monitor is selected.</summary>
+    [MessageLogging(EventId = 60001, Level = LogLevel.Error, Message = "The HealthMonitor domain holds no current row, so this host does not know which monitor to report to (none selected)", ClientMessage = "This host does not know which monitor to report to: none is selected")]
+    public static partial IGenericMessage HealthMonitorNoneSelected(ILogger logger);
+
+    /// <summary>Logs that this host's HealthMonitor domain holds more than one current row, so no single monitor is selected.</summary>
+    [MessageLogging(EventId = 60002, Level = LogLevel.Error, Message = "The HealthMonitor domain must hold exactly one current row; found {count}, so this host does not know which monitor to report to", ClientMessage = "This host does not know which monitor to report to: more than one is selected")]
+    public static partial IGenericMessage HealthMonitorSeveralSelected(ILogger logger, int count);
 
     /// <summary>Logs the start of getting service health.</summary>
     [MessageLogging(EventId = 11022, Level = LogLevel.Trace, Message = "Getting health for service '{serviceName}'")]
@@ -112,77 +120,9 @@ public static partial class OperationsEndpointLog
     [MessageLogging(EventId = 91008, Level = LogLevel.Error, Message = "Failed to list audit records")]
     public static partial IGenericMessage ListAuditRecordsFailed(ILogger logger);
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // Escalation (7280-7299)
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    /// <summary>Logs the start of listing escalation policies.</summary>
-    [MessageLogging(EventId = 11027, Level = LogLevel.Trace, Message = "Listing escalation policies")]
-    public static partial IGenericMessage ListingEscalationPolicies(ILogger logger);
-
-    /// <summary>Logs the number of escalation policies found.</summary>
-    [MessageLogging(EventId = 11028, Level = LogLevel.Information, Message = "Found {count} escalation policies")]
-    public static partial IGenericMessage EscalationPoliciesFound(ILogger logger, int count);
-
-    /// <summary>Logs a failure to list escalation policies.</summary>
-    [MessageLogging(EventId = 91009, Level = LogLevel.Error, Message = "Failed to list escalation policies: {message}")]
-    public static partial IGenericMessage ListEscalationPoliciesFailed(ILogger logger, string message);
-
-    /// <summary>Logs the start of fetching an escalation policy.</summary>
-    [MessageLogging(EventId = 11029, Level = LogLevel.Trace, Message = "Getting escalation policy {policyId}")]
-    public static partial IGenericMessage GettingEscalationPolicy(ILogger logger, Guid policyId);
-
-    /// <summary>Logs that an escalation policy was not found.</summary>
-    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Escalation policy {policyId} not found", ClientMessage = "Escalation policy {policyId} not found")]
-    public static partial IGenericMessage EscalationPolicyNotFound(ILogger logger, Guid policyId);
-
-    /// <summary>Logs a failure to get an escalation policy.</summary>
-    [MessageLogging(EventId = 91010, Level = LogLevel.Error, Message = "Failed to get escalation policy {policyId}: {message}")]
-    public static partial IGenericMessage GetEscalationPolicyFailed(ILogger logger, Guid policyId, string message);
-
-    /// <summary>Logs the start of creating an escalation policy.</summary>
-    [MessageLogging(EventId = 11030, Level = LogLevel.Trace, Message = "Creating escalation policy '{name}'")]
-    public static partial IGenericMessage CreatingEscalationPolicy(ILogger logger, string name);
-
-    /// <summary>Logs a failure to create an escalation policy.</summary>
-    [MessageLogging(EventId = 91011, Level = LogLevel.Error, Message = "Failed to create escalation policy: {message}")]
-    public static partial IGenericMessage CreateEscalationPolicyFailed(ILogger logger, string message);
-
-    /// <summary>Logs the start of updating an escalation policy.</summary>
-    [MessageLogging(EventId = 11031, Level = LogLevel.Trace, Message = "Updating escalation policy {policyId}")]
-    public static partial IGenericMessage UpdatingEscalationPolicy(ILogger logger, Guid policyId);
-
-    /// <summary>Logs a failure to update an escalation policy.</summary>
-    [MessageLogging(EventId = 91012, Level = LogLevel.Error, Message = "Failed to update escalation policy {policyId}: {message}")]
-    public static partial IGenericMessage UpdateEscalationPolicyFailed(ILogger logger, Guid policyId, string message);
-
-    /// <summary>Logs the start of deleting an escalation policy.</summary>
-    [MessageLogging(EventId = 11032, Level = LogLevel.Trace, Message = "Deleting escalation policy {policyId}")]
-    public static partial IGenericMessage DeletingEscalationPolicy(ILogger logger, Guid policyId);
-
-    /// <summary>Logs a failure to delete an escalation policy.</summary>
-    [MessageLogging(EventId = 91013, Level = LogLevel.Error, Message = "Failed to delete escalation policy {policyId}: {message}")]
-    public static partial IGenericMessage DeleteEscalationPolicyFailed(ILogger logger, Guid policyId, string message);
-
-    /// <summary>Logs a successful escalation policy creation.</summary>
-    [MessageLogging(EventId = 11033, Level = LogLevel.Information, Message = "Created escalation policy '{name}'")]
-    public static partial IGenericMessage EscalationPolicyCreated(ILogger logger, string name);
-
-    /// <summary>Logs a successful escalation policy update.</summary>
-    [MessageLogging(EventId = 11034, Level = LogLevel.Information, Message = "Updated escalation policy {policyId}")]
-    public static partial IGenericMessage EscalationPolicyUpdated(ILogger logger, Guid policyId);
-
-    /// <summary>Logs a successful escalation policy deletion.</summary>
-    [MessageLogging(EventId = 11035, Level = LogLevel.Information, Message = "Deleted escalation policy {policyId}")]
-    public static partial IGenericMessage EscalationPolicyDeleted(ILogger logger, Guid policyId);
-
     /// <summary>Logs that the loaded TypeCollections were listed.</summary>
     [MessageLogging(EventId = 11036, Level = LogLevel.Trace, Message = "Listing {count} loaded TypeCollections")]
     public static partial IGenericMessage TypeCollectionsListed(ILogger logger, int count);
-
-    /// <summary>Logs that the request failed: Failed to list escalation policies.</summary>
-    [MessageLogging(EventId = 91014, Level = LogLevel.Error, Message = "Failed to list escalation policies", ClientMessage = "Failed to list escalation policies")]
-    public static partial IGenericMessage ListEscalationPoliciesFaulted(ILogger logger);
 
     /// <summary>Logs that the request failed: Failed to deny agent action.</summary>
     [MessageLogging(EventId = 91015, Level = LogLevel.Error, Message = "Failed to deny agent action", ClientMessage = "Failed to deny agent action")]
@@ -212,18 +152,6 @@ public static partial class OperationsEndpointLog
     [MessageLogging(EventId = 91020, Level = LogLevel.Error, Message = "Failed to retrieve health history", ClientMessage = "Failed to retrieve health history")]
     public static partial IGenericMessage GetServiceHealthHistoryFaulted(ILogger logger);
 
-    /// <summary>Logs that the request failed: Failed to get escalation policy.</summary>
-    [MessageLogging(EventId = 91021, Level = LogLevel.Error, Message = "Failed to get escalation policy", ClientMessage = "Failed to get escalation policy")]
-    public static partial IGenericMessage GetEscalationPolicyFaulted(ILogger logger);
-
-    /// <summary>Logs that the request failed: Failed to create escalation policy.</summary>
-    [MessageLogging(EventId = 91022, Level = LogLevel.Error, Message = "Failed to create escalation policy", ClientMessage = "Failed to create escalation policy")]
-    public static partial IGenericMessage CreateEscalationPolicyReturnedNothing(ILogger logger);
-
-    /// <summary>Logs that the request failed: Failed to create escalation policy.</summary>
-    [MessageLogging(EventId = 91023, Level = LogLevel.Error, Message = "Failed to create escalation policy", ClientMessage = "Failed to create escalation policy")]
-    public static partial IGenericMessage CreateEscalationPolicyFaulted(ILogger logger);
-
     /// <summary>Logs that the request failed: Invalid window format. Use format like '5m', '1h', '24h'.</summary>
     [MessageLogging(EventId = 21003, Level = LogLevel.Warning, Message = "Invalid window format. Use format like '5m', '1h', '24h'.", ClientMessage = "Invalid window format. Use format like '5m', '1h', '24h'.")]
     public static partial IGenericMessage GetServiceThroughputInvalidWindowFormatUseFormat(ILogger logger);
@@ -240,10 +168,6 @@ public static partial class OperationsEndpointLog
     [MessageLogging(EventId = 91026, Level = LogLevel.Error, Message = "Failed to approve agent action", ClientMessage = "Failed to approve agent action")]
     public static partial IGenericMessage ApproveAgentActionFaulted(ILogger logger);
 
-    /// <summary>Logs that the request failed: Failed to delete escalation policy.</summary>
-    [MessageLogging(EventId = 91027, Level = LogLevel.Error, Message = "Failed to delete escalation policy", ClientMessage = "Failed to delete escalation policy")]
-    public static partial IGenericMessage DeleteEscalationPolicyFaulted(ILogger logger);
-
     /// <summary>Logs that the request failed: Failed to get agent action.</summary>
     [MessageLogging(EventId = 91028, Level = LogLevel.Error, Message = "Failed to get agent action", ClientMessage = "Failed to get agent action")]
     public static partial IGenericMessage GetAgentActionFaulted(ILogger logger);
@@ -251,18 +175,6 @@ public static partial class OperationsEndpointLog
     /// <summary>Logs that the request failed: Failed to list agent actions.</summary>
     [MessageLogging(EventId = 91029, Level = LogLevel.Error, Message = "Failed to list agent actions", ClientMessage = "Failed to list agent actions")]
     public static partial IGenericMessage ListAgentActionsFaulted(ILogger logger);
-
-    /// <summary>Logs that the request failed: Failed to update escalation policy.</summary>
-    [MessageLogging(EventId = 31006, Level = LogLevel.Warning, Message = "Escalation policy to update was not found", ClientMessage = "The escalation policy to update was not found")]
-    public static partial IGenericMessage UpdateEscalationPolicyNotFound(ILogger logger);
-
-    /// <summary>Logs that the request failed: Failed to update escalation policy.</summary>
-    [MessageLogging(EventId = 91030, Level = LogLevel.Error, Message = "Failed to update escalation policy", ClientMessage = "Failed to update escalation policy")]
-    public static partial IGenericMessage UpdateEscalationPolicyReturnedNothing(ILogger logger);
-
-    /// <summary>Logs that the request failed: Failed to update escalation policy.</summary>
-    [MessageLogging(EventId = 91031, Level = LogLevel.Error, Message = "Failed to update escalation policy", ClientMessage = "Failed to update escalation policy")]
-    public static partial IGenericMessage UpdateEscalationPolicyFaulted(ILogger logger);
 
     /// <summary>Logs that Data set '{dataSetName}' was not found for its lineage.</summary>
     [MessageLogging(EventId = 31007, Level = LogLevel.Warning, Message = "Data set '{dataSetName}' was not found for its lineage", ClientMessage = "Data set '{dataSetName}' was not found")]
@@ -295,14 +207,6 @@ public static partial class OperationsEndpointLog
     /// <summary>Logs that Execution {executionId} was decided by someone else first.</summary>
     [MessageLogging(EventId = 40002, Level = LogLevel.Warning, Message = "Execution {executionId} was decided by someone else first", ClientMessage = "The execution was decided by someone else first")]
     public static partial IGenericMessage DecideExecutionDecidedByAnother(ILogger logger, Guid executionId);
-
-    /// <summary>Logs that An escalation policy was refused: required and not stated: {fields}.</summary>
-    [MessageLogging(EventId = 21004, Level = LogLevel.Warning, Message = "An escalation policy was refused: required and not stated: {fields}", ClientMessage = "Required and not stated: {fields}")]
-    public static partial IGenericMessage CreateEscalationPolicyFieldsNotStated(ILogger logger, string fields);
-
-    /// <summary>Logs that An update of an escalation policy was refused: required and not stated: {fields}.</summary>
-    [MessageLogging(EventId = 21005, Level = LogLevel.Warning, Message = "An update of an escalation policy was refused: required and not stated: {fields}", ClientMessage = "Required and not stated: {fields}")]
-    public static partial IGenericMessage UpdateEscalationPolicyFieldsNotStated(ILogger logger, string fields);
 
     /// <summary>Logs that A list of escalation alerts was refused: State and Open were both stated.</summary>
     [MessageLogging(EventId = 21006, Level = LogLevel.Warning, Message = "A list of escalation alerts was refused: State and Open were both stated", ClientMessage = "State and Open cannot both be stated")]

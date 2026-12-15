@@ -42,13 +42,17 @@ internal static class ComputeSetRunner
             return tables.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
         }
 
+        // Why the token is checked around the call and not inside it (FDW-7428): ICompiledCalculationSet.Evaluate is synchronous and its contract takes no token,
+        // so the rows are checked as they are copied in and out, and once before and once after the call.
+        cancellationToken.ThrowIfCancellationRequested();
         var written = set.Evaluate(scalars.Value!, tables.Value!, RowHandler(config, context));
+        cancellationToken.ThrowIfCancellationRequested();
         if (written.IsFailure)
         {
             return written.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
         }
 
-        var routed = Route(config, incoming, written.Value!.Tables, context);
+        var routed = Route(config, incoming, written.Value!.Tables, context, cancellationToken);
         var rowsOut = written.Value.Tables.Values.Sum(rows => rows.Count);
         ComputeSetLog.SetApplied(context.Logger, config.Name, incoming.Count, written.Value.Tables.Count, rowsOut);
         return routed;
@@ -125,8 +129,14 @@ internal static class ComputeSetRunner
     {
         if (string.Equals(bound.FromKind, StageSource, StringComparison.Ordinal))
         {
-            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(
-                [.. incoming.Select(row => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(row, StringComparer.Ordinal))]);
+            var copied = new List<IReadOnlyDictionary<string, object?>>(incoming.Count);
+            foreach (var row in incoming)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                copied.Add(new Dictionary<string, object?>(row, StringComparer.Ordinal));
+            }
+
+            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(copied);
         }
 
         if (string.Equals(bound.FromKind, DataSetSource, StringComparison.Ordinal))
@@ -145,7 +155,8 @@ internal static class ComputeSetRunner
         PipelineTransformConfiguration config,
         List<IDictionary<string, object?>> incoming,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> written,
-        ITransformContext context)
+        ITransformContext context,
+        CancellationToken cancellationToken)
     {
         IEnumerable<IDictionary<string, object?>> stageRows = incoming;
         foreach (var route in config.ComputeOutputs)
@@ -153,7 +164,14 @@ internal static class ComputeSetRunner
             var rows = written[route.OutputName];
             if (string.Equals(route.Route, ReplaceRoute, StringComparison.Ordinal))
             {
-                stageRows = [.. rows.Select(row => (IDictionary<string, object?>)new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase))];
+                var replaced = new List<IDictionary<string, object?>>(rows.Count);
+                foreach (var row in rows)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    replaced.Add(new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase));
+                }
+
+                stageRows = replaced;
                 continue;
             }
 

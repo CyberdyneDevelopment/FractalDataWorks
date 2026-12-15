@@ -1,12 +1,19 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
+using Fdw.Services;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Http;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Outbound;
 using Fdw.Web.Http.Authentication;
 using Fdw.Web.Http.Authentication.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,49 +50,126 @@ public static class ApiEndpointRegistration
     /// <param name="services">The service collection.</param>
     /// <param name="clientName">The API client's name, which is also the connection's name.</param>
     /// <returns>The service collection.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="clientName"/> is empty.</exception>
     public static IServiceCollection AddApiHttpClient(
         this IServiceCollection services,
         string clientName)
     {
-        if (services is null) throw new ArgumentNullException(nameof(services));
         if (string.IsNullOrEmpty(clientName)) throw new ArgumentException("A client name is required.", nameof(clientName));
 
+        RegisterApiHttpClientServices(services);
+        services.AddHttpClient(clientName);
+        services.AddOptions<HttpClientFactoryOptions>(clientName)
+            .Configure<IServiceProvider>((options, sp) => ConfigureApiHttpClient(options, clientName, sp));
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers what every API HTTP client needs, whether its name is registered at start or chosen at runtime: the HTTP client
+    /// factory, the bearer-token handler and the authentication context accessor the endpoint read elevates on.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    public static void RegisterApiHttpClientServices(IServiceCollection services)
+    {
         // Why here: ResolveEndpoint elevates to system context to read the connection, so this client
         // needs the accessor and must not depend on some other domain having registered it. TryAdd
         // follows the current pattern (five other domains do the same) but is a stopgap, not the
         // design: which single place owns the ambient accessor is open under board item
         // auth-accessor-owned-by-leaf, and this line moves with the others when that lands.
         services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
-
-        services.AddHttpClient(clientName, (sp, client) =>
-        {
-            var declared = ResolveEndpoint(clientName, sp);
-
-            if (string.IsNullOrEmpty(declared))
-            {
-                ApiEndpointLog.EndpointNotDeclared(
-                    sp.GetService<ILoggerFactory>() is ILoggerFactory factory
-                        ? factory.CreateLogger(typeof(ApiEndpointRegistration))
-                        : NullLogger.Instance,
-                    clientName);
-                return;
-            }
-
-            client.BaseAddress = new Uri(declared);
-        }).AddBearerTokenHandler();
-
-        return services;
+        services.TryAddTransient<BearerTokenHandler>();
+        services.AddHttpClient();
     }
 
     /// <summary>
-    /// Resolves the base address declared for <paramref name="clientName"/> by the HTTP connection of
-    /// that name, or null when none is declared.
+    /// Configures the named HTTP client options of an API client sent over the HTTP connection <paramref name="connectionName"/>: the base
+    /// address that connection declares, read on each CreateClient, the allowed-address primary handler and the bearer-token handler in front of it.
+    /// </summary>
+    /// <param name="options">The options of the named client.</param>
+    /// <param name="connectionName">The HTTP connection whose address the client is sent to.</param>
+    /// <param name="services">The service provider the endpoint is read through.</param>
+    /// <remarks>
+    /// <see cref="AddApiHttpClient"/> configures its client through this, and so does any client whose connection is chosen at runtime, so both
+    /// carry the same address and the same handlers.
+    /// </remarks>
+    public static void ConfigureApiHttpClient(HttpClientFactoryOptions options, string connectionName, IServiceProvider services)
+    {
+        options.HttpClientActions.Add(client =>
+        {
+            var declared = ReadEndpoint(connectionName, services);
+
+            if (declared is null)
+            {
+                ApiEndpointLog.EndpointNotDeclared(Logger(services), connectionName);
+                return;
+            }
+
+            // A declared endpoint that could not be filled has been reported where it was read; the client gets no base address.
+            if (declared is { IsSuccess: true, Value: { } http })
+                client.BaseAddress = new Uri(http.BaseUrl);
+        });
+
+        // Why the primary handler is the allowed-address handler (FDW-9298): the base address is whatever the stored Http connection row states, and this client attaches
+        // the host's bearer token, so a row stored before FDW-9221's list, or written by a path its gate does not cover, would send the token to any address. The handler
+        // checks every request and every connection against AllowedOutboundAddresses and refuses before a socket is opened; the bearer handler stays in front of it.
+        options.HttpMessageHandlerBuilderActions.Add(builder =>
+            builder.PrimaryHandler = OutboundAddressHandlers.Create(builder.Services.GetRequiredService<IOutboundAddressPolicy>()));
+        options.HttpMessageHandlerBuilderActions.Add(builder =>
+            builder.AdditionalHandlers.Add(builder.Services.GetRequiredService<BearerTokenHandler>()));
+    }
+
+    /// <summary>
+    /// Reads the address the platform's HTTP connection <paramref name="connectionName"/> declares, as a client sent over it would be given it.
+    /// </summary>
+    /// <param name="connectionName">The HTTP connection's name.</param>
+    /// <param name="services">The service provider the connection is read through.</param>
+    /// <param name="cancellationToken">A token to cancel the read.</param>
+    /// <returns>
+    /// The declared base URL with its slot placeholders filled, or a failure with its message when the platform has no connection of that name,
+    /// when the connection is not an Http connection, when it states no address, or when a placeholder it states cannot be filled.
+    /// </returns>
+    public static async Task<IGenericResult<string>> ReadDeclaredEndpoint(string connectionName, IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        var logger = Logger(services);
+        if (services.GetService(typeof(IConnectionConfigurationProvider)) is not IPlatformOwnedReader<IConnectionImplementationConfiguration> connections)
+            return GenericResult<string>.Failure(ApiEndpointLog.EndpointNotDeclared(logger, connectionName));
+
+        IGenericResult<IConnectionImplementationConfiguration> read;
+        using (new SystemAuthenticationContextScope(services.GetRequiredService<IAuthenticationContextAccessor>()))
+        {
+            read = await connections.GetPlatformOwned(connectionName, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A read that failed says why with its own code; only a read that answered with no connection is reported as a missing one.
+        if (read.IsFailure)
+            return read.ToNewResult<string>();
+
+        if (read.Value is not { } connection)
+            return GenericResult<string>.Failure(ApiEndpointLog.EndpointConnectionMissing(logger, connectionName, string.Empty));
+
+        if (connection is not HttpConnectionConfigurationBase http)
+            return GenericResult<string>.Failure(ApiEndpointLog.EndpointConnectionNotHttp(logger, connectionName, connection.Implementation));
+
+        if (string.IsNullOrWhiteSpace(http.BaseUrl))
+            return GenericResult<string>.Failure(ApiEndpointLog.EndpointNotDeclared(logger, connectionName));
+
+        var filled = SlotPlaceholderFilling.FillOnACopy(http, services.GetService<ISlotValues>(), connectionName, nameof(ApiEndpointRegistration), logger);
+        return filled.IsFailure || filled.Value is not { } address
+            ? GenericResult<string>.Failure(ApiEndpointLog.EndpointNotFilled(logger, connectionName, filled.CurrentMessage ?? string.Empty))
+            : GenericResult<string>.Success(address.BaseUrl);
+    }
+
+    /// <summary>
+    /// Resolves the base address declared for <paramref name="clientName"/> by the platform's HTTP connection of
+    /// that name (the row a platform tenant owns, never a tenant's), or null when none is declared.
     /// </summary>
     /// <param name="clientName">The API client's name.</param>
     /// <param name="services">The scope resolving this client.</param>
-    /// <returns>The declared base URL, or null when nothing declares one.</returns>
+    /// <returns>
+    /// The declared base URL with its slot placeholders filled, or null when nothing declares one, or when it states a placeholder that cannot be filled (reported
+    /// as an error).
+    /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="clientName"/> is empty.</exception>
     /// <remarks>
     /// Null stays a real answer. A host registers a client for every package it references and calls a
@@ -98,7 +182,16 @@ public static class ApiEndpointRegistration
     {
         if (string.IsNullOrEmpty(clientName)) throw new ArgumentException("A client name is required.", nameof(clientName));
 
-        if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IConnectionConfigurationProvider connections)
+        return ReadEndpoint(clientName, services) is { IsSuccess: true, Value: { } http } ? http.BaseUrl : null;
+    }
+
+    // The HTTP connection that declares the client's endpoint, its slot placeholders filled on a copy; null when nothing declares one; a failure, already logged,
+    // when a declared one cannot be filled.
+    private static IGenericResult<HttpConnectionConfigurationBase>? ReadEndpoint(string clientName, IServiceProvider? services)
+    {
+        // The connection provider is asked for the platform's own read (FDW-9322): the one object is both the domain provider and an IPlatformOwnedReader, which every provider
+        // of this framework is. A provider that is not one cannot say which row is the platform's, so it declares nothing.
+        if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IPlatformOwnedReader<IConnectionImplementationConfiguration> connections)
             return null;
 
         // Why sync-over-async: this runs inside AddHttpClient's configure delegate, which the factory
@@ -109,16 +202,30 @@ public static class ApiEndpointRegistration
         // whenever a client is created -- while the pipeline is built, with no context at all, or
         // inside a request, as that caller. Neither is the identity to read it as; without elevating it
         // opened as the deny principal and resolved only because the endpoint rows happen to be shared.
+        // Why the platform's own row (FDW-9322): the system context sees every tenant's rows, so a read by name would see a row a tenant created under a client's name beside
+        // the platform's. This host states where it reaches its peers; a tenant does not, and its row of that name is neither read nor counted, so it can neither redirect
+        // the call nor make the name ambiguous for everyone. A client the platform has not declared stays undeclared; no tenant's row stands in for it.
         using var systemScope = new SystemAuthenticationContextScope(services.GetRequiredService<IAuthenticationContextAccessor>());
 #pragma warning disable VSTHRD002
-        var result = connections.Get(clientName, CancellationToken.None).GetAwaiter().GetResult();
+        var result = connections.GetPlatformOwned(clientName, CancellationToken.None).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
 
         // A connection of another kind under this name declares something else, not an endpoint.
         // A read through the domain is already dispatched, so what comes back IS the implementation.
-        return result.IsSuccess && result.Value is HttpConnectionConfigurationBase http
-                && !string.IsNullOrWhiteSpace(http.BaseUrl)
-            ? http.BaseUrl
-            : null;
+        if (!result.IsSuccess || result.Value is not HttpConnectionConfigurationBase http || string.IsNullOrWhiteSpace(http.BaseUrl))
+            return null;
+
+        // Why here (FDW-8433): this reads the row's address itself and builds no connection, so it fills the placeholders the row states.
+        var filled = SlotPlaceholderFilling.FillOnACopy(
+            http, services.GetService<ISlotValues>(), clientName, nameof(ApiEndpointRegistration), Logger(services));
+        if (filled.IsFailure)
+            ApiEndpointLog.EndpointNotFilled(Logger(services), clientName, filled.CurrentMessage ?? string.Empty);
+
+        return filled;
     }
+
+    private static ILogger Logger(IServiceProvider services)
+        => services.GetService<ILoggerFactory>() is ILoggerFactory factory
+            ? factory.CreateLogger(typeof(ApiEndpointRegistration))
+            : NullLogger.Instance;
 }

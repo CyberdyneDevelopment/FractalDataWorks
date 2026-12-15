@@ -50,7 +50,7 @@ public abstract class PipelineEventEndpointBase : Endpoint<PipelineEventRequest,
             return;
         }
 
-        if (!await kind.Relay(_broadcaster, req).ConfigureAwait(false))
+        if (!await kind.Relay(_broadcaster, req, ct).ConfigureAwait(false))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.BodyMissing(EndpointLogger, kind.Name)), HttpContext)).ConfigureAwait(false);
             return;

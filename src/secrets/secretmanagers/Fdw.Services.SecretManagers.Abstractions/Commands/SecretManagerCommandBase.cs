@@ -128,7 +128,7 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
     /// </summary>
     public string CommandId { get; }
 
-    /// <inheritdoc/>
+    /// <inheritdoc cref="IGenericCommand.CommandType"/>
     public string CommandType { get; }
 
     /// <inheritdoc/>
@@ -152,7 +152,8 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
     /// <inheritdoc/>
     public abstract bool IsSecretModifying { get; }
 
-    /// <inheritdoc/>
+    /// <summary>Checks the command before it runs: a command type, a secret key and a container where the operation needs them, and usable parameters for an operation that changes a secret.</summary>
+    /// <returns>Success, or a failure naming every problem found.</returns>
     public virtual IGenericResult Validate()
     {
         SecretManagerCommandBaseLog.Validating(_logger, CommandType);
@@ -212,15 +213,8 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
     /// <returns><c>true</c> if a secret key is required; otherwise, <c>false</c>.</returns>
     protected virtual bool RequiresSecretKey()
     {
-        return CommandType switch
-        {
-            "GetSecret" => true,
-            "SetSecret" => true,
-            "DeleteSecret" => true,
-            "GetSecretVersions" => true,
-            "ListSecrets" => false,
-            _ => true
-        };
+        // Every command type names a secret unless its own class overrides this (ListSecretsManagerCommand does).
+        return true;
     }
 
     /// <summary>

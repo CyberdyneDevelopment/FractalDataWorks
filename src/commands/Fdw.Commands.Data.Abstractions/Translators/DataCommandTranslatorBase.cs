@@ -6,6 +6,7 @@ using Fdw.Commands.Abstractions;
 using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Commands.Data.Abstractions;
@@ -74,10 +75,12 @@ public abstract class DataCommandTranslatorBase<TCommand> : IDataCommandTranslat
     /// </summary>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata (fields, roles, converters).</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the translated command of type TCommand.</returns>
     public abstract Task<IGenericResult<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

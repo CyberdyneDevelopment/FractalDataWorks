@@ -15,7 +15,7 @@ public static partial class ConnectionLimitLog
     /// <summary>
     /// Logs when an outbound query is rejected because the rate limit is exceeded.
     /// </summary>
-    [MessageLogging(EventId = 81000, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 151000, Level = LogLevel.Warning,
         Message = "Rate limit exceeded on connection '{connectionId}' — {currentRate} req/s exceeds cap of {maxPerSecond}")]
     public static partial IGenericMessage RateExceeded(
         ILogger logger,
@@ -36,7 +36,7 @@ public static partial class ConnectionLimitLog
     /// <summary>
     /// Logs when a query is rejected because the result size would exceed the configured cap.
     /// </summary>
-    [MessageLogging(EventId = 81002, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 21002, Level = LogLevel.Warning,
         Message = "Max result size exceeded on connection '{connectionId}' — requested {requestedRows} rows exceeds cap of {maxRows}")]
     public static partial IGenericMessage MaxResultSizeExceeded(
         ILogger logger,
@@ -58,7 +58,7 @@ public static partial class ConnectionLimitLog
     /// <summary>
     /// Logs when a query is rejected because the daily query budget is exhausted.
     /// </summary>
-    [MessageLogging(EventId = 81004, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 151004, Level = LogLevel.Warning,
         Message = "Daily query budget exhausted on connection '{connectionId}' — {queriesUsed} of {maxQueriesPerDay} queries used today")]
     public static partial IGenericMessage DailyQueryBudgetExhausted(
         ILogger logger,
@@ -80,7 +80,8 @@ public static partial class ConnectionLimitLog
     /// Logs when a limit check is skipped because no limits are configured.
     /// </summary>
     [MessageLogging(EventId = 11003, Level = LogLevel.Trace,
-        Message = "No limits configured for connection '{connectionId}' — skipping enforcement")]
+        Message = "No limits configured for connection '{connectionId}' — skipping enforcement",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage NoLimitsConfigured(
         ILogger logger,
         Guid connectionId);
@@ -89,7 +90,8 @@ public static partial class ConnectionLimitLog
     /// Logs when the daily limit counter is reset by the nightly job.
     /// </summary>
     [MessageLogging(EventId = 11004, Level = LogLevel.Information,
-        Message = "Daily limit counters reset for {connectionCount} connections")]
+        Message = "Daily limit counters reset for {connectionCount} connections",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage DailyCountersReset(
         ILogger logger,
         int connectionCount);
@@ -98,7 +100,8 @@ public static partial class ConnectionLimitLog
     /// Logs when the daily-limit reset job's delay is cancelled by host shutdown (a clean, expected exit).
     /// </summary>
     [MessageLogging(EventId = 11005, Level = LogLevel.Debug,
-        Message = "Daily limit reset job cancelled during host shutdown")]
+        Message = "Daily limit reset job cancelled during host shutdown",
+        TypeCode = new[] { 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N', 'L', 'I', 'M', 'I', 'T' })]
     public static partial IGenericMessage ResetJobCancelledDuringShutdown(
         ILogger logger,
         Exception ex);

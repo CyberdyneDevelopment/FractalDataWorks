@@ -9,6 +9,7 @@ using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -42,7 +43,7 @@ internal static class RealMsSqlSupport
     }
 
     internal static Task<IGenericResult<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken) =>
-        MsSqlDataCommandTranslators.ByName(command.CommandType).Translate(command, container, cancellationToken);
+        MsSqlDataCommandTranslators.ByName(command.CommandType).Translate(command, container, NullLogger.Instance, cancellationToken);
 
     /// <summary>A transactional connection over one real SQL connection: each transaction it begins runs translated commands on a SqlTransaction.</summary>
     internal static Mock<ITransactionalDataConnection> TransactionalConnection(SqlConnection connection)

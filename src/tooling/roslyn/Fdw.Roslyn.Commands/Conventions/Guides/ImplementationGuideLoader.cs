@@ -44,9 +44,9 @@ internal static class ImplementationGuideLoader
         var metaPath = Path.Combine(guidesPath, MetaFile);
         if (!File.Exists(contentPath) || !File.Exists(metaPath))
         {
-            ImplementationGuideLoaderLog.GuideDocumentNotFound(logger, guidesPath);
             return GenericResult<ImplementationGuideCatalog>.Failure(
                 RoslynResultCodes.ByName("GuideDocumentNotFound"),
+                logger,
                 ResultDetails.Create().With("GuidesPath", guidesPath));
         }
 
@@ -94,9 +94,9 @@ internal static class ImplementationGuideLoader
 
     private static IGenericResult<ImplementationGuideCatalog> Invalid(string guidesPath, string reason, ILogger logger)
     {
-        ImplementationGuideLoaderLog.GuideDocumentInvalid(logger, guidesPath, reason);
         return GenericResult<ImplementationGuideCatalog>.Failure(
             RoslynResultCodes.ByName("GuideDocumentInvalid"),
+            logger,
             ResultDetails.Create().With("GuidesPath", guidesPath).With("Reason", reason));
     }
 }

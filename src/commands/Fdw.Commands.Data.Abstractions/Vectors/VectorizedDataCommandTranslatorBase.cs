@@ -4,6 +4,7 @@ using Fdw.Collections;
 using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Commands.Data.Abstractions;
@@ -41,5 +42,6 @@ public abstract class VectorizedDataCommandTranslatorBase<TCommand> : IVectorize
     public abstract Task<IGenericResult<TCommand>> Translate(
         IVectorizedDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

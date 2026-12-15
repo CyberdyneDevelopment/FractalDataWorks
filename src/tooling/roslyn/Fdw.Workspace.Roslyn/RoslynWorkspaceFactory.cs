@@ -95,7 +95,7 @@ public sealed class RoslynWorkspaceFactory : IRoslynWorkspaceFactory
         if (excludePatterns is null || excludePatterns.Count == 0)
         {
             RoslynWorkspaceLog.SolutionOpened(_logger, solutionPath, totalProjects);
-            return new RoslynWorkspace(fullSolution, fullSolution, solutionPath, [], loadDiagnostics);
+            return new RoslynWorkspace(fullSolution, fullSolution, solutionPath, [], loadDiagnostics, _logger);
         }
 
         // Filter out excluded projects
@@ -115,7 +115,7 @@ public sealed class RoslynWorkspaceFactory : IRoslynWorkspaceFactory
         var loadedCount = totalProjects - excludedCount;
         RoslynWorkspaceLog.SolutionOpenedWithFiltering(_logger, solutionPath, loadedCount, excludedCount);
 
-        return new RoslynWorkspace(filteredSolution, fullSolution, solutionPath, excludePatterns, loadDiagnostics);
+        return new RoslynWorkspace(filteredSolution, fullSolution, solutionPath, excludePatterns, loadDiagnostics, _logger);
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public sealed class RoslynWorkspaceFactory : IRoslynWorkspaceFactory
     {
         var adhocWorkspace = new AdhocWorkspace();
         RoslynWorkspaceLog.EmptyWorkspaceCreated(_logger);
-        return new RoslynWorkspace(adhocWorkspace.CurrentSolution);
+        return new RoslynWorkspace(adhocWorkspace.CurrentSolution, _logger);
     }
 
     /// <summary>

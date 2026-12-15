@@ -9,10 +9,11 @@ using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging;
+using Fdw.Services.Connections.Http.Abstractions.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Tests;
 
@@ -52,7 +53,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         CancellationToken cancellationToken)
         => base.ExtractResult(content, response, resultType, context, cancellationToken);
 
-    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container);
+    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 }
 
 public class HttpProtocolBaseTests
@@ -61,7 +62,6 @@ public class HttpProtocolBaseTests
     private readonly Mock<IDataCommand> _mockCommand;
     private readonly Mock<IStorageContainer> _mockContainer;
     private readonly Mock<IGenericConfiguration> _mockConfiguration;
-    private readonly Mock<ILoggerFactory> _mockLoggerFactory;
     private readonly HttpProtocolContext _context;
 
     public HttpProtocolBaseTests()
@@ -70,10 +70,9 @@ public class HttpProtocolBaseTests
         _mockCommand = new Mock<IDataCommand>();
         _mockContainer = new Mock<IStorageContainer>();
         _mockConfiguration = new Mock<IGenericConfiguration>();
-        _mockLoggerFactory = new Mock<ILoggerFactory>();
         _context = new HttpProtocolContext(
             _mockConfiguration.Object,
-            _mockLoggerFactory.Object,
+            NullLoggerFactory.Instance,
             null,
             null,
             null);
@@ -110,7 +109,7 @@ public class HttpProtocolBaseTests
     [InlineData("Insert", "POST")]
     [InlineData("Update", "PUT")]
     [InlineData("Delete", "DELETE")]
-    [InlineData("Unknown", "POST")]
+    [InlineData("Upsert", "POST")]
     public void GetHttpMethodReturnsCorrectMethodForCommandType(string commandType, string expectedMethod)
     {
         // Arrange
@@ -121,6 +120,29 @@ public class HttpProtocolBaseTests
 
         // Assert
         method.Method.ShouldBe(expectedMethod);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void GetHttpMethodRefusesACommandTypeWithNoVerb()
+    {
+        _mockCommand.Setup(c => c.CommandType).Returns("Unknown");
+
+        Should.Throw<InvalidOperationException>(() => _protocol.GetHttpMethod(_mockCommand.Object, _mockContainer.Object, _context));
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task TranslateRefusesACommandTypeWithNoVerbAsCommandTypeUnsupported()
+    {
+        _mockCommand.Setup(c => c.CommandType).Returns("Unknown");
+
+        var result = await _protocol.Translate(_mockCommand.Object, _mockContainer.Object, _context, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBe(HttpResultCodes.ByName("CommandTypeUnsupported"));
     }
 
     [Fact]

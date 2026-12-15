@@ -20,4 +20,18 @@ public interface IDocumentDefinitions<T>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The rows of the three levels, as they are stored; an empty list when none of them defines anything of the kind.</returns>
     Task<IGenericResult<IReadOnlyList<T>>> Rows(Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Saves a definition, new or changed, at the level its <see cref="IScopedDefinition.TenantId"/> and <see cref="IScopedDefinition.OrganizationId"/> name.</summary>
+    /// <param name="definition">The definition.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success once saved, or a failure coded <c>PublicIdInvalid</c> when the id is not a UUIDv7, or <c>DocumentDefinitionLocked</c> when a level above locked its code.</returns>
+    Task<IGenericResult> Save(T definition, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a definition the tenant or organization holds.</summary>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="organizationId">The organization that holds it, or null for one the tenant holds.</param>
+    /// <param name="definitionId">The definition's public id.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success once removed, or a failure coded <c>DocumentDefinitionNotFound</c> (details <c>Kind</c>, <c>DefinitionId</c>, <c>TenantId</c> and, for an organization's, <c>OrganizationId</c>) when that level holds none of that id.</returns>
+    Task<IGenericResult> Remove(Guid tenantId, Guid? organizationId, Guid definitionId, CancellationToken cancellationToken = default);
 }

@@ -11,6 +11,8 @@
     <PackageId>Fdw.Documents.Records.Abstractions</PackageId>
     <Title>Fdw Documents Records Abstractions</Title>
     <Description>The document record layer an application implements over its own storage: the document, stored media, record tree, attribute values, state history, requirements, reminders and the per-organization revision, the seams that read and write them, and the public id rule. Abstractions only: the application owns the tables and the implementation.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,5 +22,11 @@
     <ProjectReference Include="..\..\foundation\collections\Fdw.Collections\Fdw.Collections.csproj" />
 
     <ProjectReference Include="..\..\foundation\collections\Fdw.Collections.SourceGenerators\Fdw.Collections.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+
+    <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Portable.System.DateTimeOnly" />
   </ItemGroup>
 </Project>

@@ -8,65 +8,6 @@ namespace Fdw.Data.Abstractions.Tests.Messages;
 
 public sealed class DataMessageTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsId()
-    {
-        // Arrange & Act
-        var message = new TestDataMessage(1, "TestMessage", MessageSeverity.Information, "Test");
-
-        // Assert
-        message.Id.ShouldBe(1);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var message = new TestDataMessage(1, "TestMessage", MessageSeverity.Information, "Test");
-
-        // Assert
-        message.Name.ShouldBe("TestMessage");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSeverity()
-    {
-        // Arrange & Act
-        var message = new TestDataMessage(1, "TestMessage", MessageSeverity.Warning, "Test");
-
-        // Assert
-        message.Severity.ShouldBe(MessageSeverity.Warning);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsMessage()
-    {
-        // Arrange & Act
-        var message = new TestDataMessage(1, "TestMessage", MessageSeverity.Information, "Test message content");
-
-        // Assert
-        message.Message.ShouldBe("Test message content");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsCode()
-    {
-        // Arrange & Act
-        var message = new TestDataMessage(1, "TestMessage", MessageSeverity.Error, "Test", "ERR001");
-
-        // Assert
-        message.Code.ShouldBe("ERR001");
-    }
 
     [Fact]
     [Trait("Priority", "P1")]

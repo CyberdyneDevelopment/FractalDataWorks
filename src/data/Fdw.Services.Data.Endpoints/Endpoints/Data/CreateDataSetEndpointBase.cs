@@ -12,7 +12,10 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Http;
+using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -25,19 +28,22 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly ICategoryConfigurationProvider _categories;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IDataStoreConfigurationProvider _dataStores;
 
     /// <summary>Initializes a new instance of the <see cref="CreateDataSetEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="dataSetProvider">Finds and saves the data set.</param>
     /// <param name="categories">Resolves the category the request names.</param>
     /// <param name="authContext">Identifies the caller, who owns the new data set (FDW-4346).</param>
+    /// <param name="dataStores">Reads the data stores the sources name, from which the data set's kind is worked out (FDW-6806).</param>
     protected CreateDataSetEndpointBase(
         ILogger<CreateDataSetEndpointBase> logger, IDataSetConfigurationProvider dataSetProvider, ICategoryConfigurationProvider categories,
-        IAuthenticationContextAccessor authContext) : base(logger)
+        IAuthenticationContextAccessor authContext, IDataStoreConfigurationProvider dataStores) : base(logger)
     {
         _dataSetProvider = dataSetProvider;
-        _categories = categories ?? throw new ArgumentNullException(nameof(categories));
-        _authContext = authContext ?? throw new ArgumentNullException(nameof(authContext));
+        _categories = categories;
+        _authContext = authContext;
+        _dataStores = dataStores;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -80,20 +86,24 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
     {
         DataSetEndpointLog.CreatingDataSet(Logger, request.Name);
 
-        if (string.IsNullOrWhiteSpace(request.Implementation)
-            || ReferenceEquals(DataSetTypes.ByName(request.Implementation), DataSetTypes.NotFound))
-        {
-            return GenericResult<DataSetDetailResponse>.Failure(
-                DataSetsResultCodes.ImplementationInvalid, Logger,
-                ImplementationInvalidCode.Describe(request.Name, request.Implementation));
-        }
+        // The kind is worked out from the sources, never stated (FDW-6806).
+        var kind = await DataSetKindDerivation.Derive(
+            request.Name, [.. request.Sources.Select(source => (source.SourceName, (string?)source.DataStoreName, source.SourceKind))], _dataStores, Logger, ct)
+            .ConfigureAwait(false);
+        if (kind.IsFailure) return kind.ToNewResult<DataSetDetailResponse>();
+
+        // An absolute address in a source's path, container name or endpoint would replace its connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.AdmitSources(
+            _dataStores, Resolve<IConnectionConfigurationProvider>, request.Sources, Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure) return addressed.ToNewResult<DataSetDetailResponse>();
 
         var federationValidation = DataSetQueryHelper.ValidateFederationStrategy(
-            request.Implementation, request.FederationStrategy, request.Name, Logger);
+            kind.Value!, request.FederationStrategy, request.Name, Logger);
         if (federationValidation.IsFailure) return federationValidation.ToNewResult<DataSetDetailResponse>();
 
         var partsValidation = DataSetQueryHelper.ValidateKindParts(
-            request.Implementation, request.Joins.Count > 0, request.Aggregates.Count > 0, request.Name, Logger);
+            kind.Value!, request.Joins.Count > 0, request.Aggregates.Count > 0, request.SourceCombination,
+            request.FederationOptions.Count > 0, request.Name, Logger);
         if (partsValidation.IsFailure) return partsValidation.ToNewResult<DataSetDetailResponse>();
 
         var aggregatesValidation = DataSetQueryHelper.ValidateAggregates(request.Aggregates, request.Name, Logger);
@@ -103,7 +113,7 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
         if (mappingsValidation.IsFailure) return mappingsValidation.ToNewResult<DataSetDetailResponse>();
 
         // The data set's classification and each field's, before anything is written.
-        var classified = DataClassificationValidator.Validate(request.Fields.Select(f => f.ClassificationId).Prepend(request.ClassificationId), Logger);
+        var classified = DataClassificationValidator.Validate(request.Fields.Select(f => f.ClassificationId).OfType<int>().Prepend(request.ClassificationId), Logger);
         if (classified.IsFailure) return classified.ToNewResult<DataSetDetailResponse>();
 
         // Each field's datum type and data type.
@@ -129,12 +139,20 @@ public abstract class CreateDataSetEndpointBase : CrudCreateEndpointBase<CreateD
                 ResultDetails.Create("name", request.Name, "reason", "UserId is not a Guid"));
         }
 
+        // An owner the request states is judged before anything is written; one it leaves out is the caller (FDW-8785).
+        var owner = await DataSetOwnerRequests.OfCreate(request.Owner, request.Name, ownerUserId, HttpContext, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
+
         // A value the caller chooses is refused when left out, never assumed (FDW-3931).
-        var built = DataSetConfigurationFactory.Create(request, category.Value.Id, ownerUserId, new DataSetRequestValues(request.Name, Logger), Logger);
+        var built = DataSetConfigurationFactory.Create(
+            request, kind.Value!, category.Value.Id, owner.Value!, new DataSetRequestValues(request.Name, Logger), Logger);
         if (built.IsFailure) return built.ToNewResult<DataSetDetailResponse>();
 
         var config = built.Value!;
-        var saveResult = await _dataSetProvider.Save(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
+
+        // A workspace the request states owns the data set instead of the default one, in the unit that makes it (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataSet");
+        var saveResult = await _dataSetProvider.Create(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             DataSetEndpointLog.DataSetCreateFailed(Logger, request.Name, "Save failed");

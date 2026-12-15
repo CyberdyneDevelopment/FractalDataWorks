@@ -6,11 +6,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,6 +36,7 @@ public sealed class SessionActing : ISessionActing
     private readonly IRoleConfigurationProvider _roles;
     private readonly IRoleGrants _grants;
     private readonly ISystemRoleConfiguration _systemRoles;
+    private readonly IAccessRecheck _recheck;
     private readonly ILogger<SessionActing> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SessionActing"/> class.</summary>
@@ -40,6 +45,9 @@ public sealed class SessionActing : ISessionActing
     /// <param name="roles">Reads the role catalogue.</param>
     /// <param name="grants">Expands a role to the permissions it carries.</param>
     /// <param name="systemRoles">Tells whether the caller administers the platform.</param>
+    /// <param name="recheck">
+    /// Compares a started session with the endings of the user's sign-ins since the session it came from began (FDW-8503).
+    /// </param>
     /// <param name="logger">The logger.</param>
     public SessionActing(
         ISessionStore sessions,
@@ -47,21 +55,23 @@ public sealed class SessionActing : ISessionActing
         IRoleConfigurationProvider roles,
         IRoleGrants grants,
         ISystemRoleConfiguration systemRoles,
+        IAccessRecheck recheck,
         ILogger<SessionActing>? logger = null)
     {
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
-        _cookies = cookies ?? throw new ArgumentNullException(nameof(cookies));
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        _systemRoles = systemRoles ?? throw new ArgumentNullException(nameof(systemRoles));
+        _sessions = sessions;
+        _cookies = cookies;
+        _roles = roles;
+        _grants = grants;
+        _systemRoles = systemRoles;
+        _recheck = recheck;
         _logger = logger ?? NullLogger<SessionActing>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Act(HttpContext context, string roleName, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        if (string.IsNullOrWhiteSpace(roleName))
+            return GenericResult.Failure(SessionLog.ActingRoleNameRequired(_logger));
 
         if (SessionPrincipal.Identity(context.User) is not { } identity)
             return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "act with a role in"));
@@ -70,20 +80,24 @@ public sealed class SessionActing : ISessionActing
         if (current.IsFailure)
             return current;
 
-        var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-        if (role.IsFailure || role.Value is null)
-            return GenericResult.Failure(SessionLog.ActingRoleUnknown(_logger, roleName));
+        // A failed read is passed up with its own code; only a role that is not there answers ActingRoleUnknown (FDW-8952).
+        var read = (await _roles.Get(roleName, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IRoleImplementationConfiguration>.Failure(SessionLog.ActingRoleUnknown(_logger, roleName)));
+        if (read.IsFailure)
+            return read;
+
+        var role = read.Value!;
 
         // Why the caller is told the role does not exist: a role of another company would otherwise be told apart from an unknown one,
         // and a name could be probed for. The log line keeps both companies for the operator.
-        if (role.Value.IsTenantScoped && role.Value.TenantId != current.Value!.TenantId)
+        if (role.IsTenantScoped && role.TenantId != current.Value!.TenantId)
         {
             SessionLog.ActingRoleOtherTenant(
-                _logger, roleName, role.Value.TenantId?.ToString() ?? LogPlaceholders.None, current.Value.TenantId.ToString());
+                _logger, roleName, role.TenantId?.ToString() ?? LogPlaceholders.None, current.Value.TenantId.ToString());
             return GenericResult.Failure(SessionLog.ActingRoleUnknown(_logger, roleName));
         }
 
-        var carried = await _grants.Get([role.Value.Name], cancellationToken).ConfigureAwait(false);
+        var carried = await _grants.Get([role.Name], cancellationToken).ConfigureAwait(false);
         if (carried.IsFailure)
             return carried;
 
@@ -91,21 +105,21 @@ public sealed class SessionActing : ISessionActing
             ? []
             : ActingGrant.NotCovered(identity.FindAll(ClaimDefinitions.perm.Name).Select(claim => claim.Value), carried.Value!);
         if (refused.Count > 0)
-            return GenericResult.Failure(SessionLog.ActingRightsNotHeld(_logger, role.Value.Name, string.Join(", ", refused)));
+            return GenericResult.Failure(SessionLog.ActingRightsNotHeld(_logger, role.Name, string.Join(", ", refused)));
 
         var narrowed = current.Value! with
         {
             Claims = new Dictionary<string, IReadOnlyList<string>>(current.Value.Claims, StringComparer.Ordinal)
             {
-                [ClaimDefinitions.roles.Name] = [role.Value.Name],
+                [ClaimDefinitions.roles.Name] = [role.Name],
                 [ClaimDefinitions.perm.Name] = [.. carried.Value!],
                 [ClaimDefinitions.actor.Name] = [current.Value.PrincipalId.ToString()],
-                [ClaimDefinitions.actingRole.Name] = [role.Value.Name],
+                [ClaimDefinitions.actingRole.Name] = [role.Name],
             },
         };
 
         var parentId = Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value);
-        var started = await _sessions.Act(parentId, narrowed, cancellationToken).ConfigureAwait(false);
+        var started = await StartFrom(identity, parentId, narrowed, cancellationToken).ConfigureAwait(false);
         if (started.IsFailure)
             return started;
 
@@ -115,15 +129,33 @@ public sealed class SessionActing : ISessionActing
         if (delivered.IsFailure)
             return delivered;
 
-        SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Value.Name, parentId);
+        SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Name, parentId);
         return GenericResult.Success();
+    }
+
+    // The acting session carries what the session it comes from carries, so it is not handed to the caller when the user's sign-ins were
+    // ended since that session began: the new one would be later than the ending, which would not reach it (FDW-8503). Its id is dropped
+    // here, so nothing holds it, and the session it came from is refused by the ending itself.
+    private async Task<IGenericResult<IssuedToken>> StartFrom(
+        ClaimsIdentity parent, Guid parentId, IssuanceRequest narrowed, CancellationToken cancellationToken)
+    {
+        var began = SessionPrincipal.Started(parent, _logger);
+        if (began.IsFailure)
+            return began.ToNewResult<IssuedToken>();
+
+        var started = await _sessions.Act(parentId, narrowed, cancellationToken).ConfigureAwait(false);
+        if (started.IsFailure)
+            return started;
+
+        var current = await _recheck.Confirm(narrowed.PrincipalId, began.Value, cancellationToken).ConfigureAwait(false);
+        return current.IsFailure
+            ? current.ToNewResult<IssuedToken>()
+            : started;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Return(HttpContext context, int step, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         if (SessionPrincipal.Identity(context.User) is not { } identity)
             return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "return from acting in"));
 
@@ -138,8 +170,6 @@ public sealed class SessionActing : ISessionActing
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<ActingStep>>> Steps(HttpContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         return SessionPrincipal.Identity(context.User) is { } identity
             ? await _sessions.Chain(Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value), cancellationToken).ConfigureAwait(false)
             : GenericResult<IReadOnlyList<ActingStep>>.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "list the steps of"));
@@ -148,8 +178,6 @@ public sealed class SessionActing : ISessionActing
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<string>>> Roles(HttpContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         if (SessionPrincipal.Identity(context.User) is not { } identity)
             return GenericResult<IReadOnlyList<string>>.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "list the roles to act with in"));
 

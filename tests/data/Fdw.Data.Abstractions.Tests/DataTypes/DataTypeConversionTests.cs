@@ -1,4 +1,5 @@
 using Fdw.Data.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Abstractions.Tests.DataTypeConversion;
 
@@ -22,7 +23,7 @@ public sealed class DataTypeConversionTests
     {
         var type = DataTypeNamed(typeName);
 
-        var result = type.Convert(text);
+        var result = type.Convert(text, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldBe(expected);
@@ -32,9 +33,9 @@ public sealed class DataTypeConversionTests
     [Fact]
     public void ConvertReadsADecimalWithAPointAndADoubleWithAnExponent()
     {
-        DataTypeNamed("Decimal").Convert("1.5").Value.ShouldBe(1.5m);
-        DataTypeNamed("Double").Convert("1.5e2").Value.ShouldBe(150d);
-        DataTypeNamed("Float").Convert("0.25").Value.ShouldBe(0.25f);
+        DataTypeNamed("Decimal").Convert("1.5", NullLogger.Instance).Value.ShouldBe(1.5m);
+        DataTypeNamed("Double").Convert("1.5e2", NullLogger.Instance).Value.ShouldBe(150d);
+        DataTypeNamed("Float").Convert("0.25", NullLogger.Instance).Value.ShouldBe(0.25f);
     }
 
     [Fact]
@@ -42,8 +43,8 @@ public sealed class DataTypeConversionTests
     {
         var id = Guid.NewGuid();
 
-        DataTypeNamed("Guid").Convert(id.ToString()).Value.ShouldBe(id);
-        DataTypeNamed("Time").Convert("12:30:15").Value.ShouldBe(new TimeSpan(12, 30, 15));
+        DataTypeNamed("Guid").Convert(id.ToString(), NullLogger.Instance).Value.ShouldBe(id);
+        DataTypeNamed("Time").Convert("12:30:15", NullLogger.Instance).Value.ShouldBe(new TimeSpan(12, 30, 15));
     }
 
     [Theory]
@@ -67,7 +68,7 @@ public sealed class DataTypeConversionTests
     [InlineData("Time", "noon")]
     public void ConvertRefusesTextThatIsNotAValueOfTheType(string typeName, string text)
     {
-        var result = DataTypeNamed(typeName).Convert(text);
+        var result = DataTypeNamed(typeName).Convert(text, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("DataValueNotConvertible");
@@ -76,11 +77,11 @@ public sealed class DataTypeConversionTests
     [Fact]
     public void ConvertRefusesNullAndAValueOfAnotherKind()
     {
-        DataTypeNamed("Int32").Convert(null).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Int32").Convert(new object()).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("String").Convert(42).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Bool").Convert(1).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Int32").Convert(1.5d).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Int32").Convert(null, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Int32").Convert(new object(), NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("String").Convert(42, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Bool").Convert(1, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Int32").Convert(1.5d, NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
@@ -89,30 +90,30 @@ public sealed class DataTypeConversionTests
         var moment = new DateTimeOffset(2026, 3, 1, 11, 0, 0, TimeSpan.FromHours(2));
         var id = Guid.NewGuid();
 
-        DataTypeNamed("Int64").Convert(5L).Value.ShouldBe(5L);
-        DataTypeNamed("Int32").Convert(5).Value.ShouldBe(5);
-        DataTypeNamed("Decimal").Convert(2.5m).Value.ShouldBe(2.5m);
-        DataTypeNamed("Bool").Convert(true).Value.ShouldBe(true);
-        DataTypeNamed("Guid").Convert(id).Value.ShouldBe(id);
-        DataTypeNamed("DateTimeOffset").Convert(moment).Value.ShouldBe(moment);
+        DataTypeNamed("Int64").Convert(5L, NullLogger.Instance).Value.ShouldBe(5L);
+        DataTypeNamed("Int32").Convert(5, NullLogger.Instance).Value.ShouldBe(5);
+        DataTypeNamed("Decimal").Convert(2.5m, NullLogger.Instance).Value.ShouldBe(2.5m);
+        DataTypeNamed("Bool").Convert(true, NullLogger.Instance).Value.ShouldBe(true);
+        DataTypeNamed("Guid").Convert(id, NullLogger.Instance).Value.ShouldBe(id);
+        DataTypeNamed("DateTimeOffset").Convert(moment, NullLogger.Instance).Value.ShouldBe(moment);
     }
 
     [Fact]
     public void ConvertRefusesAValueOfAnotherClrTypeRatherThanWideningOrNarrowingIt()
     {
-        DataTypeNamed("Int64").Convert(5).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Int32").Convert(5L).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Decimal").Convert(5).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("Double").Convert(2.5m).IsSuccess.ShouldBeFalse();
-        DataTypeNamed("DateTimeOffset").Convert(new DateTime(2026, 3, 1, 11, 0, 0, DateTimeKind.Unspecified)).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Int64").Convert(5, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Int32").Convert(5L, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Decimal").Convert(5, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("Double").Convert(2.5m, NullLogger.Instance).IsSuccess.ShouldBeFalse();
+        DataTypeNamed("DateTimeOffset").Convert(new DateTime(2026, 3, 1, 11, 0, 0, DateTimeKind.Unspecified), NullLogger.Instance).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
     public void ConvertKeepsTheOffsetATextStatesAndReadsATextWithoutOneAsUtc()
     {
-        var offset = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00+02:00");
-        var utc = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00");
-        var date = DataTypeNamed("DateTimeOffset").Convert("2026-10-01");
+        var offset = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00+02:00", NullLogger.Instance);
+        var utc = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00", NullLogger.Instance);
+        var date = DataTypeNamed("DateTimeOffset").Convert("2026-10-01", NullLogger.Instance);
 
         ((DateTimeOffset)offset.Value!).Offset.ShouldBe(TimeSpan.FromHours(2));
         utc.Value.ShouldBe(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
@@ -122,7 +123,7 @@ public sealed class DataTypeConversionTests
     [Fact]
     public void DateKeepsTheDayAndDropsTheTime()
     {
-        var result = DataTypeNamed("Date").Convert("2026-10-01T23:59:59Z");
+        var result = DataTypeNamed("Date").Convert("2026-10-01T23:59:59Z", NullLogger.Instance);
 
         result.Value.ShouldBe(new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc));
     }
@@ -133,8 +134,8 @@ public sealed class DataTypeConversionTests
         var type = DataTypeNamed("Binary");
         var bytes = new byte[] { 1, 2, 3 };
 
-        type.Convert(bytes).Value.ShouldBeSameAs(bytes);
-        type.Convert("AQID").IsSuccess.ShouldBeFalse();
+        type.Convert(bytes, NullLogger.Instance).Value.ShouldBeSameAs(bytes);
+        type.Convert("AQID", NullLogger.Instance).IsSuccess.ShouldBeFalse();
         type.RendersInExpressions.ShouldBeFalse();
     }
 
@@ -174,12 +175,12 @@ public sealed class DataTypeConversionTests
     public void FormatWritesTheInvariantTextThatConvertReadsBack(string typeName, string text)
     {
         var type = DataTypeNamed(typeName);
-        var value = type.Convert(text).Value!;
+        var value = type.Convert(text, NullLogger.Instance).Value!;
 
         var written = type.Format(value);
 
         written.ShouldBe(text);
-        type.Convert(written).Value.ShouldBe(value);
+        type.Convert(written, NullLogger.Instance).Value.ShouldBe(value);
     }
 
     [Fact]
@@ -203,7 +204,7 @@ public sealed class DataTypeConversionTests
         var moment = new DateTimeOffset(2026, 10, 1, 12, 30, 15, TimeSpan.FromHours(-5));
         var type = DataTypeNamed("DateTimeOffset");
 
-        var back = (DateTimeOffset)type.Convert(type.Format(moment)).Value!;
+        var back = (DateTimeOffset)type.Convert(type.Format(moment), NullLogger.Instance).Value!;
 
         back.ShouldBe(moment);
         back.Offset.ShouldBe(TimeSpan.FromHours(-5));
@@ -235,10 +236,30 @@ public sealed class DataTypeConversionTests
     {
         var sentinel = DataTypes.NotFound;
 
-        var result = sentinel.Convert("anything");
+        var result = sentinel.Convert("anything", NullLogger.Instance);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("DataValueNotConvertible");
         sentinel.ClrType.ShouldBe(typeof(object));
+    }
+
+    [Fact]
+    public void ReadsAnswersWhatConvertReadsWithoutBuildingAFailure()
+    {
+        var type = DataTypeNamed("Int32");
+
+        type.Reads("42").ShouldBeTrue();
+        type.Reads("abc").ShouldBeFalse();
+        type.Reads(null).ShouldBeFalse();
+        type.Reads(5, out var read).ShouldBeTrue();
+        read.ShouldBe(5);
+        type.Reads("x", out var unread).ShouldBeFalse();
+        unread.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheNotFoundSentinelReadsNothing()
+    {
+        DataTypes.NotFound.Reads("anything").ShouldBeFalse();
     }
 }

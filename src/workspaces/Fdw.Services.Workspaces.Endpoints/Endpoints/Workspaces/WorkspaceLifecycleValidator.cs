@@ -16,6 +16,40 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </remarks>
 internal static class WorkspaceLifecycleValidator
 {
+    /// <summary>Validates the implementation a create states: required, so none at all is refused as not stated, and one that is not a workspace type as unknown (FDW-9443).</summary>
+    /// <param name="workspaceName">The workspace being made, for the message.</param>
+    /// <param name="implementation">The implementation; null (a JSON <c>"implementation": null</c>) or empty is refused.</param>
+    /// <param name="logger">The logger.</param>
+    internal static IGenericResult ValidateImplementationRequired(string workspaceName, string? implementation, ILogger logger) =>
+        string.IsNullOrWhiteSpace(implementation)
+            ? GenericResult.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceImplementationNotStated"), logger,
+                ResultDetails.Create("name", workspaceName))
+            : ValidateImplementation(workspaceName, implementation, logger);
+
+    /// <summary>Validates an implementation, if one was supplied (an update or a list leaves it out).</summary>
+    /// <param name="workspaceName">The workspace being written, for the message.</param>
+    /// <param name="implementation">The implementation, or null to skip.</param>
+    /// <param name="logger">The logger.</param>
+    internal static IGenericResult ValidateImplementation(string workspaceName, string? implementation, ILogger logger) =>
+        implementation is null || !ReferenceEquals(WorkspaceTypes.ByName(implementation), WorkspaceTypes.NotFound)
+            ? GenericResult.Success()
+            : GenericResult.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceImplementationUnknown"), logger,
+                ResultDetails.Create("name", workspaceName, "value", implementation));
+
+    /// <summary>Refuses an implementation that is not the one the workspace was made with: a workspace's type is set when it is made (FDW-9443).</summary>
+    /// <param name="workspaceName">The workspace being written, for the message.</param>
+    /// <param name="requestedImplementation">The implementation the update stated, or null when it left it out.</param>
+    /// <param name="stored">The type the workspace is, as <see cref="WorkspaceTypeReader"/> read it from the row.</param>
+    /// <param name="logger">The logger.</param>
+    internal static IGenericResult ValidateImplementationUnchanged(string workspaceName, string? requestedImplementation, IWorkspaceType stored, ILogger logger) =>
+        requestedImplementation is null || ReferenceEquals(WorkspaceTypes.ByName(requestedImplementation), stored)
+            ? GenericResult.Success()
+            : GenericResult.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceImplementationChangeRefused"), logger,
+                ResultDetails.Create("name", workspaceName, "value", requestedImplementation, "current", stored.Name));
+
     /// <summary>Validates a status, if one was supplied.</summary>
     /// <param name="workspaceName">The workspace being written, for the message.</param>
     /// <param name="status">The status, or null to skip.</param>

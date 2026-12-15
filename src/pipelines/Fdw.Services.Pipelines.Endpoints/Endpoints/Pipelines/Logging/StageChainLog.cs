@@ -39,6 +39,11 @@ public static partial class StageChainLog
         Message = "Step {ordinal} of the chain of field mapping '{mappingName}' gives Transformation id {transformationId}, which does not exist")]
     public static partial IGenericMessage TransformationIdNotFound(ILogger logger, string mappingName, int ordinal, Guid transformationId);
 
+    /// <summary>Logs a chain step whose Transformation could not be read, which is not the same as one that does not exist.</summary>
+    [MessageLogging(EventId = 20319, Level = LogLevel.Error,
+        Message = "Step {ordinal} of the chain of field mapping '{mappingName}' points at a Transformation that could not be read: {reason}")]
+    public static partial IGenericMessage TransformationNotRead(ILogger logger, string mappingName, int ordinal, string reason);
+
     /// <summary>Logs a chain step whose Transformation does not transform a single field's value.</summary>
     [MessageLogging(EventId = 20317, Level = LogLevel.Warning,
         Message = "Step {ordinal} of the chain of field mapping '{mappingName}' uses Transformation '{transformationName}', a {implementation}, which does not transform a single field's value")]

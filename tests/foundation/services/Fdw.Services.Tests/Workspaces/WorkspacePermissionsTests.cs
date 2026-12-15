@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Validation;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Results;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -137,6 +139,30 @@ public class WorkspacePermissionsTests
         (await Service(permissions).Remove(SalesId, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         permissions.Verify(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // scn5: a deadlock is answered by the connection with a message and no result code, and the line that said which permission
+    // could not be removed stated the code names only, so it read "Could not remove permission '...': " with no reason.
+    [Fact]
+    public async Task AFailureThatCarriesNoCodeIsLoggedWithItsMessage()
+    {
+        var permissions = new Mock<IPermissionConfigurationProvider>();
+        permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Failure(new GenericMessage("the transaction was chosen as a deadlock victim")));
+        var logger = new Mock<ILogger<WorkspacePermissions>>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+
+        var result = await new WorkspacePermissions(permissions.Object, new Mock<IRolePermissionConfigurationProvider>().Object, logger.Object)
+            .Remove(SalesId, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        var logged = logger.Invocations
+            .Where(call => string.Equals(call.Method.Name, nameof(ILogger.Log), StringComparison.Ordinal))
+            .Select(call => (string?)((Delegate)call.Arguments[4]).DynamicInvoke(call.Arguments[2], call.Arguments[3]))
+            .ToList();
+        logged.ShouldContain(line => line != null
+            && line.Contains("Could not read permission", StringComparison.Ordinal)
+            && line.EndsWith(": the transaction was chosen as a deadlock victim", StringComparison.Ordinal));
     }
 
     private static WorkspacePermissions Service(Mock<IPermissionConfigurationProvider> permissions)

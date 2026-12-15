@@ -59,18 +59,18 @@ internal static class GuideTargetResolver
             string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
         if (project is null)
         {
-            GuideTargetResolverLog.ProjectNotFound(logger, projectName);
             return GenericResult<GuideTarget>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                logger,
                 ResultDetails.Create().With("ProjectName", projectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            GuideTargetResolverLog.FailedToGetCompilation(logger, projectName);
             return GenericResult<GuideTarget>.Failure(
                 RoslynResultCodes.ByName("FailedToGetCompilation"),
+                logger,
                 ResultDetails.Create().With("ProjectName", projectName));
         }
 
@@ -100,9 +100,9 @@ internal static class GuideTargetResolver
 
     private static IGenericResult<GuideTarget> TypeNotFound(string typeName, ILogger logger)
     {
-        GuideTargetResolverLog.TypeNotFound(logger, typeName);
         return GenericResult<GuideTarget>.Failure(
             RoslynResultCodes.ByName("TypeNotFound"),
+            logger,
             ResultDetails.Create().With("TypeName", typeName));
     }
 }

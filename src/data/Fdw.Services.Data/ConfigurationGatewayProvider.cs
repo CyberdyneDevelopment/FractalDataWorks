@@ -70,6 +70,7 @@ public sealed class ConfigurationGatewayProvider : IConfigurationGatewayProvider
         return
             GenericResult<IConfigurationGateway>.Failure(
                 DataServiceResultCodes.ByName("NoConfigurationGateway"),
+                _logger,
                 ResultDetails.Create("ConnectionName", connectionName, "Registered", Held()));
     }
 
@@ -86,6 +87,7 @@ public sealed class ConfigurationGatewayProvider : IConfigurationGatewayProvider
         if (!_gateways.TryAdd(gateway.ConnectionName, gateway))
             return GenericResult.Failure(
                 DataServiceResultCodes.ByName("ConfigurationGatewayAlreadyRegistered"),
+                _logger,
                 ResultDetails.Create("ConnectionName", gateway.ConnectionName));
 
         ConfigurationGatewayProviderLog.GatewayRegistered(_logger, gateway.ConnectionName, gateway.GetType().Name);

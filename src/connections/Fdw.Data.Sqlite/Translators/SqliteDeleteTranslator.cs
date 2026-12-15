@@ -13,6 +13,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Sqlite;
@@ -37,13 +38,14 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
 
         return Task.FromResult(
-            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType")));
+            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
     /// <summary>
@@ -53,22 +55,23 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
     public Task<IGenericResult<SqliteCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             // A delete states its rows: a filter, soft-delete options, or AllRows. One with none is never sent (FDW-3660).
             if (DeleteScope.Problem(command) is { } problem)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(DeleteScopeLog.Refused(NullLogger<SqliteDeleteTranslator>.Instance, container.Name, problem)));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(DeleteScopeLog.Refused(logger, container.Name, problem)));
 
             if (command is ISoftDeletableCommand { SoftDelete: { } soft })
-                return Task.FromResult(GenericResult<SqliteCommand>.Success(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter)));
+                return Task.FromResult(GenericResult<SqliteCommand>.Success(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter, logger)));
 
             return Task.FromResult(GenericResult<SqliteCommand>.Success(
                 command.Filter is { Root: not null } filter
@@ -80,7 +83,7 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Delete", ex.Message);
             return Task.FromResult(
                 GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("DeleteTranslationFailed"),
+                    SqliteDataResultCodes.ByName("DeleteTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
@@ -89,7 +92,8 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
         IDatabasePath dbPath,
         IStorageContainer container,
         SoftDeleteOptions soft,
-        IFilterExpression? filter)
+        IFilterExpression? filter,
+        ILogger logger)
     {
         var command = CreateCommand(string.Empty);
         command.CommandText = BuildSoftDeleteUpdate(
@@ -99,7 +103,8 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
             container,
             "CURRENT_TIMESTAMP",
             filter is { Root: not null } ? BuildWhereClause(filter, dbPath.Dialect, (n, v) => AddParameter(command, n, v)) : null,
-            (n, v) => AddParameter(command, n, v));
+            (n, v) => AddParameter(command, n, v),
+            logger);
         return command;
     }
 

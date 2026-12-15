@@ -33,10 +33,10 @@ public sealed class WebhookTriggers
     public WebhookTriggers(
         WebhookTriggerConfigurationProvider provider, IPipelineConfigurationProvider pipelines, RunRoleAuthority roles, ILogger logger)
     {
-        _provider = provider ?? throw new ArgumentNullException(nameof(provider));
-        _pipelines = pipelines ?? throw new ArgumentNullException(nameof(pipelines));
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _provider = provider;
+        _pipelines = pipelines;
+        _roles = roles;
+        _logger = logger;
     }
 
     /// <summary>Finds a trigger by name.</summary>
@@ -51,12 +51,15 @@ public sealed class WebhookTriggers
             return read.ToNewResult<WebhookTriggerConfiguration?>();
         }
 
-        return read.Value switch
+        if (read.Value is null)
         {
-            null => GenericResult<WebhookTriggerConfiguration?>.Success(null),
-            WebhookTriggerConfiguration trigger => GenericResult<WebhookTriggerConfiguration?>.Success(trigger),
-            var other => GenericResult<WebhookTriggerConfiguration?>.Failure(WebhookEndpointLog.NotAWebhookTrigger(_logger, name, other.Implementation)),
-        };
+            return GenericResult<WebhookTriggerConfiguration?>.Success(null);
+        }
+
+        // A typed read: a trigger of another implementation is refused with its own coded message, never read as a webhook.
+        return read.Value is WebhookTriggerConfiguration trigger
+            ? GenericResult<WebhookTriggerConfiguration?>.Success(trigger)
+            : GenericResult<WebhookTriggerConfiguration?>.Failure(WebhookEndpointLog.NotAWebhookTrigger(_logger, name, read.Value.Implementation));
     }
 
     /// <summary>Finds a trigger by name as the API answers it.</summary>
@@ -116,7 +119,7 @@ public sealed class WebhookTriggers
         {
             return original.IsFailure
                 ? original.ToNewResult<WebhookPayload>()
-                : WebhookRefusal.Of<WebhookPayload>($"no webhook trigger is named '{request.Name}'");
+                : WebhookRefusal.Of<WebhookPayload>($"no webhook trigger is named '{request.Name}'", _logger);
         }
 
         return await Save(caller, request, current.Id, new WebhookSecretHash(current.SecretHash, current.SecretPrefix, current.SecretCreatedAt), mayCreate: false, ct)
@@ -134,7 +137,7 @@ public sealed class WebhookTriggers
         {
             return original.IsFailure
                 ? original.ToNewResult<WebhookSecretPayload>()
-                : WebhookRefusal.Of<WebhookSecretPayload>($"no webhook trigger is named '{name}'");
+                : WebhookRefusal.Of<WebhookSecretPayload>($"no webhook trigger is named '{name}'", _logger);
         }
 
         var (secret, hash, prefix) = WebhookSecret.Create();
@@ -160,11 +163,16 @@ public sealed class WebhookTriggers
     private async Task<IGenericResult<WebhookPayload>> Save(
         IAuthenticationContext caller, WebhookPayload request, Guid id, WebhookSecretHash secret, bool mayCreate, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        var pipeline = await _pipelines.Get(request.Pipeline, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (pipeline.IsFailure || pipeline.Value is not { } found)
+        var pipeline = await _pipelines.Get(request.Pipeline, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
+        // A failed read is passed up with its own code; only a pipeline that is not there is refused as not existing (FDW-8952).
+        if (pipeline.IsFailure)
         {
-            return WebhookRefusal.Of<WebhookPayload>($"the pipeline '{request.Pipeline}' does not exist");
+            return pipeline.ToNewResult<WebhookPayload>();
+        }
+
+        if (pipeline.Value is not { } found)
+        {
+            return WebhookRefusal.Of<WebhookPayload>($"the pipeline '{request.Pipeline}' does not exist", _logger);
         }
 
         var roles = await _roles.Authorize(caller, found.Name, request.RunRoles, _logger, ct).ConfigureAwait(false);
@@ -173,7 +181,7 @@ public sealed class WebhookTriggers
             return roles.ToNewResult<WebhookPayload>();
         }
 
-        var trigger = WebhookPayloadReader.Read(request, id, found, judged, secret);
+        var trigger = WebhookPayloadReader.Read(request, id, found, judged, secret, _logger);
         if (trigger.IsFailure || trigger.Value is not { } checkedTrigger)
         {
             return trigger.ToNewResult<WebhookPayload>();

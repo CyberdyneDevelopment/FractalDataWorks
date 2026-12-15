@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Logging;
@@ -100,17 +101,20 @@ public static class FieldTransformChains
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        var found = await transformations.Get(step.TransformationId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+        var read = (await transformations.Get(step.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<ITransformationImplementationConfiguration>.Failure(
+                FieldChainLog.TransformationMissing(logger, component, mapping.TargetField, step.TransformationId)));
+        if (read.IsFailure)
         {
-            return GenericResult<IFieldMappingTransformation>.Failure(
-                FieldChainLog.TransformationMissing(logger, component, mapping.TargetField, step.TransformationId));
+            return read.ToNewResult<IFieldMappingTransformation>();
         }
 
-        if (found.Value is not IFieldTransformationConfiguration field)
+        var found = read.Value!;
+        if (found is not IFieldTransformationConfiguration field)
         {
             return GenericResult<IFieldMappingTransformation>.Failure(
-                FieldChainLog.TransformationNotFieldLevel(logger, component, mapping.TargetField, found.Value.Name, found.Value.Implementation));
+                FieldChainLog.TransformationNotFieldLevel(logger, component, mapping.TargetField, found.Name, found.Implementation));
         }
 
         if (TransformationTypes.ByName(field.TransformationType) is not FieldTransformationBase)

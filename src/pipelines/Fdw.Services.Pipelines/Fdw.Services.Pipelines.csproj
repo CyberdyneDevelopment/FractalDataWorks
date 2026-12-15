@@ -7,6 +7,8 @@
     <LangVersion>preview</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -39,6 +41,8 @@
     <ProjectReference Include="..\..\hosts\Fdw.Services.Hosts\Fdw.Services.Hosts.csproj" />
     <ProjectReference Include="..\..\hosts\Fdw.Services.Hosts.Abstractions\Fdw.Services.Hosts.Abstractions.csproj" />
     <ProjectReference Include="..\..\configuration\Fdw.Services.Settings\Fdw.Services.Settings.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Services.Descriptions.Abstractions\Fdw.Services.Descriptions.Abstractions.csproj" />
+    <ProjectReference Include="..\..\documents\Fdw.Documents.Records.Abstractions\Fdw.Documents.Records.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -46,4 +50,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
 </Project>

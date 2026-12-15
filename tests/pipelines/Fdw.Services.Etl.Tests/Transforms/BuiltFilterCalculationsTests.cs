@@ -37,7 +37,7 @@ public sealed class BuiltFilterCalculationsTests
     {
         var array = results.Aggregate(
             CalculationArray.Named(name), (builder, result) => builder.Result(result.Result, result.Node, result.Keep));
-        var built = BuiltTransformationConverter.ToConfiguration(name, array.Build(Limits, allowDateTimeResults: true).Value!, inputs);
+        var built = BuiltTransformationConverter.ToConfiguration(name, array.Build(Limits, NullLogger.Instance, allowDateTimeResults: true).Value!, inputs);
         built.Id = Guid.NewGuid();
         return built;
     }
@@ -56,22 +56,22 @@ public sealed class BuiltFilterCalculationsTests
             .ReturnsAsync((string name, CancellationToken _) =>
                 known.FirstOrDefault(item => item.Name == name) is { } found
                     ? GenericResult<ITransformationImplementationConfiguration>.Success(found)
-                    : GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found")));
+                    : GenericResult<ITransformationImplementationConfiguration>.Success(null!));
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) =>
                 known.FirstOrDefault(item => item.Id == id) is { } found
                     ? GenericResult<ITransformationImplementationConfiguration>.Success(found)
-                    : GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found")));
+                    : GenericResult<ITransformationImplementationConfiguration>.Success(null!));
         return new BuiltFilterCalculations(provider.Object, Settings().Object, new FixedClock(ClockNow), NullLogger<BuiltFilterCalculations>.Instance);
     }
 
     private static Mock<IEffectiveSettingsProvider> Settings()
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(200);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(5000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(32);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(200)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(5000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
         return settings;
     }
 
@@ -114,7 +114,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(SecondsAgo()).Evaluate("Seconds ago", With(), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("seconds");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("seconds");
         value.CurrentMessage.ShouldContain("Seconds ago");
     }
 
@@ -124,7 +124,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(Yesterday()).Evaluate("Yesterday", With(("days", 3m)), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("days");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("days");
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(SecondsAgo()).Evaluate("Seconds ago", With(("seconds", true)), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("seconds");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("seconds");
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(Yesterday()).Evaluate("Tomorrow", With(), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("Tomorrow");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("Tomorrow");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(mapped.Object).Evaluate("Remap", With(), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("Remap");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("Remap");
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class BuiltFilterCalculationsTests
         var value = await Calculations(two).Evaluate("Two", With(), TestContext.Current.CancellationToken);
 
         value.IsFailure.ShouldBeTrue();
-        value.CurrentMessage.ShouldContain("Two");
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("Two");
     }
 
     [Fact]
@@ -182,7 +182,32 @@ public sealed class BuiltFilterCalculationsTests
     }
 
     [Fact]
-    public async Task AComputeStageRefusesACalculationThatYieldsADateTime()
+    public async Task ACalculationThatIsNotThereIsRefusedNamingIt()
+    {
+        var value = await Calculations(Yesterday()).Evaluate("Gone", With(), TestContext.Current.CancellationToken);
+
+        value.IsFailure.ShouldBeTrue();
+        value.CurrentMessage.ShouldNotBeNull().ShouldContain("Gone");
+    }
+
+    [Fact]
+    public async Task ACalculationWhoseReadFailsReturnsTheReadsOwnCodeAndNotNotFound()
+    {
+        var provider = new Mock<ITransformationConfigurationProvider>();
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var calculations = new BuiltFilterCalculations(provider.Object, Settings().Object, new FixedClock(ClockNow), NullLogger<BuiltFilterCalculations>.Instance);
+
+        var value = await calculations.Evaluate("Yesterday", With(), TestContext.Current.CancellationToken);
+
+        value.IsFailure.ShouldBeTrue();
+        value.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        value.CurrentMessage.ShouldBe("the store refused the query");
+    }
+
+    [Fact]
+    public async Task AComputeStageAcceptsACalculationThatYieldsADateTime()
     {
         var yesterday = Yesterday();
         var stage = new PipelineTransformConfiguration
@@ -200,8 +225,8 @@ public sealed class BuiltFilterCalculationsTests
         var resolved = await BuiltCalculationResolver.Resolve(
             [stage], provider.Object, Settings().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        resolved.IsFailure.ShouldBeTrue();
-        resolved.Code?.Name.ShouldBe("OperandTypeMismatch");
+        resolved.IsSuccess.ShouldBeTrue();
+        resolved.Value!.Calculations[stage.Id].EmittedKinds[0].ClrType.ShouldBe(typeof(DateTimeOffset));
     }
 
     private sealed class FixedClock : TimeProvider

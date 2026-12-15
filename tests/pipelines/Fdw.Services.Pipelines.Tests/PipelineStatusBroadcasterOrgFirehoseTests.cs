@@ -39,7 +39,7 @@ public sealed class PipelineStatusBroadcasterOrgFirehoseTests
         var orgId = Guid.Parse("33333333-3333-3333-3333-333333333333");
         var executionId = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
-        await broadcaster.BroadcastStatusChange("nfl", executionId, "Running", orgId: orgId);
+        await broadcaster.BroadcastStatusChange("nfl", executionId, "Running", orgId: orgId, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain($"org:{orgId}:pipeline-updates");
         groups.ShouldContain("pipeline:nfl");
@@ -55,7 +55,7 @@ public sealed class PipelineStatusBroadcasterOrgFirehoseTests
 
         await broadcaster.BroadcastCompletion(
             new PipelineExecutionComplete { PipelineName = "nfl", ExecutionId = executionId, Status = "Succeeded" },
-            orgId);
+            orgId, cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldContain($"org:{orgId}:pipeline-updates");
     }
@@ -66,7 +66,7 @@ public sealed class PipelineStatusBroadcasterOrgFirehoseTests
         var (broadcaster, groups) = CreateBroadcaster();
         var executionId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
-        await broadcaster.BroadcastStatusChange("nfl", executionId, "Running");
+        await broadcaster.BroadcastStatusChange("nfl", executionId, "Running", cancellationToken: TestContext.Current.CancellationToken);
 
         groups.ShouldNotContain(g => g.StartsWith("org:", StringComparison.Ordinal));
         groups.ShouldContain("pipeline:nfl");

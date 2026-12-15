@@ -21,7 +21,7 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<PreviewStandInEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="PreviewStandInEndpointBase"/> class.</summary>
     protected PreviewStandInEndpointBase(
         DataSetConfigurationProvider dataSets,
         IConfigurationGatewayProvider configurationGateways,
@@ -63,10 +63,10 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
             return;
         }
 
-        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req);
+        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req, _logger);
         if (validated.IsFailure) { await SendError(validated, ct).ConfigureAwait(false); return; }
 
-        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, ct).ConfigureAwait(false);
+        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
         if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
         if (resolved.Value is null)
         {
@@ -87,8 +87,10 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
             candidates = drawn.Value;
         }
 
-        var values = StandInValueGenerator.Generate(req, count, candidates);
-        await Send.OkAsync(new PreviewStandInResponse { Strategy = req.Strategy, Values = values }, ct).ConfigureAwait(false);
+        var values = StandInValueGenerator.Generate(req, count, _logger, candidates);
+        if (values.IsFailure) { await SendError(values, ct).ConfigureAwait(false); return; }
+
+        await Send.OkAsync(new PreviewStandInResponse { Strategy = req.Strategy, Values = values.Value! }, ct).ConfigureAwait(false);
     }
 
     private async Task SendError(IGenericResult result, CancellationToken ct)

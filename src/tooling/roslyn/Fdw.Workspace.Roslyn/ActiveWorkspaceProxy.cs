@@ -26,7 +26,7 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
     /// </summary>
     public ActiveWorkspaceProxy(IWorkspaceManager workspaceManager, ILogger<ActiveWorkspaceProxy>? logger = null)
     {
-        _workspaceManager = workspaceManager ?? throw new ArgumentNullException(nameof(workspaceManager));
+        _workspaceManager = workspaceManager;
         _logger = logger ?? NullLogger<ActiveWorkspaceProxy>.Instance;
     }
 
@@ -46,7 +46,7 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
     private IRoslynWorkspace GetWorkspace()
     {
         var result = GetWorkspaceResult();
-        return result.IsSuccess ? result.Value! : NullRoslynWorkspace.Instance;
+        return result.IsSuccess ? result.Value! : new NullRoslynWorkspace(_logger);
     }
 
     /// <inheritdoc/>

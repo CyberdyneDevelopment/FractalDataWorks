@@ -15,6 +15,7 @@ using Microsoft.Extensions.Hosting;
 using Fdw.Configuration;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.SecretManagers.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -50,24 +51,6 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
     /// </summary>
     public static string ConfigurationConnection => PlatformConnection.Name;
 
-    /// <summary>
-    /// The connection this domain's identity rows live in. The host must set it; there is no default.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately without an initializer, unlike <see cref="ConfigurationConnection"/>. That one may
-    /// default because <c>PlatformConfiguration</c> is declared in <c>configurationSchema.json</c> and
-    /// is therefore known before any row is read. An identity store is a row INSIDE that store, so a
-    /// default here would name a store the application merely hopes exists — the absence the
-    /// no-fallbacks rule exists to catch, rather than the ConfigurationConnection case it resembles.
-    /// Unlike the other domains carrying this property, it is NOT proven in this collection's
-    /// Registration phase. Nothing this collection registers reads it: the only readers are the
-    /// credential handlers in the optional <c>ReferenceSecretManagers.MsSql</c> package, and a host
-    /// registering secret managers without that package has no operational store to name. Demanding
-    /// one here would fail hosts that are entirely correct. Those handlers return results, so each
-    /// guards at its own read.
-    /// </remarks>
-    public static string? OperationalConnection { get; set; }
-
     // Configure(), Register() and Initialize() are source-generated
 
     /// <summary>
@@ -81,9 +64,29 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static SecretManagerTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ISecretManagerConfigurationProvider>();
+
+        // The secret manager provider writes each secret manager's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
+        // without the Descriptions service type is refused with a coded message, never given a provider that fails on its first save. Checked once at Initialize, after every registration.
+        Requires<IDescriptionWriter>(SecretManagerDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
         var collectOptions = RegisterFunc;
 
         var providerService = typeof(ISecretManagerProvider).ToString();
+
+        // The secret manager list is searched by the descriptions in its one query (FDW-8147): a store that holds the secret manager table and declares no descriptions is
+        // refused here, not at the first list. The collection's own initialization runs first.
+        var initializeOptions = InitializationFunc;
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "SecretManager");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -95,9 +98,14 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
             // SecretManager configuration, registered once for the domain here rather
             // than by every caller that needs it.
 
-            builder.Services.AddSingleton<ISecretManagerConfigurationProvider, SecretManagerConfigurationProvider>(sp => new SecretManagerConfigurationProvider(sp.GetRequiredService<ILogger<SecretManagerConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), SecretManagerTypes.ConfigurationConnection, "sec", "SecretManager"));
+            builder.Services.TryAddSingleton<SecretManagerConfigurationProvider>(sp => new SecretManagerConfigurationProvider(sp.GetRequiredService<ILogger<SecretManagerConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), SecretManagerTypes.ConfigurationConnection, "sec", "SecretManager", sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>()));
+            builder.Services.AddSingleton<ISecretManagerConfigurationProvider>(sp => sp.GetRequiredService<SecretManagerConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<ISecretManagerImplementationConfiguration>>(
                 sp => sp.GetRequiredService<ISecretManagerConfigurationProvider>());
+            // The secret manager list reads every manager its search selects through the provider's one query (FDW-8147). The provider's interface cannot
+            // carry this contract: the data abstractions that declare it reference the secret manager abstractions.
+            builder.Services.TryAddSingleton<IDomainMemberPageProvider<ISecretManagerImplementationConfiguration>>(
+                sp => sp.GetRequiredService<SecretManagerConfigurationProvider>());
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
@@ -115,7 +123,9 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
             {
                 var provider = new SecretManagerProvider(
                     sp.GetService<ILoggerFactory>()?.CreateLogger<SecretManagerProvider>()
-                    ?? NullLogger<SecretManagerProvider>.Instance);
+                    ?? NullLogger<SecretManagerProvider>.Instance,
+                    // Absent where no configuration gateway is registered; a secret manager that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<SecretManagerTypes>()
                     ?? NullLogger<SecretManagerTypes>.Instance;

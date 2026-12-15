@@ -25,7 +25,7 @@ public abstract class GetDataSetFieldStandInEndpointBase : Endpoint<DataSetField
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<GetDataSetFieldStandInEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataSetFieldStandInEndpointBase"/> class.</summary>
     protected GetDataSetFieldStandInEndpointBase(
         DataSetConfigurationProvider dataSets,
         IConfigurationGatewayProvider configurationGateways,
@@ -58,7 +58,7 @@ public abstract class GetDataSetFieldStandInEndpointBase : Endpoint<DataSetField
     {
         StandInEndpointLog.GettingStandIn(_logger, req.Name, req.Field);
 
-        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, ct).ConfigureAwait(false);
+        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
         if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
         if (resolved.Value is not { } found)
         {

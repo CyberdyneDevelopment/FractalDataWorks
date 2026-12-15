@@ -1,0 +1,99 @@
+using System.Threading;
+using System.Threading.Tasks;
+using FastEndpoints;
+using Fdw.Operations.Abstractions.Results;
+using Fdw.Results;
+using Fdw.Web.RestEndpoints.ErrorMapping;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Evaluations;
+
+namespace Fdw.Operations.Endpoints.Evaluations;
+
+/// <summary>
+/// Turns an evaluation on or off (FDW-9546): the stored evaluation is read whole, its IsEnabled set, and written back as a new version, so its configuration and rules are kept
+/// as they are and the request does not restate them. A disabled evaluation stays attached and is not judged.
+/// </summary>
+public abstract class SetEvaluationEnabledEndpointBase : Endpoint<SetEvaluationEnabledRequest, EvaluationSummaryResponse>
+{
+    private readonly IEvaluationConfigurationProvider _evaluations;
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="SetEvaluationEnabledEndpointBase"/> class.</summary>
+    /// <param name="evaluations">The evaluations.</param>
+    /// <param name="logger">The logger.</param>
+    protected SetEvaluationEnabledEndpointBase(IEvaluationConfigurationProvider evaluations, ILogger<SetEvaluationEnabledEndpointBase>? logger)
+    {
+        _evaluations = evaluations;
+        _logger = logger ?? NullLogger<SetEvaluationEnabledEndpointBase>.Instance;
+    }
+
+    /// <summary>Gets the policy the route requires: any type's write permission; the handler then holds the call to the permission of the evaluation's type.</summary>
+    protected virtual string WritePolicy => EvaluationPermissions.AnyOf(EvaluationTypes.All().Values, EvaluationPermissions.Write);
+
+    /// <inheritdoc />
+    public override void Configure()
+    {
+        Patch("/evaluations/{Id}/enabled");
+        Policies(WritePolicy);
+        Description(x => x.WithTags("evaluations"));
+        Summary(s =>
+        {
+            s.Summary = "Turn an evaluation on or off";
+            s.Description = "Sets whether the evaluation is judged, from {\"isEnabled\": true|false}, keeping its configuration and rules. A disabled evaluation stays attached and is not judged.";
+        });
+        ConfigureEndpoint();
+    }
+
+    /// <summary>Override to add tags or additional endpoint configuration.</summary>
+    protected virtual void ConfigureEndpoint()
+    {
+    }
+
+    /// <inheritdoc />
+    public override async Task HandleAsync(SetEvaluationEnabledRequest req, CancellationToken ct)
+    {
+        var result = await Set(req, ct).ConfigureAwait(false);
+        if (result.IsFailure || result.Value is not { } summary)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(summary, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<EvaluationSummaryResponse>> Set(SetEvaluationEnabledRequest req, CancellationToken ct)
+    {
+        if (req.IsEnabled is not { } isEnabled)
+        {
+            return EvaluationRefusal.Of<EvaluationSummaryResponse>(req.Id.ToString("D"), "it does not state isEnabled", _logger);
+        }
+
+        var stored = await _evaluations.Get(req.Id, ct).ConfigureAwait(false);
+        if (stored.IsFailure)
+        {
+            return stored.ToNewResult<EvaluationSummaryResponse>();
+        }
+
+        if (stored.Value is not { } evaluation)
+        {
+            return GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotFound"), _logger, ResultDetails.Create().With("Evaluation", req.Id.ToString("D")))
+                .ToNewResult<EvaluationSummaryResponse>();
+        }
+
+        var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Write, _logger).ConfigureAwait(false);
+        if (allowed.IsFailure)
+        {
+            return allowed.ToNewResult<EvaluationSummaryResponse>();
+        }
+
+        EvaluationEndpointLog.SettingEnabled(_logger, evaluation.Name, isEnabled);
+        evaluation.IsEnabled = isEnabled;
+        var saved = await _evaluations.Update(evaluation, EvaluationDomain.Name, evaluation.Implementation, evaluation.Name, ct).ConfigureAwait(false);
+        return saved.IsFailure
+            ? saved.ToNewResult<EvaluationSummaryResponse>()
+            : GenericResult<EvaluationSummaryResponse>.Success(EvaluationMapper.ToSummary(evaluation));
+    }
+}

@@ -194,7 +194,9 @@ public sealed class DataStoreCrossTenantWriteTests
             gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
 
             Provider = new DataStoreConfigurationProvider(
-                NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Accessor, Policy);
+                NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Accessor, Policy,
+                DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
         }
 
         public DataStoreConfigurationProvider Provider { get; }
@@ -224,12 +226,12 @@ public sealed class DataStoreCrossTenantWriteTests
 
         public List<(string ChangeName, Guid OwnerTenantId, Guid? ActorTenantId)> Asked { get; } = [];
 
-        public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId)
+        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
         {
             Asked.Add((changeName, ownerTenantId, actorTenantId));
-            return Refuses
+            return Task.FromResult(Refuses
                 ? GenericResult.Failure(CrossTenantChangeLog.Refused(NullLogger.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
-                : GenericResult.Success();
+                : GenericResult.Success());
         }
     }
 }

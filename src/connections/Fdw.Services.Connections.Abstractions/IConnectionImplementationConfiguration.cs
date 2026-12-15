@@ -33,6 +33,10 @@ public interface IConnectionImplementationConfiguration : IImplementationConfigu
     /// <summary>Gets or sets the environment this connection belongs to.</summary>
     string? Environment { get; set; }
 
+    /// <summary>Gets or sets the platform administrator who stated the connection's external credential reference (FDW-9302).</summary>
+    /// <remarks>Kept on the connection's domain row. A reference to a secret the platform did not mint is read when the connection is opened only when this names its stating administrator; absent, it is refused (<c>SecretReferenceNotAttested</c>). A connection that names no such reference carries none.</remarks>
+    Guid? SecretReferenceStatedBy { get; set; }
+
     /// <summary>Gets or sets whether this connection is health-checked.</summary>
     bool HealthCheckEnabled { get; set; }
 

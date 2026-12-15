@@ -11,7 +11,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Protocols;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -40,7 +40,7 @@ public sealed class GraphQLFilterOperatorTranslationTests
 
     private static readonly HttpProtocolContext Context = new(
         new Mock<IGenericConfiguration>().Object,
-        new Mock<ILoggerFactory>().Object,
+        NullLoggerFactory.Instance,
         null,
         null,
         null);

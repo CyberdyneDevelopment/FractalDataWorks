@@ -49,6 +49,30 @@ public interface IDataStoreType : ITypeOption<Guid, IDataStoreType>
     /// </remarks>
     bool AddressesContainersAsFiles { get; }
 
+    /// <summary>
+    /// Gets the rules for how a container of this store type pages its rows, or <see langword="null"/> when its containers do not page (FDW-5562).
+    /// </summary>
+    /// <remarks>
+    /// A container that states paging in a store whose type has none is refused. Declared on the option, so no endpoint names a connection type.
+    /// </remarks>
+    IContainerPagingRules? ContainerPaging { get; }
+
+    /// <summary>
+    /// Gets the names of the container types (the options of <c>ContainerTypes</c>) a store of this type holds: the ones its builder builds (FDW-6428).
+    /// </summary>
+    /// <remarks>
+    /// Stated by every data store type, never assumed. A container written to a store of this type, or built into one, is of one of these; one that states another
+    /// connection type's option (a Table in an Http store) is refused at the write by <c>DataContainerTypeRule</c>, the rule the builder asks too.
+    /// </remarks>
+    IReadOnlyList<string> ContainerTypeNames { get; }
+
+    /// <summary>Gets whether a store of this type is abstract: planned with its paths, containers and fields and no connection (FDW-8723).</summary>
+    /// <remarks>
+    /// Declared on the option, so no caller matches on a store type's name. A store of an abstract type has no connection: the validator refuses one, and
+    /// every read or write of it is refused by name (<c>DataStoreNotConnected</c>). Every other type requires one.
+    /// </remarks>
+    bool IsAbstract { get; }
+
 }
 
 /// <summary>

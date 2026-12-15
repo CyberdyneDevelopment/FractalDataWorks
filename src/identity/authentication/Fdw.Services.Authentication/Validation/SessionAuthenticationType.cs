@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
+using Fdw.Services.Authentication.Recheck;
 using Fdw.Services.Authentication.Sessions;
 using Fdw.Services.Authentication.Sessions.Csrf;
 using Fdw.Services.Data.Abstractions;
@@ -78,6 +80,8 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
             // outbound identity does) or before it; a TryAdd after this phase is silently ignored.
             builder.Services.AddHttpContextAccessor();
             builder.Services.TryAddScoped<IAccessTokenProvider, ForwardedCallerTokenProvider>();
+            // What the provider asks before it forwards a minted token (FDW-8503); the same registration AuthenticationStepTypes states.
+            builder.Services.TryAddScoped<IAccessRecheck, AccessRecheck>();
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
 
@@ -85,8 +89,11 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
         // row naming "Session" names a kind the registry has never heard of.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<ISessionAuthenticationConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }
@@ -102,8 +109,6 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
     /// <returns>The mode, or a failure when the row names anything but Strict, Lax or None.</returns>
     public static IGenericResult<SameSiteMode> SameSiteOf(ISessionAuthenticationConfiguration configuration, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         return configuration.SameSite switch
         {
             "Strict" => GenericResult<SameSiteMode>.Success(SameSiteMode.Strict),
@@ -120,8 +125,6 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
     /// <returns>The protection, or a failure when the row names one that is not registered.</returns>
     public static IGenericResult<ISessionCsrfProtection> CsrfProtectionOf(ISessionAuthenticationConfiguration configuration, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var protection = SessionCsrfProtectionTypes.ByName(configuration.CsrfProtection);
         return protection == SessionCsrfProtectionTypes.NotFound
             ? GenericResult<ISessionCsrfProtection>.Failure(SessionLog.SessionServiceInvalid(
@@ -162,9 +165,6 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
         IServiceProvider services,
         ILoggerFactory? loggerFactory)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(schemes);
-
         var log = loggerFactory?.CreateLogger<SessionAuthenticationType>()
             ?? NullLogger<SessionAuthenticationType>.Instance;
 

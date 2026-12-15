@@ -15,7 +15,7 @@ public sealed class PipelineRunHandle : IDisposable
     private readonly ConcurrentDictionary<Guid, PipelineRunHandle> _runs;
     private int _cancelRequested;
     private int _timedOut;
-    private string? _thresholdReason;
+    private string? _evaluationReason;
     private int _disposed;
 
     internal PipelineRunHandle(Guid executionId, ConcurrentDictionary<Guid, PipelineRunHandle> runs, CancellationToken stoppingToken)
@@ -42,19 +42,19 @@ public sealed class PipelineRunHandle : IDisposable
     public bool IsTimedOut => Volatile.Read(ref _timedOut) == 1;
 
     /// <summary>Stops the run because its time limit passed (FDW-3805): it ends the way a cancel ends it, and says it timed out.</summary>
-    /// <summary>Gets a value indicating whether a threshold stopped the run (FDW-3865).</summary>
-    public bool IsThresholdStopped => Volatile.Read(ref _thresholdReason) is not null;
+    /// <summary>Gets a value indicating whether an evaluation stopped the run (FDW-3865).</summary>
+    public bool IsEvaluationStopped => Volatile.Read(ref _evaluationReason) is not null;
 
-    /// <summary>Gets why a threshold stopped the run, or <see langword="null"/> when none did.</summary>
-    public string? ThresholdReason => Volatile.Read(ref _thresholdReason);
+    /// <summary>Gets why an evaluation stopped the run, or <see langword="null"/> when none did.</summary>
+    public string? EvaluationReason => Volatile.Read(ref _evaluationReason);
 
     /// <summary>
-    /// Stops the run because a threshold fired and records why (FDW-3865). Only the first stop counts: a run a person already cancelled, that timed out, or that a
-    /// threshold already stopped keeps its reason.
+    /// Stops the run because an evaluation fired and records why (FDW-3865). Only the first stop counts: a run a person already cancelled, that timed out, or that a
+    /// evaluation already stopped keeps its reason.
     /// </summary>
-    /// <param name="reason">Why the threshold stopped the run.</param>
+    /// <param name="reason">Why the evaluation stopped the run.</param>
     /// <returns><see langword="true"/> when this stop is the one that ended the run.</returns>
-    internal bool StopForThreshold(string reason)
+    internal bool StopForEvaluation(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         if (IsCancelled || Volatile.Read(ref _disposed) == 1)
@@ -62,7 +62,7 @@ public sealed class PipelineRunHandle : IDisposable
             return false;
         }
 
-        if (Interlocked.CompareExchange(ref _thresholdReason, reason, null) is not null)
+        if (Interlocked.CompareExchange(ref _evaluationReason, reason, null) is not null)
         {
             return false;
         }

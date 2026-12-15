@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
+using Fdw.Services.Authentication.Authorization;
 using Fdw.Services.Authentication.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -45,6 +46,21 @@ public sealed class AuthenticationContextData
     /// <summary>Gets or sets when the claims gathered so far stop being true.</summary>
     public DateTimeOffset? ClaimsValidUntil { get; set; }
 
+    /// <summary>
+    /// Gets or sets the moment from which the user's access in the context was read; null when none was, or when the execution was stored
+    /// before the moment was recorded (FDW-8503).
+    /// </summary>
+    public DateTimeOffset? AccessReadAt { get; set; }
+
+    /// <summary>Gets or sets the RFC 8707 resources the sign-in asked for (FDW-9648); none for an execution stored before it.</summary>
+    public string[] RequestedResources { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the RFC 9396 authorization details the sign-in asked for, each one detail's JSON object (FDW-9648); none for an execution
+    /// stored before it.
+    /// </summary>
+    public string[] RequestedAuthorizationDetails { get; set; } = [];
+
     /// <summary>Builds the serializable shape of <paramref name="context"/>.</summary>
     /// <param name="context">The context to translate.</param>
     public static AuthenticationContextData FromContext(AuthenticationContext context)
@@ -63,6 +79,9 @@ public sealed class AuthenticationContextData
             AchievedMethods = [.. context.AchievedMethods],
             AchievedAcr = context.AchievedAcr,
             ClaimsValidUntil = context.ClaimsValidUntil,
+            AccessReadAt = context.AccessReadAt,
+            RequestedResources = [.. context.Requested.Resources],
+            RequestedAuthorizationDetails = [.. AuthorizationDetailClaims.Values(context.Requested.AuthorizationDetails)],
         };
 
     /// <summary>Rebuilds the real <see cref="AuthenticationContext"/> this data represents.</summary>
@@ -88,6 +107,12 @@ public sealed class AuthenticationContextData
             };
         }
 
+        // Read as they were written when the sign-in began; a detail that no longer reads (its type was removed since) fails the resume rather
+        // than resuming a sign-in that asks for less than it did.
+        var requested = AuthorizationDetailClaims.Read(RequestedAuthorizationDetails, log);
+        if (requested.IsFailure)
+            return requested.ToNewResult<AuthenticationContext>();
+
         return GenericResult<AuthenticationContext>.Success(new AuthenticationContext
         {
             Subject = Subject,
@@ -97,6 +122,8 @@ public sealed class AuthenticationContextData
             AchievedMethods = [.. AchievedMethods],
             AchievedAcr = AchievedAcr,
             ClaimsValidUntil = ClaimsValidUntil,
+            AccessReadAt = AccessReadAt,
+            Requested = new AccessRequest { Resources = RequestedResources, AuthorizationDetails = requested.Value! },
         });
     }
 }

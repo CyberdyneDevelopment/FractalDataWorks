@@ -15,7 +15,7 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
     private readonly IWorkspaceConfigurationProvider _provider;
     private readonly IWorkspaceAccessPolicy _access;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetWorkspaceEndpointBase"/> class.</summary>
     protected GetWorkspaceEndpointBase(ILogger<GetWorkspaceEndpointBase> logger, IWorkspaceConfigurationProvider provider, IWorkspaceAccessPolicy access) : base(logger)
     {
         _provider = provider;
@@ -57,7 +57,20 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
         var owned = await DataSetVariationQueries.OwnedBy(Resolve<IDataSetVariationConfigurationProvider>(), result.Value.Id, ct).ConfigureAwait(false);
         if (owned.IsFailure) return owned.ToNewResult<WorkspaceDetailResponse?>();
 
-        var detail = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!);
+        // Where each promoted resource came from, all read together (FDW-8984): a resource never promoted is not in the answer and shows none.
+        var promoted = await Resolve<IPromotionSources>().PromotedFromIn(result.Value, ct).ConfigureAwait(false);
+        if (promoted.IsFailure) return promoted.ToNewResult<WorkspaceDetailResponse?>();
+
+        var mapped = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, Logger);
+        if (mapped.IsFailure) return mapped.ToNewResult<WorkspaceDetailResponse?>();
+
+        var detail = mapped.Value!;
+        foreach (var resource in detail.Resources)
+        {
+            if (promoted.Value!.TryGetValue((resource.ResourceType, resource.ResourceId), out var from))
+                resource.PromotedFrom = from;
+        }
+
         foreach (var variation in owned.Value!)
         {
             detail.Resources.Add(new WorkspaceResourceDto

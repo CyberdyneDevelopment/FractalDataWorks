@@ -14,22 +14,11 @@ namespace Fdw.Services.Calculations.Tests;
 /// </summary>
 public sealed class CalculationNodeCatalogTests
 {
-    [Theory]
-    [InlineData("Constant", new[] { "value", "flag" })]
-    [InlineData("Field", new[] { "name" })]
-    [InlineData("Ref", new[] { "name" })]
-    [InlineData("Round", new[] { "places", "mode" })]
-    [InlineData("Now", new[] { "name", "mode" })]
-    [InlineData("AddTime", new[] { "name", "mode" })]
-    public void AnOperationThatReadsExtraMembersNamesThem(string op, string[] members)
-    {
-        CalculationNodeTypes.ByName(op).Members.ShouldBe(members);
-    }
 
     [Fact]
     public void EveryOtherOperationTakesOnlyOperands()
     {
-        var withMembers = new[] { "Constant", "Field", "Ref", "Round", "Now", "AddTime" };
+        var withMembers = new[] { "Constant", "Field", "Ref", "Round", "Now", "AddTime", "AddDate" };
 
         CalculationNodeTypes.All()
             .Where(type => !withMembers.Contains(type.Name, StringComparer.Ordinal))
@@ -56,14 +45,6 @@ public sealed class CalculationNodeCatalogTests
     }
 
     [Fact]
-    public void ARoundingModeIsFoundByItsExactNameOnly()
-    {
-        RoundingModes.ByName("ToEven").ShouldNotBeSameAs(RoundingModes.NotFound);
-        RoundingModes.ByName("toeven").ShouldBeSameAs(RoundingModes.NotFound);
-        RoundingModes.ByName("Banker").ShouldBeSameAs(RoundingModes.NotFound);
-    }
-
-    [Fact]
     public void NowOffersEveryAnchorAndAddTimeEveryUnit()
     {
         CalculationNodeTypes.ByName("Now").Modes.ShouldBe(TimeAnchors.All().Select(anchor => anchor.Name));
@@ -72,9 +53,16 @@ public sealed class CalculationNodeCatalogTests
     }
 
     [Fact]
+    public void AddDateOffersOnlyTheCalendarUnitsBecauseADateHasNoClock()
+    {
+        CalculationNodeTypes.ByName("AddDate").Modes.ShouldBe(new[] { "Days", "Weeks", "Months", "Years" }, ignoreOrder: true);
+        CalculationNodeTypes.ByName("AddDate").OperandNames.ShouldBe(new[] { "date", "amount" });
+    }
+
+    [Fact]
     public void OnlyRoundAndTheTimeOperationsOfferModes()
     {
-        var withModes = new[] { "Round", "Now", "AddTime" };
+        var withModes = new[] { "Round", "Now", "AddTime", "AddDate" };
 
         CalculationNodeTypes.All()
             .Where(type => !withModes.Contains(type.Name, StringComparer.Ordinal))

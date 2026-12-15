@@ -31,6 +31,12 @@ public interface IExecutionTracker
     /// either null or that same tenant; a different tenant is refused. A caller acting in one tenant may
     /// only create items for that tenant.
     /// </param>
+    /// <param name="subjectId">
+    /// The Id of the configuration the item executes (FDW-9505): the pipeline for a Job or a Pipeline, the schedule for a ScheduleFire. Stated exactly when
+    /// the item type's <see cref="IExecutionItemType.SubjectKind"/> takes one: a create without it, or with the empty Id, is refused
+    /// (OPERATIONS-20032), and a create that states one for a type whose kind takes none is refused (OPERATIONS-20033).
+    /// </param>
+    /// <param name="dueAt">When the item was due to start (FDW-9505), such as a fire's scheduled time; null when it was not due at a stated time.</param>
     /// <param name="parentId">The parent execution item ID, if any.</param>
     /// <param name="correlationId">The correlation ID for distributed tracing.</param>
     /// <param name="triggerSource">The source that triggered this execution.</param>
@@ -41,6 +47,8 @@ public interface IExecutionTracker
         IExecutionItemType itemType,
         string name,
         Guid? tenantId,
+        Guid? subjectId,
+        DateTimeOffset? dueAt,
         Guid? parentId = null,
         string? correlationId = null,
         string? triggerSource = null,
@@ -98,8 +106,9 @@ public interface IExecutionTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Ends an execution item in a terminal state other than Completed or Failed (FDW-3787): the state a host's stop or loss gives it
-    /// (Interrupted), or the one a person's cancel gives it (Cancelled). <see cref="Complete"/> can only end an item Completed or Failed.
+    /// Ends an execution item in a terminal state (FDW-3787): the state a host's stop or loss gives it (Interrupted), the one a person's cancel gives it
+    /// (Cancelled), or the state a process state closes its item with (FDW-9505, <c>IProcessState.ClosesWith</c>). The state says whether the end was a
+    /// success. <see cref="Complete"/> is the shorthand for Completed or Failed.
     /// </summary>
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="finalState">The terminal state the item ends in; a state that is not terminal is refused.</param>
@@ -112,6 +121,93 @@ public interface IExecutionTracker
         IExecutionStateType finalState,
         string? resultCode = null,
         string? resultMessage = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Holds an item the caller may change (FDW-9639): one read, scoped to the caller, after which its changes read neither the item nor the caller's tenants
+    /// again. Its next event number is not known (<see cref="HeldExecutionItem.NextSequence"/> is null), since others may write its events too.
+    /// </summary>
+    /// <param name="executionItemId">The execution item ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held item; a failure when it is not one the caller may change, answered as not found, or when it could not be read.</returns>
+    Task<IGenericResult<HeldExecutionItem>> Hold(
+        Guid executionItemId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates an execution item and its first events in one transaction (FDW-9639): the item in the starting state the caller states, a <c>Created</c> event
+    /// and, when that state is not Scheduled, a <c>StateChange</c> event from Scheduled to it. The item keeps the Id the caller states.
+    /// </summary>
+    /// <remarks>
+    /// The same rules as the create by type and name: a blank name, a subject the item type does not take or a missing one it does, a parent that cannot
+    /// contain the item's type and a terminal starting state are refused. A child takes its held parent's tenant, and a stated different one is refused; the
+    /// parent is not read again. A root states its tenant, which must be one the caller changes.
+    /// </remarks>
+    /// <param name="start">What the caller states of the item.</param>
+    /// <param name="parent">The held parent, or null for a root item.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held item, with the number its next event takes.</returns>
+    Task<IGenericResult<HeldExecutionItem>> CreateItem(
+        ExecutionItemStart start,
+        HeldExecutionItem? parent,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves a held item to a new state (FDW-9639) in one transaction: the update changes the item only while it is still in the state the caller holds, and
+    /// the <c>StateChange</c> event is written with it. An item another writer moved first is refused (OPERATIONS-49639) and never overwritten.
+    /// </summary>
+    /// <param name="item">The held item.</param>
+    /// <param name="newState">The new state; a move the held state does not allow is refused.</param>
+    /// <param name="message">Optional message describing the transition.</param>
+    /// <param name="actor">The user or system causing the transition.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held item in its new state.</returns>
+    Task<IGenericResult<HeldExecutionItem>> TransitionState(
+        HeldExecutionItem item,
+        IExecutionStateType newState,
+        string? message = null,
+        string? actor = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends a held item in a terminal state (FDW-9639) in one transaction: one update of its state, end time, duration and result, made only while the item
+    /// is still in the state the caller holds, and the <c>StateChange</c> event. A state that is not terminal, an end time that is not stated and an item
+    /// that has already ended are refused. The notification rules hear the end of a root item, as with
+    /// <see cref="Close(Guid, IExecutionStateType, string?, string?, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="item">The held item.</param>
+    /// <param name="finalState">The terminal state the item ends in.</param>
+    /// <param name="completedAt">
+    /// When the item ended, as the caller took it: the item keeps it as its end time and measures its duration to it, so an end written later, in the
+    /// background, is not moved to the time of the write.
+    /// </param>
+    /// <param name="resultCode">The result code.</param>
+    /// <param name="resultMessage">The result message.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held item in its final state.</returns>
+    Task<IGenericResult<HeldExecutionItem>> Close(
+        HeldExecutionItem item,
+        IExecutionStateType finalState,
+        DateTimeOffset completedAt,
+        string? resultCode = null,
+        string? resultMessage = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records a batch of events on a held item in one insert (FDW-9639), numbered in their order from the held item's next number, or from one read of its
+    /// newest number when the held item does not know it. An empty batch writes nothing.
+    /// </summary>
+    /// <remarks>
+    /// When another writer took one of the numbers first, the newest number is read again and the batch is written after it, up to the number of attempts the
+    /// Operations option declares (<c>ExecutionEventAttempts</c>); each retry is logged, and past the last the batch is refused (OPERATIONS-49641).
+    /// </remarks>
+    /// <param name="item">The held item.</param>
+    /// <param name="events">The events, in the order they are numbered.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held item, with the number its next event takes.</returns>
+    Task<IGenericResult<HeldExecutionItem>> RecordEvents(
+        HeldExecutionItem item,
+        IReadOnlyList<ExecutionEventEntry> events,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -191,5 +287,60 @@ public interface IExecutionTracker
     /// </returns>
     Task<IGenericResult<IReadOnlyDictionary<string, IExecutionItem>>> GetLatestRuns(
         IReadOnlyCollection<string> pipelineNames,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the items of a type that have not ended (FDW-9505): no <see cref="IExecutionItem.CompletedAt"/>, newest created first.
+    /// </summary>
+    /// <param name="itemType">The type of the items.</param>
+    /// <param name="subjectId">The configuration the items execute, or null for the items of every subject.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The items the caller reaches; none is an empty list.</returns>
+    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> Running(
+        IExecutionItemType itemType,
+        Guid? subjectId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the newest items of a type and subject that have ended (FDW-9505), the latest <see cref="IExecutionItem.CompletedAt"/> first.
+    /// </summary>
+    /// <param name="itemType">The type of the items.</param>
+    /// <param name="subjectId">The configuration the items execute.</param>
+    /// <param name="count">How many to read; a count below 1 is refused (OPERATIONS-20034).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>At most <paramref name="count"/> items the caller reaches, in order; fewer when the subject has fewer.</returns>
+    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> NewestEnded(
+        IExecutionItemType itemType,
+        Guid subjectId,
+        int count,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the newest item of a type and subject, ended or not (FDW-9505): a schedule's last fire, a pipeline's last run.
+    /// </summary>
+    /// <param name="itemType">The type of the item.</param>
+    /// <param name="subjectId">The configuration the item executes.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>What was found: its <see cref="ExecutionItemFound.Found"/> is empty when the subject has no item the caller reaches, never null.</returns>
+    Task<IGenericResult<ExecutionItemFound>> Last(
+        IExecutionItemType itemType,
+        Guid subjectId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the items of a type that ended in a window (FDW-9505): <see cref="IExecutionItem.CompletedAt"/> at or after <paramref name="from"/> and before
+    /// <paramref name="to"/>, the latest first.
+    /// </summary>
+    /// <param name="itemType">The type of the items.</param>
+    /// <param name="subjectId">The configuration the items execute, or null for the items of every subject.</param>
+    /// <param name="from">The start of the window, included.</param>
+    /// <param name="to">The end of the window, excluded; a window whose start is not before its end is refused (OPERATIONS-20031).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The items the caller reaches; none is an empty list.</returns>
+    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> EndedBetween(
+        IExecutionItemType itemType,
+        Guid? subjectId,
+        DateTimeOffset from,
+        DateTimeOffset to,
         CancellationToken cancellationToken = default);
 }

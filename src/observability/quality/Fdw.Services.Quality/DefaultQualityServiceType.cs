@@ -5,8 +5,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
+using Fdw.Operations;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Quality.Configuration;
+using Fdw.Services.Quality.Logging;
+using Fdw.Services.Quality.Checks;
 using Fdw.Services.Quality.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -33,16 +38,34 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
             "Default Quality Services",
             "Default quality, catalog, and promotion services")
     {
+        // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<GlossaryTermConfigurationProvider>();
+        AttachesAtStart<GlossaryTermVersionConfigurationProvider>();
+        AttachesAtStart<DataSetAnnotationConfigurationProvider>();
+
+        // The data set annotation provider describes each thing in the unit of its write (FDW-6208): a host without the Descriptions service type stops at
+        // Initialize with its own message, never given a provider that fails on its first save.
+        Requires<IDescriptionWriter>(QualityDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
+        // A quality rule is an evaluation attached to its data set (FDW-9497): a host without the operations service type stops at Initialize with its own message.
+        Requires<IEvaluationLinks>(QualityCheckLog.EvaluationsNotRegistered);
+
         Configuration(builder =>
         {
-
-            builder.Services.Configure<List<QualityRuleImplementationConfiguration>>(builder.Configuration.GetSection("Quality:QualityRule"));
             builder.Services.Configure<List<DataSetAnnotationImplementationConfiguration>>(builder.Configuration.GetSection("Catalog:DataSetAnnotation"));
             builder.Services.Configure<List<GlossaryTermImplementationConfiguration>>(builder.Configuration.GetSection("Catalog:GlossaryTerm"));
             builder.Services.Configure<List<GlossaryTermVersionImplementationConfiguration>>(builder.Configuration.GetSection("Catalog:GlossaryTermVersion"));
     
                     return GenericResult<IHostApplicationBuilder>.Success(builder);
 });
+
+        // The annotation list searches the descriptions and reads each one's own in its one query (FDW-8147): a store that holds the table and declares no
+        // descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(QualityServiceTypes.ConfigurationConnection, "DataSetAnnotation");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -73,23 +96,15 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
             {
                 var domain = new DataSetAnnotationConfigurationProvider(
                     sp.GetRequiredService<ILogger<DataSetAnnotationConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "catalog", "DataSetAnnotation");
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "catalog", "DataSetAnnotation",
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("DataSetAnnotation", sp.GetRequiredService<IDataSetAnnotationImplementationConfigurationProvider>());
                 return domain;
             });
             builder.Services.TryAddSingleton<IDataSetAnnotationConfigurationProvider>(sp => sp.GetRequiredService<DataSetAnnotationConfigurationProvider>());
 
-
-            builder.Services.AddSingleton<IQualityRuleImplementationConfigurationProvider, QualityRuleImplementationConfigurationProvider>(sp => new QualityRuleImplementationConfigurationProvider(sp.GetRequiredService<ILogger<QualityRuleImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "quality", "QualityRuleConfiguration"));
-            builder.Services.TryAddSingleton<QualityRuleConfigurationProvider>(sp =>
-            {
-                var domain = new QualityRuleConfigurationProvider(
-                    sp.GetRequiredService<ILogger<QualityRuleConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), QualityServiceTypes.ConfigurationConnection, "quality", "QualityRule");
-                domain.Register("QualityRule", sp.GetRequiredService<IQualityRuleImplementationConfigurationProvider>());
-                return domain;
-            });
-            builder.Services.TryAddSingleton<IQualityRuleConfigurationProvider>(sp => sp.GetRequiredService<QualityRuleConfigurationProvider>());
+            // The checks read evaluations through the scoped evaluation services, so they are scoped too.
+            builder.Services.TryAddScoped<IQualityChecks, QualityChecks>();
 
             builder.Services.TryAddScoped<ICatalogService, CatalogService>();
             return GenericResult<IHostApplicationBuilder>.Success(builder);

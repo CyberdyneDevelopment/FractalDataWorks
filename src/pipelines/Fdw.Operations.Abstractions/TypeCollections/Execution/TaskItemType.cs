@@ -20,7 +20,9 @@ public sealed class TaskItemType : ExecutionItemTypeBase
             hierarchyLevel: 4,
             canHaveChildren: false,
             canHaveParent: true,
-            canContainSelf: false)
+            canContainSelf: false,
+            subjectKind: ExecutionSubjectKinds.None,
+            handsWorkOn: false)
     {
     }
 }

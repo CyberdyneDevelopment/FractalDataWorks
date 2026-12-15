@@ -5,12 +5,15 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions.Results;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Logging;
 using Fdw.Services.Connections.Results;
+using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -33,6 +36,8 @@ namespace Fdw.Services.Connections;
 /// generic-closed; not a resolvable cref target),
 /// and records history through <see cref="IConnectionHealthService"/> — the same two writes
 /// <c>TestConnectionEndpointBase</c> performs for a manual test, just on a timer instead of a click.
+/// After recording a check it reports it as a <see cref="ConnectionCheck"/> to the evaluations attached to the connection, through
+/// <see cref="IEvaluations{TSubject}"/>, under the connection's own tenant (FDW-9498).
 /// <para>
 /// Why a scan interval separate from each row's own interval: each row's own
 /// <see cref="IConnectionImplementationConfiguration.HealthCheckIntervalSeconds"/> is the domain value that governs
@@ -55,6 +60,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeSpan _shortestScan;
     private readonly TimeSpan _longestScan;
+    private readonly ISlotRole _role;
     private readonly ILogger<ConnectionHealthMonitorWorker> _logger;
 
     private readonly Dictionary<Guid, DateTimeOffset> _lastChecked = new();
@@ -68,18 +74,23 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// <param name="longestScan">
     /// The longest wait between scans: the longest a health check enabled after a scan waits to be noticed.
     /// </param>
+    /// <param name="role">
+    /// The role of this copy of an A/B slot app, asked before every pass: a standby copy probes nothing and records nothing (FDW-8432).
+    /// </param>
     /// <param name="logger">Optional logger; falls back to <see cref="NullLogger{T}"/>.</param>
     public ConnectionHealthMonitorWorker(
         IServiceScopeFactory scopeFactory,
         TimeSpan shortestScan,
         TimeSpan longestScan,
+        ISlotRole role,
         ILogger<ConnectionHealthMonitorWorker>? logger = null)
     {
-        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _scopeFactory = scopeFactory;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(shortestScan, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(longestScan, shortestScan);
         _shortestScan = shortestScan;
         _longestScan = longestScan;
+        _role = role;
         _logger = logger ?? NullLogger<ConnectionHealthMonitorWorker>.Instance;
     }
 
@@ -125,6 +136,9 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// </returns>
     private async Task<bool> RunStartupProbes(CancellationToken ct)
     {
+        if (!MayProbe())
+            return true;
+
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -139,7 +153,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
             // The rows alone: whether a connection is probed is decided by fields of its row, and Probe
             // reads the one it probes whole (FDW-970).
             var configProvider = scope.ServiceProvider.GetRequiredService<IConnectionConfigurationProvider>();
-            var allResult = await configProvider.Get(ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
+            var allResult = await configProvider.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
             if (!allResult.IsSuccess)
             {
                 if (IsConnectionContainerAbsent(allResult))
@@ -174,6 +188,10 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     /// </returns>
     private async Task<TimeSpan?> RunScheduledProbes(CancellationToken ct)
     {
+        // A skipped scan waits the shortest time, so a copy that a swap made live starts probing within it.
+        if (!MayProbe())
+            return _shortestScan;
+
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -187,7 +205,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
 
             // The rows alone, as in RunStartupProbes: every scan read every connection whole (FDW-970).
             var configProvider = scope.ServiceProvider.GetRequiredService<IConnectionConfigurationProvider>();
-            var allResult = await configProvider.Get(ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
+            var allResult = await configProvider.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
             if (!allResult.IsSuccess)
             {
                 if (IsConnectionContainerAbsent(allResult))
@@ -244,6 +262,25 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         return next;
     }
 
+    // Read before every pass, not once at start: a swap changes a running copy's role (FDW-8432). A probe calls the connection, and its
+    // result is written to the store, so a standby copy does neither: the live copy checks the connections they share. A role that cannot
+    // be read is not live, and the gate has said why. A host with no slot file is not gated.
+    private bool MayProbe()
+    {
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (mayRun.IsFailure)
+        {
+            ConnectionHealthMonitorWorkerLog.PassSkippedRoleUnknown(_logger);
+            return false;
+        }
+        if (mayRun.Value is not true)
+        {
+            ConnectionHealthMonitorWorkerLog.PassSkippedStandby(_logger);
+            return false;
+        }
+        return true;
+    }
+
     private static bool IsConnectionContainerAbsent(IGenericResult result) =>
         result.CodeChain.Any(code => code is DataPathNotFoundCode or ContainerNotFoundInPathCode);
 
@@ -252,11 +289,13 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
     // for that tick -- and, out of ExecuteAsync, end monitoring for the life of the host. Each
     // connection is its own boundary: what it cannot answer is recorded against it, and the pass goes
     // on. Host shutdown is the one thing let through, and it is never recorded as a result.
+    // The check is recorded, then judged: a record that failed does not stop the judging, and a judging that failed does not undo the record.
     private async Task ProbeAndPersist(IServiceProvider services, IConnectionImplementationConfiguration connection, CancellationToken ct)
     {
         ConnectionHealthMonitorWorkerLog.ProbingConnection(_logger, connection.Name);
 
-        _lastChecked[connection.Id] = DateTimeOffset.UtcNow;
+        var checkedAt = DateTimeOffset.UtcNow;
+        _lastChecked[connection.Id] = checkedAt;
 
         // A probe cut short by shutdown measured nothing; recording it would mark a healthy
         // connection unhealthy on every restart.
@@ -272,6 +311,41 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         {
             ConnectionHealthMonitorWorkerLog.PersistHistoryThrew(_logger, ex, connection.Name, ex.Message);
         }
+
+        try
+        {
+            await Judge(services, connection, checkedAt, outcome.Success, outcome.ResponseTimeMs, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckJudgingThrew(_logger, ex, connection.Name, ex.Message);
+        }
+    }
+
+    // The check as a ConnectionCheck of the connection's own tenant, judged by the evaluations attached to the connection (FDW-9498). A check that never reached a
+    // probe has no latency. What stops the judging is logged against the connection and never stands in for a tenant or a measurement.
+    private async Task Judge(
+        IServiceProvider services, IConnectionImplementationConfiguration connection, DateTimeOffset checkedAt, bool succeeded, int? responseTimeMs, CancellationToken ct)
+    {
+        // Both are required services: the connection domain registers the tenants, and its Initialize refuses a host without the evaluations (FDW-9533).
+        var tenant = await services.GetRequiredService<IConnectionTenants>().TenantOf(connection.Id, ct).ConfigureAwait(false);
+        if (tenant.IsFailure)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckTenantNotRead(_logger, connection.Name, tenant.NoValueReason().Message);
+            return;
+        }
+
+        var judged = await services.GetRequiredService<IEvaluations<ConnectionCheck>>().Judge(
+            new ConnectionCheck(
+                connection.Id, connection.Name, tenant.Value, checkedAt, succeeded, responseTimeMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null),
+            ct).ConfigureAwait(false);
+        if (judged.IsFailure || judged.Value is not { } report)
+        {
+            ConnectionHealthMonitorWorkerLog.CheckNotJudged(_logger, connection.Name, judged.NoValueReason().Message);
+            return;
+        }
+
+        ConnectionHealthMonitorWorkerLog.CheckJudged(_logger, connection.Name, report.EvaluationsJudged, report.Fired.Count);
     }
 
     // Null when the connection's type has no probe: there is nothing to record for it.

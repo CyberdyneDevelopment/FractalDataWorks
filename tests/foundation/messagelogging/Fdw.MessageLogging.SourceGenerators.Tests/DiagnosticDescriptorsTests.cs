@@ -61,6 +61,19 @@ public sealed class DiagnosticDescriptorsTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
+    public void MessagePartNotStatedIsAnErrorWithIdFdw081()
+    {
+        var descriptor = DiagnosticDescriptors.MessagePartNotStated;
+
+        descriptor.Id.ShouldBe("FDW081");
+        descriptor.Category.ShouldBe("LoggingGenerator");
+        descriptor.DefaultSeverity.ShouldBe(DiagnosticSeverity.Error);
+        descriptor.IsEnabledByDefault.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "SourceGen")]
     public void ShouldntReuseEventIdsHasCorrectProperties()
     {
         var descriptor = DiagnosticDescriptors.ShouldntReuseEventIds;
@@ -376,7 +389,8 @@ public sealed class DiagnosticDescriptorsTests
             DiagnosticDescriptors.InvalidLoggingMethodParameterOut,
             DiagnosticDescriptors.ShouldntReuseEventNames,
             DiagnosticDescriptors.LoggingUnsupportedLanguageVersion,
-            DiagnosticDescriptors.PrimaryConstructorParameterLoggerHidden
+            DiagnosticDescriptors.PrimaryConstructorParameterLoggerHidden,
+            DiagnosticDescriptors.MessagePartNotStated
         };
 
         var ids = descriptors.Select(d => d.Id).ToList();
@@ -417,7 +431,8 @@ public sealed class DiagnosticDescriptorsTests
             DiagnosticDescriptors.InvalidLoggingMethodParameterOut,
             DiagnosticDescriptors.ShouldntReuseEventNames,
             DiagnosticDescriptors.LoggingUnsupportedLanguageVersion,
-            DiagnosticDescriptors.PrimaryConstructorParameterLoggerHidden
+            DiagnosticDescriptors.PrimaryConstructorParameterLoggerHidden,
+            DiagnosticDescriptors.MessagePartNotStated
         };
 
         foreach (var descriptor in descriptors)

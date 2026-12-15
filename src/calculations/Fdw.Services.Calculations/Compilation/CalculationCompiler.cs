@@ -58,7 +58,7 @@ public sealed class CalculationCompiler
     public IGenericResult<CompiledCalculation> Compile(CalculationArrayDefinition array, CalculationLimits limits, bool allowDateTimeResults)
     {
         CalculationCompilerLog.CompileStarted(_logger, array.Name, array.Results.Count);
-        var validation = CalculationArrayValidator.Validate(array, limits, allowDateTimeResults);
+        var validation = CalculationArrayValidator.Validate(array, limits, _logger, allowDateTimeResults);
         if (validation.IsFailure)
         {
             CalculationCompilerLog.CompileRefused(_logger, array.Name, validation.Code?.Name);
@@ -71,9 +71,9 @@ public sealed class CalculationCompiler
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {
-            CalculationCompilerLog.CompileRefused(_logger, array.Name, "OperandTypeMismatch");
             return GenericResult<CompiledCalculation>.Failure(
                 CalculationTreeResultCodes.ByName("OperandTypeMismatch"),
+                _logger,
                 ResultDetails.Create("node", array.Name, "reason", exception.Message));
         }
     }
@@ -94,7 +94,7 @@ public sealed class CalculationCompiler
             }
         }
 
-        var compiled = new CompiledCalculation(unit.Compile(statements), emitted, unit.EmittedKinds, names, unit.Labels);
+        var compiled = new CompiledCalculation(unit.Compile(statements), emitted, unit.EmittedKinds, names, unit.Labels, _logger);
         CalculationCompilerLog.CompileCompleted(_logger, array.Name, names.Count, emitted.Count, unit.Labels.Count);
         return compiled;
     }

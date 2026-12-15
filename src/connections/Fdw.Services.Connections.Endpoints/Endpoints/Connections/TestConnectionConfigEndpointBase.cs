@@ -4,10 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Results;
+using Fdw.Services.Outbound;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Endpoints.Logging;
 using Fdw.Services.Settings;
+using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Connections.Results;
 
@@ -84,9 +86,9 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
             return GenericResult.Failure(ConnectionEndpointLog.ConnectionTypeNotFound(EndpointLogger, request.ServiceType));
 
         // What the request leaves out takes the caller's tenant's setting, as a create does (FDW-3580).
-        var body = ConnectionCreateDefaults.Fill(
+        var body = await ConnectionCreateDefaults.Fill(
             ConnectionRequestBody.ForCreate(request), connectionType.EndpointBehavior, connectionType, Resolve<Lazy<IEffectiveSettingsProvider>>(),
-            new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, request.Name, EndpointLogger);
+            new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, request.Name, EndpointLogger, ct).ConfigureAwait(false);
         if (body.IsFailure)
             return body;
 
@@ -107,19 +109,31 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
         if (admitted.IsFailure)
             return admitted;
 
+        // Testing calls the address the body states from the host: only one the platform administrator allows (FDW-9221).
+        var reachable = await OutboundAddressGate.Admit(connectionType, configuration, Resolve<IOutboundAddressPolicy>(), EndpointLogger, ct).ConfigureAwait(false);
+        if (reachable.IsFailure)
+            return reachable;
+
         // An unsaved connection has no stored credentials, and its body may not name one unless the caller is a platform
         // administrator: a caller who could name a secret could test-open a connection with any secret the platform holds
         // (FDW-1086, FDW-1327).
         if (request.Credentials is { Count: > 0 })
         {
             return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("CredentialTestNotSupported"), ResultDetails.Create("name", request.Name));
+                ConnectionsResultCodes.ByName("CredentialTestNotSupported"), EndpointLogger, ResultDetails.Create("name", request.Name));
         }
 
         var references = ConnectionCredentialStore.RefuseCallerReferences(
             connectionType, before: null, configuration, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), EndpointLogger);
         if (references.IsFailure)
             return references;
+
+        // The body's own stamp is never trusted: an administrator who names an external reference tests it as stated by them; no one else may name one (FDW-9302).
+        var stamped = ConnectionCredentialStore.Stamp(
+            request.Name, connectionType, before: null, beforeStatedBy: null, configuration, statedByRequest: true,
+            Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), SecretReferenceRoute.CallerId(User), EndpointLogger);
+        if (stamped.IsFailure)
+            return stamped;
 
         var built = await _connectionProvider.Get(configuration, ct).ConfigureAwait(false);
         if (built.IsFailure)

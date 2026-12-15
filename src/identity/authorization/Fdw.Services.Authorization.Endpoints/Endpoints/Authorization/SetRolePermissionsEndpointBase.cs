@@ -167,19 +167,11 @@ public abstract class SetRolePermissionsEndpointBase : Endpoint<SetRolePermissio
         AuthorizationEndpointLog.RolePermissionDelta(EndpointLogger, req.Name,
             existingMappingsResult.Value.Count, resolved.Count);
 
-        if (!await ApplyAndEndSessions(req, role, resolved, existingMappingsResult.Value, authContext, owningTenant.Value, ct).ConfigureAwait(false))
+        var set = await SetPermissions(req, role, resolved, existingMappingsResult.Value, authContext, owningTenant.Value, ct).ConfigureAwait(false);
+        if (set.IsFailure)
             return;
 
-        var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RolePermissionsSet", req.Name,
-            null, string.Join(", ", resolved.Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
-        {
-            AuthorizationEndpointLog.RoleDefinitionNotAudited(EndpointLogger, "RolePermissionsSet", req.Name, audited.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
-            return;
-        }
-
-        await Send.OkAsync(resolved, ct).ConfigureAwait(false);
+        await EndSessionsAndRecord(req.Name, role.Id, resolved, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -236,74 +228,51 @@ public abstract class SetRolePermissionsEndpointBase : Endpoint<SetRolePermissio
     /// <summary>
     /// Decides whether the caller may change what <paramref name="role"/> grants, and answers the refusal when not.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A role's grants count only when they are owned by the role's own tenant (see <c>RoleOwnedGrants</c>), and
-    /// a role shared by every tenant grants the same in every tenant. So changing a shared role is a platform
-    /// decision: only a platform administrator may make it. A tenant's own role is changed only while acting in
-    /// that tenant.
-    /// </para>
-    /// <para>
-    /// A role with no owning tenant recorded is refused outright: there is no tenant its grants could be written
-    /// for, and none is assumed.
-    /// </para>
-    /// </remarks>
+    /// <remarks>The rule is <see cref="RoleChangeScope"/>'s, shared with the route that deletes a role (FDW-8504).</remarks>
     /// <returns>The role's owning tenant when the change may go ahead; null when a response has already been sent.</returns>
     private async Task<Guid?> MayChange(IRoleImplementationConfiguration role, IAuthenticationContext? caller, CancellationToken ct)
     {
-        if (role.TenantId is null)
-        {
-            AuthorizationEndpointLog.RoleTenantNotRecorded(EndpointLogger, role.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SetRolePermissionsRoleTenantNotRecorded(EndpointLogger, role.Name)), HttpContext)).ConfigureAwait(false);
-            return null;
-        }
+        var owner = RoleChangeScope.Owner(
+            role, _systemRoleConfiguration.IsPlatformAdmin(User), caller?.ActiveTenantId, EndpointLogger,
+            () => AuthorizationEndpointLog.SetRolePermissionsRoleTenantNotRecorded(EndpointLogger, role.Name),
+            () => AuthorizationEndpointLog.SetRolePermissionsSharedRoleRoleIsSharedByEvery(EndpointLogger, role.Name),
+            () => AuthorizationEndpointLog.SetRolePermissionsOtherTenantRoleRoleBelongsToAnotherTenant(EndpointLogger, role.Name));
+        if (owner.IsSuccess)
+            return owner.Value;
 
-        if (!role.IsTenantScoped)
-        {
-            if (_systemRoleConfiguration.IsPlatformAdmin(User))
-                return role.TenantId;
-
-            AuthorizationEndpointLog.SharedRoleChangeRefused(EndpointLogger, role.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SetRolePermissionsSharedRoleRoleIsSharedByEvery(EndpointLogger, role.Name)), HttpContext)).ConfigureAwait(false);
-            return null;
-        }
-
-        if (caller?.ActiveTenantId == role.TenantId)
-            return role.TenantId;
-
-        AuthorizationEndpointLog.TenantRoleChangeRefused(EndpointLogger, role.Name,
-            role.TenantId.Value.ToString("D"),
-            caller?.ActiveTenantId is { } acting ? acting.ToString("D") : "(none)");
-        await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SetRolePermissionsOtherTenantRoleRoleBelongsToAnotherTenant(EndpointLogger, role.Name)), HttpContext)).ConfigureAwait(false);
+        await Send.ResultAsync(ResultHttpStatusMapper.Answer(owner, HttpContext)).ConfigureAwait(false);
         return null;
     }
 
     /// <summary>
-    /// Writes the new permission set, then ends the live sessions of every holder of the role: what
-    /// the role grants changed, so no holder may keep a token issued under the old set (FDW-875).
+    /// Ends the live sessions of every holder of the role, because what the role grants changed and no holder may keep a token issued under
+    /// the old set (FDW-875), records the change, and answers. The permission set is stored by now: a failure here says so, and the same
+    /// request sent again ends the sessions and records the change (FDW-8504).
     /// </summary>
-    /// <returns>True when both succeeded; false when a response has already been sent.</returns>
-    private async Task<bool> ApplyAndEndSessions(
-        SetRolePermissionsRequest req,
-        IRoleImplementationConfiguration role,
-        List<PermissionSummaryDto> resolved,
-        IReadOnlyList<IRolePermissionImplementationConfiguration> existing,
-        IAuthenticationContextAccessor authContext,
-        Guid owningTenant,
-        CancellationToken ct)
+    private async Task EndSessionsAndRecord(string roleName, Guid roleId, List<PermissionSummaryDto> resolved, CancellationToken ct)
     {
-        var setResult = await SetPermissions(req, role, resolved, existing, authContext, owningTenant, ct).ConfigureAwait(false);
-        if (!setResult.IsSuccess)
-            return false;
+        var ended = await RoleHolderSessions.End(_userRoles, _revocations, roleId, roleName, EndpointLogger, ct).ConfigureAwait(false);
 
-        var ended = await RoleHolderSessions.End(_userRoles, _revocations, role.Id, req.Name, EndpointLogger, ct).ConfigureAwait(false);
+        // Recorded even when they are not ended: the new set is stored.
+        var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RolePermissionsSet", roleName,
+            null, string.Join(", ", resolved.Select(p => p.Name).Order(StringComparer.OrdinalIgnoreCase)), ct).ConfigureAwait(false);
         if (ended.IsFailure)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
-            return false;
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(ended, audited.IsFailure
+                ? AuthorizationEndpointLog.RolePermissionsSetSessionsNotEndedNorAudited(EndpointLogger, roleName, audited.CurrentMessage)
+                : AuthorizationEndpointLog.RolePermissionsSetSessionsNotEnded(EndpointLogger, roleName, ended.CurrentMessage)), HttpContext)).ConfigureAwait(false);
+            return;
         }
 
-        return true;
+        if (audited.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(audited, AuthorizationEndpointLog.RolePermissionsSetNotAudited(EndpointLogger, roleName, audited.CurrentMessage)),
+                HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(resolved, ct).ConfigureAwait(false);
     }
 
     /// <summary>Sends the role's current permission set unmodified, for an omitted permissions field.</summary>

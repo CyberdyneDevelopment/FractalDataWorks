@@ -44,10 +44,10 @@ public sealed class ConnectionGrants : IConnectionGrants
         ITenantProvider tenants,
         ILogger<ConnectionGrants>? logger)
     {
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
-        _connections = connections ?? throw new ArgumentNullException(nameof(connections));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
+        _grants = grants;
+        _assignments = assignments;
+        _connections = connections;
+        _tenants = tenants;
         _logger = logger ?? NullLogger<ConnectionGrants>.Instance;
     }
 
@@ -161,7 +161,7 @@ public sealed class ConnectionGrants : IConnectionGrants
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderNotTaken(_logger, "grant", purpose, folder));
         }
 
-        var parsed = DocumentPath.Parse(folder);
+        var parsed = DocumentPath.Parse(folder, _logger);
         if (parsed.IsFailure)
         {
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "grant", folder, parsed.CurrentMessage));

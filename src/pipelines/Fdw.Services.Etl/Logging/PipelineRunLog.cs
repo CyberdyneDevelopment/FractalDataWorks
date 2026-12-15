@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -37,6 +38,16 @@ public static partial class PipelineRunLog
     [MessageLogging(EventId = 20204, Level = LogLevel.Warning,
         Message = "Run parameter '{parameterName}' is not a valid {parameterType}")]
     public static partial IGenericMessage RunParameterUnreadable(ILogger logger, string parameterName, string parameterType);
+
+    /// <summary>Logs a refused run parameter: it is declared as a list and its text is not JSON, with the parser's exception (FDW-5189).</summary>
+    [MessageLogging(EventId = 20253, Level = LogLevel.Warning,
+        Message = "Run parameter '{parameterName}' is a list, and its text is not a JSON array of items")]
+    public static partial IGenericMessage RunParameterListNotJson(ILogger logger, Exception ex, string parameterName);
+
+    /// <summary>Logs a refused run: the default declared for a list parameter the run did not give is not JSON, with the parser's exception (FDW-5189).</summary>
+    [MessageLogging(EventId = 20002, Level = LogLevel.Warning,
+        Message = "The default declared for list run parameter '{parameterName}' is not a JSON array of items, and the run did not give the parameter")]
+    public static partial IGenericMessage RunParameterDefaultListNotJson(ILogger logger, Exception ex, string parameterName);
 
     /// <summary>Logs a refused expression: it references a parameter that has no value for this run.</summary>
     [MessageLogging(EventId = 20205, Level = LogLevel.Warning,
@@ -173,6 +184,61 @@ public static partial class PipelineRunLog
         Message = "In {owner}: the source produced no rows, so a soft delete of keys absent from it would flag every row; refused")]
     public static partial IGenericMessage AbsentSetEmpty(ILogger logger, string owner);
 
+    /// <summary>Logs a load that stages its keys but names no stage container (FDW-4956).</summary>
+    [MessageLogging(EventId = 20242, Level = LogLevel.Warning,
+        Message = "In {owner}: an absent-from-source soft delete stages its keys, and it names no stage container")]
+    public static partial IGenericMessage StageNotNamed(ILogger logger, string owner);
+
+    /// <summary>Logs a stage container that is not on the target's connection (FDW-4956): a batch's keys must commit in the same transaction as its rows.</summary>
+    [MessageLogging(EventId = 20243, Level = LogLevel.Warning,
+        Message = "In {owner}: the stage container '{stage}' is not on the connection of '{target}', so a batch's keys could not commit with its rows")]
+    public static partial IGenericMessage StageOnAnotherConnection(ILogger logger, string owner, string stage, string target);
+
+    /// <summary>Logs a stage container that does not declare a column the stage needs (FDW-4956): an insert would drop the value, and the sweep could not match it.</summary>
+    [MessageLogging(EventId = 20244, Level = LogLevel.Warning,
+        Message = "In {owner}: the stage container '{stage}' does not declare the column '{column}' (it declares the key columns and the stage key column)")]
+    public static partial IGenericMessage StageColumnNotDeclared(ILogger logger, string owner, string stage, string column);
+
+    /// <summary>Logs an absent-key sweep refused because rows were rejected upstream and the destination's rule is Refuse (FDW-4956).</summary>
+    [MessageLogging(EventId = 20245, Level = LogLevel.Warning,
+        Message = "In {owner}: {rejected} row(s) were rejected upstream, so their keys never reached the stage and would be flagged as gone; the rejected-rows rule is Refuse, and nothing was flagged")]
+    public static partial IGenericMessage SweepRefusedRejectedRows(ILogger logger, string owner, long rejected);
+
+    /// <summary>Logs an absent-key sweep that ran (FDW-4956).</summary>
+    [MessageLogging(EventId = 20246, Level = LogLevel.Information,
+        Message = "In {owner}: the sweep checked {staged} staged key row(s) and flagged {flagged} target row(s) as gone from the source")]
+    public static partial IGenericMessage KeysSwept(ILogger logger, string owner, long staged, int flagged);
+
+    /// <summary>Logs an absent-key sweep not run because no batch was staged (FDW-4956): an empty source never flags the whole target.</summary>
+    [MessageLogging(EventId = 20247, Level = LogLevel.Information,
+        Message = "In {owner}: the source produced no rows, so the absent-key sweep was not run (an empty source never flags every row)")]
+    public static partial IGenericMessage SweepSkippedNothingStaged(ILogger logger, string owner);
+
+    /// <summary>Logs an absent-key sweep not run because the run was stopped before every row arrived (FDW-4956).</summary>
+    [MessageLogging(EventId = 20248, Level = LogLevel.Information,
+        Message = "In {owner}: the run was stopped before every row arrived, so the absent-key sweep was not run")]
+    public static partial IGenericMessage SweepSkippedRunStopped(ILogger logger, string owner);
+
+    /// <summary>Logs a stage whose rows for this load could not be removed (FDW-4956); they carry the run's execution id, so they can be found and removed later.</summary>
+    [MessageLogging(EventId = 20249, Level = LogLevel.Warning,
+        Message = "In {owner}: the stage rows under '{stageKey}' could not be removed: {reason}")]
+    public static partial IGenericMessage StageNotCleared(ILogger logger, string owner, string stageKey, string? reason);
+
+    /// <summary>Logs an absent-key sweep with no reader of the rows rejected upstream (FDW-4956): the sweep is not judged blind.</summary>
+    [MessageLogging(EventId = 20250, Level = LogLevel.Error,
+        Message = "In {owner}: the destination was not told how many rows were rejected upstream, so the absent-key sweep cannot be judged; refused")]
+    public static partial IGenericMessage SweepUnjudged(ILogger logger, string owner);
+
+    /// <summary>Logs a batch whose keys matched no row under the Fail rule (FDW-4988); its unit of work rolled back.</summary>
+    [MessageLogging(EventId = 20251, Level = LogLevel.Error,
+        Message = "In {owner}: {unmatched} key(s) of the batch matched no row in the target and the unmatched keys rule is Fail, so the batch was rolled back: {sample}")]
+    public static partial IGenericMessage UnmatchedKeysFailed(ILogger logger, string owner, long unmatched, string sample);
+
+    /// <summary>Logs a batch whose keys matched no row under the Warn rule (FDW-4988); the batch committed.</summary>
+    [MessageLogging(EventId = 20252, Level = LogLevel.Warning,
+        Message = "In {owner}: {unmatched} key(s) of the batch matched no row in the target ({total} so far in this run); the unmatched keys rule is Warn, so the batch committed: {sample}")]
+    public static partial IGenericMessage UnmatchedKeysWarned(ILogger logger, string owner, long unmatched, long total, string sample);
+
     /// <summary>Logs a pipeline that states a legacy truncate flag its load definition contradicts.</summary>
     [MessageLogging(EventId = 20229, Level = LogLevel.Warning,
         Message = "Pipeline '{pipelineName}' sets TruncateBeforeLoad, which contradicts its load definition ({detail}); state the truncation as load mode Replace or as a Truncate load step")]
@@ -189,12 +255,12 @@ public static partial class PipelineRunLog
     public static partial IGenericMessage ConnectionLacksCapability(ILogger logger, string owner, string target, string capability);
 
     /// <summary>Logs that the store holding the watermark is not named.</summary>
-    [MessageLogging(EventId = 20231, Level = LogLevel.Error,
+    [MessageLogging(EventId = 60231, Level = LogLevel.Error,
         Message = "The operational store that holds the pipeline watermark is not named by the host")]
     public static partial IGenericMessage WatermarkStoreNotNamed(ILogger logger);
 
     /// <summary>Logs a failed read of the watermark.</summary>
-    [MessageLogging(EventId = 20232, Level = LogLevel.Error,
+    [MessageLogging(EventId = 70232, Level = LogLevel.Error,
         Message = "Reading the watermark of pipeline '{pipelineName}' failed: {reason}")]
     public static partial IGenericMessage WatermarkReadFailed(ILogger logger, string pipelineName, string reason);
 
@@ -237,4 +303,48 @@ public static partial class PipelineRunLog
     [MessageLogging(EventId = 20241, Level = LogLevel.Information,
         Message = "Pipeline '{pipelineName}' rejected no records, so its reject steps were not run")]
     public static partial IGenericMessage RejectStepsSkippedNoRejections(ILogger logger, string pipelineName);
+
+    /// <summary>
+    /// Logs a pipeline whose stored limit is above the ceiling in force now, so its run is refused and never started with a lowered limit (FDW-6141). The number is in the
+    /// Validation category (2): the limit is what the caller (or the saved pipeline) stated, so the request is what is wrong and it answers HTTP 400 (FDW-7013 moved it from 60841, whose Configuration category answered 500).
+    /// </summary>
+    [MessageLogging(EventId = 20841, Level = LogLevel.Error,
+        Message = "Pipeline '{pipelineName}' states {limit} {value}, which is above the ceiling in force now, {ceiling}; the run is refused and is not started with a lower limit")]
+    public static partial IGenericMessage LimitAboveCeiling(ILogger logger, string pipelineName, string limit, int value, int ceiling);
+
+    /// <summary>
+    /// Logs an Interactive pipeline that states no time limit or no step limit, so its run is refused before anything is opened (FDW-6141). The number is in the
+    /// Validation category (2): the row lacks what its type requires, so the request is what is wrong and it answers HTTP 400 (FDW-7013 moved it from 60843; 20843 was taken).
+    /// </summary>
+    [MessageLogging(EventId = 20845, Level = LogLevel.Error,
+        Message = "Pipeline '{pipelineName}' is run at once and states no {limit}; the run is refused and nothing is assumed for it")]
+    public static partial IGenericMessage AtOnceLimitNotStated(ILogger logger, string pipelineName, string limit);
+
+    /// <summary>
+    /// Logs a ceiling on an at-once run's limits that is not set to a positive number, so the run is refused and none is assumed (FDW-6141). The number is in the
+    /// Validation category (2), as the ceiling it is judged against is a value the caller's limits are checked by (FDW-7013 moved it from 60844).
+    /// </summary>
+    [MessageLogging(EventId = 20844, Level = LogLevel.Error,
+        Message = "The setting {setting} is not set to a positive number, so the limits of an at-once run cannot be judged and the run is refused; no ceiling is assumed")]
+    public static partial IGenericMessage AtOnceCeilingNotSet(ILogger logger, string setting);
+
+    /// <summary>
+    /// Logs a pipeline started under an at-once run that has no time or no steps left (FDW-6701), so it is refused before anything is opened and no limit is assumed for it. The number
+    /// is in the Configuration category (6): the parent's own limits are what is used up, and a retry under the same parent changes nothing.
+    /// </summary>
+    [MessageLogging(EventId = 60853, Level = LogLevel.Error,
+        Message = "Pipeline '{pipelineName}' is started under an at-once run that has no {limit} left; it is not started and no limit is assumed for it")]
+    public static partial IGenericMessage AtOnceParentLimitsUsedUp(ILogger logger, string pipelineName, string limit);
+
+    /// <summary>Logs an exception that left the code that runs an at-once run, which has already closed its record as failed when it could (FDW-6141).</summary>
+    [MessageLogging(EventId = 90843, Level = LogLevel.Error, Message = "The code that runs an at-once run ended with an exception")]
+    public static partial IGenericMessage AtOnceRunEndedWithException(ILogger logger, Exception exception);
+
+    /// <summary>
+    /// Logs the step a run was about to take when its step limit had none left, so the step is not started and the run ends (FDW-6141). The number is in the Configuration
+    /// category (6): the limit is a fact the pipeline states, and no retry of the same run changes it.
+    /// </summary>
+    [MessageLogging(EventId = 60845, Level = LogLevel.Error,
+        Message = "Pipeline '{pipelineName}' has taken every step its step limit allows, so step '{stepName}' is not started and the run ends")]
+    public static partial IGenericMessage StepLimitReached(ILogger logger, string pipelineName, string stepName);
 }

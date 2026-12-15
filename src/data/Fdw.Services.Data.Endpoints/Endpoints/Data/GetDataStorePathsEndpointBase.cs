@@ -21,7 +21,7 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
 {
     private readonly IDataStoreConfigurationProvider _dataStoreProvider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataStorePathsEndpointBase"/> class.</summary>
     protected GetDataStorePathsEndpointBase(ILogger<GetDataStorePathsEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider) : base(logger)
     {
         _dataStoreProvider = dataStoreProvider;
@@ -48,9 +48,19 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
         // Without containers the paths are read as records only: the containers are not read to be left out (FDW-1194).
         var level = containers.Value ? ConfigurationLevels.Children : ConfigurationLevels.RecordOnly;
         var paths = await _dataStoreProvider.Get<DataPathConfiguration>(request.Name, level, ct).ConfigureAwait(false);
-        return paths.IsFailure
-            ? paths.ToNewResult<List<DataStorePathResponse>?>()
-            : GenericResult<List<DataStorePathResponse>?>.Success(paths.Value!.Select(MapPath).ToList());
+        if (paths.IsFailure)
+            return paths.ToNewResult<List<DataStorePathResponse>?>();
+
+        var store = await DataStoreItemOwnerReads.Store(_dataStoreProvider, request.Name, Logger, ct).ConfigureAwait(false);
+        if (store.IsFailure)
+            return store.ToNewResult<List<DataStorePathResponse>?>();
+
+        var mapped = paths.Value!.Select(MapPath).ToList();
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(store.Value!.Id, request.Name, mapped), ct).ConfigureAwait(false);
+        return shown.IsFailure
+            ? shown.ToNewResult<List<DataStorePathResponse>?>()
+            : GenericResult<List<DataStorePathResponse>?>.Success(mapped);
     }
 
     /// <summary>Maps a path configuration to a path DTO.</summary>
@@ -96,7 +106,9 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
             NeutralizeFormulas = container.NeutralizeFormulas,
             WriteEndpoint = container.WriteEndpoint,
             WriteMethod = container.WriteMethod,
-            WriteContentType = container.WriteContentType
+            WriteContentType = container.WriteContentType,
+            HasPagingOverride = !string.IsNullOrWhiteSpace(container.PagingStyle),
+            PagingStyle = container.PagingStyle,
         };
     }
 
@@ -134,6 +146,11 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
             PathValue = path.PathValue,
             Description = path.Description,
             ClassificationId = path.ClassificationId,
+            Owner = path.Owner,
+            MaySetOwner = path.MaySetOwner,
+            MayReleaseOwner = path.MayReleaseOwner,
+            OwnerChangeByOverride = path.OwnerChangeByOverride,
+            OwnerChangeRecorded = path.OwnerChangeRecorded,
         }).ToList();
 
         await Send.ResultAsync(TypedResults.Json(paths)).ConfigureAwait(false);

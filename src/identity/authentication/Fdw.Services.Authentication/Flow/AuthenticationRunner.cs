@@ -4,13 +4,16 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Claims.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Abstractions.Steps;
+using Fdw.Services.Authentication.Authorization;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.TokenManagers.Abstractions;
@@ -38,6 +41,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     private readonly IAuthenticationFlowProvider _flows;
     private readonly ITenantProvider _tenants;
     private readonly ISignInLog _signIns;
+    private readonly IAccessRecheck _recheck;
     private readonly ILogger<AuthenticationRunner> _logger;
 
     // How a name becomes a step. Defaults to the collection, which is the registry — a delegate
@@ -69,6 +73,10 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     /// Handed down to every step's <see cref="IAuthenticationStep.Execute"/> call.
     /// </param>
     /// <param name="signIns">Records that a person signed in, once, where every flow ends (FDW-2729).</param>
+    /// <param name="recheck">
+    /// Compares what was issued with the endings of the user's sign-ins from the moment the access was read, before it is given out
+    /// (FDW-8503).
+    /// </param>
     /// <param name="logger">The logger.</param>
     public AuthenticationRunner(
         IAcrPolicy acrPolicy,
@@ -79,6 +87,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         Func<string, IAuthenticationStep?> step,
         ITenantProvider tenants,
         ISignInLog signIns,
+        IAccessRecheck recheck,
         ILogger<AuthenticationRunner>? logger = null)
     {
         _acrPolicy = acrPolicy;
@@ -86,9 +95,10 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         _sessions = sessions;
         _executions = executions;
         _flows = flows;
-        _step = step ?? throw new ArgumentNullException(nameof(step));
+        _step = step;
         _tenants = tenants;
-        _signIns = signIns ?? throw new ArgumentNullException(nameof(signIns));
+        _signIns = signIns;
+        _recheck = recheck;
         _logger = logger ?? NullLogger<AuthenticationRunner>.Instance;
     }
 
@@ -97,9 +107,21 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     public Task<IGenericResult<FlowResult>> Run(
         AuthenticationFlow flow, CancellationToken cancellationToken = default)
+        => Run(flow, AccessRequest.None, cancellationToken);
+
+    /// <summary>Runs <paramref name="flow"/> from its first step for a sign-in that states what the token is to be for (FDW-9648).</summary>
+    /// <param name="flow">The flow to run.</param>
+    /// <param name="request">The RFC 8707 resources and RFC 9396 authorization details asked for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <remarks>
+    /// The request is checked at the terminal check, against what the steps established, and not before: what the caller is granted is
+    /// only known once the steps ran. It rides on the context, so a flow suspended on a redirect still answers it when it resumes.
+    /// </remarks>
+    public Task<IGenericResult<FlowResult>> Run(
+        AuthenticationFlow flow, AccessRequest request, CancellationToken cancellationToken = default)
         => flow is null
             ? Task.FromResult(GenericResult<FlowResult>.Failure(RunnerLog.FlowMissing(_logger)))
-            : Execute(flow, new AuthenticationContext(), 0, cancellationToken);
+            : Execute(flow, new AuthenticationContext { Requested = request }, 0, cancellationToken);
 
     /// <summary>Resumes a suspended flow.</summary>
     /// <param name="resumeToken">The token handed out when it suspended.</param>
@@ -159,6 +181,9 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
                     _logger, flow.Name, entry.Name,
                     string.Join(", ", step.Requires.Where(r => !context.Has(r)))));
 
+            // Taken before the step runs: whatever it reads is no older than this (FDW-8503).
+            var startedAt = DateTimeOffset.UtcNow;
+
             // A configured step reads this flow's settings for it, handed over per run: the step is one
             // instance serving every flow that names it, so the settings cannot live on the step.
             var outcome = step is IConfiguredAuthenticationStep configured
@@ -175,6 +200,8 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
                 case StepOutcome.Contributed c:
                     contributed = c.Contribution;
                     context = Merge(context, contributed, step, entry.Name);
+                    if (context.AccessReadAt is null && CarriesAccess(contributed, step))
+                        context = context with { AccessReadAt = startedAt };
                     RunnerLog.StepContributed(_logger, entry.Name,
                         string.Join(", ", contributed.Present()));
                     break;
@@ -266,6 +293,17 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         };
     }
 
+    // Whether the part of a contribution the step may make puts the user's access into the context: who the user is here, what was
+    // decided about the user, or a claim of this platform. What an external provider asserts is not this platform's access, so its round
+    // trip, which may take minutes, comes before the moment the access is read from.
+    private static bool CarriesAccess(ContextContribution contribution, IAuthenticationStep step)
+        => (step.Contributes.Contains(ContextElements.Principal) && contribution.Principal is not null)
+            || (step.Contributes.Contains(ContextElements.Decision) && contribution.Decision is not null)
+            || (step.Contributes.Contains(ContextElements.Claims) && contribution.Claims.Any(StatedByThePlatform));
+
+    private static bool StatedByThePlatform(Claim claim)
+        => claim.Source == ClaimSources.Local || claim.Source == ClaimSources.Derived;
+
     // I7 — a refusal stands. A step that says no has decided the flow; a later step saying yes would
     // be a later step overruling it, which is elevation by position in the list. So an earlier
     // refusal is kept and the later decision is discarded and reported, whatever it says.
@@ -304,6 +342,37 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             cancellationToken).ConfigureAwait(false);
     }
 
+    // What the flow's product is, is the flow's own configuration (FDW-903): the same assertion is either minted into a bearer token or stored as
+    // a server-side session the browser reaches by a random id. Both pass the same terminal check, so neither is a weaker way in.
+    //
+    // I8 — and what was issued is not given out when the user's sign-ins were ended since the access it carries was read: that ending does not
+    // reach a credential issued after it (FDW-8503). The credential is dropped here, never returned, so nothing holds it. After the issue and not
+    // before: an ending recorded before this question is asked is answered by it, whenever it landed.
+    //
+    // Past the terminal check the caller has been accepted, so a failure to issue, or to ask, is this host's fault, never a refusal. It is chained
+    // under its own code so a route can tell the two apart and not answer a correct sign-in as a rejected one (FDW-918). A sign-in overtaken by
+    // an ending keeps its own code, which says to sign in again.
+    private async Task<IGenericResult<IssuedToken>> IssueAndConfirm(
+        AuthenticationFlow flow, IssuanceRequest assertion, DateTimeOffset? accessReadAt, CancellationToken cancellationToken)
+    {
+        var issued = flow.SessionServiceName is { } sessionService
+            ? await _sessions.Create(sessionService, flow.Name, assertion, cancellationToken).ConfigureAwait(false)
+            : await _issuer.Issue(assertion, cancellationToken).ConfigureAwait(false);
+        if (issued.IsFailure)
+        {
+            RunnerLog.IssuanceFailed(_logger, flow.Name, flow.SessionServiceName is null ? "token" : "session");
+            return GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), issued, _logger).ToNewResult<IssuedToken>();
+        }
+
+        var current = await _recheck.Confirm(assertion.PrincipalId, accessReadAt, cancellationToken).ConfigureAwait(false);
+        if (current.IsSuccess)
+            return issued;
+
+        return current.CodeChain.Contains(AuthenticationResultCodes.ByName("SignInOvertaken"))
+            ? current.ToNewResult<IssuedToken>()
+            : GenericResult.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), current, _logger).ToNewResult<IssuedToken>();
+    }
+
     // I4 — the terminal check. Not a step, so a flow cannot be configured to omit it.
     private async Task<IGenericResult<FlowResult>> Terminal(
         AuthenticationFlow flow, AuthenticationContext context, CancellationToken cancellationToken)
@@ -327,17 +396,49 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             return GenericResult<FlowResult>.Failure(RunnerLog.InsufficientAssurance(
                 _logger, flow.Name, context.AchievedAcr ?? LogPlaceholders.NoLevel, flow.MinimumAcr ?? LogPlaceholders.NoLevel));
 
-        RunnerLog.TerminalPassed(_logger, flow.Name, flow.Audience);
+        var assertion = Assertion(flow, context);
+        if (assertion.IsFailure)
+            return assertion.ToNewResult<FlowResult>();
 
-        var assertion = new IssuanceRequest
+        RunnerLog.TerminalPassed(_logger, flow.Name, assertion.Value!.Audience);
+
+        var issued = await IssueAndConfirm(flow, assertion.Value!, context.AccessReadAt, cancellationToken).ConfigureAwait(false);
+        if (issued.IsFailure)
+            return issued.ToNewResult<FlowResult>();
+
+        // The one place every sign-in passes: past the terminal check and issued, so a refused or suspended flow, or one that
+        // failed to issue, is not recorded. The sign-in is queued with who was calling, read now from the request in hand, and written after the flow returns
+        // (FDW-9639); a row that cannot be written is logged by the log and does not undo a sign-in that was correct (FDW-2729).
+        await _signIns.Record(
+            new SignInEntry(context.Principal.Id, flow.SessionServiceName, flow.Name, DateTimeOffset.UtcNow, _signIns.Caller()), cancellationToken).ConfigureAwait(false);
+
+        RunnerLog.FlowCompleted(_logger, flow.Name,
+            string.Join(", ", context.AchievedMethods), context.AchievedAcr ?? LogPlaceholders.NoLevel);
+
+        return GenericResult<FlowResult>.Success(new FlowResult.Completed(issued.Value!));
+    }
+
+    // What the token asserts, built from a context that passed the terminal check, with what the sign-in asked for answered (FDW-9648).
+    private IGenericResult<IssuanceRequest> Assertion(AuthenticationFlow flow, AuthenticationContext context)
+    {
+        var audience = Audience(flow, context.Requested);
+        if (audience.IsFailure)
+            return audience.ToNewResult<IssuanceRequest>();
+
+        var details = Details(flow, context);
+        if (details.IsFailure)
+            return details.ToNewResult<IssuanceRequest>();
+
+        return GenericResult<IssuanceRequest>.Success(new IssuanceRequest
         {
-            PrincipalId = context.Principal.Id,
+            PrincipalId = context.Principal!.Id,
             TenantId = context.Principal.TenantId,
-            Audience = flow.Audience,
+            Audience = audience.Value!,
             Scopes = [],
             AuthenticationMethods = context.AchievedMethods,
             Acr = context.AchievedAcr,
             ValidUntil = context.ClaimsValidUntil,
+            AuthorizationDetails = AuthorizationDetailClaims.Values(details.Value!),
 
             // I6 — an external claim is advisory. A provider naming a role does not grant one,
             // so only what this platform states or derived itself reaches the token.
@@ -345,40 +446,46 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             // Every value of a repeated type is carried, not the first: permissions and roles
             // arrive as many claims of one type, and keeping one would mint a token that
             // verifies and then refuses everything its holder is actually entitled to.
+            //
+            // The authorization details are not among them: they were answered above and travel
+            // as the one JSON array the RFC states.
             Claims = context.Claims.Claims
-                .Where(c => c.Source == ClaimSources.Local || c.Source == ClaimSources.Derived)
+                .Where(c => StatedByThePlatform(c) && !IsAuthorizationDetail(c))
                 .GroupBy(c => c.Type, StringComparer.Ordinal)
                 .ToDictionary(
                     g => g.Key,
                     g => (IReadOnlyList<string>)[.. g.Select(c => c.Value)],
                     StringComparer.Ordinal),
-        };
+        });
+    }
 
-        // What the flow's product is, is the flow's own configuration (FDW-903): the same assertion is
-        // either minted into a bearer token or stored as a server-side session the browser reaches by
-        // a random id. Both pass the same terminal check above, so neither is a weaker way in.
-        var issued = flow.SessionServiceName is { } sessionService
-            ? await _sessions.Create(sessionService, flow.Name, assertion, cancellationToken).ConfigureAwait(false)
-            : await _issuer.Issue(assertion, cancellationToken).ConfigureAwait(false);
-
-        // Past the terminal check the caller has been accepted, so a failure to issue is this host's
-        // fault, never a refusal. It is chained under its own code so a route can tell the two apart
-        // and not answer a correct sign-in as a rejected one (FDW-918).
-        if (issued.IsFailure)
+    // RFC 8707: a resource narrows the token's aud to itself, and must be an audience the flow mints for. A flow mints for one audience, so
+    // a resource that is not it, or two different resources, are refused with invalid_target; never answered with the flow's own audience.
+    private IGenericResult<string> Audience(AuthenticationFlow flow, AccessRequest request)
+    {
+        foreach (var resource in request.Resources)
         {
-            RunnerLog.IssuanceFailed(_logger, flow.Name, flow.SessionServiceName is null ? "token" : "session");
-            return GenericResult<FlowResult>.Chain(AuthenticationResultCodes.ByName("IssuanceFailed"), issued);
+            if (!string.Equals(resource, flow.Audience, StringComparison.Ordinal))
+                return GenericResult<string>.Failure(AuthorizationDetailsLog.TargetNotMinted(_logger, resource, flow.Name, flow.Audience));
         }
 
-        // The one place every sign-in passes: past the terminal check and issued, so a refused or suspended flow, or one that
-        // failed to issue, is not recorded. A failure to record is reported and does not undo a sign-in that was correct (FDW-2729).
-        var recorded = await _signIns.Record(context.Principal.Id, flow.SessionServiceName, flow.Name, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
-            RunnerLog.SignInNotRecorded(_logger, flow.Name, context.Principal.Id.ToString("D"));
-
-        RunnerLog.FlowCompleted(_logger, flow.Name,
-            string.Join(", ", context.AchievedMethods), context.AchievedAcr ?? LogPlaceholders.NoLevel);
-
-        return GenericResult<FlowResult>.Success(new FlowResult.Completed(issued.Value!));
+        return GenericResult<string>.Success(flow.Audience);
     }
+
+    // RFC 9396: what the caller is granted is what this platform's steps contributed as authorization_details, and the token carries it
+    // all when nothing was asked, or the asked-for details each covered by it. A granted detail that cannot be read is a step breaking its
+    // contract, this host's fault, and never a refusal of the caller.
+    private IGenericResult<IReadOnlyList<AuthorizationDetail>> Details(AuthenticationFlow flow, AuthenticationContext context)
+    {
+        var granted = AuthorizationDetailClaims.Read(
+            context.Claims.Values(ClaimDefinitions.authorization_details.Name, ClaimSources.Local, ClaimSources.Derived), _logger);
+        if (granted.IsFailure)
+            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(
+                RunnerLog.GrantedDetailsUnreadable(_logger, flow.Name, granted.FailureReason().Message));
+
+        return AuthorizationDetailsGrant.Narrow(granted.Value!, context.Requested.AuthorizationDetails, _logger);
+    }
+
+    private static bool IsAuthorizationDetail(Claim claim)
+        => string.Equals(claim.Type, ClaimDefinitions.authorization_details.Name, StringComparison.Ordinal);
 }

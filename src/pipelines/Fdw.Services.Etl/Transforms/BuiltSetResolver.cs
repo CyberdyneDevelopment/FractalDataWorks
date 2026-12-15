@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
@@ -17,8 +19,8 @@ namespace Fdw.Services.Etl.Transforms;
 /// </summary>
 internal static class BuiltSetResolver
 {
-    internal static IGenericResult Resolve(
-        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution)
+    internal static async Task<IGenericResult> Resolve(
+        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution, CancellationToken cancellationToken)
     {
         var checkedStage = Check(stageName, stage, built, resolution.Logger);
         if (checkedStage.IsFailure)
@@ -26,19 +28,19 @@ internal static class BuiltSetResolver
             return checkedStage;
         }
 
-        var limits = BuiltCalculationResolver.ReadLimits(stageName, resolution);
+        var limits = await BuiltCalculationResolver.ReadLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits;
         }
 
-        var setLimits = BuiltCalculationResolver.ReadSetLimits(stageName, resolution);
+        var setLimits = await BuiltCalculationResolver.ReadSetLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
         if (setLimits.IsFailure)
         {
             return setLimits;
         }
 
-        var definition = BuiltTransformationSetReader.ToDefinition(built, limits.Value!);
+        var definition = BuiltTransformationSetReader.ToDefinition(built, limits.Value!, resolution.Logger);
         var compiled = definition.IsFailure
             ? definition.ToNewResult<ICompiledCalculationSet>()
             : new CalculationSetCompiler().Compile(definition.Value!, limits.Value!, setLimits.Value!);
@@ -135,12 +137,7 @@ internal static class BuiltSetResolver
         foreach (var bound in stage.ComputeTables)
         {
             var named = !string.IsNullOrWhiteSpace(bound.FromName);
-            var reason = bound.FromKind switch
-            {
-                "Stage" => named ? "the stage's own rows have no name" : null,
-                "DataSet" or "Output" => named ? null : "a data set or output source states its name",
-                _ => $"'{bound.FromKind}' is not Stage, DataSet or Output",
-            };
+            var reason = ComputeTableSources.ProblemOf(bound.FromKind, named);
             if (reason is not null)
             {
                 return GenericResult.Failure(ComputeSetLog.TableSourceInvalid(logger, stageName, bound.TableName, reason));
@@ -172,12 +169,7 @@ internal static class BuiltSetResolver
         foreach (var routed in stage.ComputeOutputs)
         {
             var named = !string.IsNullOrWhiteSpace(routed.RouteName);
-            var reason = routed.Route switch
-            {
-                "Replace" => named ? "a Replace route has no name" : null,
-                "Named" => named ? null : "a Named route states the name it keeps the rows under",
-                _ => $"'{routed.Route}' is not Replace or Named",
-            };
+            var reason = ComputeOutputRoutes.ProblemOf(routed.Route, named);
             if (reason is not null)
             {
                 return GenericResult.Failure(ComputeSetLog.RouteInvalid(logger, stageName, routed.OutputName, reason));

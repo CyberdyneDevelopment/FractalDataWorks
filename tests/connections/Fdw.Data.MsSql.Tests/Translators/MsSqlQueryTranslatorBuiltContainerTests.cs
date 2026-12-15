@@ -10,6 +10,7 @@ using Fdw.Results;
 using Fdw.Schema;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Builders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -53,6 +54,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
         var attribute = DatumTypes.ByName("Attribute").Id;
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "NflDb",
             Paths =
@@ -105,7 +107,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
     {
         var container = await BuildTeam(SurrogateOnCode());
 
-        var result = await new MsSqlQueryTranslator().Translate(APage(), container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(APage(), container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldContain("ORDER BY [Code] OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY");
@@ -119,7 +121,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
     {
         var container = await BuildTeam();
 
-        var result = await new MsSqlQueryTranslator().Translate(APage(), container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(APage(), container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldEndWith("-21020");
@@ -138,7 +140,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.Ascending }] },
         };
 
-        var result = await new MsSqlQueryTranslator().Translate(page, container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(page, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldContain("ORDER BY [Name] ASC");

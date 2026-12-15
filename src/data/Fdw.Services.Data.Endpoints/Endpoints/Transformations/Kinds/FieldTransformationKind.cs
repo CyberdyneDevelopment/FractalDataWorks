@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Messages;
@@ -24,8 +26,11 @@ public sealed class FieldTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<ITransformationImplementationConfiguration> Prepare(
-        CreateTransformationRequest request, TransformationKindContext context)
+    public override Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(
+        CreateTransformationRequest request, TransformationKindContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(Prepared(request, context));
+
+    private IGenericResult<ITransformationImplementationConfiguration> Prepared(CreateTransformationRequest request, TransformationKindContext context)
     {
         if (request.Inputs is not null)
         {
@@ -55,8 +60,12 @@ public sealed class FieldTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
+    public override Task<IGenericResult<ITransformationImplementationConfiguration>> PrepareUpdate(
+        UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(PreparedUpdate(request, existing, context));
+
     [ApprovedFallback("an update that omits a field keeps the stored value")]
-    public override IGenericResult<ITransformationImplementationConfiguration> PrepareUpdate(
+    private IGenericResult<ITransformationImplementationConfiguration> PreparedUpdate(
         UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context)
     {
         if (request.Inputs is not null || request.Results is not null)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fdw.Collections;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Timeouts;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -20,6 +21,8 @@ public class UpdateCommandBuilder<T>
     private string? _dataStoreName;
     private string? _pathName;
     private string[]? _returnColumns;
+    private string[]? _sets;
+    private UpdateFieldSelection? _selection;
     private readonly Stack<FilterGroupBuilder> _groupStack = new();
     private FilterGroupBuilder? _rootGroup;
     private readonly Dictionary<string, object> _metadata = new(StringComparer.OrdinalIgnoreCase);
@@ -52,7 +55,7 @@ public class UpdateCommandBuilder<T>
     /// <returns>The builder for method chaining.</returns>
     public UpdateCommandBuilder<T> DataStore(string dataStoreName)
     {
-        _dataStoreName = dataStoreName ?? throw new ArgumentNullException(nameof(dataStoreName));
+        _dataStoreName = dataStoreName;
         return this;
     }
 
@@ -63,7 +66,7 @@ public class UpdateCommandBuilder<T>
     /// <returns>The builder for method chaining.</returns>
     public UpdateCommandBuilder<T> Path(string pathName)
     {
-        _pathName = pathName ?? throw new ArgumentNullException(nameof(pathName));
+        _pathName = pathName;
         return this;
     }
 
@@ -172,7 +175,31 @@ public class UpdateCommandBuilder<T>
     /// <returns>This builder.</returns>
     public UpdateCommandBuilder<T> Returning(params string[] columns)
     {
-        _returnColumns = columns ?? throw new ArgumentNullException(nameof(columns));
+        _returnColumns = columns;
+        return this;
+    }
+
+    /// <summary>
+    /// States the fields the update sets (FDW-8698): only these are written. A record a read returned states them, since its read may have withheld a
+    /// field that writing it back whole would set to its default.
+    /// </summary>
+    /// <param name="fields">The field names; each must be a field an update can set and carried by the record.</param>
+    /// <returns>This builder.</returns>
+    public UpdateCommandBuilder<T> Sets(params string[] fields)
+    {
+        _sets = fields;
+        return this;
+    }
+
+    /// <summary>
+    /// Selects the fields the update writes by column list, datum type list or all, and says what it does with a null value (FDW-8719). Not stated together
+    /// with <see cref="Sets"/>.
+    /// </summary>
+    /// <param name="selection">The selection; its null handling has no default.</param>
+    /// <returns>This builder.</returns>
+    public UpdateCommandBuilder<T> Selecting(UpdateFieldSelection selection)
+    {
+        _selection = selection;
         return this;
     }
 
@@ -218,7 +245,7 @@ public class UpdateCommandBuilder<T>
             }
         }
 
-        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
+        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Selection = _selection, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
         return new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName));
     }
 

@@ -35,20 +35,21 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
     /// <param name="logger">The logger.</param>
     public UserRoleAssignment(IRoleConfigurationProvider roles, IUserRoleConfigurationProvider userRoles, ILogger<UserRoleAssignment>? logger)
     {
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _userRoles = userRoles ?? throw new ArgumentNullException(nameof(userRoles));
+        _roles = roles;
+        _userRoles = userRoles;
         _logger = logger ?? NullLogger<UserRoleAssignment>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Assign(Guid userId, string roleName, Guid tenantId, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        if (string.IsNullOrWhiteSpace(roleName))
+            return GenericResult.Failure(UserRoleAssignmentLog.AssignedRoleNameRequired(_logger, userId));
 
         var found = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.RoleNotRead(_logger, roleName, found.CurrentMessage));
+            return GenericResult.Caused(found, UserRoleAssignmentLog.RoleNotRead(_logger, roleName, found.CurrentMessage));
         }
 
         if (found.Value is null)
@@ -65,7 +66,7 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
             .ConfigureAwait(false);
         if (!held.IsSuccess || held.Value is null)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
+            return UpstreamFailure.Of(held, UserRoleAssignmentLog.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
         }
 
         // Why nothing is written: saving again would write a second domain row before the unique (UserId, RoleId, TenantId) index refused
@@ -92,7 +93,7 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
             .ConfigureAwait(false);
         if (!saved.IsSuccess)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.NotSaved(_logger, found.Value.Name, userId, tenantId, saved.CurrentMessage));
+            return GenericResult.Caused(saved, UserRoleAssignmentLog.NotSaved(_logger, found.Value.Name, userId, tenantId, saved.CurrentMessage));
         }
 
         UserRoleAssignmentLog.Assigned(_logger, found.Value.Name, userId, tenantId);

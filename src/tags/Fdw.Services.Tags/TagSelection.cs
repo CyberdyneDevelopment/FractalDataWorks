@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Tags.Results;
@@ -14,8 +16,8 @@ namespace Fdw.Services.Tags;
 /// The things of one kind that carry every tag a list request named, or nothing when the request named none (FDW-3816).
 /// </summary>
 /// <remarks>
-/// A list that is asked <c>?tag=a&amp;tag=b</c> keeps the members that carry both. The selection is the Ids of those members; a list narrows
-/// its own read with <see cref="Page{T}"/>. A request that names tags to a host that does not run the Tags service is refused, never answered
+/// A list that is asked <c>?tag=a&amp;tag=b</c> keeps the members that carry both. The selection is the Ids of those members; a list puts them into
+/// its query with <see cref="Narrow"/> (FDW-8145), or narrows its own read with <see cref="Page{T}"/>. A request that names tags to a host that does not run the Tags service is refused, never answered
 /// as an unfiltered list.
 /// </remarks>
 public sealed class TagSelection
@@ -68,6 +70,31 @@ public sealed class TagSelection
     /// <param name="id">The member's Id.</param>
     /// <returns>True to keep the member.</returns>
     public bool Keeps(Guid id) => _ids is null || _ids.Contains(id);
+
+    /// <summary>
+    /// Adds the selection to a list's query, so the store filters by the tags in the same query that searches, pages and counts the list (FDW-8145).
+    /// </summary>
+    /// <param name="asked">What the query already asks of the list; null when it asks nothing.</param>
+    /// <param name="idProperty">The record property that holds a member's identity.</param>
+    /// <returns>
+    /// <paramref name="asked"/> as it is when the request stated no tag; otherwise the filter that keeps the members it selects and, when
+    /// <paramref name="asked"/> is stated, that too. No member carrying the tags makes a filter that selects nothing.
+    /// </returns>
+    public IFilterExpression? Narrow(IFilterExpression? asked, string idProperty)
+    {
+        if (_ids is null) return asked;
+
+        var carried = new FilterCondition
+        {
+            PropertyName = idProperty,
+            Operator = FilterOperators.ByName("In"),
+            Value = _ids.Cast<object?>().ToList(),
+        };
+        return new FilterExpression
+        {
+            Root = asked?.Root is { } root ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [root, carried] } : carried,
+        };
+    }
 
     /// <summary>Reads one page of a list, narrowed to the members that carry the tags.</summary>
     /// <typeparam name="T">The listed member.</typeparam>

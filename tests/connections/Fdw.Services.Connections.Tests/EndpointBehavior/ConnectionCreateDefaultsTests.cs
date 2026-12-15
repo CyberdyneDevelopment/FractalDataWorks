@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using System.Threading;
 using System.Collections.Generic;
 using System.Text.Json;
 using Fdw.Services.Connections.Abstractions;
@@ -31,7 +33,7 @@ public class ConnectionCreateDefaultsTests
         option.SetupGet(o => o.Name).Returns("DefaultsTest");
         option.SetupGet(o => o.Category).Returns("DefaultsTestConnection");
         option.As<IDeclaresDefaults>().SetupGet(o => o.DeclaredDefaults).Returns(
-            new Dictionary<string, object>(StringComparer.Ordinal) { ["Port"] = 1433, ["Encrypt"] = true });
+            new Dictionary<string, object>(StringComparer.Ordinal) { ["Port"] = 1433, ["Encrypt"] = true, ["CommandTimeoutSeconds"] = 30 });
         return option.Object;
     }
 
@@ -41,11 +43,11 @@ public class ConnectionCreateDefaultsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnOmittedValueTakesTheTypesDeclaredDefault()
+    public async Task AnOmittedValueTakesTheTypesDeclaredDefault()
     {
-        var filled = ConnectionCreateDefaults.Fill(
+        var filled = await ConnectionCreateDefaults.Fill(
             Json("""{ "host": "db.example", "database": "Ops", "trustServerCertificate": false }"""), Behavior(), ConnectionType(), Settings(), Tenant, "ops",
-            NullLogger.Instance);
+            NullLogger.Instance, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue();
         filled.Value.GetProperty("port").GetInt32().ShouldBe(1433);
@@ -56,11 +58,11 @@ public class ConnectionCreateDefaultsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AStatedValueIsKeptEvenWhenItIsZeroOrFalse()
+    public async Task AStatedValueIsKeptEvenWhenItIsZeroOrFalse()
     {
-        var filled = ConnectionCreateDefaults.Fill(
+        var filled = await ConnectionCreateDefaults.Fill(
             Json("""{ "Host": "mine", "port": 0, "encrypt": false, "trustServerCertificate": true }"""), Behavior(), ConnectionType(), Settings(), Tenant,
-            "ops", NullLogger.Instance);
+            "ops", NullLogger.Instance, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue();
         filled.Value.GetProperty("Host").GetString().ShouldBe("mine");
@@ -70,11 +72,11 @@ public class ConnectionCreateDefaultsTests
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void AChoiceSentUnderItsAliasIsStated()
+    public async Task AChoiceSentUnderItsAliasIsStated()
     {
         var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["trust"] = nameof(DefaultsTestConfiguration.TrustServerCertificate) };
 
-        var filled = ConnectionCreateDefaults.Fill(Json("""{ "trust": true }"""), Behavior(aliases), ConnectionType(), Settings(), Tenant, "ops", NullLogger.Instance);
+        var filled = await ConnectionCreateDefaults.Fill(Json("""{ "trust": true }"""), Behavior(aliases), ConnectionType(), Settings(), Tenant, "ops", NullLogger.Instance, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeTrue();
         filled.Value.TryGetProperty("trustServerCertificate", out _).ShouldBeFalse();
@@ -83,11 +85,36 @@ public class ConnectionCreateDefaultsTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public void AnOmittedCallerChoiceRefusesTheCreate()
+    public async Task AnOmittedCallerChoiceRefusesTheCreate()
     {
-        var filled = ConnectionCreateDefaults.Fill(Json("""{ "host": "db.example" }"""), Behavior(), ConnectionType(), Settings(), Tenant, "ops", NullLogger.Instance);
+        var filled = await ConnectionCreateDefaults.Fill(Json("""{ "host": "db.example" }"""), Behavior(), ConnectionType(), Settings(), Tenant, "ops", NullLogger.Instance, TestContext.Current.CancellationToken);
 
         filled.IsSuccess.ShouldBeFalse();
         filled.CurrentMessage.ShouldNotBeNull().ShouldContain(nameof(DefaultsTestConfiguration.TrustServerCertificate));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AnOmittedTimeoutIsLeftEmptySoTheTypesDefaultReachesItWhenItIsBuilt()
+    {
+        // FDW-4904: a timeout is resolved where the connection is built, so a later registration override reaches it; Port is still filled.
+        var filled = await ConnectionCreateDefaults.Fill(
+            Json("""{ "host": "db.example", "trustServerCertificate": false }"""), Behavior(), ConnectionType(), Settings(), Tenant, "ops", NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        filled.IsSuccess.ShouldBeTrue();
+        filled.Value.TryGetProperty("commandTimeoutSeconds", out _).ShouldBeFalse();
+        filled.Value.GetProperty("port").GetInt32().ShouldBe(1433);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AStatedTimeoutIsKept()
+    {
+        var filled = await ConnectionCreateDefaults.Fill(
+            Json("""{ "host": "db.example", "trustServerCertificate": false, "commandTimeoutSeconds": 600 }"""), Behavior(), ConnectionType(), Settings(), Tenant,
+            "ops", NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        filled.IsSuccess.ShouldBeTrue();
+        filled.Value.GetProperty("commandTimeoutSeconds").GetInt32().ShouldBe(600);
     }
 }

@@ -1,4 +1,7 @@
 <Project>
+  <!-- FDW-7107: the configuration generator's column sizes. This file, not public/Directory.Build.props, is the nearest props of every test project, so it imports them too -->
+  <Import Project="$(MSBuildThisFileDirectory)../src/configuration/Fdw.Configuration.SourceGenerators/build/Fdw.Configuration.SourceGenerators.props" />
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -42,22 +45,25 @@
     <Using Include="Moq" />
   </ItemGroup>
 
-  <!-- Local NuGet Development Configuration (inherits IsLocalConfiguration from parent) -->
-  <PropertyGroup>
-    <!-- Default config filename - can be overridden in project files -->
-    <LocalNugetConfigFileName Condition="'$(LocalNugetConfigFileName)' == ''">Fdw.Local.nuget.config</LocalNugetConfigFileName>
-  </PropertyGroup>
-
-  <!-- Use local NuGet config when using a -Local configuration and LocalNugetFolder is set -->
-  <PropertyGroup Condition="'$(IsLocalConfiguration)' == 'true' AND '$(LocalNugetFolder)' != ''">
-    <RestoreConfigFile>$(LocalNugetFolder)\$(LocalNugetConfigFileName)</RestoreConfigFile>
-  </PropertyGroup>
 
   <!--
     The connection-role holders (PlatformConnection, ServerConnection, AuthConnection) have no default: a host declares
     its roles in configurationSchema.json. Tests that read a holder declare the same roles through this shared file,
     compiled in only where the project can see the holders.
   -->
+  <!--
+    A mock of IEffectiveSettingsProvider answers "nothing states it" for a setting its test did not set up, as a host with no row does (FDW-8119). The default is in
+    this shared file, compiled in only where the project can see the settings service.
+  -->
+  <Target Name="IncludeUnstatedSettingsProvider" BeforeTargets="CoreCompile" DependsOnTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <_SettingsReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Fdw.Services.Settings'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_SettingsReference)' != ''">
+      <Compile Include="$(MSBuildThisFileDirectory)Shared/UnstatedSettingsProvider.cs" Link="UnstatedSettingsProvider.cs" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="IncludeTestConnectionRoles" BeforeTargets="CoreCompile" DependsOnTargets="FindReferenceAssembliesForReferences">
     <ItemGroup>
       <_ConnectionRolesReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Fdw.Services.Data.Abstractions'" />
@@ -66,11 +72,4 @@
       <Compile Include="$(MSBuildThisFileDirectory)Shared/TestConnectionRoles.cs" Link="TestConnectionRoles.cs" />
     </ItemGroup>
   </Target>
-  <!-- Test projects show warnings but do not fail on them: public/Directory.Build.props sets
-       TreatWarningsAsErrors=true for Release, and these override it for everything under tests. -->
-  <PropertyGroup>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <MSBuildTreatWarningsAsErrors>false</MSBuildTreatWarningsAsErrors>
-    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
-  </PropertyGroup>
 </Project>

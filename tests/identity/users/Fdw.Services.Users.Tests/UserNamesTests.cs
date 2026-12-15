@@ -65,7 +65,7 @@ public sealed class UserNamesTests
         var result = await Names(Account(blank)).Get(Person, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.ShouldContain(m => m.Code == "USERS-51101");
+        result.Messages.ShouldContain(m => m.Code == "USERS-61101");
     }
 
     [Fact]
@@ -79,13 +79,5 @@ public sealed class UserNamesTests
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Message.Contains("the store is down", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ALookupWithoutAProviderIsRefused()
-    {
-        Should.Throw<ArgumentNullException>(() => new UserNames(null!, NullLogger<UserNames>.Instance));
     }
 }

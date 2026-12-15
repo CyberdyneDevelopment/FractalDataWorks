@@ -8,6 +8,7 @@ using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Tests.EndpointBehavior;
 
@@ -40,6 +41,16 @@ public sealed class ConnectionRequestAliasTests
         body.TryGetProperty("port", out _).ShouldBeFalse();
         body.TryGetProperty("encrypt", out _).ShouldBeFalse();
         body.TryGetProperty("baseUrl", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public void CreateBodyCarriesTheConnectionsNameSoARefusalBeforeTheSaveCanNameIt()
+    {
+        // FDW-5562: a configuration is refused before it is saved and has no stored name yet; the rules read the request's.
+        var body = ConnectionRequestBody.ForCreate(new CreateConnectionRequest { Name = "ops", ServiceType = "MsSql", Server = "db" });
+
+        body.GetProperty("name").GetString().ShouldBe("ops");
     }
 
     [Fact]
@@ -94,7 +105,7 @@ public sealed class ConnectionRequestAliasTests
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(behavior);
         // The test's configuration names no authentication method, so the type cannot say which credential fields it has.
-        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>()))
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
             .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
         var created = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
         var modified = new DateTimeOffset(2026, 4, 2, 9, 30, 0, TimeSpan.Zero);
@@ -115,5 +126,44 @@ public sealed class ConnectionRequestAliasTests
         settings["host"]!.GetValue<string>().ShouldBe("files.example.com");
         settings["secretKeyName"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
         shown.Credentials.ShouldBeNull();
+    }
+
+    // A connection's description and environment are members of every connection type's configuration (IConnectionImplementationConfiguration), which the type's own
+    // settings leave out; the detail shows them beside the type's settings (FDW-8397).
+    [Fact]
+    [Trait("Priority", "P1")]
+    public void TheDetailShowsTheDescriptionAndTheEnvironmentAndTheTypesSettingsLeaveThemOut()
+    {
+        var type = new Mock<IConnectionType>();
+        type.SetupGet(t => t.Name).Returns("Sftp");
+        type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
+            .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
+        var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com", Description = "The partner drop", Environment = "Staging" };
+
+        var detail = ConnectionDetailMapper.Map(type.Object, sftp, NullLogger.Instance);
+
+        detail.IsSuccess.ShouldBeTrue();
+        detail.Value!.Description.ShouldBe("The partner drop");
+        detail.Value.Environment.ShouldBe("Staging");
+        detail.Value.Configuration!.AsObject().ContainsKey("description").ShouldBeFalse();
+        detail.Value.Configuration!.AsObject().ContainsKey("environment").ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public void TheDetailOfAConnectionWithNeitherShowsNone()
+    {
+        var type = new Mock<IConnectionType>();
+        type.SetupGet(t => t.Name).Returns("Sftp");
+        type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
+        type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
+            .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
+        var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com" };
+
+        var detail = ConnectionDetailMapper.Map(type.Object, sftp, NullLogger.Instance);
+
+        detail.Value!.Description.ShouldBeNull();
+        detail.Value.Environment.ShouldBeNull();
     }
 }

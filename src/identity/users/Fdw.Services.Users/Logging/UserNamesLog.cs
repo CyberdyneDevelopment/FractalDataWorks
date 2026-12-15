@@ -30,6 +30,6 @@ public static partial class UserNamesLog
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="userId">The person.</param>
     /// <returns>The structured message for the event.</returns>
-    [MessageLogging(EventId = 51101, Level = LogLevel.Warning, Message = "The user account of '{userId}' has no user name, so there is no name to record")]
+    [MessageLogging(EventId = 61101, Level = LogLevel.Warning, Message = "The user account of '{userId}' has no user name, so there is no name to record")]
     public static partial IGenericMessage NameBlank(ILogger logger, Guid userId);
 }

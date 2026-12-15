@@ -137,6 +137,9 @@ public class TypeCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member; TypeOptionExtensionGenerator reports TC016 for it (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(options);
+
             options = ReplacesDiscovery.FilterReplacedTypeOptions(options, replacementMap, context);
 
             // Find child collections for this parent
@@ -369,7 +372,7 @@ public class TypeCollectionGenerator : IIncrementalGenerator
         bodySb.AppendLine("        /// </summary>");
         bodySb.AppendLine("        private static void EnsureFrozen()");
         bodySb.AppendLine("        {");
-        bodySb.AppendLine("            if (_all != null) return;");
+        bodySb.AppendLine("            if (global::System.Threading.Volatile.Read(ref _all) != null) return;");
         bodySb.AppendLine();
         bodySb.AppendLine("            lock (_lock)");
         bodySb.AppendLine("            {");
@@ -415,7 +418,7 @@ public class TypeCollectionGenerator : IIncrementalGenerator
         bodySb.AppendLine("#endif");
         bodySb.AppendLine("                // Set _all last — it's the sentinel for the lock-free fast path.");
         bodySb.AppendLine("                // All lookup dictionaries must be populated before _all is visible to other threads.");
-        bodySb.AppendLine("                _all = items;");
+        bodySb.AppendLine("                global::System.Threading.Volatile.Write(ref _all, items);");
         bodySb.AppendLine("            }");
         bodySb.AppendLine("        }");
         bodySb.AppendLine();

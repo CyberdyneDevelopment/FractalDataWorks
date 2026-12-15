@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Services.Connections.RowQuery.DateValues;
+using Fdw.Services.Connections.RowQuery.FilterNodes;
 
 namespace Fdw.Services.Connections.RowQuery;
 
 /// <summary>
 /// Evaluates the (grammar-validated — see <see cref="RecordQueryValidator"/>) AND-of-equality
-/// predicate tree of a <c>QueryCommand</c> against in-memory row dictionaries, and resolves the single
-/// supported INNER join (child row → same-path parent rows) with real INNER JOIN semantics: ALL
+/// predicate tree of a <c>QueryCommand</c> against in-memory row dictionaries, against the rows its
+/// INNER joins pair (child row → same-path parent rows) with real INNER JOIN semantics: ALL
 /// matching parent rows are considered, and the child row survives if ANY pairing satisfies the
 /// parent-qualified filter.
 /// </summary>
@@ -32,6 +34,10 @@ public static class RecordRowMatcher
     /// EVERY matching pairing and keeps the child if any pairing satisfies the WHERE clause; resolving
     /// only the FIRST matching parent silently drops a child row a real INNER JOIN would have kept
     /// (NO FALLBACKS — this is a correctness gap, not a convenience shortcut).
+    /// <para>
+    /// How the two join keys compare as text is the caller's to state (FDW-8053): this matcher reads no setting, and a caller that wants the
+    /// server's choice asks <c>IInMemoryJoinPolicy</c>. The filter ignores case whatever the caller states for the keys.
+    /// </para>
     /// </remarks>
     public static bool MatchesJoinedRow(
         IReadOnlyDictionary<string, object?> childRow,
@@ -40,6 +46,7 @@ public static class RecordRowMatcher
         string rightField,
         string parentContainerName,
         IFilterNode? filter,
+        StringComparison keyText,
         string? primaryContainerName = null)
     {
         if (!childRow.TryGetValue(leftField, out var leftValue) || leftValue is null)
@@ -48,7 +55,7 @@ public static class RecordRowMatcher
         for (var i = 0; i < parentRows.Count; i++)
         {
             var parentRow = parentRows[i];
-            if (!parentRow.TryGetValue(rightField, out var rightValue) || !ValuesEqual(leftValue, rightValue))
+            if (!parentRow.TryGetValue(rightField, out var rightValue) || !ValuesEqual(leftValue, rightValue, keyText))
                 continue;
 
             if (Matches(childRow, parentRow, parentContainerName, filter, primaryContainerName))
@@ -86,21 +93,14 @@ public static class RecordRowMatcher
         IFilterNode? node,
         string? primaryContainerName)
     {
-        switch (node)
-        {
-            case null:
-                return true;
+        if (node is null)
+            return true;
 
-            case FilterCondition condition:
-                return EvaluateCondition(childRow, joinedRows, condition, primaryContainerName);
-
-            case FilterGroup group:
-                return EvaluateGroup(childRow, joinedRows, group, primaryContainerName);
-
-            default:
-                throw new InvalidOperationException(
-                    $"Unsupported filter node type '{node.GetType().Name}' reached the matcher — RecordQueryValidator should have rejected it first.");
-        }
+        var handler = RowQueryNodes.HandlerFor(node);
+        return ReferenceEquals(handler, RowQueryNodeHandlers.NotFound)
+            ? throw new InvalidOperationException(
+                $"Unsupported filter node type '{node.GetType().Name}' reached the matcher — RecordQueryValidator should have rejected it first.")
+            : handler.Matches(node, childRow, joinedRows, primaryContainerName);
     }
 
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> JoinedRowsOf(
@@ -112,7 +112,7 @@ public static class RecordRowMatcher
         return joined;
     }
 
-    private static bool EvaluateGroup(
+    internal static bool EvaluateGroup(
         IReadOnlyDictionary<string, object?> childRow,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> joinedRows,
         FilterGroup group,
@@ -136,7 +136,7 @@ public static class RecordRowMatcher
         return true;
     }
 
-    private static bool EvaluateCondition(
+    internal static bool EvaluateCondition(
         IReadOnlyDictionary<string, object?> childRow,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> joinedRows,
         FilterCondition condition,
@@ -150,10 +150,10 @@ public static class RecordRowMatcher
 
         return condition.Operator switch
         {
-            EqualOperator => ValuesEqual(actual, condition.Value),
-            NotEqualOperator => !ValuesEqual(actual, condition.Value),
+            EqualOperator => ValuesEqual(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
+            NotEqualOperator => !ValuesEqual(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
             FilterOperatorBase op => op.Matches(actual, condition.Value),
-            _ => ValuesEqual(actual, condition.Value),
+            _ => ValuesEqual(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
         };
     }
 
@@ -174,7 +174,9 @@ public static class RecordRowMatcher
         return joinedRows.TryGetValue(qualifier, out var joined) ? (joined, column) : (null, column);
     }
 
-    internal static bool ValuesEqual(object? left, object? right)
+    // The equality of two values, text compared as stated: a filter ignores case, an evaluator's join states the server's choice, and
+    // MatchesJoinedRow states its caller's (FDW-8053).
+    internal static bool ValuesEqual(object? left, object? right, StringComparison text)
     {
         if (left is null || right is null)
             return false;
@@ -188,7 +190,7 @@ public static class RecordRowMatcher
         if (TryCompareNumeric(left, right, out var numericEqual))
             return numericEqual;
 
-        if (TryCompareString(left, right, out var stringEqual))
+        if (TryCompareString(left, right, text, out var stringEqual))
             return stringEqual;
 
         if (TryCompareDateTime(left, right, out var dateEqual))
@@ -226,7 +228,7 @@ public static class RecordRowMatcher
 
     private static bool TryCompareNumeric(object left, object right, out bool equal)
     {
-        if (!IsNumeric(left) || !IsNumeric(right))
+        if (!NumberValues.IsNumber(left) || !NumberValues.IsNumber(right))
         {
             equal = false;
             return false;
@@ -236,7 +238,7 @@ public static class RecordRowMatcher
         return true;
     }
 
-    private static bool TryCompareString(object left, object right, out bool equal)
+    private static bool TryCompareString(object left, object right, StringComparison comparison, out bool equal)
     {
         if (left is not string && right is not string)
         {
@@ -247,7 +249,7 @@ public static class RecordRowMatcher
         equal = string.Equals(
             Convert.ToString(left, CultureInfo.InvariantCulture),
             Convert.ToString(right, CultureInfo.InvariantCulture),
-            StringComparison.OrdinalIgnoreCase);
+            comparison);
         return true;
     }
 
@@ -284,13 +286,11 @@ public static class RecordRowMatcher
         _ => Convert.ToBoolean(value, CultureInfo.InvariantCulture),
     };
 
-    private static DateTimeOffset ToDateTimeOffset(object value) => value switch
+    private static DateTimeOffset ToDateTimeOffset(object value)
     {
-        DateTimeOffset dateTimeOffset => dateTimeOffset,
-        DateTime dateTime => new DateTimeOffset(dateTime),
-        _ => throw new InvalidOperationException($"Unsupported date/time value type '{value.GetType().Name}'."),
-    };
-
-    private static bool IsNumeric(object value) =>
-        value is long or int or short or decimal or double or float;
+        var reader = DateValueReaders.ByName(value.GetType().Name);
+        return ReferenceEquals(reader, DateValueReaders.NotFound)
+            ? throw new InvalidOperationException($"Unsupported date/time value type '{value.GetType().Name}'.")
+            : reader.Read(value);
+    }
 }

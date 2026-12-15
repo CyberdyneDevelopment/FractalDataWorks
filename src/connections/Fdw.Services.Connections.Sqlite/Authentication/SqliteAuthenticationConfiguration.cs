@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.ServiceTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite.Authentication;
 
@@ -52,12 +53,13 @@ public abstract class SqliteAuthenticationConfiguration
     public bool IsEmpty => string.IsNullOrEmpty(Name);
 
     /// <summary>Validates the auth KVP for this method.</summary>
-    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values);
+    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
 
     /// <summary>
     /// Reports the secret this authentication method needs fetched before a connection can be built.
     /// </summary>
     /// <param name="values">The connection's authentication properties.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// The manager and key to read, or <see cref="SecretRequirement.None"/> for a method that needs
     /// none (None). A secret-using method (EncryptionKey) names its own
@@ -69,5 +71,6 @@ public abstract class SqliteAuthenticationConfiguration
     /// the factory below it stay synchronous.
     /// </remarks>
     public abstract IGenericResult<SecretRequirement> RequiredSecret(
-        IReadOnlyDictionary<string, string?> values);
+        IReadOnlyDictionary<string, string?> values,
+        ILogger logger);
 }

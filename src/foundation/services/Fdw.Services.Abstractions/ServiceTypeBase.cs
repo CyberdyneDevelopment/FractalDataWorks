@@ -33,7 +33,8 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
       IServiceType<Guid, TService, TFactory, TConfiguration>,
       IServiceType,
       IDeclaresDefaults,
-      IServiceRequirements
+      IServiceRequirements,
+      IAttachesAtStart
     where TService : IGenericService
     where TConfiguration : class, IGenericConfiguration
     where TFactory : IServiceFactory<TService, TConfiguration>
@@ -110,10 +111,29 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// </remarks>
     protected void Requires<TRequired>(Func<ILogger, IGenericMessage> message)
     {
-        if (message is null)
-            throw new ArgumentNullException(nameof(message));
-
         _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
+    }
+
+    private readonly List<Type> _attachedAtStart = new();
+
+    /// <summary>Gets the domain configuration providers this service type builds, which its collection builds and checks at start (FDW-8314).</summary>
+    public IReadOnlyList<Type> AttachedAtStart => _attachedAtStart;
+
+    /// <summary>
+    /// Declares a domain configuration provider this service type builds, set from its constructor. Its collection's Initialize builds it from the
+    /// host, after the collection's own Initialize body, and fails with the provider's first refusal when it cannot attach an implementation, or when it cannot be built (FDW-8314).
+    /// </summary>
+    /// <typeparam name="TDomainProvider">The service the provider is registered as.</typeparam>
+    /// <remarks>
+    /// Why: a domain attaches its implementations where its provider is built, mostly inside a registration factory that cannot return the attach's
+    /// result. Without this a refused attach is found only at the domain's first save or read. Analyzer FDW077 asks for the declaration wherever a
+    /// service type builds a domain provider. Like <see cref="Requires{TRequired}"/>, it is not asked of a host that never attached this option, nor when this option's Register did not run.
+    /// A provider registered only on a condition is declared inside the Registration body, where it is registered, so it is asked for only when it was built.
+    /// </remarks>
+    protected void AttachesAtStart<TDomainProvider>()
+        where TDomainProvider : class
+    {
+        _attachedAtStart.Add(typeof(TDomainProvider));
     }
 
     /// <summary>Gets whether Configure has not run, is deferred, or has run.</summary>
@@ -517,7 +537,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// </remarks>
     public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _configure.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _configure.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -550,7 +570,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         bool force = false,
         bool defer = false)
     {
-        if (!force && _register.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _register.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -579,7 +599,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// </remarks>
     public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _initialize.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _initialize.HasRun)
         {
             return GenericResult<IHost>.Success(host);
         }
@@ -629,11 +649,13 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
             ServiceTypeLog.OptionPhaseFailed(logger, ex, Name, phase, ordinal, sequence.CurrentCollectionName, "chained");
             return GenericResult<T>.Failure(
                 ServiceTypeResultCodes.ByName("OptionPhaseFailed"),
+                logger,
                 ResultDetails.Create("OptionName", Name)
                     .With("Phase", phase)
                     .With("Ordinal", ordinal)
                     .With("CollectionName", sequence.CurrentCollectionName)
-                                        .With("ErrorMessage", ex.Message));
+                    .With("Implementation", "chained")
+                    .With("ErrorMessage", ex.Message));
         }
     }
 

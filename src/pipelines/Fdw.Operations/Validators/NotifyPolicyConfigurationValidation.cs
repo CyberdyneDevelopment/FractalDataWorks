@@ -1,0 +1,18 @@
+using System.Diagnostics.CodeAnalysis;
+using Fdw.Collections.Attributes;
+using Fdw.Operations.Policies;
+using Fdw.Validation.Configuration;
+
+namespace Fdw.Operations.Validators;
+
+/// <summary>The ConfigurationValidators option for <see cref="NotifyPolicyConfiguration"/> (FDW-9493).</summary>
+[ExcludeFromCodeCoverage]
+[TypeOption(typeof(ConfigurationValidators), "NotifyPolicyConfiguration")]
+public sealed class NotifyPolicyConfigurationValidation : ValidatedConfiguration<NotifyPolicyConfiguration>
+{
+    /// <summary>Initializes a new instance of the <see cref="NotifyPolicyConfigurationValidation"/> class.</summary>
+    public NotifyPolicyConfigurationValidation()
+        : base("NotifyPolicyConfiguration", new NotifyPolicyConfigurationValidator())
+    {
+    }
+}

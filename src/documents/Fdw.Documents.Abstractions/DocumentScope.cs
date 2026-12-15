@@ -1,6 +1,8 @@
 using System;
 using Fdw.Documents.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Abstractions;
 
@@ -10,11 +12,15 @@ namespace Fdw.Documents.Abstractions;
 /// </summary>
 public sealed class DocumentScope
 {
+    private readonly ILogger _logger;
+
     /// <summary>Initializes a new instance of the <see cref="DocumentScope"/> class.</summary>
     /// <param name="root">The root path of the scope, within the account or container the connection reaches; the root is the whole of it.</param>
-    public DocumentScope(DocumentPath root)
+    /// <param name="logger">The logger the refusals of this scope are written to; a null logger writes nowhere.</param>
+    public DocumentScope(DocumentPath root, ILogger? logger = null)
     {
         Root = root;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <summary>Gets the root path of the scope.</summary>
@@ -30,7 +36,7 @@ public sealed class DocumentScope
     /// <returns>The resolved path, or the failure that names what is wrong with the text or that it lies outside the scope.</returns>
     public IGenericResult<DocumentPath> Resolve(string? relative)
     {
-        var parsed = DocumentPath.Parse(relative);
+        var parsed = DocumentPath.Parse(relative, _logger);
         return parsed.IsFailure ? parsed : Resolve(parsed.Value);
     }
 
@@ -50,7 +56,7 @@ public sealed class DocumentScope
         }
 
         var below = Root.IsRoot ? resolved.Value : resolved.Value.Substring(Math.Min(resolved.Value.Length, Root.Value.Length + 1));
-        return DocumentPath.Parse(below);
+        return DocumentPath.Parse(below, _logger);
     }
 
     private IGenericResult<DocumentPath> Check(DocumentPath resolved, DocumentPath relative) =>
@@ -59,5 +65,6 @@ public sealed class DocumentScope
     private IGenericResult<DocumentPath> Outside(DocumentPath path) =>
         GenericResult<DocumentPath>.Failure(
             DocumentResultCodes.ByName("DocumentOutsideScope"),
+            _logger,
             ResultDetails.Create("Path", path.Value, "Scope", Root.Value));
 }

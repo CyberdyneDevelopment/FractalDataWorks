@@ -43,11 +43,6 @@ public static class AlertListFields
     public static async Task<IGenericResult<string>> Attach(
         IAlertActionService alerts, string kind, string listJson, ILogger logger, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(alerts);
-        ArgumentNullException.ThrowIfNull(kind);
-        ArgumentNullException.ThrowIfNull(listJson);
-        ArgumentNullException.ThrowIfNull(logger);
-
         MessagingEndpointLog.TraceAlertEndpoint(logger, "attach to a list");
 
         var read = Read(kind, listJson, logger);
@@ -55,9 +50,10 @@ public static class AlertListFields
             return read.ToNewResult<string>();
 
         var list = read.Value!;
-        for (var start = 0; start < list.Rows.Count; start += AlertLimits.MaxAlerts)
+        // Why the chunk is read from the service: the most alerts one question may name is the host's configuration (FDW-7059), and the service holds it.
+        for (var start = 0; start < list.Rows.Count; start += alerts.Limits.MaxAlerts)
         {
-            var attached = await AttachTo(alerts, kind, list.Rows.GetRange(start, Math.Min(AlertLimits.MaxAlerts, list.Rows.Count - start)), cancellationToken).ConfigureAwait(false);
+            var attached = await AttachTo(alerts, kind, list.Rows.GetRange(start, Math.Min(alerts.Limits.MaxAlerts, list.Rows.Count - start)), cancellationToken).ConfigureAwait(false);
             if (attached.IsFailure)
                 return attached.ToNewResult<string>();
         }
@@ -73,9 +69,9 @@ public static class AlertListFields
         {
             parsed = JsonNode.Parse(listJson);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return GenericResult<ReadList>.Failure(MessagingEndpointLog.AlertListNotAList(logger, kind));
+            return GenericResult<ReadList>.Failure(MessagingEndpointLog.AlertListNotJson(logger, ex, kind));
         }
 
         if (parsed is not JsonObject body || body[ItemsProperty] is not JsonArray items)

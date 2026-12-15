@@ -14,7 +14,7 @@ namespace Fdw.Data.Sqlite;
 /// <remarks>
 /// <see cref="SqliteDialect"/> is a stateless singleton — always use <see cref="Instance"/>.
 /// </remarks>
-public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect
+public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect, IGatheringDialect
 {
     /// <summary>
     /// Gets the singleton instance of <see cref="SqliteDialect"/>.
@@ -73,6 +73,12 @@ public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect
 
     /// <inheritdoc/>
     /// <remarks>
+    /// SQLite: <c>TRUE</c> and <c>FALSE</c>, as <see cref="AlwaysFalsePredicate"/> writes it.
+    /// </remarks>
+    public string BooleanLiteral(bool value) => value ? "TRUE" : "FALSE";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Emits SQLite syntax: <c>LIMIT m OFFSET n</c>.
     /// </remarks>
     /// <exception cref="ArgumentException">
@@ -97,4 +103,9 @@ public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect
 
         return $"LIMIT {paging.Take} OFFSET {paging.Skip}";
     }
+
+    /// <inheritdoc/>
+    /// <remarks>An ordered aggregate needs SQLite 3.44 or later.</remarks>
+    public string GatheredText(string textColumn, string orderColumn)
+        => $"group_concat({textColumn}, '' ORDER BY {orderColumn})";
 }

@@ -14,6 +14,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data;
 
@@ -43,6 +44,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
     private readonly IConnectionProvider _connectionProvider;
     private readonly ConnectionConfigurationProvider _configProvider;
     private readonly IDataStoreConfigurationProvider _dataStoreProvider;
+    private readonly IDataStoreWrites _writes;
     private readonly ILogger<SchemaInformationService> _logger;
 
     /// <summary>
@@ -50,17 +52,20 @@ public sealed class SchemaInformationService : ISchemaInformationService
     /// </summary>
     /// <param name="connectionProvider">Opens the connection discovery reads through.</param>
     /// <param name="configProvider">Reads the connection's configuration.</param>
-    /// <param name="dataStoreProvider">Reads and saves data stores.</param>
+    /// <param name="dataStoreProvider">Reads data stores and creates a new one.</param>
+    /// <param name="writes">Changes a data store that exists, each path and container it touches decided at its owner's scope or the store's (FDW-6968).</param>
     /// <param name="logger">The logger.</param>
     public SchemaInformationService(
         IConnectionProvider connectionProvider,
         ConnectionConfigurationProvider configProvider,
         IDataStoreConfigurationProvider dataStoreProvider,
+        IDataStoreWrites writes,
         ILogger<SchemaInformationService>? logger = null)
     {
         _connectionProvider = connectionProvider;
         _configProvider = configProvider;
         _dataStoreProvider = dataStoreProvider;
+        _writes = writes;
         _logger = logger ?? NullLogger<SchemaInformationService>.Instance;
     }
 
@@ -85,7 +90,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
         if (stored.Value is { } dataStore)
         {
             SchemaInformationLog.CacheHit(_logger, connectionName, dataStore.Name);
-            return GenericResult<SchemaInformation>.Success(new SchemaInformation(dataStore));
+            return GenericResult<SchemaInformation>.Success(new SchemaInformation(dataStore, connection.Id));
         }
 
         SchemaInformationLog.CacheMiss(_logger, connectionName);
@@ -113,8 +118,6 @@ public sealed class SchemaInformationService : ISchemaInformationService
         DataStoreDiscoveryOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
         var config = await ResolveConnectionConfig(connectionName, cancellationToken).ConfigureAwait(false);
         if (config.IsFailure || config.Value is not { } connection)
             return config.ToNewResult<IReadOnlyList<IStorageContainer>>();
@@ -129,31 +132,31 @@ public sealed class SchemaInformationService : ISchemaInformationService
         bool refresh,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(options);
+        // Discovery reads the store's connection, so an abstract store, which has none, is refused by name (FDW-8723).
+        var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<DataStoreSchemaImportResult>();
 
-        var config = await _configProvider.Get(store.ConnectionId, cancellationToken).ConfigureAwait(false);
-        if (config.IsFailure || config.Value is not { } connection)
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
+        var config = (await _configProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionId.Value.ToString())));
+        if (config.IsFailure)
         {
-            return GenericResult<DataStoreSchemaImportResult>.Failure(
-                SchemaInformationLog.ConnectionConfigNotFound(_logger, store.ConnectionId.ToString()));
+            return config.ToNewResult<DataStoreSchemaImportResult>();
         }
 
-        return await DiscoverIntoStore(store, connection, options, refresh, cancellationToken).ConfigureAwait(false);
+        return await DiscoverIntoStore(store, config.Value!, options, refresh, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult<IConnectionImplementationConfiguration>> ResolveConnectionConfig(
         string connectionName,
         CancellationToken cancellationToken)
     {
-        var result = await _configProvider.Get(connectionName, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is null)
-        {
-            return GenericResult<IConnectionImplementationConfiguration>.Failure(
-                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName));
-        }
-
-        return GenericResult<IConnectionImplementationConfiguration>.Success(result.Value);
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
+        return (await _configProvider.Get(connectionName, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName)));
     }
 
     // The store already built for this connection, or none. A failed read is a failure, not "none":
@@ -202,15 +205,17 @@ public sealed class SchemaInformationService : ISchemaInformationService
 
         SchemaDiscoveryLog.PersistCompleted(_logger, target.Name, added.PathsAdded, added.ContainersAdded, added.FieldsAdded);
 
-        var reloaded = await _dataStoreProvider.Get(target.Name, cancellationToken).ConfigureAwait(false);
-        if (!reloaded.IsSuccess || reloaded.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundAfterDiscovery (FDW-8952).
+        var reloaded = (await _dataStoreProvider.Get(target.Name, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                SchemaInformationLog.DataStoreNotFoundAfterDiscovery(_logger, connection.Name)));
+        if (reloaded.IsFailure)
         {
-            return GenericResult<SchemaInformation>.Failure(
-                SchemaInformationLog.DataStoreNotFoundAfterDiscovery(_logger, connection.Name));
+            return reloaded.ToNewResult<SchemaInformation>();
         }
 
-        SchemaInformationLog.DiscoverySucceeded(_logger, connection.Name, reloaded.Value.Name);
-        return GenericResult<SchemaInformation>.Success(new SchemaInformation(reloaded.Value));
+        SchemaInformationLog.DiscoverySucceeded(_logger, connection.Name, reloaded.Value!.Name);
+        return DiscoveryWarnings.Carry(new SchemaInformation(reloaded.Value!, connection.Id), merged.Messages);
     }
 
     // A store found for the connection is changed, which asks whether the caller's tenant may change it and never brings back a store deleted since it was read; a store
@@ -218,7 +223,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
     private Task<IGenericResult> Persist(IDataStoreImplementationConfiguration target, bool isNew, CancellationToken cancellationToken)
         => isNew
             ? _dataStoreProvider.Create(target, target.Domain, target.Implementation, target.Name, cancellationToken)
-            : _dataStoreProvider.UpdateStore(target, cancellationToken);
+            : _writes.UpdateStore(target, cancellationToken);
 
     private void LogSaveFailure(string dataStoreName, string? upstreamError)
     {
@@ -276,7 +281,7 @@ public sealed class SchemaInformationService : ISchemaInformationService
 
         SchemaInformationLog.SchemaMerged(
             _logger, store.Name, merged.ContainersDiscovered, merged.PathsAdded, merged.ContainersAdded, merged.FieldsAdded, merged.FieldsUpdated);
-        return GenericResult<DataStoreSchemaImportResult>.Success(merged);
+        return DiscoveryWarnings.Carry(merged, discovered.Messages);
     }
 
     // The one discovery every path runs: the connection's chosen option, checked against its kind,
@@ -315,28 +320,16 @@ public sealed class SchemaInformationService : ISchemaInformationService
         return discovered;
     }
 
-    // What the connection chose, and that its kind both offers it and performs it. Each refusal says
-    // which of the three is missing; none of them is reported as an empty store.
+    // What the connection chose (DiscoveryChoice), and that its kind performs a whole-store discovery. Each refusal says
+    // what is missing; none of them is reported as an empty store.
     private IGenericResult<(ISchemaDiscovery Discovery, ISchemaDiscoveryType Option)> DiscoveryFor(
         IConnectionImplementationConfiguration connection)
     {
-        var connectionType = ConnectionTypes.ByName(connection.Implementation);
-        if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
-            return Refuse(SchemaInformationLog.ConnectionTypeUnknown(_logger, connection.Name, connection.Implementation));
+        var chosen = DiscoveryChoice.Of(connection, _logger);
+        if (chosen.IsFailure)
+            return chosen.ToNewResult<(ISchemaDiscovery Discovery, ISchemaDiscoveryType Option)>();
 
-        var option = SchemaDiscoveryTypes.ByName(connection.SchemaDiscovery);
-        if (ReferenceEquals(option, SchemaDiscoveryTypes.NotFound))
-            return Refuse(SchemaInformationLog.DiscoveryOptionUnknown(_logger, connection.Name, connection.SchemaDiscovery));
-
-        if (!connectionType.SupportedDiscoveryTypes.Contains(option))
-        {
-            return Refuse(SchemaInformationLog.DiscoveryOptionNotOffered(
-                _logger, connection.Name, option.Name, connection.Implementation));
-        }
-
-        if (!option.DiscoversSchema)
-            return Refuse(SchemaInformationLog.ConnectionDoesNotDiscover(_logger, connection.Name, option.Name));
-
+        var (connectionType, option) = chosen.Value;
         if (connectionType is not ISchemaDiscovery discovery)
         {
             return Refuse(SchemaInformationLog.ConnectionTypeNotDiscoverable(

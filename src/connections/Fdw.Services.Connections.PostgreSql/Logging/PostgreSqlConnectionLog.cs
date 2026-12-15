@@ -120,7 +120,7 @@ public static partial class PostgreSqlConnectionLog
     /// <summary>
     /// Logs when PostgreSQL authentication fails.
     /// </summary>
-    [MessageLogging(EventId = 51000, Level = LogLevel.Error, Message = "PostgreSQL authentication failed for '{connectionName}': {errorMessage}")]
+    [MessageLogging(EventId = 69001, Level = LogLevel.Error, Message = "PostgreSQL authentication failed for '{connectionName}': {errorMessage}")]
     public static partial IGenericMessage AuthenticationFailed(ILogger logger, string connectionName, string errorMessage);
 
     /// <summary>

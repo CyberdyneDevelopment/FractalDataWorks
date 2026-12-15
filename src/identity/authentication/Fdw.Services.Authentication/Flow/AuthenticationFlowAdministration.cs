@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -12,6 +13,9 @@ using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -38,12 +42,13 @@ namespace Fdw.Services.Authentication.Flow;
 /// including several gates or a gate this host cannot configure, stays for configuration to express.
 /// </para>
 /// </remarks>
-public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdministration
+public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdministration, IAuthenticationFlowSearch
 {
     private const string FlowDomain = "AuthenticationFlow";
 
     private readonly IAuthenticationFlowConfigurationProvider _rows;
     private readonly IAuthenticationFlowProvider _flows;
+    private readonly IDescriptionReader _reader;
     private readonly IPermissionConfigurationProvider _permissions;
     private readonly IRolePermissionConfigurationProvider _rolePermissions;
     private readonly ITenantResolver _tenants;
@@ -56,6 +61,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
     /// <summary>Initializes a new instance of the <see cref="AuthenticationFlowAdministration"/> class.</summary>
     /// <param name="rows">Reads and writes the flow rows.</param>
     /// <param name="flows">The flows this host serves, reloaded after every change.</param>
+    /// <param name="reader">Reads the descriptions of the flows an answer shows, once for the answer (FDW-6208): the flow provider never fills them on load.</param>
     /// <param name="permissions">The permissions this platform defines, which a gate may name.</param>
     /// <param name="rolePermissions">Which roles carry which permissions, so a limit nobody can meet is refused.</param>
     /// <param name="tenants">Supplies the tenant an administrator's sign-in lands in.</param>
@@ -67,6 +73,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
     public AuthenticationFlowAdministration(
         IAuthenticationFlowConfigurationProvider rows,
         IAuthenticationFlowProvider flows,
+        IDescriptionReader reader,
         IPermissionConfigurationProvider permissions,
         IRolePermissionConfigurationProvider rolePermissions,
         ITenantResolver tenants,
@@ -76,29 +83,44 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         Func<IEnumerable<IAuthenticationStep>> steps,
         ILogger<AuthenticationFlowAdministration>? logger = null)
     {
-        _rows = rows ?? throw new ArgumentNullException(nameof(rows));
-        _flows = flows ?? throw new ArgumentNullException(nameof(flows));
-        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
-        _rolePermissions = rolePermissions ?? throw new ArgumentNullException(nameof(rolePermissions));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        _userPermissions = userPermissions ?? throw new ArgumentNullException(nameof(userPermissions));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
-        _step = step ?? throw new ArgumentNullException(nameof(step));
-        _steps = steps ?? throw new ArgumentNullException(nameof(steps));
+        _rows = rows;
+        _flows = flows;
+        _reader = reader;
+        _permissions = permissions;
+        _rolePermissions = rolePermissions;
+        _tenants = tenants;
+        _userPermissions = userPermissions;
+        _authContextAccessor = authContextAccessor;
+        _step = step;
+        _steps = steps;
         _logger = logger ?? NullLogger<AuthenticationFlowAdministration>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default)
+    public Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default)
+        => Get([], null, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The search is in the one query that reads the flows; the texts of the flows found are then read once for them. The flow rows carry no text of their own:
+    /// sign-in reads them too, and a sign-in reads no description.
+    /// </remarks>
+    public async Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(
+        IReadOnlyCollection<Guid> ids, DomainSearch? search, CancellationToken cancellationToken = default)
     {
-        var rows = await _rows.Get(cancellationToken).ConfigureAwait(false);
+        var rows = await _rows.ReadEvery(ids, search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure || rows.Value is null)
             return GenericResult<IReadOnlyList<AuthenticationFlowState>>.Failure(FlowAdministrationLog.FlowsUnreadable(_logger));
+
+        // One read of the descriptions answers every flow; a read that fails fails the answer (no text stands in).
+        var texts = await Texts([.. rows.Value.Select(r => r.Id)], cancellationToken).ConfigureAwait(false);
+        if (texts.IsFailure || texts.Value is not { } described)
+            return texts.ToNewResult<IReadOnlyList<AuthenticationFlowState>>();
 
         var gate = Gate();
         var states = new List<AuthenticationFlowState>();
         foreach (var row in rows.Value.OrderBy(r => r.Name, StringComparer.Ordinal))
-            states.Add(await State(row, gate, cancellationToken).ConfigureAwait(false));
+            states.Add(await State(row, gate, TextOf(described, row.Id), cancellationToken).ConfigureAwait(false));
 
         FlowAdministrationLog.FlowsRead(_logger, states.Count);
         return GenericResult<IReadOnlyList<AuthenticationFlowState>>.Success(states);
@@ -158,8 +180,6 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         Func<AuthenticationFlowImplementationConfiguration, IGenericResult<IAdministrablePermissionGate>, IGenericResult<bool>> edit,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(administrator);
-
         var rows = await Rows(flowName, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure)
             return rows.ToNewResult<AuthenticationFlowState>();
@@ -177,7 +197,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         if (!changed.Value)
         {
             FlowAdministrationLog.FlowUnchanged(_logger, flowName);
-            return GenericResult<AuthenticationFlowState>.Success(await State(flow, gate, cancellationToken).ConfigureAwait(false));
+            return await Shown(flow, gate, cancellationToken).ConfigureAwait(false);
         }
 
         // Only a change that narrows who may sign in can take the administrator's way in away.
@@ -204,8 +224,25 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         if (reloaded.IsFailure)
             return reloaded.ToNewResult<AuthenticationFlowState>();
 
-        return GenericResult<AuthenticationFlowState>.Success(await State(flow, gate, cancellationToken).ConfigureAwait(false));
+        return await Shown(flow, gate, cancellationToken).ConfigureAwait(false);
     }
+
+    // The flow as it now stands, with its description read once for this answer (FDW-6208).
+    private async Task<IGenericResult<AuthenticationFlowState>> Shown(
+        AuthenticationFlowImplementationConfiguration flow, IGenericResult<IAdministrablePermissionGate> gate, CancellationToken cancellationToken)
+    {
+        var texts = await Texts([flow.Id], cancellationToken).ConfigureAwait(false);
+        return texts.IsFailure || texts.Value is not { } described
+            ? texts.ToNewResult<AuthenticationFlowState>()
+            : GenericResult<AuthenticationFlowState>.Success(await State(flow, gate, TextOf(described, flow.Id), cancellationToken).ConfigureAwait(false));
+    }
+
+    private Task<IGenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>> Texts(IReadOnlyCollection<Guid> flowIds, CancellationToken cancellationToken)
+        => _reader.ReadMany(AuthenticationFlowDescriptionType.OptionName, DescriptionTextSubType.OptionName, flowIds, cancellationToken);
+
+    // A flow with no description row has no text; nothing stands in for it.
+    private static string? TextOf(IReadOnlyDictionary<Guid, DescriptionEntry> texts, Guid flowId)
+        => texts.TryGetValue(flowId, out var entry) ? entry.Text : null;
 
     private IGenericResult<bool> Require(
         AuthenticationFlowImplementationConfiguration flow,
@@ -214,7 +251,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         AuthenticationFlowAdministrator administrator)
     {
         if (gate.IsFailure)
-            return GenericResult<bool>.Chain(AuthenticationResultCodes.ByName("FlowCannotBeGated"), gate);
+            return GenericResult<bool>.Chain(AuthenticationResultCodes.ByName("FlowCannotBeGated"), gate, _logger);
 
         var configuration = gate.Value!.ConfigurationRequiring(permission);
         var accepted = gate.Value.ValidateConfiguration(configuration);
@@ -375,9 +412,9 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             return GenericResult<bool>.Success(false);
 
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
-        foreach (var step in row.Steps.Select(s => _step(s.StepName)).OfType<IAuthenticationStep>())
+        foreach (var (entry, step) in Steps(row.Steps))
         {
-            var provable = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var provable = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (provable.IsFailure)
                 unreadable ??= provable;
             else if (provable.Value!.Any(m => methods.Contains(m, StringComparer.Ordinal)))
@@ -397,7 +434,11 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             return tenant.ToNewResult<HashSet<string>>();
 
         var resolved = await _userPermissions.Get(userId.ToString(), tenant.Value, orgId: null, cancellationToken).ConfigureAwait(false);
-        if (resolved.IsFailure || resolved.Value is not { } authorization)
+        // Why Caused: a failed permission read carries its own code and messages, which pass up under this message (FDW-8538).
+        if (resolved.IsFailure)
+            return GenericResult.Caused(resolved, FlowAdministrationLog.AdministratorPermissionsUnresolved(_logger, userId)).ToNewResult<HashSet<string>>();
+
+        if (resolved.Value is not { } authorization)
             return GenericResult<HashSet<string>>.Failure(FlowAdministrationLog.AdministratorPermissionsUnresolved(_logger, userId));
 
         return GenericResult<HashSet<string>>.Success(new HashSet<string>(authorization.Permissions, StringComparer.OrdinalIgnoreCase));
@@ -412,6 +453,14 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             ? GenericResult<IAdministrablePermissionGate>.Success(gates[0])
             : GenericResult<IAdministrablePermissionGate>.Failure(FlowAdministrationLog.GateStepUnavailable(_logger, gates.Count));
     }
+
+    // Each row with the step it names, in the rows' order; a row naming no step on this host is left out.
+    private List<(AuthenticationFlowStepConfiguration Row, IAuthenticationStep Step)> Steps(
+        IEnumerable<AuthenticationFlowStepConfiguration> steps)
+        => [.. steps
+            .Select(s => (Row: s, Step: _step(s.StepName)))
+            .Where(s => s.Step is not null)
+            .Select(s => (s.Row, s.Step!))];
 
     private List<(AuthenticationFlowStepConfiguration Row, IPermissionGatedAuthenticationStep Step)> Gates(
         IEnumerable<AuthenticationFlowStepConfiguration> steps)
@@ -429,6 +478,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
     private async Task<AuthenticationFlowState> State(
         IAuthenticationFlowImplementationConfiguration row,
         IGenericResult<IAdministrablePermissionGate> gate,
+        string? description,
         CancellationToken cancellationToken)
     {
         var ordered = row.Steps.OrderBy(s => s.StepOrder).ToList();
@@ -439,9 +489,9 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
 
         var provable = new List<string>();
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
-        foreach (var step in ordered.Select(s => _step(s.StepName)).OfType<IAuthenticationStep>())
+        foreach (var (entry, step) in Steps(ordered))
         {
-            var methods = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var methods = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (methods.IsFailure)
                 unreadable ??= methods;
             else
@@ -451,7 +501,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         return new AuthenticationFlowState
         {
             Name = row.Name,
-            Description = row.Description,
+            Description = description,
             IsEnabled = row.IsEnabled,
             IsServing = served is { IsSuccess: true },
             Problem = served is { IsFailure: true } ? served.CurrentMessage : unreadable?.CurrentMessage,

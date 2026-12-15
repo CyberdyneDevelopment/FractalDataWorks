@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions.Results;
 
@@ -55,6 +56,6 @@ public abstract class SecretManagerCommandHandlerBase
         CancellationToken cancellationToken);
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate(ISecretManagerCommand command);
+    public abstract IGenericResult Validate(ISecretManagerCommand command, ILogger logger);
 }
 

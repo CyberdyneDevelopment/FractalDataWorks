@@ -33,7 +33,7 @@ public abstract class DeleteTagEndpointBase : CrudDeleteEndpointBase<TagNameRequ
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(TagNameRequest request, CancellationToken ct)
     {
         var tag = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(tag.IsSuccess);
+        return tag.IsFailure ? tag.ToNewResult<bool>() : GenericResult<bool>.Success(tag.Value is not null);
     }
 
     /// <inheritdoc />

@@ -42,10 +42,10 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
         IRoleConfigurationProvider roles, IUserRoleConfigurationProvider userRoles,
         ILogger<PlatformAdministratorGuard>? logger)
     {
-        _systemRoles = systemRoles ?? throw new ArgumentNullException(nameof(systemRoles));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _userRoles = userRoles ?? throw new ArgumentNullException(nameof(userRoles));
+        _systemRoles = systemRoles;
+        _tenants = tenants;
+        _roles = roles;
+        _userRoles = userRoles;
         _logger = logger ?? NullLogger<PlatformAdministratorGuard>.Instance;
     }
 
@@ -106,7 +106,7 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     {
         var all = await _tenants.GetAllTenants(cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
-            return GenericResult<Guid>.Failure(PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage));
+            return UpstreamFailure.Of(all, PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage)).ToNewResult<Guid>();
 
         var marked = all.Value.Where(tenant => tenant.IsGlobal).ToList();
         return marked.Count == 1
@@ -119,8 +119,8 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     {
         var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
         if (!role.IsSuccess)
-            return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
-                PlatformAdministratorGuardLog.ReadFailed(_logger, "the role", role.CurrentMessage));
+            return GenericResult.Caused(role, PlatformAdministratorGuardLog.ReadFailed(_logger, "the role", role.CurrentMessage))
+                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
         if (role.Value is null)
             return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
                 PlatformAdministratorGuardLog.RoleNotFound(_logger, roleName));
@@ -133,8 +133,8 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
                 && (assignment.ExpiresAt is null || assignment.ExpiresAt > now),
             cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess || found.Value is null)
-            return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
-                PlatformAdministratorGuardLog.ReadFailed(_logger, "the administrators", found.CurrentMessage));
+            return UpstreamFailure.Of(found, PlatformAdministratorGuardLog.ReadFailed(_logger, "the administrators", found.CurrentMessage))
+                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
 
         return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success(found.Value.ToList());
     }

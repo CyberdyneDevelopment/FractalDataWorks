@@ -1,3 +1,4 @@
+using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Collections;
 
 namespace Fdw.Services.Execution.Abstractions.OptionTypes;
@@ -26,4 +27,11 @@ public interface IProcessState : ITypeOption<int, IProcessState>
     /// Gets whether the process is actively running in this state.
     /// </summary>
     bool IsActive { get; }
+
+    /// <summary>
+    /// Gets the state an execution item is closed with when the work it recorded ended in this process state (FDW-9505): the work was finished, failed,
+    /// cancelled, timed out or skipped, or it was handed on (created, pending or running elsewhere), and the item that handed it on has done its part.
+    /// Each state declares it, so no caller matches a state's name to find it.
+    /// </summary>
+    IExecutionStateType ClosesWith { get; }
 }

@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -36,7 +37,7 @@ public sealed class PostgreSqlInsertSerialRouteTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("brewery");
@@ -65,7 +66,7 @@ public sealed class PostgreSqlInsertSerialRouteTests
             new Dictionary<string, object?> { ["BREWERY_ID"] = "b-2", ["name"] = null }
         };
 
-        var result = await _sut.Translate(CreateCommand(rows).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateCommand(rows).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Parameters.Count.ShouldBe(4);

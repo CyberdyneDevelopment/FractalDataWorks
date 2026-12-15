@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Flow;
@@ -154,20 +155,34 @@ internal sealed class InMemoryExecutions : IAuthenticationExecutionStore
             : GenericResult<ExecutionRecord>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
 }
 
-/// <summary>Records the sign-ins the runner reports, and can be told to fail them.</summary>
+/// <summary>
+/// The comparison with ended sign-ins, for tests that are about something else: it finds nothing ended, whatever moment it is given.
+/// The comparison itself is proved with the real store in SignInOvertaken.feature (FDW-8503).
+/// </summary>
+internal sealed class NothingEndedRecheck : IAccessRecheck
+{
+    public Task<IGenericResult> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
+        => Task.FromResult(GenericResult.Success());
+}
+
+/// <summary>
+/// Records the sign-ins the runner reports. A log whose row cannot be written (<see cref="Fails"/>) says so in its own line and answers its caller nothing
+/// (FDW-9639), as the real log does, so a failing log records the attempt here and the caller goes on.
+/// </summary>
 internal sealed class RecordingSignIns : ISignInLog
 {
     public List<(Guid UserId, string? ServiceName, string FlowName, DateTimeOffset At)> Recorded { get; } = [];
 
     public bool Fails { get; init; }
 
-    public Task<IGenericResult> Record(Guid userId, string? serviceName, string flowName, DateTimeOffset at, CancellationToken cancellationToken = default)
+    public Task Record(SignInEntry entry, CancellationToken cancellationToken = default)
     {
-        Recorded.Add((userId, serviceName, flowName, at));
-        return Task.FromResult(Fails
-            ? GenericResult.Failure(new Fdw.Messages.GenericMessage("the sign-in could not be recorded"))
-            : GenericResult.Success());
+        Recorded.Add((entry.UserId, entry.ServiceName, entry.FlowName, entry.At));
+        return Task.CompletedTask;
     }
+
+    // The runner reads who is calling for the sign-in it records; a flow run in a test has no request.
+    public SignInCaller Caller() => SignInCaller.NotKnown;
 
     // The runner only records; reading the log is not part of a flow.
     public Task<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)

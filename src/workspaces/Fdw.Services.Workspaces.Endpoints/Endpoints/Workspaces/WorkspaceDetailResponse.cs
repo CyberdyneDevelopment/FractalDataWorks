@@ -42,6 +42,9 @@ public class WorkspaceDetailResponse
     /// <summary>Gets or sets the question this project exists to answer.</summary>
     public string? Purpose { get; set; }
 
+    /// <summary>Gets or sets the workspace's implementation: its type, the name of an option of <c>WorkspaceTypes</c> (DataWorkspace or DataDevelopmentWorkspace).</summary>
+    public string Implementation { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the lifecycle status.</summary>
     public string Status { get; set; } = string.Empty;
 
@@ -65,6 +68,9 @@ public class WorkspaceDetailResponse
 
     /// <summary>Gets or sets the attached resources.</summary>
     public IList<WorkspaceResourceDto> Resources { get; set; } = [];
+
+    /// <summary>Gets or sets what closing the workspace gave back (FDW-6967): the paths and containers of shared data stores it owned. Empty for any other change.</summary>
+    public IList<WorkspaceResourceDto> Released { get; set; } = [];
 
     /// <summary>Gets or sets the declared relationships.</summary>
     public IList<WorkspaceRelationshipDto> Relationships { get; set; } = [];

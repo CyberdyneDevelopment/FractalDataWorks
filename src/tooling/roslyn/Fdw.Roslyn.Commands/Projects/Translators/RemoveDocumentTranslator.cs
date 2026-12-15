@@ -42,10 +42,10 @@ public sealed class RemoveDocumentTranslator : RoslynCommandTranslatorBase<Remov
 
         if (project is null)
         {
-            RemoveDocumentTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<MutationResult<RemoveDocumentResult>>>(
                 GenericResult<MutationResult<RemoveDocumentResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 

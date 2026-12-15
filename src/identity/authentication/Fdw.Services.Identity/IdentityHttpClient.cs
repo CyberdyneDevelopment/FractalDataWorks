@@ -1,3 +1,4 @@
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Fdw.Services.Identity;
@@ -22,5 +23,7 @@ public static class IdentityHttpClient
     /// </summary>
     /// <param name="services">The service collection to register into.</param>
     public static void Register(IServiceCollection services)
-        => services.AddHttpClient(Name, client => client.Timeout = IdentityServiceTypes.TokenEndpointTimeout);
+        => services
+            .AddHttpClient(Name, client => client.Timeout = IdentityServiceTypes.TokenEndpointTimeout)
+            .ConfigurePrimaryHttpMessageHandler(provider => OutboundAddressHandlers.Create(provider.GetRequiredService<IOutboundAddressPolicy>()));
 }

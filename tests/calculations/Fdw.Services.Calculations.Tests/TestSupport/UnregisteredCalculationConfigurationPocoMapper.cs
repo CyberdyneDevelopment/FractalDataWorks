@@ -6,6 +6,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Tests.TestSupport;
 
@@ -31,11 +32,11 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
     ];
 
     /// <inheritdoc />
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container)
+    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger)
         => throw new NotSupportedException("This test record is never read from a row.");
 
     /// <inheritdoc />
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data)
+    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         => throw new NotSupportedException("This test record is never read from a row.");
 
     /// <inheritdoc />
@@ -61,7 +62,10 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
     }
 
     /// <inheritdoc />
-    public override void SetValue(object instance, string columnName, object? value)
+    public override IReadOnlyList<string> InitOnlyPropertyNames => [];
+
+    /// <inheritdoc />
+    public override IGenericResult SetValue(object instance, string columnName, object? value)
     {
         var record = (UnregisteredCalculationConfiguration)instance;
         switch (columnName)
@@ -78,6 +82,8 @@ internal sealed class UnregisteredCalculationConfigurationPocoMapper()
             case "IsEnabled": record.IsEnabled = (bool)value!; break;
             default: throw new ArgumentOutOfRangeException(nameof(columnName), columnName, "The test record has no such property.");
         }
+
+        return GenericResult.Success();
     }
 
     /// <inheritdoc />

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
@@ -68,5 +69,17 @@ public class ScheduleHttpClient : ApiClientBase, IScheduleClient, IResourceQuery
     public Task<IGenericResult<ScheduleInfoDto>> ToggleSchedule(string name, CancellationToken cancellationToken = default)
     {
         return Post<object, ScheduleInfoDto>($"schedules/{name}/toggle", new { }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IGenericResult> FireSchedule(string name, CancellationToken cancellationToken = default)
+    {
+        return Post($"schedules/{name}/fire", cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IGenericResult<ScheduleEventAnswer>> RaiseScheduleEvent(string eventName, CancellationToken cancellationToken = default)
+    {
+        return PostWithResponse<ScheduleEventAnswer>($"schedules/events/{Uri.EscapeDataString(eventName)}", cancellationToken);
     }
 }

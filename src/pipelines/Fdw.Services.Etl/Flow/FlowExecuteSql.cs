@@ -48,10 +48,8 @@ public sealed class FlowExecuteSql : IFlowStep
         ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(gateway);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataStore);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        ArgumentNullException.ThrowIfNull(parameters);
         Name = name;
         _gateway = gateway;
         _dataStore = dataStore;
@@ -67,8 +65,6 @@ public sealed class FlowExecuteSql : IFlowStep
     /// <inheritdoc />
     public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         // Checked before the script runs: a script that has changed data cannot be taken back by a variable that is not there.
         if (_resultVariable is not null)
         {
@@ -86,7 +82,16 @@ public sealed class FlowExecuteSql : IFlowStep
             return text;
         }
 
-        var values = _parameters.Select(parameter => new ScriptParameter(parameter.Name, parameter.Value(context.Variables))).ToList();
+        List<ScriptParameter> values;
+        try
+        {
+            values = _parameters.Select(parameter => new ScriptParameter(parameter.Name, parameter.Value(context.Variables))).ToList();
+        }
+        catch (InvalidOperationException ex) when (VariableListNotWritable.TryRead(ex, out var listName))
+        {
+            return GenericResult.Failure(FlowDataOptionsLog.ListNotWritable(_logger, Name, "parameters", listName));
+        }
+
         var ran = await _gateway
             .Execute(new ScriptRunCommand(text.Value, values), _dataStore, cancellationToken)
             .ConfigureAwait(false);

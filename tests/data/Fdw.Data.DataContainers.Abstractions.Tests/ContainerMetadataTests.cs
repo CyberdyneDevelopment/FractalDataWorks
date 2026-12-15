@@ -141,18 +141,6 @@ public class ContainerMetadataTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorWithZeroSizeBytesWorksCorrectly()
-    {
-        // Arrange & Act
-        var metadata = new ContainerMetadata("Test", 0);
-
-        // Assert
-        metadata.SizeBytes.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorWithLargeSizeBytesWorksCorrectly()
     {
         // Arrange

@@ -17,12 +17,24 @@ internal sealed class ConnectionReminderLog : IReminderLog
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionReminderLog(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
     public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> List(Guid organizationId, Guid requirementId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListReminderEntriesCommand(organizationId, requirementId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListForDocument(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListDocumentRemindersCommand(organizationId, documentId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListLatest(Guid organizationId, int take, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListLatestRemindersCommand(organizationId, take), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IReminderEntry>>> ListLatest(Guid organizationId, int skip, int take, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new ListLatestRemindersCommand(organizationId, skip, take), cancellationToken);
 
     /// <inheritdoc />
     public async Task<IGenericResult> Record(Guid organizationId, IReminderEntry entry, CancellationToken cancellationToken = default) =>

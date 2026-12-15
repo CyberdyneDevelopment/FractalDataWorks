@@ -13,7 +13,8 @@ Client models carry the `Payload` suffix: the body shape, minus transport concer
 | `AuditApiClient` | class | API client for audit trail endpoints. |
 | `ConfigurationApiClient` | class | API client for configuration type discovery and management. |
 | `DataflowApiClient` | class | API client for dataflow, lineage, and impact analysis endpoints. |
-| `EscalationApiClient` | class | API client for escalation policy management endpoints. |
+| `EvaluationApiClient` | class | API client for the evaluation routes (FDW-9867): create, change, attach and run an evaluation, and read its recorded runs and how they stand. |
+| `PolicyApiClient` | class | API client for the policy routes (FDW-9493): read, create and delete a policy, release its holds. |
 | `ExecutionApiClient` | class | API client for execution history and audit trail endpoints. |
 | `NotificationPreferencesApiClient` | class | API client for user notification preferences endpoints. |
 

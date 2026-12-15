@@ -25,7 +25,7 @@ public static partial class DataSetSampleEndpointLog
     public static partial IGenericMessage SampleUpserted(ILogger logger, string dataSetName, string sampleName, int rowCount);
 
     /// <summary>Logs that a sample row named an unknown field.</summary>
-    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Sample row for data set '{dataSetName}' references unknown field '{fieldName}', ignoring")]
+    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Sample row for data set '{dataSetName}' references unknown field '{fieldName}', ignoring", TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'E', 'T', 'S', 'A', 'M', 'P', 'L', 'E' })]
     public static partial IGenericMessage SampleUnknownField(ILogger logger, string dataSetName, string fieldName);
 
     /// <summary>Logs a gateway failure writing a sample.</summary>

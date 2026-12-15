@@ -16,4 +16,7 @@ public sealed class DataSetTypeSummaryPayload
 
     /// <summary>Gets or sets the category (always "Dataset" for DataSet types).</summary>
     public string Category { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets whether a data set of this type can be converted to a Graph data set (<c>PATCH /datasets/{name}/convert</c>). Required: an answer without it is refused, never read as false.</summary>
+    public required bool ConvertsToGraph { get; set; }
 }

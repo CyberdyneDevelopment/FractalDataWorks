@@ -47,4 +47,7 @@ public sealed partial class AgentActionRecord
 
     /// <summary>Gets or sets who reviewed the action.</summary>
     public string? ReviewedBy { get; set; }
+
+    /// <summary>Gets or sets the tenant the action was queued in; the service answers an action only to a caller that reaches that tenant.</summary>
+    public Guid TenantId { get; set; }
 }

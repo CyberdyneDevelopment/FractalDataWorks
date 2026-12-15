@@ -34,7 +34,7 @@ public sealed class StageComputeCheckTests
 
     private static IGenericResult<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
         found is null
-            ? GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found"))
+            ? GenericResult<ITransformationImplementationConfiguration>.Success(null!)
             : GenericResult<ITransformationImplementationConfiguration>.Success(found);
 
     private static BuiltTransformationConfiguration Settlement() => new()
@@ -100,6 +100,27 @@ public sealed class StageComputeCheckTests
         // Assert
         problems.Count.ShouldBe(1);
         problems[0].Reason.ShouldContain("missing");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ATransformationWhoseReadFailsIsAProblemThatSaysItCouldNotBeReadAndNotThatItDoesNotExist()
+    {
+        // Arrange
+        var provider = new Mock<ITransformationConfigurationProvider>();
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        // Act
+        var (_, problems) = await Run(new StageComputeCheck(provider.Object, NullLogger.Instance), Stated("settlement", null, ("price", "unit_price")));
+
+        // Assert
+        problems.Count.ShouldBe(1);
+        problems[0].Reason.ShouldContain("could not be read");
+        problems[0].Reason.ShouldContain("the store refused the query");
+        problems[0].Reason.ShouldNotContain("was not found");
     }
 
     [Fact]

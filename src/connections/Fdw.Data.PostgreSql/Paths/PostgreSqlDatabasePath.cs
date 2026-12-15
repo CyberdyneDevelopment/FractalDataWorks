@@ -5,6 +5,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataStores.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -36,8 +37,8 @@ public sealed class PostgreSqlDatabasePath : PathBase, IDataPath<IStorageContain
         : base("PostgreSqlDatabasePath")
     {
         Database = database ?? string.Empty;
-        Schema = schema ?? throw new ArgumentNullException(nameof(schema));
-        ObjectName = objectName ?? throw new ArgumentNullException(nameof(objectName));
+        Schema = schema;
+        ObjectName = objectName;
         _containers = containers?.ToList() ?? [];
     }
 
@@ -136,7 +137,7 @@ public sealed class PostgreSqlDatabasePath : PathBase, IDataPath<IStorageContain
 
     Fdw.Data.DataStores.Abstractions.IDataPath Fdw.Data.DataStores.Abstractions.IDataPath.ResolveParameters(IDictionary<string, object> parameters) => this;
 
-    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters) =>
+    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger) =>
         GenericResult.Success();
 
     Fdw.Data.DataStores.Abstractions.IDataPath? Fdw.Data.DataStores.Abstractions.IDataPath.GetParent() => null;

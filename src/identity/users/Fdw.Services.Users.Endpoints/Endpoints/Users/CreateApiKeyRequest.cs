@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 
 namespace Fdw.Services.Users.Endpoints;
 
@@ -18,4 +19,10 @@ public class CreateApiKeyRequest : UserScopedRequest
 
     /// <summary>Gets or sets when the key stops working. Null is a key that does not expire.</summary>
     public DateTime? ExpiresAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the RFC 9396 authorization details the key is created with (FDW-9649): a JSON array of details, each of a declared type and
+    /// each within the details the caller's own credential carries. Absent, null or <c>[]</c>, the key carries none, as every key made before.
+    /// </summary>
+    public JsonElement? AuthorizationDetails { get; set; }
 }

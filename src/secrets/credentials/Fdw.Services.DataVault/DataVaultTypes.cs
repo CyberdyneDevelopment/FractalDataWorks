@@ -54,6 +54,9 @@ public partial class DataVaultTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static DataVaultTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IDataVaultConfigurationProvider>();
+
         var providerService = typeof(IDataVaultProvider).ToString();
 
         Registration((builder, loggerFactory) =>

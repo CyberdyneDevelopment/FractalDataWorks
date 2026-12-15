@@ -6,20 +6,15 @@ namespace Fdw.Data.Abstractions;
 /// Defines a type of join operation between data sources.
 /// </summary>
 /// <remarks>
-/// Inherits Id, Name, and Description from ITypeOption.
+/// Inherits Id, Name, and Description from ITypeOption, and whether it joins two sources and requires join conditions from
+/// <see cref="IJoinShape"/>.
 /// </remarks>
-public interface IJoinType : ITypeOption<int, JoinTypeBase>
+public interface IJoinType : ITypeOption<int, JoinTypeBase>, IJoinShape
 {
     /// <summary>
     /// Gets the SQL keyword for this join type (e.g., "INNER JOIN", "LEFT JOIN").
     /// </summary>
     string SqlKeyword { get; }
-
-    /// <summary>
-    /// Gets whether this join type requires join conditions.
-    /// </summary>
-    /// <remarks>CROSS JOIN does not require conditions.</remarks>
-    bool RequiresConditions { get; }
 
     /// <summary>
     /// Gets whether this join type includes all records from the left source.

@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Quality;
 using Microsoft.AspNetCore.Http;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -13,14 +14,17 @@ public abstract class CreateGlossaryTermEndpointBase : Endpoint<GlossaryTermResp
 {
     private readonly IGlossaryTermConfigurationProvider _provider;
     private readonly ICategoryConfigurationProvider _categories;
+    private readonly ITenantContext _tenant;
 
     /// <summary>Initializes a new instance of the <see cref="CreateGlossaryTermEndpointBase"/> class.</summary>
     /// <param name="provider">The configuration provider for quality and catalog data.</param>
     /// <param name="categories">Reads the Glossary category tree the terms are organised in.</param>
-    protected CreateGlossaryTermEndpointBase(IGlossaryTermConfigurationProvider provider, ICategoryConfigurationProvider categories)
+    /// <param name="tenant">The tenant the term is written in, which its category must be readable by (FDW-9615).</param>
+    protected CreateGlossaryTermEndpointBase(IGlossaryTermConfigurationProvider provider, ICategoryConfigurationProvider categories, ITenantContext tenant)
     {
         _provider = provider;
         _categories = categories;
+        _tenant = tenant;
     }
 
     /// <summary>Gets the authorization policy required for write operations.</summary>
@@ -57,9 +61,17 @@ public abstract class CreateGlossaryTermEndpointBase : Endpoint<GlossaryTermResp
             return;
         }
 
+        // Everyone who can read the term must be able to read its category, or they would be answered an unsound tree (FDW-9615).
+        var scope = GlossaryCategoryLinks.Scoped(category.Value.Tree, category.Value.Id, _tenant, Logger);
+        if (scope.IsFailure)
+        {
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(scope, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var config = GlossaryTermMapper.MapFromDto(req, category.Value.Id);
 
-        var result = await _provider.Save(config, "GlossaryTerm", "GlossaryTerm", config.Name, ct).ConfigureAwait(false);
+        var result = await _provider.Create(config, "GlossaryTerm", "GlossaryTerm", config.Name, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {

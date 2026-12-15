@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Transformations;
 
@@ -22,8 +23,9 @@ public static class BuiltTransformationConverter
     /// <summary>Reads the stored outputs and formula rows into the engine's array.</summary>
     /// <param name="built">The Built transformation as stored.</param>
     /// <param name="limits">The stated limits; the depth limit bounds how far a stored tree is followed.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The array, or the coded refusal naming the output and what is wrong with its rows.</returns>
-    public static IGenericResult<CalculationArrayDefinition> ToArray(BuiltTransformationConfiguration built, CalculationLimits limits)
+    public static IGenericResult<CalculationArrayDefinition> ToArray(BuiltTransformationConfiguration built, CalculationLimits limits, ILogger logger)
     {
         var results = new List<CalculationResultDefinition>(built.Outputs.Count);
         foreach (var output in built.Outputs.OrderBy(candidate => candidate.ExecutionOrder))
@@ -32,7 +34,7 @@ public static class BuiltTransformationConverter
                 .Where(row => string.Equals(row.OutputName, output.Name, StringComparison.Ordinal))
                 .Cast<IBuiltFormulaNodeRow>()
                 .ToList();
-            var tree = BuiltFormulaTrees.Read(built.Name, output.Name, pieces, limits.MaxDepth);
+            var tree = BuiltFormulaTrees.Read(built.Name, output.Name, pieces, limits.MaxDepth, logger);
             if (tree.IsFailure)
             {
                 return tree.ToNewResult<CalculationArrayDefinition>();

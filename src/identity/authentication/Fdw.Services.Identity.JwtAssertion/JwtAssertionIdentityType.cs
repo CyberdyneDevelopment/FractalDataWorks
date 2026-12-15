@@ -32,7 +32,7 @@ public sealed class JwtAssertionIdentityType
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>
     public string Domain { get; set; } = string.Empty;
 
-    /// <inheritdoc/>
+    /// <summary>Gets or sets the implementation's name within its domain.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>
     public string Implementation { get; set; } = string.Empty;
 
@@ -53,7 +53,7 @@ public sealed class JwtAssertionIdentityType
                 ServiceLifetime.Transient));
             builder.Services.TryAdd(new ServiceDescriptor(
                 typeof(IJwtAssertionIdentityProvider),
-                sp => new JwtAssertionIdentityProvider(sp.GetRequiredService<IJwtAssertionIdentityFactory>()),
+                sp => new JwtAssertionIdentityProvider(sp.GetRequiredService<IJwtAssertionIdentityFactory>(), sp.GetService<ILogger<JwtAssertionIdentityProvider>>()),
                 ServiceLifetime.Transient));
 
             IdentityHttpClient.Register(builder.Services);
@@ -93,8 +93,11 @@ public sealed class JwtAssertionIdentityType
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
-            services.GetRequiredService<IIdentityServiceConfigurationProvider>()
+            var attached = services.GetRequiredService<IIdentityServiceConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<IJwtAssertionConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }

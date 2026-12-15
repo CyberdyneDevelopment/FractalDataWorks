@@ -13,7 +13,7 @@ namespace Fdw.Services.Etl.Execution;
 public static partial class PipelineRunRecoveryLog
 {
     /// <summary>Logs a request that could not be written, so the run is not accepted.</summary>
-    [MessageLogging(EventId = 22116, Level = LogLevel.Error,
+    [MessageLogging(EventId = 72116, Level = LogLevel.Error,
         Message = "The request of pipeline run {executionId} could not be written, so the run cannot be taken up again after a restart and is not accepted: {reason}")]
     public static partial IGenericMessage RequestNotWritten(ILogger logger, Guid executionId, string? reason);
 
@@ -23,7 +23,7 @@ public static partial class PipelineRunRecoveryLog
     public static partial IGenericMessage ValueNotKept(ILogger logger, string parameter, string type, string reason);
 
     /// <summary>Logs a recorded request that cannot be read.</summary>
-    [MessageLogging(EventId = 22118, Level = LogLevel.Error,
+    [MessageLogging(EventId = 72118, Level = LogLevel.Error,
         Message = "The recorded request of pipeline run {executionId} cannot be read: {reason}")]
     public static partial IGenericMessage RequestUnreadable(ILogger logger, Guid executionId, string reason);
 
@@ -37,9 +37,9 @@ public static partial class PipelineRunRecoveryLog
         Message = "Pipeline run {executionId} of '{pipeline}' is taken up again after a restart, {state}")]
     public static partial IGenericMessage RunTakenUp(ILogger logger, Guid executionId, string pipeline, string state);
 
-    /// <summary>Logs that the runs to take up could not be read, so the host starts without them.</summary>
+    /// <summary>Logs that the runs to take up could not be read, so the host does not start (FDW-8827).</summary>
     [MessageLogging(EventId = 22121, Level = LogLevel.Error,
-        Message = "The pipeline runs that were accepted and not started could not be read, so the host starts without them: {reason}")]
+        Message = "The pipeline runs that were accepted and not started could not be read, so the host does not start: {reason}")]
     public static partial IGenericMessage RecoveryFailed(ILogger logger, string? reason);
 
     /// <summary>Logs a stored request whose run is no longer unstarted, removed so it is never started.</summary>
@@ -53,7 +53,7 @@ public static partial class PipelineRunRecoveryLog
     public static partial IGenericMessage OpenRecordsClosed(ILogger logger, Guid executionId, int closedCount, string state);
 
     /// <summary>Logs that the stop-grace setting is missing or not positive, so the host does not start (FDW-3786).</summary>
-    [MessageLogging(EventId = 22711, Level = LogLevel.Error,
+    [MessageLogging(EventId = 62711, Level = LogLevel.Error,
         Message = "The setting {settingName} is not set to a positive number of seconds, so the host cannot say how long it lets running pipelines finish when it stops; the host does not start")]
     public static partial IGenericMessage StopGraceSettingMissing(ILogger logger, string settingName);
 
@@ -83,12 +83,12 @@ public static partial class PipelineRunRecoveryLog
     public static partial IGenericMessage FailureKindNotRecorded(ILogger logger, Guid executionId, string? reason);
 
     /// <summary>Logs a cut-off run whose destinations' committed rows could not be read, so it cannot be known whether starting it again would load rows twice (FDW-3840).</summary>
-    [MessageLogging(EventId = 22716, Level = LogLevel.Error,
+    [MessageLogging(EventId = 72716, Level = LogLevel.Error,
         Message = "The rows the destinations of pipeline run {executionId} had committed could not be read: {reason}")]
     public static partial IGenericMessage CommittedLoadsNotRead(ILogger logger, Guid executionId, string? reason);
 
     /// <summary>Logs a record of a run that cannot be taken up and could not be closed.</summary>
-    [MessageLogging(EventId = 22123, Level = LogLevel.Error,
+    [MessageLogging(EventId = 72123, Level = LogLevel.Error,
         Message = "Pipeline run {executionId} cannot be taken up again and its record could not be closed: {reason}")]
     public static partial IGenericMessage RecordNotClosed(ILogger logger, Guid executionId, string? reason);
 
@@ -108,7 +108,7 @@ public static partial class PipelineRunRecoveryLog
     public static partial IGenericMessage RunHasNoTenant(ILogger logger, Guid executionId, string pipeline);
 
     /// <summary>Logs that the host does not name the operational store the requests are kept in.</summary>
-    [MessageLogging(EventId = 22127, Level = LogLevel.Error,
+    [MessageLogging(EventId = 62127, Level = LogLevel.Error,
         Message = "The host does not name its operational store, so the requests of pipeline runs cannot be kept or read")]
     public static partial IGenericMessage StoreNotNamed(ILogger logger);
 
@@ -117,10 +117,15 @@ public static partial class PipelineRunRecoveryLog
         Message = "The execution record of pipeline run {executionId}, whose request is stored, cannot be read, so the run is not taken up and its request is kept: {reason}")]
     public static partial IGenericMessage RunRecordUnreadable(ILogger logger, Guid executionId, string? reason);
 
-    /// <summary>Logs a run left running because the host is stopping (FDW-3236).</summary>
+    /// <summary>Logs a run the host's stop cut off (FDW-3236); what becomes of it depends on its run mode (FDW-7403).</summary>
     [MessageLogging(EventId = 22130, Level = LogLevel.Information,
-        Message = "Pipeline run {executionId} of '{pipeline}' is left running because the host is stopping; the host starts it again when it starts")]
+        Message = "Pipeline run {executionId} of '{pipeline}' was still running when the host stopped: a run carried out at once ends as its pipeline's half-done rule says, a queued run keeps its stored request and the next start decides")]
     public static partial IGenericMessage RunStoppedWithHost(ILogger logger, Guid executionId, string pipeline);
+
+    /// <summary>Logs how many runs carried out at once the host's stop found in flight, and whether every one ended in the time the host gave (FDW-7403).</summary>
+    [MessageLogging(EventId = 22723, Level = LogLevel.Information,
+        Message = "The host stopped its runs carried out at once: {runs} in flight when it began to stop, every run's task ended in the time the host gave: {allEnded}. How each run ended is in its own lines: 60880 ended, 60881 to 60884 left open")]
+    public static partial IGenericMessage AtOnceDrainFinished(ILogger logger, int runs, bool allEnded);
 
     /// <summary>Logs a metrics row of a cut-off or restarted run that could not be written.</summary>
     [MessageLogging(EventId = 22136, Level = LogLevel.Warning,
@@ -143,7 +148,7 @@ public static partial class PipelineRunRecoveryLog
     public static partial IGenericMessage RunNotStartedAgain(ILogger logger, Guid executionId, string pipeline, string reason);
 
     /// <summary>Logs the setting that limits how often a cut-off run is started again when it is not set.</summary>
-    [MessageLogging(EventId = 22133, Level = LogLevel.Error,
+    [MessageLogging(EventId = 62133, Level = LogLevel.Error,
         Message = "The setting '{setting}' that limits how many times the host starts a cut-off pipeline run again is not set or is negative, so no cut-off run is started again")]
     public static partial IGenericMessage RestartLimitMissing(ILogger logger, string setting);
 
@@ -157,13 +162,67 @@ public static partial class PipelineRunRecoveryLog
         Message = "The Host row named '{hostName}' could not be used, so this host has no identity to stamp a run's request with or to find its own runs by; no run is accepted or taken up: {reason}")]
     public static partial IGenericMessage HostRowUnavailable(ILogger logger, string hostName, string? reason);
 
+    /// <summary>Logs that the run executor, starting on a standby copy, takes up no stored run (FDW-8432). Information, so a standby proof can read it in the journal.</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 22726, Level = LogLevel.Information,
+        Message = "This copy is standby as the run executor starts, so it takes up no stored run: it reads none, starts none again and closes none; the stored runs stay for the copy that accepted them")]
+    public static partial IGenericMessage StandbyTakesUpNoStoredRun(ILogger logger);
+
+    /// <summary>Logs that the run executor takes up no stored run because this copy's role cannot be read (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 22727, Level = LogLevel.Warning,
+        Message = "The role of this copy could not be read as the run executor starts, so it takes up no stored run; the slot role's own error says why")]
+    public static partial IGenericMessage RoleUnknownTakesUpNoStoredRun(ILogger logger);
+
+    /// <summary>Logs a stored run that another slot's copy accepted, which this copy leaves as it is (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="acceptedSlot">The slot whose copy accepted it.</param>
+    /// <param name="slot">This copy's slot.</param>
+    [MessageLogging(EventId = 22724, Level = LogLevel.Warning,
+        Message = "The stored run {executionId} was accepted by the copy on slot '{acceptedSlot}', so this copy on slot '{slot}' leaves it as it is: it does not start it again or close it; the copy that accepted it takes it up")]
+    public static partial IGenericMessage RunOfAnotherSlotLeft(ILogger logger, Guid executionId, string acceptedSlot, string slot);
+
+    /// <summary>Logs a stored run whose slot is not recorded, which a copy on a slot leaves as it is (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="slot">This copy's slot.</param>
+    [MessageLogging(EventId = 22725, Level = LogLevel.Error,
+        Message = "The stored run {executionId} has no slot recorded on its metrics row (accepted by a host off a slot, or the row was not written), so this copy on slot '{slot}' cannot tell whose it is and leaves it as it is; a person decides whether to start it again or close it")]
+    public static partial IGenericMessage RunWithoutSlotLeft(ILogger logger, Guid executionId, string slot);
+
     /// <summary>Logs stored requests that name no host, which no host takes up (FDW-4084).</summary>
     [MessageLogging(EventId = 22722, Level = LogLevel.Error,
         Message = "{requests} stored pipeline run request(s) name no host (written before the HostId column existed), so no host takes them up and their runs stay as they are; give them a host as scripts/migrations/FDW-4084.md says")]
     public static partial IGenericMessage RequestsWithoutHost(ILogger logger, int requests);
 
     /// <summary>Logs a stored request that could not be removed.</summary>
-    [MessageLogging(EventId = 22129, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 72129, Level = LogLevel.Warning,
         Message = "The stored request of pipeline run {executionId} could not be removed: {reason}")]
     public static partial IGenericMessage RequestNotRemoved(ILogger logger, Guid executionId, string? reason);
+
+    /// <summary>Logs that a hosted service does its start work, which needs the operational store, in its StartAsync before the host listens (FDW-8827, FDW-9078).</summary>
+    [MessageLogging(EventId = 22728, Level = LogLevel.Information,
+        Message = "The host does its start work before it listens: {work}")]
+    public static partial IGenericMessage StartWorkAsked(ILogger logger, string work);
+
+    /// <summary>Logs that the run executor does not run because its start work failed (FDW-8827): the host should not have started, and it takes no run from the queue.</summary>
+    [MessageLogging(EventId = 22729, Level = LogLevel.Error,
+        Message = "The run executor does not run: the runs that were accepted and not started could not be read when the host started")]
+    public static partial IGenericMessage ExecutorDoesNotRun(ILogger logger);
+
+    /// <summary>Error: closing a run's open records needs their result code; an empty code is refused.</summary>
+    [MessageLogging(EventId = 21800, Level = LogLevel.Error,
+        Message = "Closing the open records of run {runId} needs the result code they state, and the code given is empty")]
+    public static partial IGenericMessage CloseResultCodeRequired(ILogger logger, Guid runId);
+
+    /// <summary>Error: closing a run's open records needs their reason; an empty reason is refused.</summary>
+    [MessageLogging(EventId = 21801, Level = LogLevel.Error,
+        Message = "Closing the open records of run {runId} needs the reason they state, and the reason given is empty")]
+    public static partial IGenericMessage CloseMessageRequired(ILogger logger, Guid runId);
+
+    /// <summary>Error: giving up an interrupted run needs the reason; an empty reason is refused.</summary>
+    [MessageLogging(EventId = 21802, Level = LogLevel.Error,
+        Message = "Giving up an interrupted run needs the reason, and the reason given is empty")]
+    public static partial IGenericMessage GiveUpReasonRequired(ILogger logger);
 }

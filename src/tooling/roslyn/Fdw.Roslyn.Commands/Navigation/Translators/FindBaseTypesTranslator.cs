@@ -41,18 +41,17 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindBaseTypesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindBaseTypesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +60,8 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindBaseTypesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -72,9 +70,8 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            FindBaseTypesTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+                RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var baseTypes = new List<TypeInfoResult>();

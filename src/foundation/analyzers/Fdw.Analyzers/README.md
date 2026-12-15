@@ -8,13 +8,14 @@ Roslyn analyzers that enforce FDW conventions at compile time.
 
 ## Diagnostics
 
-`FDW001` · `FDW002` · `FDW003` · `FDW004` · `FDW012` · `FDW013` · `FDW014` · `FDW015` · `FDW016` · `FDW022` · `FDW023` · `FDW057` · `FDW058` · `FDW059`
+`FDW001` · `FDW002` · `FDW003` · `FDW004` · `FDW012` · `FDW013` · `FDW014` · `FDW015` · `FDW016` · `FDW022` · `FDW023` · `FDW057` · `FDW058` · `FDW059` · `FDW084` · `FDW085`
 
 ## Analyzers
 
 | Type | Kind | Purpose |
 |---|---|---|
 | `AsyncSuffixAnalyzer` | class | Analyzer that warns against using the 'Async' suffix on method names. Fdw convention: async methods… |
+| `BufferedInterfaceAnalyzer` | class | FDW084 and FDW085 (FDW-9639): a member of a [Buffered] interface that answers its caller is refused unless it is [Inline]; [Buffered] on an interface marked [MustStayInline] is refused. |
 | `BrokenResultChainAnalyzer` | class | Analyzer that detects when a new GenericResult is created by extracting properties from an existing… |
 | `DirectLoggerCallAnalyzer` | class | Analyzer that warns against direct ILogger calls outside of MessageLogging static classes. Fdw… |
 | `ExceptionNotPropagatedAnalyzer` | class | Analyzer that detects catch blocks in methods returning IGenericResult where the caught exception's… |

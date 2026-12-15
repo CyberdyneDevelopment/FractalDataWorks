@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -557,5 +558,72 @@ public class ResultHttpStatusMapperTests
 
         response.Extensions["executionId"].ShouldBe("01a18cdc-fc5f-7f15-9aa4-fc11aa47a0df");
         without.Extensions.ContainsKey("executionId").ShouldBeFalse();
+    }
+
+    // FDW-8504: GenericResult.Caused keeps the cause first, so the status and code stay its own, and appends the caller's message. When the
+    // cause wrote nothing for the caller, that message's text is what the caller reads.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ACausedFailureShowsTheCallersTextWithTheCausesStatusAndCode()
+    {
+        var cause = GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "row 42 of conn.Connection on SRV01 refused", $"TEST-{DependencyCode}"));
+        var context = new ClientMessage(MessageSeverity.Error, "[Roles] the change is stored: SRV01", $"TEST-{InternalCode}", null,
+            "The change is stored. Send the same request again.");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(GenericResult.Caused(cause, context), CreateHttpContext());
+
+        statusCode.ShouldBe(502);
+        response.Extensions["code"].ShouldBe($"TEST-{DependencyCode}");
+        response.Detail.ShouldBe("The change is stored. Send the same request again.");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ACausedFailureKeepsTheTextItsCauseWroteForTheCaller()
+    {
+        var cause = GenericResult.Failure(new ClientMessage(MessageSeverity.Warning, "[Roles] refused on SRV01", $"TEST-{ConflictCode}", null,
+            "The role is held by the last administrator"));
+        var context = new ClientMessage(MessageSeverity.Error, "[Roles] not removed", $"TEST-{InternalCode}", null, "The role was not removed");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(GenericResult.Caused(cause, context), CreateHttpContext());
+
+        statusCode.ShouldBe(409);
+        response.Detail.ShouldBe("The role is held by the last administrator");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void ACausedFailureWithNoTextForTheCallerKeepsTheGenericDetail()
+    {
+        var cause = GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "row 42 on SRV01 refused", $"TEST-{InternalCode}"));
+        var context = new GenericMessage(MessageSeverity.Error, "the write on SRV01 failed", $"TEST-{InternalCode}");
+
+        var (_, response) = ResultHttpStatusMapper.Map(GenericResult.Caused(cause, context), CreateHttpContext());
+
+        response.Detail.ShouldNotBeNull().ShouldNotContain("SRV01");
+    }
+
+    // FDW-9464: a refusal of another category than Validation lists its refusals too. An add refused because a row names an option type that is not there answers
+    // 404 with that refusal's code, and the body also says which row it was (DATA-21676), each with its own code and text.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void AMissingRefusalOfTwoClientMessagesListsBothWithTheirCodes()
+    {
+        var missing = new ClientMessage(MessageSeverity.Warning, "[DataOptions] 'NoSuchType' is not a data option type", $"DATAOPTION-{MissingCode}", null,
+            "'NoSuchType' is not a data option type.");
+        var row = new ClientMessage(MessageSeverity.Warning, "Row 1 of the add is refused, so no row is added", "DATA-21676", null,
+            "Row 1 of the add is refused, so no row is added.");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(GenericResult.Failure(missing, row), CreateHttpContext());
+
+        statusCode.ShouldBe(404);
+        response.Extensions["code"].ShouldBe($"DATAOPTION-{MissingCode}");
+        var refusals = response.Extensions["refusals"].ShouldBeAssignableTo<IReadOnlyList<IReadOnlyDictionary<string, string>>>().ShouldNotBeNull();
+        refusals.Select(refusal => refusal["code"]).ShouldBe([$"DATAOPTION-{MissingCode}", "DATA-21676"]);
+        refusals.Select(refusal => refusal["message"]).ShouldBe(["'NoSuchType' is not a data option type.", "Row 1 of the add is refused, so no row is added."]);
     }
 }

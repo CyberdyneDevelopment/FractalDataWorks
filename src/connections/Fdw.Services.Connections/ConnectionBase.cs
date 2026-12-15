@@ -62,6 +62,13 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
     /// </remarks>
     public virtual bool AggregatesInStore => false;
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// False here, so a planner never sends a join to a connection whose translator writes none (a file, a remote API). A connection whose
+    /// translator writes joins overrides it.
+    /// </remarks>
+    public virtual bool JoinsInStore => false;
+
     /// <summary>
     /// Tests connectivity to the underlying resource.
     /// Derived classes override this to perform actual connectivity testing.
@@ -146,7 +153,8 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
         if (string.Equals(translator.Name, "NotFound", StringComparison.Ordinal))
             return await ExecuteWithoutTranslator<T>(command, container, cancellationToken).ConfigureAwait(false);
 
-        var translationResult = await translator.Translate(command, container, cancellationToken).ConfigureAwait(false);
+        // The container's type states every operation the command performs, or the command is refused here, before anything is built or sent (FDW-6682).
+        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, Logger, cancellationToken)).ConfigureAwait(false);
         if (!translationResult.IsSuccess || translationResult.Value == null)
         {
             return translationResult.Messages.Any()
@@ -161,6 +169,13 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
             var timed = ApplyCommandTimeout(translationResult.Value, commandTimeout, commandTimeoutOwner);
             if (timed.IsFailure)
                 return timed.ToNewResult<T>();
+        }
+
+        // A write that reports its unmatched keys (FDW-4988) answers a summary set and a set of keys, read apart; it is placed after the timeout, so its limit applies.
+        if (UnmatchedKeysAnswer.Applies<T>(command))
+        {
+            var native = translationResult.Value;
+            return await UnmatchedKeysAnswer.Execute<T>(command, Logger, () => ExecuteResultSets(native, container, cancellationToken)).ConfigureAwait(false);
         }
 
         // A command that names columns to return answers the rows it wrote, and a result of rows asks for the rows a command
@@ -191,6 +206,11 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
     // its own result, answers that result); a command that cannot expand fails by name.
     private async Task<IGenericResult<T>> ExecuteWithoutTranslator<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken)
     {
+        // Why refused (FDW-4988): an expansion runs one command per row and answers a summed count, so it cannot tell a key that matched no row from one whose
+        // write affected nothing; a write that reports its unmatched keys needs a kind that translates it.
+        if (command is IReportsUnmatchedKeys { UnmatchedKeySample: not null })
+            return GenericResult<T>.Failure(ConnectionLogger.UnmatchedKeysNeedTranslator(Logger, command.CommandType, Configuration.Name));
+
         if (command is IAssembledExpandableDataCommand<T> assembled)
             return await ExecuteAssembledExpansion(assembled, container, cancellationToken).ConfigureAwait(false);
 
@@ -329,7 +349,7 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
             return GenericResult<global::System.Collections.Generic.IEnumerable<object>>.Failure(
                 ConnectionLogger.TranslatorNotFound(Logger, command.CommandType));
 
-        var translationResult = await translator.Translate(command, container, cancellationToken).ConfigureAwait(false);
+        var translationResult = await TranslatorOperations.Translate(translator, container, Logger, () => translator.Translate(command, container, Logger, cancellationToken)).ConfigureAwait(false);
         if (!translationResult.IsSuccess || translationResult.Value == null)
         {
             return translationResult.Messages.Any()
@@ -365,6 +385,19 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
     protected virtual Task<IGenericResult<global::System.Collections.Generic.IEnumerable<object>>> ExecuteRowsByType(
         TCommand command, IStorageContainer container, global::System.Type elementType, CancellationToken cancellationToken)
         => Task.FromResult(GenericResult<global::System.Collections.Generic.IEnumerable<object>>.Failure(ConnectionLogger.ExecutionFailed(Logger)));
+
+    /// <summary>
+    /// Executes a native command and reads each result set apart (FDW-4988), each row as a dictionary of its columns: the answer of a write that reports its
+    /// unmatched keys is a summary set and a set of keys. The base implementation fails loud; a kind that can read result sets overrides it.
+    /// </summary>
+    /// <param name="command">The native command to execute.</param>
+    /// <param name="container">The container the command writes to.</param>
+    /// <param name="cancellationToken">Cancellation token for the operation.</param>
+    /// <returns>The result sets in the order the batch selected them, or why they could not be read.</returns>
+    protected virtual Task<IGenericResult<global::System.Collections.Generic.IReadOnlyList<global::System.Collections.Generic.IReadOnlyList<global::System.Collections.Generic.IReadOnlyDictionary<string, object?>>>>> ExecuteResultSets(
+        TCommand command, IStorageContainer container, CancellationToken cancellationToken)
+        => Task.FromResult(GenericResult<global::System.Collections.Generic.IReadOnlyList<global::System.Collections.Generic.IReadOnlyList<global::System.Collections.Generic.IReadOnlyDictionary<string, object?>>>>.Failure(
+            ConnectionLogger.ResultSetsNotSupported(Logger, Configuration.Name)));
 
     /// <summary>
     /// Opens the unit of work an assembled command runs its steps in. A connection whose units cannot overlap overrides it to

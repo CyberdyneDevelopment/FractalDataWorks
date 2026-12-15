@@ -24,7 +24,8 @@ public static partial class MoveNamespaceTranslatorLog
     /// <summary>Error: OldNamespace or NewNamespace was not supplied.</summary>
     /// <remarks>Mirrors <c>RoslynResultCodes.NamespaceRequired</c> (21007).</remarks>
     [MessageLogging(EventId = 21007, Level = LogLevel.Error,
-        Message = "MoveNamespaceTranslator: OldNamespace and NewNamespace are both required")]
+        Message = "MoveNamespaceTranslator: OldNamespace and NewNamespace are both required",
+        TypeCode = new[] { 'M', 'O', 'V', 'E', 'N', 'A', 'M', 'E', 'S', 'P', 'A', 'C', 'E' })]
     public static partial IGenericMessage NamespaceRequired(ILogger logger);
 
     /// <summary>Error: OldNamespace and NewNamespace are identical.</summary>

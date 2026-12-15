@@ -63,6 +63,7 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
         if (configuration is null)
             return GenericResult<TService>.Failure(
                 ServicesResultCodes.ByName("ConfigurationRequired"),
+                _logger,
                 ResultDetails.Create("ServiceType", serviceTypeName));
 
         ServiceFactoryLogger.CreatingService(_logger, serviceTypeName, configuration.Name ?? LogPlaceholders.Unnamed);
@@ -73,6 +74,7 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
 
         return GenericResult<TService>.Failure(
             ServicesResultCodes.ByName("NoSuitableConstructor"),
+            _logger,
             ResultDetails.Create("ServiceType", serviceTypeName, "ConfigurationType", typeof(TConfiguration).Name));
     }
 
@@ -94,6 +96,7 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
             validConfiguration = null;
             return GenericResult<TConfiguration>.Failure(
                 ServicesResultCodes.ByName("ConfigurationRequired"),
+                _logger,
                 ResultDetails.Create("ServiceType", typeof(TService).Name));
         }
 
@@ -111,6 +114,7 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
         validConfiguration = null;
         return GenericResult<TConfiguration>.Failure(
             ServicesResultCodes.ByName("InvalidConfigurationType"),
+            _logger,
             ResultDetails.Create("ExpectedType", typeof(TConfiguration).Name, "ActualType", configuration.GetType().Name));
     }
 
@@ -137,6 +141,7 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
 
             return GenericResult<T>.Failure(
                 ServicesResultCodes.ByName("ServiceCastFailed"),
+                _logger,
                 ResultDetails.Create("ExpectedType", typeof(TService).Name, "ActualType", typeof(T).Name));
         }
 
@@ -162,9 +167,9 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
         var sourceTypeName = typeof(TService).Name;
         var targetTypeName = typeof(T).Name;
 
-        ServiceLogger.ServiceTypeCastFailed(_logger, sourceTypeName, targetTypeName);
         return GenericResult<T>.Failure(
             ServicesResultCodes.ByName("ServiceCastFailed"),
+            _logger,
             ResultDetails.Create("ExpectedType", targetTypeName, "ActualType", sourceTypeName));
     }
 
@@ -196,9 +201,9 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
         // Use structured logging and Enhanced Enum factory method with parameters
         var sourceTypeName = typeof(TService).Name;
 
-        ServiceLogger.ServiceTypeCastFailed(_logger, sourceTypeName, nameof(IGenericService));
         return GenericResult<IGenericService>.Failure(
             ServicesResultCodes.ByName("ServiceCastFailed"),
+            _logger,
             ResultDetails.Create("ExpectedType", nameof(IGenericService), "ActualType", sourceTypeName));
     }
 

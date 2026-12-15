@@ -18,7 +18,8 @@ public static partial class ServiceConnectionProviderLog
     [MessageLogging(
         EventId = 11017,
         Level = LogLevel.Trace,
-        Message = "Registering service connection '{connectionName}'")]
+        Message = "Registering service connection '{connectionName}'",
+        TypeCode = new[] { 'S', 'V', 'C', 'C', 'O', 'N', 'N', 'P', 'R', 'O', 'V', 'I', 'D', 'E', 'R' })]
     public static partial IGenericMessage Registering(ILogger logger, string connectionName);
 
     /// <summary>
@@ -72,6 +73,7 @@ public static partial class ServiceConnectionProviderLog
     [MessageLogging(
         EventId = 71006,
         Level = LogLevel.Warning,
-        Message = "Service connection '{connectionName}' threw during disposal — exception suppressed to preserve disposal contract")]
+        Message = "Service connection '{connectionName}' threw during disposal — exception suppressed to preserve disposal contract",
+        TypeCode = new[] { 'S', 'V', 'C', 'C', 'O', 'N', 'N', 'P', 'R', 'O', 'V', 'I', 'D', 'E', 'R' })]
     public static partial IGenericMessage DisposeConnectionFailed(ILogger logger, Exception exception, string connectionName);
 }

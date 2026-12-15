@@ -55,7 +55,8 @@ public sealed class PropertyCollectionKeyType : KeyTypeBase
             isPrimaryKey: false,
             hasConstraint: false,
             isReference: true,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 

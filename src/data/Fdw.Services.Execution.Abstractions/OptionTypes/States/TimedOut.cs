@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 
 namespace Fdw.Services.Execution.Abstractions.OptionTypes.States;
 
@@ -23,4 +24,7 @@ public sealed class TimedOut : ProcessStateBase
             isInitial: false)
     {
     }
+
+    /// <inheritdoc />
+    public override IExecutionStateType ClosesWith => ExecutionStateTypes.TimedOut;
 }

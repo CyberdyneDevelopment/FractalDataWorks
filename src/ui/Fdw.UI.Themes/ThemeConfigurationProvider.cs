@@ -1,9 +1,16 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Conventions;
+using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.UI.Themes.Commands;
 using Fdw.UI.Themes.Configuration;
 using Fdw.UI.Themes.Logging;
@@ -15,9 +22,19 @@ namespace Fdw.UI.Themes;
 /// <summary>Supplies the Theme configuration.</summary>
 public sealed class ThemeConfigurationProvider
     : DomainConfigurationProviderBase<IThemeImplementationConfiguration>,
-      IThemeConfigurationProvider
+      IThemeConfigurationProvider,
+      IConfigurationListSearch,
+      IConfigurationWriteObserver<IThemeImplementationConfiguration>,
+      IReferencedConfigurationProvider<IThemeImplementationConfiguration>,
+      IConfigurationWriteGate<IThemeImplementationConfiguration>
 {
+    private const string OwnType = ThemeDescriptionType.OptionName;
+    private const string DescriptionSubType = DescriptionTextSubType.OptionName;
+
     private readonly ILogger<ThemeConfigurationProvider> _logger;
+    private readonly IDescriptionWriter _writer;
+    private readonly IDescriptionQueries _queries;
+    private readonly IAuthenticationContextAccessor? _authentication;
 
     /// <summary>Initializes a new instance of the <see cref="ThemeConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -25,16 +42,53 @@ public sealed class ThemeConfigurationProvider
     /// <param name="dataStoreName">The connection this domain's configuration rows are read from and written to.</param>
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
+    /// <param name="writer">Writes each theme's description in the unit of the theme's save (FDW-6208).</param>
+    /// <param name="queries">Supplies the condition that searches the list of themes by their descriptions (FDW-8147); no read of this provider reads a text.</param>
+    /// <param name="authentication">Says who the caller is, so the default theme is written only from the global tenant or a system context for no tenant
+    /// (FDW-8232). Without it every write of the default is refused with THEMES-60389.</param>
     public ThemeConfigurationProvider(
         ILogger<ThemeConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
         string dataStoreName,
         string pathName,
-        string containerName)
+        string containerName,
+        IDescriptionWriter writer,
+        IDescriptionQueries queries,
+        IAuthenticationContextAccessor? authentication = null)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _logger = logger ?? NullLogger<ThemeConfigurationProvider>.Instance;
+        _writer = writer;
+        _queries = queries;
+        _authentication = authentication;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
+
+    /// <inheritdoc />
+    /// <remarks>A theme's own text is not read with its row: it is read where it is read today, and only the search reaches it here.</remarks>
+    public string DescriptionType => OwnType;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> ContainedDescriptionTypes { get; } = [];
+
+    /// <inheritdoc />
+    public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A theme's <c>Description</c> is not a column of <c>settings.ThemeConfiguration</c> (FDW-6208): it is a row of the descriptions table under the description type
+    /// <c>Theme</c>. A theme is never filled on load, so a theme loaded and saved again (the default theme moving, an update of the colors) carries a null text and keeps
+    /// the stored one; a text the save states is written and a stated blank removes it.
+    /// </remarks>
+    public Task<IGenericResult> Written(IThemeImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>A theme's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
+    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 
     /// <summary>Reads the theme marked as the default.</summary>
     /// <param name="ct">A token to cancel the operation.</param>
@@ -60,6 +114,10 @@ public sealed class ThemeConfigurationProvider
     /// <returns>Success; a not-found failure when no theme carries the name; or the read or write failure.</returns>
     public async Task<IGenericResult> SetDefault(string name, CancellationToken ct = default)
     {
+        // Moving the default writes the theme that was the default as well, so who may move it is judged before anything is read or written (FDW-8232).
+        var judged = DefaultWriter(name);
+        if (judged.IsFailure) return judged;
+
         var target = await Get(name, ct).ConfigureAwait(false);
         if (!target.IsSuccess) return target;
         if (target.Value is not { } chosen)
@@ -107,7 +165,7 @@ public sealed class ThemeConfigurationProvider
         IThemeImplementationConfiguration? previous, IThemeImplementationConfiguration chosen, CancellationToken ct)
     {
         var scope = await BeginWriteScope(ct).ConfigureAwait(false);
-        if (scope.Value is not { } opened) return scope;
+        if (scope.IsFailure || scope.Value is not { } opened) return scope;
 
         await using var unit = opened;
 
@@ -131,5 +189,29 @@ public sealed class ThemeConfigurationProvider
         }
 
         return await unit.Commit(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The default theme is one for the whole server (FDW-8232): a write that sets or keeps a theme's IsDefault is admitted only for a caller acting in
+    /// the global tenant, or a system context working for no tenant. Any other theme write follows the tenant's own rules, unchanged.
+    /// </remarks>
+    public IGenericResult Admits(IThemeImplementationConfiguration record) => record.IsDefault ? DefaultWriter(record.Name) : GenericResult.Success();
+
+    /// <inheritdoc/>
+    public IGenericResult AdmitsRemoval(Guid id, string name) => GenericResult.Success();
+
+    private IGenericResult DefaultWriter(string themeName)
+    {
+        if (_authentication is null)
+        {
+            return GenericResult.Failure(ThemeConfigurationProviderLog.DefaultThemeWriterUnknown(_logger, themeName));
+        }
+
+        var caller = _authentication.Current;
+        return ServerWriters.May(caller)
+            ? GenericResult.Success()
+            : GenericResult.Failure(ThemeConfigurationProviderLog.DefaultThemeWriteNotGlobal(
+                _logger, themeName, caller?.ActiveTenantId?.ToString() ?? LogPlaceholders.None));
     }
 }

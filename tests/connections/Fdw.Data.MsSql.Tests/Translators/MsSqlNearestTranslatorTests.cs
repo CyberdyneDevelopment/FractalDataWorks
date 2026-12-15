@@ -6,6 +6,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -19,7 +20,7 @@ public sealed class MsSqlNearestTranslatorTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(false, false, false)).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(false, false, false, false)).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("ConversationPassage");
@@ -60,7 +61,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task MeasuresTheVectorFieldByTheMetricNearestFirst()
     {
-        var result = await _sut.Translate(Nearest(), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldBe(
@@ -76,7 +77,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task WritesTheMetricItIsGiven()
     {
-        var result = await _sut.Translate(Nearest(metric: VectorMetrics.Euclidean), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(metric: VectorMetrics.Euclidean), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.CommandText.ShouldContain("VECTOR_DISTANCE('Euclidean', [Vector], CAST(@vector AS VECTOR(3)))");
@@ -87,7 +88,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task SendsTheVectorAsItsJsonText()
     {
-        var result = await _sut.Translate(Nearest(vector: [0.6f, -0.8f]), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(vector: [0.6f, -0.8f]), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.Parameters["@vector"].Value.ShouldBe("[0.6,-0.8]");
@@ -99,7 +100,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task RefusesAFieldTheContainerDoesNotHave()
     {
-        var result = await _sut.Translate(Nearest(field: "Embedding"), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(field: "Embedding"), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");
@@ -110,7 +111,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task RefusesAFieldThatIsNotAVector()
     {
-        var result = await _sut.Translate(Nearest(field: "Text"), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(field: "Text"), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");
@@ -121,7 +122,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task RefusesAVectorWithNoNumbers()
     {
-        var result = await _sut.Translate(Nearest(vector: []), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(vector: []), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");
@@ -132,7 +133,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task RefusesASearchForNoRows()
     {
-        var result = await _sut.Translate(Nearest(take: 0), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(take: 0), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");
@@ -143,7 +144,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "DataIntegrity")]
     public async Task RefusesAMetricThatNamesNoMetric()
     {
-        var result = await _sut.Translate(Nearest(metric: VectorMetrics.NotFound), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(metric: VectorMetrics.NotFound), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");
@@ -155,7 +156,7 @@ public sealed class MsSqlNearestTranslatorTests
     [Trait("Category", "Security")]
     public async Task RefusesAMetricWhoseNameIsNotAWord()
     {
-        var result = await _sut.Translate(Nearest(metric: new InjectedMetric()), Passages(), TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Nearest(metric: new InjectedMetric()), Passages(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code!.Name.ShouldBe("InvalidNearestOptions");

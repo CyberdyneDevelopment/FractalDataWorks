@@ -10,10 +10,10 @@ using Fdw.Data.RowSources.Json;
 using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Tests;
 
@@ -313,7 +313,7 @@ public class HttpProtocolBaseRowExtractionTests
         };
         var context = new HttpProtocolContext(
             new Mock<IGenericConfiguration>().Object,
-            new Mock<ILoggerFactory>().Object,
+            NullLoggerFactory.Instance,
             null, null, null);
 
         // Act
@@ -345,7 +345,7 @@ public class HttpProtocolBaseRowExtractionTests
         };
         var context = new HttpProtocolContext(
             new Mock<IGenericConfiguration>().Object,
-            new Mock<ILoggerFactory>().Object,
+            NullLoggerFactory.Instance,
             null, null, null);
 
         // Act
@@ -381,9 +381,9 @@ internal sealed class TestableHttpProtocol : HttpProtocolBase
         bool flattenNestedObjects,
         string flattenSeparator)
         => new TestableHttpProtocol().ExtractRowsFromContent(
-            content, JsonContainer(recordSelector, flattenNestedObjects, flattenSeparator));
+            content, JsonContainer(recordSelector, flattenNestedObjects, flattenSeparator), NullLogger.Instance);
 
-    public IGenericResult<object?> Extract(string content, IStorageContainer container) => ExtractRowsFromContent(content, container);
+    public IGenericResult<object?> Extract(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 
     public static bool CheckIsRowCollection(System.Type type) => IsRowCollectionType(type);
 

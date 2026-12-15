@@ -8,27 +8,31 @@ From [`MessageLoggingAttribute.cs:82-116`](../src/foundation/messagelogging/Fdw.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `EventId` | int | Unique event identifier (default: -1) |
+| `EventId` | int | Unique event identifier; required, above zero (a method without one does not build, FDW081) |
 | `EventName` | string? | Optional event name |
 | `Level` | LogLevel | Log level (Debug, Information, Warning, Error, Critical) |
 | `Message` | string | Message template with placeholders |
 | `SkipEnabledCheck` | bool | Skip log level enabled check |
 | `Severity` | MessageSeverity | Severity for IGenericMessage |
 | `AutoMapSeverity` | bool | Auto-map severity from LogLevel (default: true) |
-| `TypeCode` | char[]? | Type code prefix for message code (default: `{ 'F', 'D', 'W' }`) |
+| `TypeCode` | char[]? | Type code prefix for message code; required here or on the class with `[MessageLoggingTypeCode]` (FDW081) |
 
 ### TypeCode
 
 The `TypeCode` property controls the prefix in the generated message code. The source generator produces a `Code` value in the format `"{TypeCode}-{EventId}"` (e.g., `"FDW-8101"`).
 
-- Defaults to `FDW` when not specified
-- Must be 2-6 uppercase alphanumeric characters
+- Must be stated: on the method, or once on its class with `[MessageLoggingTypeCode("PREFIX")]`. A method with neither does not build (diagnostic `FDW081`); the same holds for a missing `EventId`, a missing or blank `Message`, and a `Level` of `None`. Nothing is derived from the method's name, so a rename never changes a Code.
+- Must be 2-16 uppercase alphanumeric characters
 - Invalid values emit diagnostic `SYSLIB1028`
 
 ```csharp
-// Default TypeCode (FDW):
-[MessageLogging(EventId = 8001, Level = LogLevel.Error, Message = "Operation failed")]
-public static partial IGenericMessage OperationFailed(ILogger logger);
+// TypeCode stated once on the class:
+[MessageLoggingTypeCode("FDW")]
+public static partial class OperationLog
+{
+    [MessageLogging(EventId = 8001, Level = LogLevel.Error, Message = "Operation failed")]
+    public static partial IGenericMessage OperationFailed(ILogger logger);
+}
 // Generated Code: "FDW-8001"
 
 // Custom TypeCode:

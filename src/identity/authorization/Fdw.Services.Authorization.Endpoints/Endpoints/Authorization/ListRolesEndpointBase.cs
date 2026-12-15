@@ -33,7 +33,7 @@ public abstract class ListRolesEndpointBase : CrudPageEndpointBase<RoleDomainCon
     /// <param name="roleProvider">Reads the page of roles.</param>
     protected ListRolesEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider) : base(logger)
     {
-        _roleProvider = roleProvider ?? throw new ArgumentNullException(nameof(roleProvider));
+        _roleProvider = roleProvider;
     }
 
     /// <summary>Gets the resource name used for the route: <c>/roles</c>.</summary>
@@ -45,9 +45,19 @@ public abstract class ListRolesEndpointBase : CrudPageEndpointBase<RoleDomainCon
     protected override string ReadPolicy => "settings/role:read";
 
     /// <inheritdoc />
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Streams one page of roles in name order. ?q= finds text in the name, the display name and the description, as far as the " +
+        "DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<RoleDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-        => _roleProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+        => _roleProvider.Get(
+            new DomainQuery(Search.IdFilter(nameof(RoleDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
 
     /// <inheritdoc />
     protected override Task<IGenericResult<RoleSummaryResponse>> ToSummary(RoleDomainConfiguration item, CancellationToken ct)

@@ -8,6 +8,7 @@ using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.Visualization;
@@ -83,6 +84,14 @@ public sealed class DataSetProvider
         // The configuration interface resolves to the domain provider; this one is the DataSet
         // domain's platform service provider, and reads through it.
         services.TryAddSingleton<IDataSetConfigurationProvider>(sp => sp.GetRequiredService<DataSetConfigurationProvider>());
+        services.TryAddSingleton<IDataSetRecordProvider>(sp => sp.GetRequiredService<DataSetConfigurationProvider>());
+
+        // The data set domain is a cited domain: an evaluation, a tag or a variation holds a data set's durable id, and the citation check asks this provider
+        // whether it exists (FDW-6221). One line per cited domain, written in this two-type form: TryAddEnumerable tells entries apart by their implementation type, so
+        // a factory descriptor must state it (IDomainConfigurationProvider, DataSetConfigurationProvider) or it throws, and a second Register adds nothing.
+        // The factory hands out the one provider instance the rest of the host reads through.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, DataSetConfigurationProvider>(sp => sp.GetRequiredService<DataSetConfigurationProvider>()));
+        services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
 
         services.TryAddSingleton<DataSetProvider>(sp =>
             new DataSetProvider(
@@ -154,7 +163,10 @@ public sealed class DataSetProvider
         _configurationProvider = configurationProvider;
     }
 
-    /// <inheritdoc />
+    /// <summary>Reads the data set with the given name.</summary>
+    /// <param name="name">The data set's name.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The data set; DataSetNotFound when the read succeeded and found none; or the failure of the read itself.</returns>
     public async Task<IGenericResult<IDataSetImplementationConfiguration>> Get(string name, CancellationToken cancellationToken = default)
     {
         DataSetProviderLog.TraceGetDataSetEntry(_logger, name);
@@ -181,13 +193,16 @@ public sealed class DataSetProvider
             return configResult;
         }
 
-        DataSetProviderLog.DataSetNotFound(_logger, name);
         return GenericResult<IDataSetImplementationConfiguration>.Failure(
             DataServiceResultCodes.ByName("DataSetNotFound"),
+            _logger,
             ResultDetails.Create().With("DataSetName", name));
     }
 
-    /// <inheritdoc />
+    /// <summary>Reads the data set with the given Id.</summary>
+    /// <param name="id">The data set's Id.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The data set; DataSetNotFound when the read succeeded and found none; or the failure of the read itself.</returns>
     public async Task<IGenericResult<IDataSetImplementationConfiguration>> Get(Guid id, CancellationToken cancellationToken = default)
     {
         DataSetProviderLog.TraceGetDataSetByIdEntry(_logger, id);
@@ -207,13 +222,15 @@ public sealed class DataSetProvider
             return configResult;
         }
 
-        DataSetProviderLog.DataSetByIdNotFound(_logger, id);
         return GenericResult<IDataSetImplementationConfiguration>.Failure(
             DataServiceResultCodes.ByName("DataSetNotFound"),
+            _logger,
             ResultDetails.Create().With("DataSetId", id));
     }
 
-    /// <inheritdoc />
+    /// <summary>Reads every data set.</summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The data sets, empty when there are none; or the failure of the read, never an empty list in its place.</returns>
     public async Task<IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>> Get(CancellationToken cancellationToken = default)
     {
         DataSetProviderLog.TraceGetAllDataSetsEntry(_logger);
@@ -288,7 +305,7 @@ public sealed class DataSetProvider
     private static IGenericResult ValidateKeyFieldsExist(IDataSetImplementationConfiguration configuration)
         => GenericResult.Success();
 
-    private static IGenericResult ValidateDataSetSources(IDataSetImplementationConfiguration configuration)
+    private IGenericResult ValidateDataSetSources(IDataSetImplementationConfiguration configuration)
     {
         foreach (var source in configuration.Sources)
         {
@@ -296,6 +313,7 @@ public sealed class DataSetProvider
             {
                 return GenericResult.Failure(
                     DataServiceResultCodes.ByName("SourceNoFieldMappings"),
+                    _logger,
                     ResultDetails.Create().With("SourceName", source.SourceName));
             }
         }

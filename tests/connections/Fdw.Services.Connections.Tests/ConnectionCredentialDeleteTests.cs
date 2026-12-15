@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints;
@@ -11,6 +12,7 @@ using Fdw.Services.Connections.Results;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Tests;
 
@@ -35,7 +37,7 @@ public class ConnectionCredentialDeleteTests
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("MsSql");
-        type.Setup(t => t.CredentialSlots(connection.Object))
+        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
             .Returns(() => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.From("SqlAuth", [Password], values)));
         return (type, connection.Object);
     }
@@ -61,6 +63,7 @@ public class ConnectionCredentialDeleteTests
 
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(ISecretManagerProvider))).Returns(secrets.Object);
+        services.Setup(s => s.GetService(typeof(IAuthenticationContextAccessor))).Returns(new AuthenticationContextAccessor());
         return (services.Object, events);
     }
 
@@ -187,7 +190,7 @@ public class ConnectionCredentialDeleteTests
         var connection = new Mock<IConnectionImplementationConfiguration>();
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
-        type.Setup(t => t.CredentialSlots(connection.Object)).Returns(GenericResult<ConnectionCredentialSlots>.Failure(
+        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>())).Returns(GenericResult<ConnectionCredentialSlots>.Failure(
             ConnectionsResultCodes.ByName("CredentialsUndetermined"),
             ResultDetails.Create("name", "Warehouse", "reason", "its type is not registered")));
         var (services, events) = Services();

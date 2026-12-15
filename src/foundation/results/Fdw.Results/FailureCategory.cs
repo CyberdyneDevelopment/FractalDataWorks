@@ -23,9 +23,6 @@ public static class FailureCategory
     /// <returns>The category of the failure; null when the result carries no categorized code.</returns>
     public static IResultCategory? Of(IGenericResult result)
     {
-        if (result is null)
-            throw new ArgumentNullException(nameof(result));
-
         if (result.Code is { } code && code.Id >= FirstFailureNumber)
             return ResultCategories.ById(code.Id / CategoryBand);
 
@@ -61,4 +58,9 @@ public static class FailureCategory
     /// <param name="result">The result.</param>
     /// <returns>True when the failure is in the forbidden category.</returns>
     public static bool IsForbidden(IGenericResult result) => ReferenceEquals(Of(result), ResultCategories.Forbidden);
+
+    /// <summary>Says whether a failed result is a "conflict": the store refused the write because of what another write made first (FDW-9487).</summary>
+    /// <param name="result">The result.</param>
+    /// <returns>True when the failure is in the conflict category.</returns>
+    public static bool IsConflict(IGenericResult result) => ReferenceEquals(Of(result), ResultCategories.Conflict);
 }

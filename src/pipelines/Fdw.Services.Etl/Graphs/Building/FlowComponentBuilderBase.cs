@@ -29,8 +29,17 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
     }
 
     /// <inheritdoc />
+    public virtual IReadOnlyList<Type> Needs => [];
+
+    /// <inheritdoc />
     public IGenericResult<IFlowComponent> Build(PipelineComponentConfiguration component, FlowBuildContext context)
     {
+        var needs = context.NeedsMet(component, Needs);
+        if (needs.IsFailure)
+        {
+            return needs.ToNewResult<IFlowComponent>();
+        }
+
         try
         {
             var created = Create(component, context);
@@ -152,10 +161,9 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
             return GenericResult<FlowFieldMap>.Success(FlowFieldMap.Of(row.TargetField, null));
         }
 
-        var value = type.Convert(row.ConstantText);
-        return value is null || value.IsFailure
+        return !type.Reads(row.ConstantText, out var value)
             ? GenericResult<FlowFieldMap>.Failure(GraphLog.ConstantUnreadable(context.Logger, component.Name, row.TargetField, row.ConstantText, row.ConstantType))
-            : GenericResult<FlowFieldMap>.Success(FlowFieldMap.Of(row.TargetField, value.Value));
+            : GenericResult<FlowFieldMap>.Success(FlowFieldMap.Of(row.TargetField, value));
     }
 
     // Null when the mapping states none of the four parts. A type a mapping may not convert to, a default the type cannot read and a chain the run did

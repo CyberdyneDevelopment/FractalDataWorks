@@ -1,0 +1,4 @@
+<Project>
+  <!-- FDW-9054: a project that gets the analyzers through another package makes the same properties visible. -->
+  <Import Project="$(MSBuildThisFileDirectory)../build/Fdw.Analyzers.props" />
+</Project>

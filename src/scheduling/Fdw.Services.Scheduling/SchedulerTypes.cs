@@ -10,7 +10,10 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Scheduling.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Services.Scheduling.Commands;
+using Fdw.Services.Scheduling.Logging;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -47,21 +50,6 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
     /// </summary>
     public static string ConfigurationConnection => PlatformConnection.Name;
 
-    /// <summary>
-    /// The connection this domain's operational rows live in. The host must set it; there is no default.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately without an initializer, unlike <see cref="ConfigurationConnection"/>. That one may
-    /// default because <c>PlatformConfiguration</c> is declared in <c>configurationSchema.json</c> and
-    /// is therefore known before any row is read. An operational store is a row INSIDE that store, so a
-    /// default here would name a store the application merely hopes exists — the absence the
-    /// no-fallbacks rule exists to catch, rather than the ConfigurationConnection case it resembles.
-    /// Not proven at registration: every host registers this domain as part of the platform bootstrap,
-    /// including hosts that never touch its operational store, so refusing to start them would demand
-    /// a value a correct host cannot supply. The sites that read it report it instead.
-    /// </remarks>
-    public static string? OperationalConnection { get; set; }
-
     // Configure(), Register() and Initialize() are source-generated
 
     /// <summary>
@@ -75,7 +63,18 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static SchedulerTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ISchedulerConfigurationProvider>();
+        AttachesAtStart<ScheduleConfigurationProvider>();
+
         var providerService = typeof(ISchedulerServiceProvider).ToString();
+
+        // The failed fires of a schedule are judged by evaluations (FDW-6144), so a host that schedules runs without the evaluator is miswired and does not start.
+        Requires<IEvaluations<ScheduleFireAttempt>>(ScheduleFailureLog.EvaluatorNotRegistered);
+
+        // The schedule provider writes each schedule's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
+        // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ScheduleDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
 
         // Why every trigger kind registers the SAME provider: the kinds share one sched.ScheduleConfiguration row and the domain row's Implementation names which kind it is, so
         // dispatch lands on the one provider whatever the kind. Without these the domain read finds its row and then has nothing to hand it to. Done after Build, so a kind
@@ -100,7 +99,9 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            // The list of schedules is searched and read with the schedules' descriptions in one query, so the store of sched.Schedule declares the descriptions (FDW-8147).
+            var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Schedule");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -114,20 +115,36 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<ScheduleImplementationConfigurationProvider>(sp =>
                 new ScheduleImplementationConfigurationProvider(
                     sp.GetRequiredService<ILogger<ScheduleImplementationConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "ScheduleConfiguration"));
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "ScheduleConfiguration",
+                    sp.GetRequiredService<IScheduleFailureReporter>(), sp.GetRequiredService<TimeProvider>()));
 
-            // The fields a fire writes back to its schedule live on this container, so the recorder is the provider that owns it (FDW-4598).
+            // The fields a fire writes back to its schedule live on this container, so the recorder is the provider that owns it (FDW-4598). The same provider pauses the schedule an evaluation's rule
+            // fired on (FDW-6144), because the pause writes columns of the same row.
             builder.Services.TryAddSingleton<IScheduleRunRecorder>(sp => sp.GetRequiredService<ScheduleImplementationConfigurationProvider>());
+            builder.Services.TryAddSingleton<ISchedulePauser>(sp => sp.GetRequiredService<ScheduleImplementationConfigurationProvider>());
+            builder.Services.TryAddSingleton(TimeProvider.System);
+
+            // A fire is recorded by the framework (FDW-9505): a ScheduleFire execution item through the execution tracker, which the operations service type
+            // registers, and the schedule's history row. Scoped, as the tracker is: a fire runs in its own scope.
+            builder.Services.TryAddScoped<IScheduleFireRecorder>(sp => new Fdw.Services.Scheduling.Execution.ScheduleFireRecorder(
+                sp.GetRequiredService<Fdw.Operations.Abstractions.Execution.IExecutionTracker>(), sp.GetRequiredService<IDataGatewayProvider>(),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<Fdw.Services.Scheduling.Execution.ScheduleFireRecorder>>()));
+            builder.Services.TryAddSingleton<IScheduleFailureReporter, ScheduleFailureReporter>();
 
             builder.Services.TryAddSingleton<ScheduleConfigurationProvider>(sp =>
             {
                 var domain = new ScheduleConfigurationProvider(
                     sp.GetRequiredService<ILogger<ScheduleConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "Schedule");
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), SchedulerTypes.ConfigurationConnection, "sched", "Schedule",
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
 
                 return domain;
             });
             builder.Services.TryAddSingleton<IScheduleConfigurationProvider>(sp => sp.GetRequiredService<ScheduleConfigurationProvider>());
+            builder.Services.TryAddSingleton<IScheduleDispatchTarget>(sp => new ScheduleDispatchTarget(
+                sp.GetRequiredService<Fdw.Services.Pipelines.Clients.Abstractions.IPipelineJobClientProvider>(),
+                sp.GetService<ILogger<ScheduleDispatchTarget>>()));
 
             // The domain's own base registration goes FIRST -- each option decorates this
             // registration (wraps its factory) from its own Register() call below, so it has to

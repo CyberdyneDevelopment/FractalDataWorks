@@ -62,7 +62,7 @@ public sealed class ConnectionCommandTimeoutTests
         var translator = new Mock<IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand>>();
         translator.Setup(t => t.Name).Returns("Query");
         translator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
         return translator;
     }

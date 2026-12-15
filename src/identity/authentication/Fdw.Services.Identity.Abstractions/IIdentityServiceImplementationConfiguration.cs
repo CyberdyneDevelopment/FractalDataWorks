@@ -13,6 +13,10 @@ namespace Fdw.Services.Identity.Abstractions;
 /// <c>[NotMapped] IIdentityServiceImplementationConfiguration? Configuration</c> populated on the read path,
 /// mirroring every other polymorphic header/typed-body domain (Connection, SecretManager,
 /// TokenManager).
+/// <para>
+/// The contract needs no description. A body whose kind keeps one implements <see cref="IDescribedConfiguration"/> as well; its text is kept in the descriptions table under the
+/// type Identity and never stored with the body (FDW-6208). A body that does not implement it is saved and read with no description, and the text stored for it is left as it is.
+/// </para>
 /// </remarks>
 public interface IIdentityServiceImplementationConfiguration : IImplementationConfiguration
 {

@@ -42,6 +42,7 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
     private readonly ILogger<ManagedIdentityAccessTokenProvider> _logger;
     private readonly string _configurationName;
     private readonly IdentityTokenRequest _request;
+    private IdentityTokenKey? _key;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ManagedIdentityAccessTokenProvider"/> class.
@@ -51,7 +52,6 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
     /// <param name="configurationName">The identity configuration this client authenticates as.</param>
     /// <param name="request">The audience and scopes this client needs a token for.</param>
     /// <param name="logger">The logger for this bridge.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="identities"/>, <paramref name="cache"/>, or <paramref name="request"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="configurationName"/> is null, empty, or whitespace.</exception>
     public ManagedIdentityAccessTokenProvider(
         IIdentityServiceProvider identities,
@@ -63,9 +63,9 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
         if (string.IsNullOrWhiteSpace(configurationName))
             throw new ArgumentException("A managed identity token provider must name the identity configuration it authenticates as.", nameof(configurationName));
 
-        _identities = identities ?? throw new ArgumentNullException(nameof(identities));
-        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
-        _request = request ?? throw new ArgumentNullException(nameof(request));
+        _identities = identities;
+        _cache = cache;
+        _request = request;
         _configurationName = configurationName;
         _logger = logger ?? NullLogger<ManagedIdentityAccessTokenProvider>.Instance;
     }
@@ -73,26 +73,32 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
     /// <inheritdoc/>
     public async Task<string?> GetAccessToken(CancellationToken cancellationToken = default)
     {
+        // Why the identity is read first, on every call: the cache entry belongs to the identity row this session was
+        // allowed to read (FDW-9266), so its key is made from that row's id and never from the name, which another
+        // tenant may hold as well (FDW-9304).
+        var service = await _identities.Get(_configurationName, cancellationToken).ConfigureAwait(false);
+
+        if (service.IsFailure)
+            return null;
+
+        if (service.Value is not { } identity)
+        {
+            IdentityLog.ConfigurationNotFound(_logger, _configurationName);
+            return null;
+        }
+
+        if (identity.IdentityId == Guid.Empty)
+        {
+            IdentityLog.ConfigurationValueMissing(_logger, _configurationName, nameof(IIdentityService.IdentityId));
+            return null;
+        }
+
+        var key = new IdentityTokenKey(identity.IdentityId, _configurationName, _request);
+        _key = key;
+
         var acquired = await _cache.GetOrAcquire(
-            _configurationName,
-            _request,
-            async ct =>
-            {
-                var service = await _identities.Get(_configurationName, ct).ConfigureAwait(false);
-
-                if (service.IsFailure)
-                {
-                    return service.ToNewResult<IssuedIdentityToken>();
-                }
-
-                if (service.Value is not { } identity)
-                {
-                    return GenericResult<IssuedIdentityToken>.Failure(
-                        IdentityLog.ConfigurationNotFound(_logger, _configurationName));
-                }
-
-                return await identity.Acquire(_request, ct).ConfigureAwait(false);
-            },
+            key,
+            ct => identity.Acquire(_request, ct),
             cancellationToken).ConfigureAwait(false);
 
         if (acquired.IsFailure || acquired.Value is not { } token)
@@ -110,5 +116,9 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
     /// revoked it, and the cache would otherwise keep serving a token known to fail until the clock
     /// catches up.
     /// </remarks>
-    public void InvalidateCachedToken() => _cache.Invalidate(_configurationName, _request);
+    public void InvalidateCachedToken()
+    {
+        if (_key is { } key)
+            _cache.Invalidate(key);
+    }
 }

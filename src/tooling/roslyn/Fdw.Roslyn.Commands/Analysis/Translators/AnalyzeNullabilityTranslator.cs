@@ -41,18 +41,17 @@ public sealed class AnalyzeNullabilityTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeNullabilityTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeNullabilityTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -60,9 +59,8 @@ public sealed class AnalyzeNullabilityTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            AnalyzeNullabilityTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var symbols = new List<NullabilitySymbol>();

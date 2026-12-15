@@ -26,16 +26,6 @@ public class MessageCollectionAttributeTests
         attribute.ReturnType.ShouldBe(typeof(IGenericMessage));
     }
 
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithNullName_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new MessageCollectionAttribute(null!))
-            .ParamName.ShouldBe("name");
-    }
-
     [Theory]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
@@ -153,22 +143,6 @@ public class MessageCollectionAttributeTests
     #endregion
 
     #region Edge Case Tests
-
-    [Theory]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    [InlineData("A")]
-    [InlineData("VeryLongCollectionNameThatIsStillValid")]
-    [InlineData("Collection123")]
-    [InlineData("Collection_With_Underscores")]
-    public void Constructor_WithVariousValidNames_Succeeds(string name)
-    {
-        // Act
-        var attribute = new MessageCollectionAttribute(name);
-
-        // Assert
-        attribute.Name.ShouldBe(name);
-    }
 
     [Fact]
     [Trait("Priority", "P1")]

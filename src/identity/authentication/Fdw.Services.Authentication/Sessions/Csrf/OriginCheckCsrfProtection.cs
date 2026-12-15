@@ -33,8 +33,6 @@ public sealed class OriginCheckCsrfProtection : SessionCsrfProtectionBase
     /// <inheritdoc />
     public override IGenericResult ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         if (configuration.CsrfHeaderName is not null)
             return GenericResult.Failure(SessionLog.SessionServiceInvalid(
                 logger, configuration.Name, "CsrfHeaderName is set, but OriginCheck reads no header; set it only for SynchronizerToken"));
@@ -60,21 +58,18 @@ public sealed class OriginCheckCsrfProtection : SessionCsrfProtectionBase
         HttpRequest request, SessionRecord session, ISessionAuthenticationConfiguration configuration, ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var origin = request.Headers.Origin.ToString();
         if (origin.Length == 0)
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, "the request names no Origin")));
+            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.OriginMissing(
+                logger, Name, request.Method, request.Path, configuration.Name)));
 
         if (configuration.AllowedOrigins is not { } allowed)
             return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.SessionServiceInvalid(
                 logger, configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from")));
 
         if (!Origins(allowed).Contains(origin, StringComparer.Ordinal))
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, $"Origin '{origin}' is not listed")));
+            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.OriginNotListed(
+                logger, Name, request.Method, request.Path, configuration.Name, origin)));
 
         SessionLog.CsrfPassed(logger, Name, request.Method, request.Path, configuration.Name);
         return Task.FromResult<IGenericResult>(GenericResult.Success());

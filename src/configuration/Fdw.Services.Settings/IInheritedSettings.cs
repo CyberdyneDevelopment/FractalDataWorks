@@ -29,6 +29,17 @@ public interface IInheritedSettings
     /// <returns>The setting, or a not-found failure when the platform defines none of that name.</returns>
     Task<IGenericResult<EffectiveSetting>> Get(SettingScope scope, string settingName, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads the named settings as they stand at a level, without their descriptions (FDW-7990): what a service applies.</summary>
+    /// <param name="scope">The level.</param>
+    /// <param name="settingNames">The settings.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>
+    /// Each named setting the platform defines, with the value in force at the level; one the platform defines none of is left out, which is how a
+    /// caller tells a setting nobody set from a read that failed. A read that fails is a failure.
+    /// </returns>
+    Task<IGenericResult<IReadOnlyList<EffectiveSetting>>> InForce(
+        SettingScope scope, IReadOnlyCollection<string> settingNames, CancellationToken cancellationToken = default);
+
     /// <summary>Sets a setting's value at a level, and locks it against the levels below or leaves it open to them.</summary>
     /// <param name="scope">The level the value is set at.</param>
     /// <param name="settingName">The setting.</param>

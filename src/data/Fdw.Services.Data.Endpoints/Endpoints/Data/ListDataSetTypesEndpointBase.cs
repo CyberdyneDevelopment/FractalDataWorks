@@ -43,7 +43,8 @@ public abstract class ListDataSetTypesEndpointBase : CrudListEndpointBase<DataSe
                 TypeName = t.Name,
                 DisplayName = t.Name,
                 Description = t.Description,
-                Category = "DataSet"
+                Category = "DataSet",
+                ConvertsToGraph = t.ConvertsToGraph
             })
             .ToList();
 

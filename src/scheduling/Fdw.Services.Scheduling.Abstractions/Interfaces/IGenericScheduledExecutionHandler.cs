@@ -25,6 +25,7 @@ public interface IGenericScheduledExecutionHandler
     /// <param name="scheduleId">The identifier of the schedule that triggered this execution.</param>
     /// <param name="scheduledTime">The time this execution was scheduled for.</param>
     /// <param name="actualTime">The actual time this execution started.</param>
+    /// <param name="parentExecutionId">The execution item of the fire (FDW-9505), which the run is started under; none when the fire has no item.</param>
     /// <param name="metadata">Optional metadata from the schedule or execution context.</param>
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>A task representing the result of the process execution.</returns>
@@ -33,6 +34,7 @@ public interface IGenericScheduledExecutionHandler
         string scheduleId,
         DateTime scheduledTime,
         DateTime actualTime,
+        Guid? parentExecutionId,
         IReadOnlyDictionary<string, object>? metadata = null,
         CancellationToken cancellationToken = default);
 

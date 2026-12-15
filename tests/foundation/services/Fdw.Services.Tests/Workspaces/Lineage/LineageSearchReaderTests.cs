@@ -5,13 +5,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Tests.Workspaces.Map;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -96,23 +96,29 @@ public class LineageSearchReaderTests
     }
 
     [Fact]
-    public async Task AProviderThatCannotListItsDomainTableIsAFailureNotAnEmptyAnswer()
+    public async Task AFailedReadOfADomainTableIsAFailureNotAnEmptyAnswer()
     {
-        // The data set provider lists its domain table since FDW-4636 (IDataSetConfigurationProvider is an IDomainRecordProvider), so the provider that cannot is the pipeline one:
-        // Search hands it a plain configuration provider with no record listing, and the probe for it finds nothing.
-        var dataSets = new Mock<IDataSetConfigurationProvider>();
+        var pipelines = new Mock<IDomainRecordProvider<DomainConfiguration>>();
+        pipelines
+            .Setup(records => records.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Failure(new GenericMessage("the pipeline table cannot be read")));
 
-        var page = await Search(dataSets, new LineageSearchQuery("o", KindsOf("Pipeline", pipelinesAreNodes: true), 10));
+        var page = await Search(
+            new Mock<IDataSetConfigurationProvider>(), new LineageSearchQuery("o", KindsOf("Pipeline", pipelinesAreNodes: true), 10), pipelines: pipelines.Object);
 
         page.IsFailure.ShouldBeTrue();
+        page.CurrentMessage.ShouldBe("the pipeline table cannot be read");
     }
 
-    private static Task<IGenericResult<LineageSearchPage>> Search(Mock<IDataSetConfigurationProvider> dataSets, LineageSearchQuery query, MapSelection? selection = null)
+    private static Task<IGenericResult<LineageSearchPage>> Search(
+        Mock<IDataSetConfigurationProvider> dataSets, LineageSearchQuery query, MapSelection? selection = null, IDomainRecordProvider<DomainConfiguration>? pipelines = null)
         => LineageSearchReader.Search(
             selection ?? new DomainOnlyMapSelection(),
-            new MapSources(dataSets.Object, null!, new Mock<IPipelineConfigurationProvider>().Object, new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty()),
+            new MapSources(
+                dataSets.Object, null!, new Mock<IPipelineConfigurationProvider>().Object,
+                pipelines ?? new Mock<IDomainRecordProvider<DomainConfiguration>>(MockBehavior.Strict).Object,
+                new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty()),
             query,
-            NullLogger.Instance,
             CancellationToken.None);
 
     private static DomainConfiguration Row(string name) => new() { Id = Guid.NewGuid(), Name = name, Implementation = "Sql" };

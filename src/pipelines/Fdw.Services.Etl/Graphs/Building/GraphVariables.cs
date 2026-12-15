@@ -36,8 +36,6 @@ public static class GraphVariables
     public static IGenericResult<FlowVariables> Declare(
         GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, DateTimeOffset? runStarted, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(logger);
         var variables = new FlowVariables();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parameters = DeclareParameters(graph, supplied, variables, seen, logger);
@@ -143,7 +141,7 @@ public static class GraphVariables
                     logger, graph.Name, variable.Name, $"'{variable.ValueText}' is not a value of the type '{variable.DataType}'"));
             }
 
-            variables.Declare(variable.Name, value);
+            variables.Declare(variable.Name, value, variable.DataType);
         }
 
         return GenericResult<FlowVariables>.Success(variables);

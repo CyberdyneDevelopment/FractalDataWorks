@@ -125,6 +125,18 @@ public static partial class ConfigurationGatewayLog
         Message = "ConfigurationGateway.ResolveContainer: container '{containerName}' not found in any path of DataStore '{dataStoreName}'")]
     public static partial IGenericMessage ResolveContainerNotFoundInAnyPath(ILogger logger, string containerName, string dataStoreName);
 
+    /// <summary>
+    /// Logs that a container was named with no path and two or more paths of the data store hold one of that name (FDW-8880).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="containerName">The container name given.</param>
+    /// <param name="dataStoreName">The data store.</param>
+    /// <param name="paths">The paths that hold a container of that name, comma separated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refusal carries.</returns>
+    [MessageLogging(EventId = 21470, Level = LogLevel.Error,
+        Message = "ConfigurationGateway.ResolveContainer: container '{containerName}' is held in the paths [{paths}] of DataStore '{dataStoreName}'; state the path")]
+    public static partial IGenericMessage ResolveContainerInSeveralPaths(ILogger logger, string containerName, string dataStoreName, string paths);
+
     /// <summary>Traces entry into ConfigurationGateway.Execute with the target address.</summary>
     [MessageLogging(EventId = 11017, Level = LogLevel.Trace,
         Message = "ConfigurationGateway.Execute entry: store='{dataStore}', path='{path}', container='{container}'")]
@@ -146,7 +158,7 @@ public static partial class ConfigurationGatewayLog
     public static partial IGenericMessage BuildConnectionExit(ILogger logger, string connectionName, bool success);
 
     /// <summary>Logged when the gateway is registered, naming the connection type it will use.</summary>
-    [MessageLogging(EventId = 11014, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11968, Level = LogLevel.Information,
         Message = "ConfigurationGateway registered using connection type '{connectionType}' from '{schemaFile}'. "
                 + "To use a different type, set Implementation on the connection in that file and reference the "
                 + "package that provides it (e.g. ReferenceConnections.MsSql.ServiceType for 'MsSql'). "
@@ -155,7 +167,7 @@ public static partial class ConfigurationGatewayLog
         ILogger logger, string connectionType, string schemaFile, string registeredTypes);
 
     /// <summary>Logged when the schema names a connection type that is not registered in ConnectionTypes.</summary>
-    [MessageLogging(EventId = 71004, Level = LogLevel.Error,
+    [MessageLogging(EventId = 71766, Level = LogLevel.Error,
         Message = "ConfigurationGateway: connection type '{connectionType}' declared in '{schemaFile}' is not "
                 + "registered. Is the package that provides it referenced? A [Implementation] registers itself "
                 + "at assembly load, so an unreferenced package contributes nothing. Registered types: {registeredTypes}")]

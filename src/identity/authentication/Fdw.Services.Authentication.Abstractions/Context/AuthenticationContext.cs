@@ -35,6 +35,22 @@ public sealed record AuthenticationContext
     /// <summary>Gets the issuance decision, once some step has reached one.</summary>
     public Decision? Decision { get; init; }
 
+    /// <summary>
+    /// Gets the moment from which the user's access in this context was read: taken before the first step that put a principal, a
+    /// decision or a claim of this platform into it. Null while no step has (FDW-8503).
+    /// </summary>
+    /// <remarks>
+    /// The runner records it, and no step can: what is issued from this context is compared with the endings of the user's sign-ins from
+    /// this moment. A suspended flow keeps it.
+    /// </remarks>
+    public DateTimeOffset? AccessReadAt { get; internal init; }
+
+    /// <summary>
+    /// Gets what the sign-in asks the token to be for: its RFC 8707 resources and RFC 9396 authorization details (FDW-9648). The runner records
+    /// it when the flow starts, and no step can change it; a suspended flow keeps it.
+    /// </summary>
+    public AccessRequest Requested { get; internal init; } = AccessRequest.None;
+
     /// <summary>Gets the authentication methods proved so far — RFC 8176 values.</summary>
     public ImmutableArray<string> AchievedMethods { get; internal init; } = [];
 

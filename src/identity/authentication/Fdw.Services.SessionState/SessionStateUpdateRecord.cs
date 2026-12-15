@@ -1,4 +1,5 @@
 using System;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.SessionState;
 
@@ -7,6 +8,7 @@ namespace Fdw.Services.SessionState;
 /// Only the mutable fields (StateValue and UpdatedAt) are included;
 /// the gateway maps these to the SET clause of the UPDATE statement.
 /// </summary>
+[UpdateRecord]
 public sealed class SessionStateUpdateRecord
 {
     /// <summary>Gets or sets the new serialized state value.</summary>

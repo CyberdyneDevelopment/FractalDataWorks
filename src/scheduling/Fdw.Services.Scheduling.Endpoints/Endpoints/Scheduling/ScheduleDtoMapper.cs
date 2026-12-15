@@ -42,6 +42,8 @@ public static class ScheduleDtoMapper
         LastRunTime = config.LastRunTime,
         CronExpression = config.CronExpression,
         IntervalSeconds = config.IntervalSeconds,
+        EventName = config.EventName,
+        OneTimeDateTime = config.OneTimeDateTime,
         TimeZoneId = config.TimeZoneId,
         MissedFireRule = config.MissedFireRule,
         CreatedAt = config.CreateDate,
@@ -51,7 +53,10 @@ public static class ScheduleDtoMapper
         CreatedOnBehalfOf = config.CreateOnBehalfOf,
         ModifiedOnBehalfOf = config.ModifyOnBehalfOf,
         Parameters = ScheduleParameterMapper.ToValues(config.Parameters),
-        RunRoles = [.. config.RunRoleNames]
+        RunRoles = [.. config.RunRoleNames],
+        RunGrantId = config.RunGrantId,
+        PausedAt = config.PausedAt,
+        PausedReason = config.PausedReason
     };
 
     /// <summary>Maps a stored schedule to a list row.</summary>
@@ -69,6 +74,8 @@ public static class ScheduleDtoMapper
         LastRunTime = config.LastRunTime,
         CronExpression = config.CronExpression,
         IntervalSeconds = config.IntervalSeconds,
+        EventName = config.EventName,
+        OneTimeDateTime = config.OneTimeDateTime,
         TimeZoneId = config.TimeZoneId,
         MissedFireRule = config.MissedFireRule,
         CreatedAt = config.CreateDate,
@@ -77,6 +84,9 @@ public static class ScheduleDtoMapper
         CreatedOnBehalfOf = config.CreateOnBehalfOf,
         ModifiedOnBehalfOf = config.ModifyOnBehalfOf,
         Parameters = ScheduleParameterMapper.ToValues(config.Parameters),
-        RunRoles = [.. config.RunRoleNames]
+        RunRoles = [.. config.RunRoleNames],
+        RunGrantId = config.RunGrantId,
+        PausedAt = config.PausedAt,
+        PausedReason = config.PausedReason
     };
 }

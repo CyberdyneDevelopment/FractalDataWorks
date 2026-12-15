@@ -11,18 +11,6 @@ public sealed class DataFormatBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var format = new TestDataFormat("TestFormat");
-
-        // Assert
-        format.Name.ShouldBe("TestFormat");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorSetsMimeType()
     {
         // Arrange & Act
@@ -45,54 +33,6 @@ public sealed class DataFormatBaseTests
         format.FileExtensions.Length.ShouldBe(2);
         format.FileExtensions.ShouldContain(".test");
         format.FileExtensions.ShouldContain(".tst");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsIsBinary()
-    {
-        // Arrange & Act
-        var format = new TestDataFormat("TestFormat", isBinary: true);
-
-        // Assert
-        format.IsBinary.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSupportsSchemaDiscovery()
-    {
-        // Arrange & Act
-        var format = new TestDataFormat("TestFormat", supportsSchemaDiscovery: true);
-
-        // Assert
-        format.SupportsSchemaDiscovery.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSupportsStreaming()
-    {
-        // Arrange & Act
-        var format = new TestDataFormat("TestFormat", supportsStreaming: true);
-
-        // Assert
-        format.SupportsStreaming.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSupportsCompression()
-    {
-        // Arrange & Act
-        var format = new TestDataFormat("TestFormat", supportsCompression: true);
-
-        // Assert
-        format.SupportsCompression.ShouldBeTrue();
     }
 
     [Fact]

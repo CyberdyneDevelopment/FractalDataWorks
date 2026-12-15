@@ -5,6 +5,8 @@
     <RootNamespace>Fdw.Sql.Commands.Abstractions</RootNamespace>
     <AssemblyName>Fdw.Sql.Commands.Abstractions</AssemblyName>
     <Description>SQL command abstractions: ISqlCommand, ISqlCommandTranslator, SqlCommands / SqlCommandTranslators TypeCollections. Parallel to Fdw.Roslyn.Commands.Abstractions.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9013): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

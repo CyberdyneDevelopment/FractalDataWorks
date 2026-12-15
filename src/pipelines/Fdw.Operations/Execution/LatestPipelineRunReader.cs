@@ -41,10 +41,10 @@ internal sealed class LatestPipelineRunReader
     /// <param name="logger">The logger.</param>
     public LatestPipelineRunReader(IDataGateway gateway, string dataStoreName, int chunkSize, ILogger logger)
     {
-        _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-        _dataStoreName = dataStoreName ?? throw new ArgumentNullException(nameof(dataStoreName));
+        _gateway = gateway;
+        _dataStoreName = dataStoreName;
         _chunkSize = chunkSize;
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _logger = logger;
     }
 
     /// <summary>Gets the id of the latest run of each name that has one.</summary>
@@ -114,12 +114,18 @@ internal sealed class LatestPipelineRunReader
     private async Task<IGenericResult<IReadOnlyDictionary<string, Guid>>> RowsAtThoseTimes(
         IReadOnlyDictionary<string, DateTimeOffset> newest, ExecutionTenantScope scope, CancellationToken cancellationToken)
     {
+        // CreateDate is a Metadata field, which a read leaves out unless it names it (FDW-988); this read matches each row on it, so it names the
+        // columns it reads (OPERATIONS-61153).
         var command = new QueryCommand<Dictionary<string, object?>>
         {
             Filter = Filter(
                 In("PipelineName", newest.Keys.Cast<object?>().ToList()),
                 In("CreateDate", newest.Values.Distinct().Cast<object?>().ToList()),
                 scope),
+            Projection = new ProjectionExpression
+            {
+                Fields = [new ProjectionField { PropertyName = "Id" }, new ProjectionField { PropertyName = "PipelineName" }, new ProjectionField { PropertyName = "CreateDate" }],
+            },
         };
         var read = await _gateway.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target(), cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
@@ -169,18 +175,11 @@ internal sealed class LatestPipelineRunReader
     private static FilterExpression Filter(FilterCondition names, FilterCondition times, ExecutionTenantScope scope)
         => Filter([names, times], scope);
 
-    // The conditions, and the caller's tenant when the caller does not reach every tenant.
+    // The conditions, and the scope's tenant term: the caller's tenant, or the one tenant a caller that reaches every other does not reach (FDW-7989).
     private static FilterExpression Filter(List<FilterCondition> conditions, ExecutionTenantScope scope)
     {
-        if (!scope.ReachesAll)
-        {
-            conditions.Add(new FilterCondition
-            {
-                PropertyName = "TenantId",
-                Operator = FilterOperators.ByName("Equal"),
-                Value = scope.TenantId,
-            });
-        }
+        if (scope.TenantTerm() is { } tenant)
+            conditions.Add(tenant);
 
         return conditions.Count == 1
             ? new FilterExpression { Root = conditions[0] }

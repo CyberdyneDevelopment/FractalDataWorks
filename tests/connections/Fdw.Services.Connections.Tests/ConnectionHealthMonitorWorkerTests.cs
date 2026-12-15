@@ -10,7 +10,10 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -40,12 +43,12 @@ public sealed class ConnectionHealthMonitorWorkerTests
     /// answers when the provider reads its domain rows.
     /// </summary>
     private static (ConnectionConfigurationProvider Provider, Mock<IConfigurationGateway> Gateway) ProviderOver(
-        IGenericResult<IEnumerable<DomainConfiguration>> rows)
+        IGenericResult<IEnumerable<ConnectionDomainConfiguration>> rows)
     {
         var gateway = new Mock<IConfigurationGateway>();
         GatewayWriteTransaction.StubOn(gateway);
         gateway
-            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(
+            .Setup(g => g.Execute<IEnumerable<ConnectionDomainConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(rows);
 
@@ -56,7 +59,8 @@ public sealed class ConnectionHealthMonitorWorkerTests
 
         return (
             new ConnectionConfigurationProvider(
-                NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection"),
+                NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection",
+                new Mock<IDescriptionWriter>().Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object),
             gateway);
     }
 
@@ -121,24 +125,24 @@ public sealed class ConnectionHealthMonitorWorkerTests
 
     // ── Result builders ─────────────────────────────────────────────────────
 
-    private static IGenericResult<IEnumerable<DomainConfiguration>> PathNotRegistered() =>
-        GenericResult<IEnumerable<DomainConfiguration>>.Chain(
+    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> PathNotRegistered() =>
+        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Chain(
             DataStoresResultCodes.DataPathNotFound,
             GenericResult.Failure(new GenericMessage("Path 'conn' not found in DataStore 'ConfigurationDb'")),
             ResultDetails.Create("PathName", "conn", "DataStoreName", "PlatformConfiguration"));
 
-    private static IGenericResult<IEnumerable<DomainConfiguration>> ContainerNotRegistered() =>
-        GenericResult<IEnumerable<DomainConfiguration>>.Chain(
+    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> ContainerNotRegistered() =>
+        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Chain(
             DataStoresResultCodes.ContainerNotFoundInPath,
             GenericResult.Failure(new GenericMessage("Container 'Connection' not found in path 'conn'")),
             ResultDetails.Create("ContainerName", "Connection", "PathName", "conn", "DataStoreName", "PlatformConfiguration"));
 
-    private static IGenericResult<IEnumerable<DomainConfiguration>> TransientFailure() =>
-        GenericResult<IEnumerable<DomainConfiguration>>.Failure(
+    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> TransientFailure() =>
+        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Failure(
             new GenericMessage("A network-related or instance-specific error occurred"));
 
     private static (ConnectionHealthMonitorWorker Worker, RecordingLogger Logger, Mock<IConfigurationGateway> Gateway) CreateWorker(
-        IGenericResult<IEnumerable<DomainConfiguration>> loadResult)
+        IGenericResult<IEnumerable<ConnectionDomainConfiguration>> loadResult)
     {
         var (provider, gateway) = ProviderOver(loadResult);
         var services = new ServiceCollection();
@@ -152,7 +156,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
         var logger = new RecordingLogger();
         return (new ConnectionHealthMonitorWorker(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), logger), logger, gateway);
+            TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), ScriptedSlotRole.AlwaysLive(), logger), logger, gateway);
     }
 
     // ── Absent container: state it once, then stop ──────────────────────────
@@ -239,7 +243,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
     public async Task ExecuteWhenStoreRegistersConnectionContainerKeepsMonitoring()
     {
         var (worker, logger, _) = CreateWorker(
-            GenericResult<IEnumerable<DomainConfiguration>>.Success([]));
+            GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success([]));
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
 

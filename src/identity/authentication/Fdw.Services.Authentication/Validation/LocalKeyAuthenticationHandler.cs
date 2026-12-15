@@ -59,17 +59,17 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
         ITokenRevocationStore revocations,
         ILogger<LocalKeyAuthenticationHandler>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
-        _revocations = revocations ?? throw new ArgumentNullException(nameof(revocations));
+        _configuration = configuration;
+        _credentials = credentials;
+        _revocations = revocations;
         _log = logger ?? NullLogger<LocalKeyAuthenticationHandler>.Instance;
     }
 
     /// <inheritdoc />
     public Task InitializeAsync(AuthenticationScheme scheme, HttpContext context)
     {
-        _scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _scheme = scheme;
+        _context = context;
         return Task.CompletedTask;
     }
 
@@ -133,14 +133,29 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
                 _log, ServiceName, "missing or unparseable sub claim")));
         }
 
-        if (validated.SecurityToken is not JsonWebToken { IssuedAt: var issuedAt } || issuedAt == DateTime.MinValue)
+        if (validated.SecurityToken is not JsonWebToken { IssuedAt: var claimedIssuedAt } || claimedIssuedAt == DateTime.MinValue)
         {
             return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
                 _log, ServiceName, "missing iat claim")));
         }
 
+        // The cut-off is compared with the jti's issue instant, never with iat: iat has whole seconds, so a
+        // token issued after a cut-off in the same second read as issued before it (FDW-5655). The jti
+        // carries the issue instant to the millisecond (TokenIssueSequence), and must agree with iat.
+        if (!TokenIssueSequence.TryReadIssuedAt(jti, out var issuedAt))
+        {
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
+                _log, ServiceName, "jti is not a version-7 issue sequence")));
+        }
+
+        if (!TokenIssueSequence.AgreesWithIssuedAt(issuedAt, new DateTimeOffset(DateTime.SpecifyKind(claimedIssuedAt, DateTimeKind.Utc))))
+        {
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
+                _log, ServiceName, "jti issue instant is outside the iat second")));
+        }
+
         var revoked = await _revocations
-            .IsRevoked(jti, userId, new DateTimeOffset(DateTime.SpecifyKind(issuedAt, DateTimeKind.Utc)), cancellationToken)
+            .IsRevoked(jti, userId, issuedAt, cancellationToken)
             .ConfigureAwait(false);
         if (revoked.IsFailure)
             return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
@@ -211,6 +226,10 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
             IssuerSigningKey = key,
             RoleClaimType = ClaimDefinitions.roles.Name,
             NameClaimType = ClaimDefinitions.sub.Name,
+
+            // The identity names its scheme (see JwtBearerAuthenticationHandler, FDW-9787), so a request's credential kind can be read from the
+            // principal alone.
+            AuthenticationType = _scheme!.Name,
 
             // Pinned rather than read from the token's own header: an attacker who chooses the
             // algorithm can choose one this key trivially satisfies.

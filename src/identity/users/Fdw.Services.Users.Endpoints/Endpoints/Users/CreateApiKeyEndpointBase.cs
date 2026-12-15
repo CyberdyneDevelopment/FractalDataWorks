@@ -23,21 +23,15 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, ApiKeyIssued>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly IPersonalAccessTokenService _tokenService;
-    private readonly IAgentKeyService _agentKeyService;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="CreateApiKeyEndpointBase"/> class.</summary>
     protected CreateApiKeyEndpointBase(
         ILogger logger,
-        IUserConfigurationProvider userProvider,
-        IPersonalAccessTokenService tokenService,
-        IAgentKeyService agentKeyService)
+        IUserConfigurationProvider userProvider)
     {
         _logger = logger;
         _userProvider = userProvider;
-        _tokenService = tokenService;
-        _agentKeyService = agentKeyService;
     }
 
 
@@ -68,7 +62,7 @@ public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, A
     public override async Task HandleAsync(CreateApiKeyRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {
@@ -91,62 +85,36 @@ public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, A
             return;
         }
 
-        var isAgent = string.Equals(req.Kind, ApiKeyKinds.Agent, StringComparison.OrdinalIgnoreCase);
-        if (!isAgent && !string.Equals(req.Kind, ApiKeyKinds.User, StringComparison.OrdinalIgnoreCase))
+        var kind = ApiKeyKinds.ByNameInAnyCase(req.Kind);
+        if (ReferenceEquals(kind, ApiKeyKinds.NotFound))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyApiKeyKindMustBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var issued = isAgent
-            ? await MintAgentKey(user, req, ct).ConfigureAwait(false)
-            : await MintUserKey(user, req, ct).ConfigureAwait(false);
+        var details = ApiKeyIssuance.Admit(User, req.AuthorizationDetails, _logger);
+        if (details.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(details, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var issued = await ApiKeyIssuance.Mint(
+            kind, HttpContext.RequestServices,
+            user.Id, user.Name, req.Label, req.ExpiresAt, details.Value!, _logger, ct).ConfigureAwait(false);
 
         if (!issued.IsSuccess || issued.Value is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+            // Why two answers: a failed mint is passed on whole with this endpoint's message after it (FDW-4851); a mint that succeeded
+            // with no key has no failure to carry, so this endpoint's message is the failure.
+            var failed = issued.IsFailure
+                ? GenericResult.Caused(issued, UserEndpointLog.CreateApiKeyReturnedNothing(_logger))
+                : GenericResult.Failure(UserEndpointLog.CreateApiKeyReturnedNothing(_logger));
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(failed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         UserEndpointLog.ApiKeyMinted(_logger, issued.Value.Kind, req.IdOrName);
         await Send.ResponseAsync(issued.Value, 201, ct).ConfigureAwait(false);
-    }
-
-    private async Task<IGenericResult<ApiKeyIssued>> MintAgentKey(
-        IUserImplementationConfiguration user, CreateApiKeyRequest req, CancellationToken ct)
-    {
-        var created = await _agentKeyService
-            .CreateKey(user.Id, user.Name, req.Label, req.ExpiresAt, ct).ConfigureAwait(false);
-        if (!created.IsSuccess || created.Value is null)
-            return created.ToNewResult<ApiKeyIssued>();
-
-        return GenericResult<ApiKeyIssued>.Success(new ApiKeyIssued
-        {
-            KeyId = created.Value.KeyId,
-            Kind = ApiKeyKinds.Agent,
-            Label = created.Value.Label,
-            RawKey = created.Value.RawKey,
-            Prefix = created.Value.Prefix,
-            ExpiresAt = req.ExpiresAt,
-        });
-    }
-
-    private async Task<IGenericResult<ApiKeyIssued>> MintUserKey(
-        IUserImplementationConfiguration user, CreateApiKeyRequest req, CancellationToken ct)
-    {
-        var created = await _tokenService
-            .CreateToken(user.Id, req.Label, req.ExpiresAt, ct).ConfigureAwait(false);
-        if (!created.IsSuccess || created.Value is null)
-            return created.ToNewResult<ApiKeyIssued>();
-
-        return GenericResult<ApiKeyIssued>.Success(new ApiKeyIssued
-        {
-            KeyId = created.Value.TokenId,
-            Kind = ApiKeyKinds.User,
-            Label = created.Value.Label,
-            RawKey = created.Value.RawToken,
-            Prefix = created.Value.Prefix,
-            ExpiresAt = req.ExpiresAt,
-        });
     }
 }

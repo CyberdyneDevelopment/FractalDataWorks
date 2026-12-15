@@ -68,9 +68,9 @@ public abstract class ListDataSetWorkspacesEndpointBase
         IDataSetVariationConfigurationProvider variations)
     {
         Logger = logger ?? NullLogger<ListDataSetWorkspacesEndpointBase>.Instance;
-        _workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
-        _access = access ?? throw new ArgumentNullException(nameof(access));
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
+        _workspaces = workspaces;
+        _access = access;
+        _dataSets = dataSets;
         _variations = variations;
     }
 
@@ -163,7 +163,7 @@ public abstract class ListDataSetWorkspacesEndpointBase
                         Value = dataSetId,
                     },
                 },
-                null, 0, AllVariations, false),
+                null, 0, AllVariations, false, null),
             ct).ConfigureAwait(false);
         if (page.IsFailure) return page.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>();
 

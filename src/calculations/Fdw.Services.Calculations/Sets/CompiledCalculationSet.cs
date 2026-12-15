@@ -40,7 +40,7 @@ public sealed class CompiledCalculationSet : ICompiledCalculationSet
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables,
         SetRowFailureHandler onRowFailure)
     {
-        var scope = new SetRunScope(scalars, tables, _limits);
+        var scope = new SetRunScope(scalars, tables, _limits, _logger);
         var written = new Dictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>(_outputs.Count, System.StringComparer.Ordinal);
         foreach (var output in _outputs)
         {

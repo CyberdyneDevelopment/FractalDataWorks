@@ -19,6 +19,9 @@ public abstract class CreateScheduleRequestValidator : FdwEndpointValidator<Crea
 {
     private static readonly string MissedFireRuleNames = string.Join(", ", MissedFireRules.All().Select(rule => rule.Name));
 
+    // The scheduler types are read from the collection, as the check reads them, so the message cannot drift from it (it once said OneTime for Once, FDW-8360).
+    private static readonly string SchedulerTypeNames = string.Join(", ", TriggerTypes.All().Select(type => type.Name));
+
     private static bool IsMissedFireRule(string? rule) =>
         MissedFireRules.All().Any(option => string.Equals(option.Name, rule, StringComparison.Ordinal));
 
@@ -58,9 +61,9 @@ public abstract class CreateScheduleRequestValidator : FdwEndpointValidator<Crea
 
         RuleFor(x => x.SchedulerType)
             .NotEmpty()
-            .WithMessage("Scheduler type is required (Cron, Interval, Manual, OneTime, or Event)")
+            .WithMessage($"Scheduler type is required: {SchedulerTypeNames}")
             .Must(IsSchedulerType)
-            .WithMessage("Scheduler type must be one of: Cron, Interval, Manual, OneTime, Event");
+            .WithMessage($"Scheduler type must be one of: {SchedulerTypeNames}");
 
         When(x => string.Equals(x.SchedulerType, "Cron", StringComparison.OrdinalIgnoreCase), () =>
         {

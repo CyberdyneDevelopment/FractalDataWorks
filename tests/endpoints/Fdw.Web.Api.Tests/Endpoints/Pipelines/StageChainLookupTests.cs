@@ -35,7 +35,7 @@ public sealed class StageChainLookupTests
 
     private static IGenericResult<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
         found is null
-            ? GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found"))
+            ? GenericResult<ITransformationImplementationConfiguration>.Success(null!)
             : GenericResult<ITransformationImplementationConfiguration>.Success(found);
 
     private static FieldTransformationConfiguration Trim() => new()
@@ -102,6 +102,28 @@ public sealed class StageChainLookupTests
         problem.Field.ShouldBe("Maps[0].Transformations[0].Transformation");
         problem.Reason.ShouldContain("Missing");
         chains.Refusal<int>(NullLogger.Instance)!.Code!.Id.ShouldBe(20001);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AStepWhoseTransformationReadFailsIsAProblemThatSaysItCouldNotBeReadAndNotThatItDoesNotExist()
+    {
+        // Arrange
+        var provider = new Mock<ITransformationConfigurationProvider>();
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var lookup = new StageChainLookup(provider.Object, NullLogger.Instance);
+
+        // Act
+        var chains = await lookup.Resolve("Nightly", null, Maps(new PipelineFieldTransformationReference { Transformation = "Trim", Ordinal = 1 }), TestContext.Current.CancellationToken);
+
+        // Assert
+        var problem = chains.Problems.ShouldHaveSingleItem();
+        problem.Reason.ShouldContain("could not be read");
+        problem.Reason.ShouldContain("the store refused the query");
+        problem.Reason.ShouldNotContain("does not exist");
     }
 
     [Fact]

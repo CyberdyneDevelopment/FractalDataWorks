@@ -237,7 +237,8 @@ public static partial class ServiceTypeLog
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "[{serviceTypeName}] Failed to register required services: {error}")]
+        Message = "[{serviceTypeName}] Failed to register required services: {error}",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'T', 'Y', 'P', 'E' })]
     public static partial IGenericMessage RegistrationFailed(
         ILogger logger,
         string serviceTypeName,
@@ -905,7 +906,7 @@ public static partial class ServiceTypeLog
     /// captured where the Append or Prepend was written, which is the only point that still knows.
     /// </remarks>
     [MessageLogging(
-        EventId = 11058,
+        EventId = 11070,
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} segment #{position} of {segmentCount} running — installed by {origin}")]
     public static partial IGenericMessage PhaseSegmentRunning(
@@ -936,7 +937,7 @@ public static partial class ServiceTypeLog
     /// Logs that an option phase completed.
     /// </summary>
     [MessageLogging(
-        EventId = 11059,
+        EventId = 11071,
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) completed successfully")]
     public static partial IGenericMessage OptionPhaseSucceeded(
@@ -1034,7 +1035,7 @@ public static partial class ServiceTypeLog
     /// logged, so one throwing option cannot unwind a collect that is handling failures as values.
     /// </summary>
     [MessageLogging(
-        EventId = 61012,
+        EventId = 62012,
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) FAILED while running the {implementation} implementation")]
     public static partial IGenericMessage OptionPhaseFailed(
@@ -1105,7 +1106,7 @@ public static partial class ServiceTypeLog
     /// contributed nothing, and everything already chained still runs.
     /// </remarks>
     [MessageLogging(
-        EventId = 61013,
+        EventId = 62013,
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} was handed a null body by {setter}; the existing body is unchanged")]
     public static partial IGenericMessage PhaseBodyNull(
@@ -1412,4 +1413,205 @@ public static partial class ServiceTypeLog
     public static partial IGenericMessage ServiceLifetimeFindingsTolerated(
         ILogger logger,
         int count);
+
+    /// <summary>
+    /// Logs a type that declares no whole-seconds default for a field its configuration may leave out (FDW-4904): a connect, command or
+    /// request timeout. The host does not start.
+    /// </summary>
+    [MessageLogging(
+        EventId = 61028,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type declares no default in whole seconds for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
+    public static partial IGenericMessage DeclaredSecondsNotDeclared(
+        ILogger logger,
+        string typeName,
+        string field);
+
+    /// <summary>
+    /// Logs a whole-seconds default that is below one second (FDW-4904). Zero reaches a database driver as "no timeout", so it is refused.
+    /// </summary>
+    [MessageLogging(
+        EventId = 61029,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type's default for {field} is {seconds} seconds; it must be at least one second")]
+    public static partial IGenericMessage DeclaredSecondsNotPositive(
+        ILogger logger,
+        string typeName,
+        string field,
+        int seconds);
+
+    /// <summary>
+    /// Logs a configuration that states a timeout below one second (FDW-4904). Zero reaches a database driver as "no timeout", so the service is
+    /// not built.
+    /// </summary>
+    [MessageLogging(
+        EventId = 61031,
+        Level = LogLevel.Error,
+        Message = "The {typeName} configuration states {field} as {seconds} seconds; it must be at least one second, or left out to take the type's default")]
+    public static partial IGenericMessage StatedSecondsNotPositive(
+        ILogger logger,
+        string typeName,
+        string field,
+        int seconds);
+
+    /// <summary>Logs a type that declares no whole-number default for a configuration field (FDW-4959).</summary>
+    [MessageLogging(
+        EventId = 61033,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type declares no whole-number default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
+    public static partial IGenericMessage DeclaredCountNotDeclared(
+        ILogger logger,
+        string typeName,
+        string field);
+
+    /// <summary>Logs a whole-number default below one (FDW-4959).</summary>
+    [MessageLogging(
+        EventId = 61034,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type's default for {field} is {value}; it must be at least one")]
+    public static partial IGenericMessage DeclaredCountNotPositive(
+        ILogger logger,
+        string typeName,
+        string field,
+        int value);
+
+    /// <summary>Logs a type that declares no true-or-false default for a configuration field (FDW-4959).</summary>
+    [MessageLogging(
+        EventId = 61035,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type declares no true-or-false default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
+    public static partial IGenericMessage DeclaredFlagNotDeclared(
+        ILogger logger,
+        string typeName,
+        string field);
+
+    /// <summary>Logs a configuration that states a whole number below one for a field that needs at least one (FDW-4959).</summary>
+    [MessageLogging(
+        EventId = 61036,
+        Level = LogLevel.Error,
+        Message = "The {typeName} configuration states {field} as {value}; it must be at least one, or left out to take the type's default")]
+    public static partial IGenericMessage StatedCountNotPositive(
+        ILogger logger,
+        string typeName,
+        string field,
+        int value);
+
+    /// <summary>Logs a host configuration that states a limit as text that is not a whole number (FDW-7103).</summary>
+    [MessageLogging(
+        EventId = 61037,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be a whole number of at least one, or left out to take the type's default")]
+    public static partial IGenericMessage StatedCountNotANumber(
+        ILogger logger,
+        string typeName,
+        string key,
+        string text);
+
+    /// <summary>Logs a type whose declared limit is below zero (FDW-8981); zero is a limit that means none.</summary>
+    [MessageLogging(
+        EventId = 61049,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type's default for the limit {field} is {value}; it must be zero (no limit) or more")]
+    public static partial IGenericMessage DeclaredLimitNegative(
+        ILogger logger,
+        string typeName,
+        string field,
+        long value);
+
+    /// <summary>Logs a host configuration that states a limit below zero (FDW-8981); zero is a limit that means none.</summary>
+    [MessageLogging(
+        EventId = 61050,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as {value} for the {typeName} type; it must be zero (no limit) or more, or left out to take the type's default")]
+    public static partial IGenericMessage StatedLimitNegative(
+        ILogger logger,
+        string typeName,
+        string key,
+        long value);
+
+    /// <summary>Logs a host configuration that states a limit as text that is not a whole number (FDW-8981).</summary>
+    [MessageLogging(
+        EventId = 61051,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be a whole number, zero meaning no limit, or left out to take the type's default")]
+    public static partial IGenericMessage StatedLimitNotANumber(
+        ILogger logger,
+        string typeName,
+        string key,
+        string text);
+
+    /// <summary>Logs a host configuration that states a true-or-false setting as text that is neither (FDW-6901).</summary>
+    [MessageLogging(
+        EventId = 61047,
+        Level = LogLevel.Error,
+        Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be true or false, or left out to take the type's default")]
+    public static partial IGenericMessage StatedFlagNotTrueOrFalse(
+        ILogger logger,
+        string typeName,
+        string key,
+        string text);
+
+    /// <summary>Logs a type that declares no name default for a configuration field (FDW-6901).</summary>
+    [MessageLogging(
+        EventId = 61048,
+        Level = LogLevel.Critical,
+        Message = "The {typeName} type declares no name default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
+    public static partial IGenericMessage DeclaredNameNotDeclared(
+        ILogger logger,
+        string typeName,
+        string field);
+
+    /// <summary>
+    /// Logs a domain configuration provider a collection declared to attach at start (FDW-8314) that the built host has no registration for.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11066,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] declares that it builds the domain provider '{service}', which the host has no registration for, so the host does not start",
+        ClientMessage = "A domain the host declares is not registered, so the host does not start")]
+    public static partial IGenericMessage DomainProviderNotRegistered(
+        ILogger logger,
+        string collectionName,
+        string service);
+
+    /// <summary>
+    /// Logs a declared domain configuration provider whose registration could not build it at start (FDW-8314): the factory threw, usually
+    /// because a service it needs is not registered.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11067,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] could not build the domain provider '{service}' at start: {reason}. The host does not start",
+        ClientMessage = "A domain the host declares could not be built, so the host does not start")]
+    public static partial IGenericMessage DomainProviderCannotBeBuilt(
+        ILogger logger,
+        string collectionName,
+        string service,
+        string reason);
+
+    /// <summary>
+    /// Logs a service declared to attach at start (FDW-8314) whose registration does not build a domain configuration provider.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11068,
+        Level = LogLevel.Critical,
+        Message = "[{collectionName}] declares '{service}' to attach at start, but its registration builds '{builtType}', which is not a domain configuration provider. The host does not start",
+        ClientMessage = "A service the host declares as a domain is not one, so the host does not start")]
+    public static partial IGenericMessage DeclaredServiceNotADomainProvider(
+        ILogger logger,
+        string collectionName,
+        string service,
+        string builtType);
+
+    /// <summary>
+    /// Logs a declared domain configuration provider that was built at start and whose every attach was accepted (FDW-8314).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11069,
+        Level = LogLevel.Trace,
+        Message = "[{collectionName}] built the domain provider '{service}' at start; every implementation it attached was accepted")]
+    public static partial IGenericMessage DomainProviderAttachedAtStart(
+        ILogger logger,
+        string collectionName,
+        string service);
 }

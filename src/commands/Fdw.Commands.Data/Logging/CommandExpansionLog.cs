@@ -18,7 +18,8 @@ public static partial class CommandExpansionLog
 
     /// <summary>Logs a row that has no value for a key column, so the command for it cannot be filtered on its key.</summary>
     [MessageLogging(EventId = 20000, Level = LogLevel.Warning,
-        Message = "[{commandType}] A row has no value for key column '{keyColumn}'")]
+        Message = "[{commandType}] A row has no value for key column '{keyColumn}'",
+        TypeCode = new[] { 'C', 'O', 'M', 'M', 'A', 'N', 'D', 'E', 'X', 'P', 'A', 'N', 'S', 'I', 'O', 'N' })]
     public static partial IGenericMessage KeyValueMissing(ILogger logger, string commandType, string keyColumn);
 
     /// <summary>Logs a command whose options or container the delete-and-insert composition cannot honour.</summary>

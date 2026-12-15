@@ -325,7 +325,7 @@ public class OverviewMapStreamTests
     }
 
     private static MapSources Sources(ICategoryConfigurationProvider? categories = null)
-        => new(null!, null!, null!, null!, categories ?? CategoryProviders.Empty());
+        => new(null!, null!, null!, null!, null!, categories ?? CategoryProviders.Empty());
 
     private static async Task<MapEditing> Editing(params string[] granted)
     {
@@ -359,7 +359,7 @@ public class OverviewMapStreamTests
         return dataStore.Object;
     }
 
-    private static IPipelineImplementationConfiguration Pipeline(Guid id, string name, string source, string destination) => new GraphPipelineConfiguration
+    private static GraphPipelineConfiguration Pipeline(Guid id, string name, string source, string destination) => new GraphPipelineConfiguration
     {
         Id = id,
         Name = name,

@@ -9,6 +9,8 @@
 
     <!-- NuGet Package Configuration -->
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,9 +23,18 @@
     <!-- Source generators -->
     <ProjectReference Include="..\..\foundation\collections\Fdw.Collections.SourceGenerators\Fdw.Collections.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\data\Fdw.Data.Abstractions\Fdw.Data.Abstractions.csproj" />
+    <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Why (FDW-9639): a HeldExecutionItem is the proof that the caller's reach was checked, so only the tracker makes one. The tracker lives in
+         Fdw.Operations; the two test projects make held items for the tracker doubles their scenarios use. -->
+    <InternalsVisibleTo Include="Fdw.Operations" />
+    <InternalsVisibleTo Include="Fdw.Operations.Tests" />
+    <InternalsVisibleTo Include="Fdw.Services.Etl.Tests" />
   </ItemGroup>
 </Project>

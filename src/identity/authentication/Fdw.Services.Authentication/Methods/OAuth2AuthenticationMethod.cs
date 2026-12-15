@@ -10,7 +10,7 @@ namespace Fdw.Services.Authentication;
 /// ExtendedEnum that wraps Microsoft's OAuth2 authentication with framework behaviors.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "OAuth2", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "OAuth2")]
 public sealed class OAuth2AuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

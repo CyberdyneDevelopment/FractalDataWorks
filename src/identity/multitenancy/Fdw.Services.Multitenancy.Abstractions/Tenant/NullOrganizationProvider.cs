@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -21,6 +22,13 @@ public sealed class NullOrganizationProvider : IOrganizationProvider
     public Task<IGenericResult<OrganizationConfiguration>> Get(Guid orgId, CancellationToken cancellationToken = default)
         => Task.FromResult<IGenericResult<OrganizationConfiguration>>(
             GenericResult<OrganizationConfiguration>.Failure(
+                TenantTypesLog.OrgLookupUnavailable(NullLogger.Instance)));
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<OrganizationConfiguration>>> GetSet(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult<IReadOnlyList<OrganizationConfiguration>>>(
+            GenericResult<IReadOnlyList<OrganizationConfiguration>>.Failure(
                 TenantTypesLog.OrgLookupUnavailable(NullLogger.Instance)));
 
     /// <inheritdoc />

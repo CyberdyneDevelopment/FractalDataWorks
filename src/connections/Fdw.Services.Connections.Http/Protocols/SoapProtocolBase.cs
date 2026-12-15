@@ -17,6 +17,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Security;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http.Protocols;
 
@@ -129,7 +130,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("SoapRequestBuildFailed"),
+                HttpResultCodes.ByName("SoapRequestBuildFailed"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
@@ -152,7 +153,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
                 return GenericResult<object?>.Success(null);
             }
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("SoapHttpError"),
+                HttpResultCodes.ByName("SoapHttpError"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
@@ -166,12 +167,12 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         catch (Exception ex)
         {
             return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("SoapResponseParseFailed"),
+                HttpResultCodes.ByName("SoapResponseParseFailed"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 
         // Check for SOAP fault (can occur even with HTTP 200)
-        var faultResult = CheckForSoapFault(doc);
+        var faultResult = CheckForSoapFault(doc, context.LoggerFactory.CreateLogger<SoapProtocolBase>());
         if (!faultResult.IsSuccess)
         {
             return faultResult.ToNewResult<object?>();
@@ -181,7 +182,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         var body = ExtractSoapBody(doc);
         if (body is null)
         {
-            return GenericResult<object?>.Failure(HttpResultCodes.ByName("SoapMissingBody"));
+            return GenericResult<object?>.Failure(HttpResultCodes.ByName("SoapMissingBody"), context.LoggerFactory.CreateLogger<SoapProtocolBase>());
         }
 
         // Delegate to virtual method for service-specific extraction
@@ -213,7 +214,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         if (command.Metadata.GetValueOrDefault("Operation") is not string { Length: > 0 } operationName)
         {
             return Task.FromResult(GenericResult<XElement>.Failure(
-                HttpResultCodes.ByName("SoapOperationMissing"),
+                HttpResultCodes.ByName("SoapOperationMissing"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("CommandType", command.CommandType)));
         }
 
@@ -323,7 +324,9 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// <summary>
     /// Checks for SOAP fault in the response.
     /// </summary>
-    protected virtual IGenericResult CheckForSoapFault(XDocument doc)
+    /// <param name="doc">The response envelope.</param>
+    /// <param name="logger">The logger a fault is written to.</param>
+    protected virtual IGenericResult CheckForSoapFault(XDocument doc, ILogger logger)
     {
         var body = doc.Root?.Element(Version.EnvelopeNamespace + "Body");
         var fault = body?.Element(Version.EnvelopeNamespace + "Fault");
@@ -341,7 +344,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
             : (fault.Element(ns + "Code")?.Element(ns + "Value")?.Value, fault.Element(ns + "Reason")?.Element(ns + "Text")?.Value);
 
         return GenericResult.Failure(
-            HttpResultCodes.ByName("SoapFault"),
+            HttpResultCodes.ByName("SoapFault"), logger,
             ResultDetails.Create()
                 .With("FaultCode", faultCode ?? HttpPlaceholders.NoFaultCode)
                 .With("FaultString", faultString ?? HttpPlaceholders.NoFaultString));
@@ -365,7 +368,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         if (processor == SoapSecurityProcessors.NotFound)
         {
             return GenericResult<XDocument>.Failure(
-                HttpResultCodes.ByName("UnknownSecurityType"),
+                HttpResultCodes.ByName("UnknownSecurityType"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("SecurityType", securityType));
         }
 

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
@@ -39,8 +41,8 @@ public sealed class JwtTokenIssuer : ITokenIssuer
         ISigningCredentialProvider credentials,
         ILogger<JwtTokenIssuer>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
+        _configuration = configuration;
+        _credentials = credentials;
         _logger = logger ?? NullLogger<JwtTokenIssuer>.Instance;
     }
 
@@ -69,6 +71,56 @@ public sealed class JwtTokenIssuer : ITokenIssuer
             return signing.ToNewResult<IssuedToken>();
 
         var issuedAt = DateTimeOffset.UtcNow;
+        var expiry = Expiry(request, issuedAt);
+        if (expiry.IsFailure)
+            return expiry.ToNewResult<IssuedToken>();
+
+        var expiresAt = expiry.Value;
+
+        // Minted from the issue instant itself, never from a second clock reading: the jti is the token's
+        // issue sequence (TokenIssueSequence), the instant a user-wide revocation cut-off is compared with.
+        // iat has whole seconds only, and a jti read a moment later than issuedAt would place the token
+        // after a cut-off that landed in between (FDW-5655).
+        var jti = Guid.CreateVersion7(issuedAt);
+
+        var assembled = Claims(request, jti);
+        if (assembled.IsFailure)
+            return assembled.ToNewResult<IssuedToken>();
+
+        var claims = assembled.Value!;
+
+        IssuerLog.Minting(_logger, request.Audience, claims.Count);
+        IssuerLog.ClaimTypesAssembled(_logger, request.Audience, string.Join(", ", claims.Keys));
+
+        var token = new JsonWebTokenHandler
+        {
+            SetDefaultTimesOnTokenCreation = false,
+        }
+        .CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = _configuration.Issuer,
+            Audience = request.Audience,
+            Claims = claims,
+            IssuedAt = issuedAt.UtcDateTime,
+            NotBefore = issuedAt.UtcDateTime,
+            Expires = expiresAt.UtcDateTime,
+            SigningCredentials = signing.Value,
+            TokenType = "at+jwt",
+        });
+
+        IssuerLog.Issued(_logger, request.Audience, request.PrincipalId, request.Acr ?? LogPlaceholders.NoLevel);
+
+        return GenericResult<IssuedToken>.Success(new IssuedToken
+        {
+            AccessToken = token,
+            TokenType = "Bearer",
+            ExpiresAt = expiresAt,
+        });
+    }
+
+    // When the token expires: the configured lifetime, capped by the claims it carries (FDW-862). Refused when that cap has already passed.
+    private IGenericResult<DateTimeOffset> Expiry(IssuanceRequest request, DateTimeOffset issuedAt)
+    {
         var expiresAt = issuedAt.Add(_configuration.Lifetime);
 
         // The configured lifetime is a ceiling, not a promise: a token never outlives the claims it
@@ -77,14 +129,19 @@ public sealed class JwtTokenIssuer : ITokenIssuer
         if (request.ValidUntil is { } validUntil && validUntil < expiresAt)
         {
             if (validUntil <= issuedAt)
-                return GenericResult<IssuedToken>.Failure(IssuerLog.ClaimsAlreadyExpired(_logger, request.Audience, request.PrincipalId, validUntil));
+                return GenericResult<DateTimeOffset>.Failure(IssuerLog.ClaimsAlreadyExpired(_logger, request.Audience, request.PrincipalId, validUntil));
 
             IssuerLog.ExpiryCapped(_logger, request.Audience, request.PrincipalId, expiresAt, validUntil);
             expiresAt = validUntil;
         }
 
-        var jti = Guid.CreateVersion7();
+        return GenericResult<DateTimeOffset>.Success(expiresAt);
+    }
 
+    // The token's claims: the identity, tenant, scope and jti, the assurance (amr, acr), the RFC 9396 authorization_details (FDW-9648), then the
+    // request's own claims, which never replace one already set.
+    private IGenericResult<Dictionary<string, object>> Claims(IssuanceRequest request, Guid jti)
+    {
         var claims = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             [ClaimDefinitions.sub.Name] = request.PrincipalId.ToString(),
@@ -118,6 +175,17 @@ public sealed class JwtTokenIssuer : ITokenIssuer
         if (!string.IsNullOrWhiteSpace(request.Acr))
             claims["acr"] = request.Acr;
 
+        // RFC 9396 section 9.1: one JSON array of the details' objects, set before the claims below so a claim of the same name cannot
+        // replace it with strings (FDW-9648).
+        if (request.AuthorizationDetails.Count > 0)
+        {
+            var details = Details(request);
+            if (details.IsFailure)
+                return details.ToNewResult<Dictionary<string, object>>();
+
+            claims[ClaimDefinitions.authorization_details.Name] = details.Value;
+        }
+
         // Why the list is unwrapped when it holds one value: a resource server reading "sub" expects
         // a string, and a single-element array is not one. Only genuinely repeated claims - perm,
         // roles - stay arrays, which is what a reader of those expects.
@@ -129,32 +197,25 @@ public sealed class JwtTokenIssuer : ITokenIssuer
             claims.TryAdd(type, values.Count == 1 ? values[0] : values);
         }
 
-        IssuerLog.Minting(_logger, request.Audience, claims.Count);
-        IssuerLog.ClaimTypesAssembled(_logger, request.Audience, string.Join(", ", claims.Keys));
+        return GenericResult<Dictionary<string, object>>.Success(claims);
+    }
 
-        var token = new JsonWebTokenHandler
+    // The details as the one JSON array the token carries. A value that is not exactly one JSON object is refused: a value holding two would
+    // carry a detail the runner never checked, and a string would carry none a resource server can read.
+    private IGenericResult<JsonElement> Details(IssuanceRequest request)
+    {
+        try
         {
-            SetDefaultTimesOnTokenCreation = false,
+            using var document = JsonDocument.Parse($"[{string.Join(',', request.AuthorizationDetails)}]");
+            var elements = document.RootElement.EnumerateArray().ToList();
+            return elements.Count == request.AuthorizationDetails.Count && elements.All(element => element.ValueKind == JsonValueKind.Object)
+                ? GenericResult<JsonElement>.Success(document.RootElement.Clone())
+                : GenericResult<JsonElement>.Failure(IssuerLog.AuthorizationDetailsUnreadable(
+                    _logger, request.Audience, "a value is not exactly one JSON object"));
         }
-        .CreateToken(new SecurityTokenDescriptor
+        catch (JsonException ex)
         {
-            Issuer = _configuration.Issuer,
-            Audience = request.Audience,
-            Claims = claims,
-            IssuedAt = issuedAt.UtcDateTime,
-            NotBefore = issuedAt.UtcDateTime,
-            Expires = expiresAt.UtcDateTime,
-            SigningCredentials = signing.Value,
-            TokenType = "at+jwt",
-        });
-
-        IssuerLog.Issued(_logger, request.Audience, request.PrincipalId, request.Acr ?? LogPlaceholders.NoLevel);
-
-        return GenericResult<IssuedToken>.Success(new IssuedToken
-        {
-            AccessToken = token,
-            TokenType = "Bearer",
-            ExpiresAt = expiresAt,
-        });
+            return GenericResult<JsonElement>.Failure(IssuerLog.AuthorizationDetailsUnreadable(_logger, request.Audience, ex.Message));
+        }
     }
 }

@@ -42,10 +42,10 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
 
         if (project is null)
         {
-            AddProjectReferenceTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<MutationResult<AddProjectReferenceResult>>>(
                 GenericResult<MutationResult<AddProjectReferenceResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -54,10 +54,10 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
 
         if (referenceProject is null)
         {
-            AddProjectReferenceTranslatorLog.ReferenceProjectNotFound(Logger, command.ReferenceName);
             return Task.FromResult<IGenericResult<MutationResult<AddProjectReferenceResult>>>(
                 GenericResult<MutationResult<AddProjectReferenceResult>>.Failure(
                 RoslynResultCodes.ByName("ReferenceProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ReferenceName", command.ReferenceName)));
         }
 

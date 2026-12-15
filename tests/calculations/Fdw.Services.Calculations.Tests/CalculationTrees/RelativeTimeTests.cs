@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Globalization;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -24,7 +25,7 @@ public class RelativeTimeTests
 
     private static CompiledCalculation CompileMoment(CalculationNode node)
     {
-        var built = CalculationArray.Named("moments").Result("when", node).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("moments").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
         built.IsSuccess.ShouldBeTrue();
         var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true);
         compiled.IsSuccess.ShouldBeTrue();
@@ -147,7 +148,7 @@ public class RelativeTimeTests
     [Fact]
     public void TwoNowNodesInOneEvaluationAgreeEvenWhenTheClockMoves()
     {
-        var built = CalculationArray.Named("pair").Result("first", Now(Utc)).Result("second", Now(Utc)).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("pair").Result("first", Now(Utc)).Result("second", Now(Utc)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
         var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true).Value!;
         var ticks = 0;
         var state = new CalculationRunState { Clock = () => At("2026-10-22T14:30:05Z").AddSeconds(ticks++) };
@@ -161,7 +162,7 @@ public class RelativeTimeTests
     [Fact]
     public void AnEmittedResultSaysWhetherItIsANumberOrADateTime()
     {
-        var built = CalculationArray.Named("mixed").Result("count", Add(Field("x"), 1)).Result("when", Now(Utc)).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("mixed").Result("count", Add(Field("x"), 1)).Result("when", Now(Utc)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
         var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true).Value!;
 
         compiled.EmittedKinds[0].Name.ShouldBe("Number");
@@ -205,8 +206,8 @@ public class RelativeTimeTests
     {
         var builder = CalculationArray.Named("moments").Result("when", Now(Utc));
 
-        RefusalOf(builder.Build(Limits)).ShouldBe("OperandTypeMismatch");
-        builder.Build(Limits, allowDateTimeResults: true).IsSuccess.ShouldBeTrue();
+        RefusalOf(builder.Build(Limits, NullLogger.Instance)).ShouldBe("OperandTypeMismatch");
+        builder.Build(Limits, NullLogger.Instance, allowDateTimeResults: true).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -224,9 +225,9 @@ public class RelativeTimeTests
         var array = CalculationArray.Named("mixed")
             .Result("count", Add(Field("x"), 1), emit: false)
             .Result("when", Now(Utc))
-            .Build(Limits, allowDateTimeResults: true).Value!;
+            .Build(Limits, NullLogger.Instance, allowDateTimeResults: true).Value!;
 
-        var kinds = CalculationArrayValidator.ResultKinds(array, Limits);
+        var kinds = CalculationArrayValidator.ResultKinds(array, Limits, NullLogger.Instance);
 
         kinds.IsSuccess.ShouldBeTrue();
         kinds.Value!["count"].Name.ShouldBe("Number");
@@ -237,7 +238,7 @@ public class RelativeTimeTests
     [Fact]
     public void ARefToADateTimeResultIsRefused()
     {
-        var built = CalculationArray.Named("ref").Result("when", Now(Utc)).Result("again", Ref("when")).Build(Limits, allowDateTimeResults: true);
+        var built = CalculationArray.Named("ref").Result("when", Now(Utc)).Result("again", Ref("when")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         RefusalOf(built).ShouldBe("NodeMemberInvalid");
     }
@@ -245,8 +246,8 @@ public class RelativeTimeTests
     [Fact]
     public void ADateTimeIsNeverReadAsANumberNorANumberAsADateTime()
     {
-        var asNumber = CalculationArray.Named("a").Result("z", Add(Now(Utc), 1)).Build(Limits, allowDateTimeResults: true);
-        var asMoment = CalculationArray.Named("b").Result("z", AddTime(Constant(1), 2, Utc, "Days")).Build(Limits, allowDateTimeResults: true);
+        var asNumber = CalculationArray.Named("a").Result("z", Add(Now(Utc), 1)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
+        var asMoment = CalculationArray.Named("b").Result("z", AddTime(Constant(1), 2, Utc, "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
         RefusalOf(asNumber).ShouldBe("OperandTypeMismatch");
         RefusalOf(asMoment).ShouldBe("OperandTypeMismatch");
@@ -261,7 +262,7 @@ public class RelativeTimeTests
     {
         var node = new CalculationNode("Now", zone, null, null, null, anchor, Array.Empty<CalculationNode>());
 
-        RefusalOf(CalculationArray.Named("n").Result("when", node).Build(Limits, allowDateTimeResults: true)).ShouldBe("NodeMemberInvalid");
+        RefusalOf(CalculationArray.Named("n").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true)).ShouldBe("NodeMemberInvalid");
     }
 
     [Theory]
@@ -272,7 +273,7 @@ public class RelativeTimeTests
     {
         var node = new CalculationNode("AddTime", zone, null, null, null, unit, new[] { Now("UTC"), (CalculationNode)1 });
 
-        RefusalOf(CalculationArray.Named("n").Result("when", node).Build(Limits, allowDateTimeResults: true)).ShouldBe("NodeMemberInvalid");
+        RefusalOf(CalculationArray.Named("n").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true)).ShouldBe("NodeMemberInvalid");
     }
 
     [Fact]
@@ -281,7 +282,7 @@ public class RelativeTimeTests
         var tree = AddTime(Now(Chicago, "StartOfDay"), Negate(Field("days")), Chicago, "Days");
 
         var json = CalculationTreeJson.Write(tree);
-        var read = CalculationTreeJson.Read(json);
+        var read = CalculationTreeJson.Read(json, NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         CalculationTreeJson.Write(read.Value!).ShouldBe(json);

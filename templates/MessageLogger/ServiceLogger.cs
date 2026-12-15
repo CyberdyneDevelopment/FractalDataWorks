@@ -8,6 +8,7 @@ namespace Fdw.YourNamespace;
 /// Static logger class for ServiceLogger messages.
 /// Uses source generation to create high-performance logging methods that return IGenericMessage.
 /// </summary>
+[MessageLoggingTypeCode("FDW")]
 public static partial class ServiceLogger
 {
 #if includeExamples

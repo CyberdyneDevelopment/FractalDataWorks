@@ -69,10 +69,52 @@ internal sealed class FlowRun
         return run;
     }
 
+    /// <summary>
+    /// Gets how many rows the components upstream of <paramref name="component"/> rejected through their error outputs (FDW-4956): every component with a
+    /// path of links to it. Once its input has ended, every one of them has closed its outputs, so the figure is final.
+    /// </summary>
+    /// <param name="graph">The graph this run wired.</param>
+    /// <param name="component">The component whose upstream is counted.</param>
+    /// <returns>The rows rejected upstream, zero when none was.</returns>
+    public long RejectedUpstreamOf(FlowGraph graph, string component)
+    {
+        var upstream = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var waiting = new Stack<string>();
+        waiting.Push(component);
+        while (waiting.Count > 0)
+        {
+            var next = waiting.Pop();
+            foreach (var link in graph.Links.Where(link => Same(link.ToComponent, next)))
+            {
+                if (upstream.Add(link.FromComponent))
+                {
+                    waiting.Push(link.FromComponent);
+                }
+            }
+        }
+
+        return _rejected.CountOf(upstream);
+    }
+
     /// <summary>Gets the nodes of a component.</summary>
     /// <param name="component">The component's name.</param>
     /// <returns>Its input and output nodes in this run.</returns>
     public FlowPorts PortsOf(string component) => _ports[component];
+
+    /// <summary>Reads what a component holds in memory now and the most it has held in this run (FDW-5231).</summary>
+    /// <param name="component">The component's name.</param>
+    /// <returns>Its held figures.</returns>
+    public FlowHeldCount HeldOf(string component) => _ports[component].Held.Count;
+
+    /// <summary>Reports what the run has done so far (FDW-1691, FDW-9639): the count of each link, the rows rejected, and the component whose failure stopped it.</summary>
+    /// <param name="elapsed">How long the run has taken.</param>
+    /// <param name="components">What each component that has finished did.</param>
+    /// <param name="cancelled">
+    /// Whether the caller cancelled the run (FDW-3784): a component that fails because the run was cancelled did not fail the run, so the report names none.
+    /// </param>
+    /// <returns>The report.</returns>
+    public FlowRunReport ReportOf(TimeSpan elapsed, IReadOnlyList<FlowComponentReport> components, bool cancelled)
+        => new([.. _links.Select(link => link.Count)], elapsed, components, cancelled ? null : FailedComponent, Rejections);
 
     /// <summary>Records a failure; the first one recorded is the run's.</summary>
     /// <param name="component">The component that failed.</param>

@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -45,15 +44,17 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
         IRolePermissionConfigurationProvider grants,
         ILogger<WorkspacePermissions>? logger = null)
     {
-        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _permissions = permissions;
+        _grants = grants;
         _logger = logger ?? NullLogger<WorkspacePermissions>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Create(Guid workspaceId, string workspaceName, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceName);
+        if (string.IsNullOrWhiteSpace(workspaceName))
+            return GenericResult.Failure(WorkspacePermissionsLog.WorkspaceNameRequired(_logger, workspaceId));
+
         WorkspacePermissionsLog.CreatingPermissions(_logger, workspaceName, workspaceId.ToString("D", CultureInfo.InvariantCulture));
 
         var view = await Ensure(workspaceId, workspaceName, WorkspacePermissionNames.ViewAction, "View", cancellationToken).ConfigureAwait(false);
@@ -77,7 +78,7 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
     {
         var name = WorkspacePermissionNames.For(workspaceId, action);
         var existing = await _permissions.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure) return Failed("read", name, existing);
+        if (existing.IsFailure) return Failed("read", name, existing, existing.FailureReason().Message);
         if (existing.Value is not null)
         {
             WorkspacePermissionsLog.PermissionAlreadyExists(_logger, name);
@@ -99,7 +100,7 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
         };
 
         var saved = await _permissions.Save(permission, PermissionDomainName, PermissionDomainName, name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure) return Failed("create", name, saved);
+        if (saved.IsFailure) return Failed("create", name, saved, saved.FailureReason().Message);
 
         WorkspacePermissionsLog.PermissionCreated(_logger, name, permission.DisplayName);
         return saved;
@@ -108,7 +109,7 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
     private async Task<IGenericResult> Retire(string permissionName, CancellationToken cancellationToken)
     {
         var existing = await _permissions.Get(permissionName, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure) return Failed("read", permissionName, existing);
+        if (existing.IsFailure) return Failed("read", permissionName, existing, existing.FailureReason().Message);
         if (existing.Value is not { } permission)
         {
             WorkspacePermissionsLog.PermissionAbsent(_logger, permissionName);
@@ -118,7 +119,7 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
         var grants = await _grants
             .Find<RolePermissionImplementationConfiguration>(grant => grant.PermissionId == permission.Id, cancellationToken)
             .ConfigureAwait(false);
-        if (grants.IsFailure) return Failed("read the grants of", permissionName, grants);
+        if (grants.IsFailure) return Failed("read the grants of", permissionName, grants, grants.FailureReason().Message);
         if (grants.Value is not { } held)
         {
             return GenericResult.Failure(
@@ -129,23 +130,24 @@ public sealed class WorkspacePermissions : IWorkspacePermissions
         foreach (var grant in held)
         {
             var removed = await _grants.Delete(grant.Id, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return Failed("remove a grant of", permissionName, removed);
+            if (removed.IsFailure) return Failed("remove a grant of", permissionName, removed, removed.FailureReason().Message);
             WorkspacePermissionsLog.GrantRemoved(_logger, permissionName, grant.RoleId.ToString("D", CultureInfo.InvariantCulture));
         }
 
         var deleted = await _permissions.Delete(permission.Id, cancellationToken).ConfigureAwait(false);
-        if (deleted.IsFailure) return Failed("remove", permissionName, deleted);
+        if (deleted.IsFailure) return Failed("remove", permissionName, deleted, deleted.FailureReason().Message);
 
         WorkspacePermissionsLog.PermissionRemoved(_logger, permissionName, held.Count);
         return deleted;
     }
 
     // The provider has already logged its own failure; this records which step of which permission it
-    // was, and hands the failure back unchanged.
-    private IGenericResult Failed(string step, string permissionName, IGenericResult failure)
+    // was, with the failure's own message (a failure the connection answers, such as a deadlock, carries no result code), and hands the failure back unchanged.
+    // The caller reads the message inside its check that the step failed (FDW057).
+    private IGenericResult Failed(string step, string permissionName, IGenericResult failure, string reason)
     {
         WorkspacePermissionsLog.PermissionStepFailed(
-            _logger, step, permissionName, string.Join(" <- ", failure.CodeChain.Select(code => code.Name)));
+            _logger, step, permissionName, reason);
         return failure;
     }
 }

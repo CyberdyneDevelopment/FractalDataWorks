@@ -6,7 +6,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// <summary>
 /// Summary DTO for a data container within a path.
 /// </summary>
-public class DataStoreContainerResponse
+public class DataStoreContainerResponse : IDataStoreItemOwnerAnswer
 {
     /// <summary>Gets or sets the container identifier.</summary>
     public Guid Id { get; set; }
@@ -85,6 +85,12 @@ public class DataStoreContainerResponse
     /// <summary>Gets or sets the content type the rows are sent as, or null when not stated.</summary>
     public string? WriteContentType { get; set; }
 
+    /// <summary>Gets or sets whether the container states paging of its own: true when it names a paging style (FDW-5562).</summary>
+    public bool HasPagingOverride { get; set; }
+
+    /// <summary>Gets or sets the paging style the container names, or null when it takes its connection's.</summary>
+    public string? PagingStyle { get; set; }
+
     /// <summary>Gets or sets the auto-generated key field names.</summary>
     public IList<string> SurrogateKeyFields { get; set; } = [];
 
@@ -93,4 +99,19 @@ public class DataStoreContainerResponse
 
     /// <summary>Gets or sets the fields within the container.</summary>
     public IList<DataStoreFieldResponse> Fields { get; set; } = [];
+
+    /// <inheritdoc />
+    public DataStoreItemOwnerResponse? Owner { get; set; }
+
+    /// <inheritdoc />
+    public bool MaySetOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool MayReleaseOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeByOverride { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeRecorded { get; set; }
 }

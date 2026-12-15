@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Validation;
 using Fdw.Services.Data.Abstractions;
@@ -22,6 +23,11 @@ public sealed class ApiKeyAuthenticationTypeWiringTests
     {
         var domainProvider = new Mock<IAuthenticationServiceConfigurationProvider>();
 
+        // The option returns the domain's answer to the attach (FDW-8314), so the stand-in answers it.
+        domainProvider
+            .Setup(p => p.Register("ApiKey", It.IsAny<IApiKeyAuthenticationConfigurationProvider>()))
+            .Returns(GenericResult.Success());
+
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(Mock.Of<IConfigurationGatewayProvider>());
         builder.Services.AddSingleton(domainProvider.Object);
@@ -31,7 +37,9 @@ public sealed class ApiKeyAuthenticationTypeWiringTests
 
         using var host = builder.Build();
 
-        sut.Initialize(host, null);
+        var initialized = sut.Initialize(host, null);
+
+        initialized.IsSuccess.ShouldBeTrue(initialized.CurrentMessage);
 
         // The regression this guards against: before the fix, ApiKeyAuthenticationType declared no
         // Initialization phase at all, so this call never happened -- a domain row naming "ApiKey"

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -15,7 +16,7 @@ internal static class CalculationTestSupport
 
     public static CompiledCalculation Compile(CalculationArrayBuilder builder)
     {
-        var built = builder.Build(Limits);
+        var built = builder.Build(Limits, NullLogger.Instance);
         built.IsSuccess.ShouldBeTrue();
         var compiled = new CalculationCompiler().Compile(built.Value!, Limits);
         compiled.IsSuccess.ShouldBeTrue();

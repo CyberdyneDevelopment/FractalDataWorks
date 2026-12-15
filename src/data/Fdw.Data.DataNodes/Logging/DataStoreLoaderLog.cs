@@ -213,6 +213,18 @@ public static partial class DataStoreLoaderLog
     public static partial IGenericMessage BuilderNotConfigured(ILogger logger);
 
     /// <summary>
+    /// Logs that a data store of a real store type states no connection, so it cannot be built (FDW-8723). Only an abstract data store has none, and its
+    /// own builder refuses it by name; for any other type the row is broken.
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="dataStoreName">The data store.</param>
+    /// <param name="storeType">The store type its row states.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61047, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Data store '{dataStoreName}' is of store type '{storeType}', which needs a connection, and its row states none")]
+    public static partial IGenericMessage StoreStatesNoConnection(ILogger logger, string dataStoreName, string storeType);
+
+    /// <summary>
     /// Logs that an FK key names a referenced container that was not found in the store, so the FK reference will be null.
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -223,6 +235,19 @@ public static partial class DataStoreLoaderLog
     [MessageLogging(EventId = 31025, Level = LogLevel.Warning,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced container '{referencedContainer}' which was not found in the store — FK reference will be null")]
     public static partial IGenericMessage BuilderReferencedContainerNotFound(ILogger logger, string keyName, string containerName, string referencedContainer);
+
+    /// <summary>
+    /// Logs that a foreign key names a referenced container that two or more paths of the store hold, and states no key id that says which (FDW-8880).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="keyName">The foreign key's name.</param>
+    /// <param name="containerName">The name of the container that holds the key.</param>
+    /// <param name="referencedContainer">The referenced container's name.</param>
+    /// <param name="paths">The paths that hold a container of that name, comma separated.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
+    [MessageLogging(EventId = 41063, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced container '{referencedContainer}', which the store holds in the paths [{paths}], and states no referenced key id that says which: the store is not built; state the referenced key's id")]
+    public static partial IGenericMessage BuilderReferencedContainerAmbiguous(ILogger logger, string keyName, string containerName, string referencedContainer, string paths);
 
     /// <summary>
     /// Logs that an FK key names a referenced key on a referenced container that was not found, so the referenced field is unresolved.
@@ -271,6 +296,40 @@ public static partial class DataStoreLoaderLog
     [MessageLogging(EventId = 31028, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' references parent path '{pathName}' that is not part of the store under construction")]
     public static partial IGenericMessage BuilderContainerParentPathUnknown(ILogger logger, string containerName, string pathName);
+
+    /// <summary>
+    /// Logs that the container type a container's configuration names is not registered in ContainerTypes, so the store is not built (FDW-6387).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="containerName">The container whose type is not registered.</param>
+    /// <param name="containerTypeName">The container type name the configuration states.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
+    [MessageLogging(EventId = 31029, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Container '{containerName}' names container type '{containerTypeName}', which is not registered in ContainerTypes, so the store cannot be built")]
+    public static partial IGenericMessage ContainerTypeNotRegistered(ILogger logger, string containerName, string containerTypeName);
+
+    /// <summary>
+    /// Logs that a container's configuration states no container type, so a store whose containers have only one possible type still has to say it (FDW-6387).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="containerName">The container whose configuration states no type.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
+    [MessageLogging(EventId = 31042, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Container '{containerName}' states no container type (its TypeId is empty), so the store cannot be built")]
+    public static partial IGenericMessage ContainerTypeNotStated(ILogger logger, string containerName);
+
+    /// <summary>
+    /// Logs that a container's type is not one its data store type holds, so a store of that type cannot hold it (FDW-6428).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="containerName">The container whose type the store type does not hold.</param>
+    /// <param name="containerTypeName">The container type the container states.</param>
+    /// <param name="storeTypeName">The data store type of the store.</param>
+    /// <param name="held">The container types the data store type holds, as text.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused write or build carries.</returns>
+    [MessageLogging(EventId = 31043, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Container '{containerName}' is of container type '{containerTypeName}', which data store type '{storeTypeName}' does not hold (it holds: {held}), so the store cannot be built")]
+    public static partial IGenericMessage ContainerTypeNotHeldByStoreType(ILogger logger, string containerName, string containerTypeName, string storeTypeName, string held);
 
     // ---------------------------------------------------------------------
     // Builder coverage — tree-assembly entry/exit, decisions, milestone (EventId 5500-5506).

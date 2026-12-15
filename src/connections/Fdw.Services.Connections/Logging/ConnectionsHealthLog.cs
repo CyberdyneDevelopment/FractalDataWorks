@@ -42,7 +42,7 @@ public static partial class ConnectionsHealthLog
     /// <summary>
     /// Logs that loading the connection configurations for the health check failed entirely.
     /// </summary>
-    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "Failed to load connection configurations for health check: {reason}", ClientMessage = "Failed to load connection configurations for health check")]
+    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "Failed to load connection configurations for health check: {reason}", ClientMessage = "Failed to load connection configurations for health check", TypeCode = new[] { 'C', 'O', 'N', 'N', 'H', 'E', 'A', 'L', 'T', 'H' })]
     public static partial IGenericMessage AllConnectionsLoadFailed(ILogger logger, string reason);
 
     /// <summary>

@@ -1,5 +1,4 @@
 ﻿using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -18,7 +17,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
     private readonly IWorkspaceAccessPolicy _access;
     private readonly IDataSetVariationConfigurationProvider _variations;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DeleteWorkspaceEndpointBase"/> class.</summary>
     protected DeleteWorkspaceEndpointBase(
         ILogger<DeleteWorkspaceEndpointBase> logger,
         IWorkspaceConfigurationProvider provider,
@@ -101,7 +100,10 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
                 ResultDetails.Create("name", workspace.Name, "step", "deleted"));
         }
 
-        var deleted = await _provider.Delete(workspace.Id, ct).ConfigureAwait(false);
+        // Deleting the workspace releases what it owns, which passes the owned item gate (FDW-8121). The resource rows are retired by the delete
+        // itself, in its one unit of write: a caller who may not release one of them deletes nothing, and a delete that fails releases nothing.
+        var deleted = await Resolve<IWorkspaceOwnedItemGate>().Release(
+            workspace, [.. workspace.Resources], token => _provider.Delete(workspace.Id, token), ct).ConfigureAwait(false);
         if (deleted.IsFailure) return deleted;
 
         var retired = await RetireVariations(workspace, ct).ConfigureAwait(false);
@@ -113,7 +115,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
         return GenericResult.Failure(
             WorkspacesResultCodes.ByName("WorkspacePermissionsNotRemoved"), Logger,
             ResultDetails.Create("name", workspace.Name, "id", workspace.Id.ToString("D", CultureInfo.InvariantCulture),
-                "reason", string.Join(" <- ", removed.CodeChain.Select(code => code.Name))));
+                "reason", removed.FailureReason().Message));
     }
 
     /// <summary>Retires every variation the workspace owns; the first that will not go fails the delete, naming it.</summary>
@@ -130,7 +132,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
             return GenericResult.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceVariationsNotRemoved"), Logger,
                 ResultDetails.Create("name", workspace.Name, "variation", variation.Name,
-                    "reason", string.Join(" <- ", retired.CodeChain.Select(code => code.Name))));
+                    "reason", retired.FailureReason().Message));
         }
 
         return GenericResult.Success();

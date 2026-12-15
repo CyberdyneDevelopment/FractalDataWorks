@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Discovery.Types;
 
@@ -39,7 +40,7 @@ public sealed class ManualDiscovery : DiscoveryMethodBase
     public override DiscoveryMethodBase CreateInstance() => new ManualDiscovery();
 
     /// <inheritdoc/>
-    public override IGenericResult Validate()
+    public override IGenericResult Validate(ILogger logger)
     {
         return GenericResult.Success();
     }

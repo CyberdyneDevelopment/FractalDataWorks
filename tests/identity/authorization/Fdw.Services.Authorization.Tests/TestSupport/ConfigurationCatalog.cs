@@ -34,19 +34,24 @@ internal static class ConfigurationCatalog
     public static RoleConfigurationProvider Roles(IEnumerable<IRoleImplementationConfiguration> items)
         => Of<RoleConfigurationProvider, IRoleImplementationConfiguration, RoleDomainConfiguration>(
             gateways => new RoleConfigurationProvider(
-                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role"), items);
+                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role",
+                Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), items);
 
     /// <summary>A role catalogue whose store cannot be read.</summary>
     public static RoleConfigurationProvider UnreadableRoles(string reason)
         => Unreadable<RoleConfigurationProvider, IRoleImplementationConfiguration, RoleDomainConfiguration>(
             gateways => new RoleConfigurationProvider(
-                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role"), reason);
+                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role",
+                Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), reason);
 
     /// <summary>The permission catalogue this store holds.</summary>
     public static PermissionConfigurationProvider Permissions(IEnumerable<IPermissionImplementationConfiguration> items)
         => Of<PermissionConfigurationProvider, IPermissionImplementationConfiguration, PermissionDomainConfiguration>(
             gateways => new PermissionConfigurationProvider(
-                NullLogger<PermissionConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Permission"), items);
+                NullLogger<PermissionConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Permission", new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), items);
 
     /// <summary>The role-to-permission grants this store holds.</summary>
     public static RolePermissionConfigurationProvider RolePermissions(IEnumerable<IRolePermissionImplementationConfiguration> items)

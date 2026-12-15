@@ -83,6 +83,7 @@ public class DefaultConfigurationProviderTests
         public string Domain { get; set; } = string.Empty;
         public string Implementation { get; set; } = "Default";
         public string? Description { get; init; }
+        public string? Note { get; set; }
     }
 
     private sealed class TestDualConfigProvider

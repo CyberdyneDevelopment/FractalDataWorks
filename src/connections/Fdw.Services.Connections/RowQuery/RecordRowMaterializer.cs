@@ -92,7 +92,7 @@ public static class RecordRowMaterializer
         using var reader = new RecordDictionaryReader(rows);
         while (reader.Read())
         {
-            var mapResult = mapper.MapFromReader(reader, container);
+            var mapResult = mapper.MapFromReader(reader, container, logger);
             if (!mapResult.IsSuccess)
                 return GenericResult<IEnumerable<object>>.Failure(RecordQueryLog.MaterializationFailed(logger, itemType.Name, mapResult.CurrentMessage));
 
@@ -114,7 +114,7 @@ public static class RecordRowMaterializer
 
         using var reader = new RecordDictionaryReader(rows);
         reader.Read();
-        var mapResult = mapper.MapFromReader(reader, container);
+        var mapResult = mapper.MapFromReader(reader, container, logger);
         if (!mapResult.IsSuccess)
             return GenericResult<T>.Failure(RecordQueryLog.MaterializationFailed(logger, targetType.Name, mapResult.CurrentMessage));
 

@@ -38,7 +38,7 @@ public abstract class GetGraphEndpointBase : CrudGetEndpointBase<PipelineNameReq
     /// <inheritdoc />
     protected override async Task<IGenericResult<GraphPayload?>> FindByIdentifier(PipelineNameRequest request, CancellationToken ct)
     {
-        var found = await GraphRead.Find(_provider, request.Name, ct).ConfigureAwait(false);
+        var found = await GraphRead.Find(_provider, request.Name, Logger, ct).ConfigureAwait(false);
         if (found.IsFailure || found.Value is not { IsEnabled: false } payload)
         {
             return found;

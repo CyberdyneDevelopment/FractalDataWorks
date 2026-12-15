@@ -6,6 +6,7 @@ using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Tools;
 using Fdw.Services.Etl.Transforms;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -21,12 +22,16 @@ public static class GraphPayloadWriter
     /// <returns>The payload.</returns>
     public static GraphPayload Write(GraphPipelineConfiguration graph)
     {
-        ArgumentNullException.ThrowIfNull(graph);
         return new GraphPayload
         {
             Name = graph.Name,
             OrgId = graph.OrgId,
             Description = graph.Description,
+            Implementation = graph.Implementation,
+            ClaimKeyTemplate = graph.ClaimKeyTemplate,
+            HalfDoneRule = graph.HalfDoneRule,
+            MaxRunSeconds = graph.MaxRunSeconds,
+            MaxSteps = graph.MaxSteps,
             IsEnabled = graph.IsEnabled,
             LinkCapacity = graph.LinkCapacity,
             RequireApprovalToRun = graph.RequireApprovalToRun,
@@ -42,6 +47,7 @@ public static class GraphPayloadWriter
             {
                 Name = variable.Name, DataType = variable.DataType, Value = variable.ValueText,
             })],
+            Outputs = [.. graph.Outputs.Select(output => new GraphOutputPayload { Name = output.Name, VariableName = output.VariableName, DataType = output.DataType })],
             Parameters = [.. graph.Parameters.Select(parameter => new GraphParameterPayload
             {
                 Name = parameter.Name, DataType = parameter.ParameterType, IsRequired = parameter.IsRequired, IsReadOnly = parameter.IsReadOnly,
@@ -57,6 +63,18 @@ public static class GraphPayloadWriter
                 }),
             ],
             Dropped = [.. graph.DroppedOutputs.Select(output => new GraphNodePayload { Component = output.ComponentName, Node = output.OutputName })],
+            IntendedFlows = [.. graph.IntendedFlows.OrderBy(flow => flow.Ordinal).Select(flow => new GraphIntendedFlowPayload
+            {
+                Id = flow.Id,
+                Direction = flow.Direction,
+                TargetKind = flow.TargetKind,
+                DataSet = flow.DataSetName,
+                DataStore = flow.DataStoreName,
+                Path = flow.PathName,
+                Container = flow.ContainerName,
+                Note = flow.Note,
+            })],
+            IsAbstract = PipelineTypes.ByName(graph.Implementation).IsAbstract(graph),
         };
     }
 
@@ -103,6 +121,12 @@ public static class GraphPayloadWriter
                 .Select(parameter => new GraphComponentParameterPayload { Name = parameter.ParameterName, Value = parameter.ValueText }).ToList();
         }
 
+        // A declared setting is written as the text it is stored as (FDW-6133); reading it back stores the same row.
+        foreach (var declared in component.DeclaredSettings)
+        {
+            settings[declared.SettingName] = declared.ValueText;
+        }
+
         if (component.Stages.Count > 0 && ComponentTypes.ByName(component.ComponentType) is StageToolComponentTypeBase tool)
         {
             WriteToolMembers(settings, tool, component.Stages[0], component.SettingBindings);
@@ -110,6 +134,7 @@ public static class GraphPayloadWriter
 
         return new GraphComponentPayload
         {
+            Id = component.Id,
             Name = component.Name,
             Kind = component.ComponentType,
             Parent = component.ParentComponent,

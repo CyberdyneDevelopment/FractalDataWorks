@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -31,7 +32,6 @@ public static partial class ComponentParameters
     /// <returns>The component to build from (the stored one when it holds no parameter, otherwise a copy), or the failure that names the missing parameter.</returns>
     public static IGenericResult<PipelineComponentConfiguration> Render(PipelineComponentConfiguration component, FlowBuildContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
         return Render(component, context.Parameters, context.Logger);
     }
 
@@ -47,9 +47,6 @@ public static partial class ComponentParameters
     public static IGenericResult<PipelineComponentConfiguration> Render(
         PipelineComponentConfiguration component, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(component);
-        ArgumentNullException.ThrowIfNull(parameters);
-        ArgumentNullException.ThrowIfNull(logger);
         var interpolated = Interpolate(component, parameters, logger);
         if (interpolated.IsFailure || interpolated.Value is null)
         {
@@ -76,9 +73,6 @@ public static partial class ComponentParameters
     public static IGenericResult<PipelineComponentConfiguration> RenderLate(
         PipelineComponentConfiguration component, IReadOnlyDictionary<string, object?> values, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(component);
-        ArgumentNullException.ThrowIfNull(values);
-        ArgumentNullException.ThrowIfNull(logger);
         var rendered = Apply(component, ParameterSettings.LateOf(component), values, logger);
         if (rendered.IsFailure || rendered.Value is null)
         {
@@ -180,6 +174,7 @@ public static partial class ComponentParameters
         string component, string setting, string text, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
     {
         string? missing = null;
+        string? notQuotable = null;
         var rendered = Reference().Replace(text, match =>
         {
             var name = match.Groups["name"].Value;
@@ -190,11 +185,28 @@ public static partial class ComponentParameters
                 return string.Empty;
             }
 
-            return Convert.ToString(found.Value, CultureInfo.InvariantCulture) ?? string.Empty;
+            if (!VariableListText.IsList(found.Value))
+            {
+                return Convert.ToString(found.Value, CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+
+            // A list is written quoted and comma-separated (FDW-5347); an item that cannot be quoted fails the render, and nothing is written for it.
+            if (VariableListText.TryRender((IEnumerable)found.Value, out var list))
+            {
+                return list;
+            }
+
+            notQuotable ??= name;
+            return string.Empty;
         });
-        return missing is null
+        if (missing is not null)
+        {
+            return GenericResult<string>.Failure(GraphLog.ParameterNotGiven(logger, component, setting, missing));
+        }
+
+        return notQuotable is null
             ? GenericResult<string>.Success(rendered)
-            : GenericResult<string>.Failure(GraphLog.ParameterNotGiven(logger, component, setting, missing));
+            : GenericResult<string>.Failure(FlowDataOptionsLog.ListNotWritable(logger, component, setting, notQuotable));
     }
 
     // Why the registry and no switch: the catalogue names the settings that take text, and the registry is where each is kept; a setting the

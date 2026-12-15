@@ -12,6 +12,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -30,7 +32,9 @@ public sealed class PlacementOptInTests
     public void TheDataStoreProviderPlacesItsMembersAsADataStore()
     {
         var provider = new DataStoreConfigurationProvider(
-            NullLogger<DataStoreConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "data", "DataStore", Placing(), Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>());
+            NullLogger<DataStoreConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "data", "DataStore", Placing(), Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
+            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
 
         WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
         provider.PlacementKind.ShouldBe("DataStore");
@@ -42,19 +46,11 @@ public sealed class PlacementOptInTests
     public void TheCalculationProviderPlacesItsMembersAsACalculation()
     {
         var provider = new CalculationConfigurationProvider(
-            NullLogger<CalculationConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "calc", "CalculationEntity", Placing());
+            NullLogger<CalculationConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "calc", "CalculationEntity", Placing(),
+            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
 
         WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
         provider.PlacementKind.ShouldBe("Calculation");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Workspaces")]
-    public void AProviderWillNotTakeNoPlacement()
-    {
-        Should.Throw<ArgumentNullException>(() => new DataStoreConfigurationProvider(
-            NullLogger<DataStoreConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "data", "DataStore", null!, Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>()));
     }
 
     [Fact]
@@ -69,6 +65,19 @@ public sealed class PlacementOptInTests
 
         placed.IsFailure.ShouldBeTrue();
         placed.Messages.Select(message => message.Code).ShouldContain("SERVICES-21711");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AHostWithNoPlacementHasNoLinkToTakeAwayAndLetsTheDeleteGoAhead()
+    {
+        var placement = ConfigurationPlacementSource.From(new ServiceCollection().BuildServiceProvider());
+
+        var unplaced = await placement.Unplace(new PlacementRequest("DataSet", Guid.NewGuid(), "NflTeams"), null!, TestContext.Current.CancellationToken);
+
+        // FDW-8470, DR-12806: a host that places nothing keeps no link, so its deletes go ahead as before.
+        unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
     }
 
     [Fact]

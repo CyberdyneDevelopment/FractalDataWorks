@@ -15,6 +15,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Data;
+using Fdw.Services.Descriptions;
+using Fdw.Results;
+using Moq;
 
 namespace Fdw.Services.Identity.Tests;
 
@@ -48,6 +51,14 @@ public sealed class IdentityHostBootTests
         // rather than mocked away, because discovering exactly this list is the point of the test.
         builder.Services.AddHttpClient();
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+
+        // The descriptions writer the identity provider writes each description with (FDW-6208): the Descriptions service type registers it in a real host. Strict, because no case here saves.
+        builder.Services.AddSingleton<IDescriptionWriter>(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
+
+        // The query parts the identity list searches with (FDW-8145): Initialize asks them whether the store that holds identities declares the descriptions.
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.DeclaredBeside(IdentityServiceTypes.ConfigurationConnection, "Identity")).Returns(GenericResult.Success());
+        builder.Services.AddSingleton(queries.Object);
 
         return builder;
     }
@@ -146,11 +157,31 @@ public sealed class IdentityHostBootTests
         IdentityServiceTypes.Configure(builder, NullLoggerFactory.Instance, Force);
         IdentityServiceTypes.Register(builder, NullLoggerFactory.Instance, Force);
 
+        // The client is built on the platform administrator's list of reachable addresses (FDW-9226); the host's settings service type registers it.
+        builder.Services.AddSingleton(Mock.Of<Fdw.Services.Outbound.IOutboundAddressPolicy>());
+
         using var host = builder.Build();
 
         host.Services.GetRequiredService<IHttpClientFactory>()
             .CreateClient(Fdw.Services.Identity.IdentityHttpClient.Name)
             .ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AHostWithoutTheDescriptionsWriterIsRefusedAtInitializeWithTheDomainsOwnMessage()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddHttpClient();
+        builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        IdentityServiceTypes.Configure(builder, NullLoggerFactory.Instance, Force);
+        IdentityServiceTypes.Register(builder, NullLoggerFactory.Instance, Force);
+
+        using var host = builder.Build();
+
+        var initialized = IdentityServiceTypes.Initialize(host, NullLoggerFactory.Instance, Force);
+
+        initialized.IsFailure.ShouldBeTrue();
+        initialized.CurrentMessage.ShouldNotBeNull().ShouldContain("IDescriptionWriter");
     }
 
     [Fact]

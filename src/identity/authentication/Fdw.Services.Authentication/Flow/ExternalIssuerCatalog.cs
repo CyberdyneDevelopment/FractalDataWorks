@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -20,17 +21,32 @@ namespace Fdw.Services.Authentication.Flow;
 /// </remarks>
 public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
 {
+    private readonly Func<IEnumerable<(string Name, IFederatingAuthenticationStep Step)>> _federating;
     private readonly ILogger<ExternalIssuerCatalog> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ExternalIssuerCatalog"/> class.</summary>
     /// <param name="logger">Records an authority that cannot state its issuer.</param>
     public ExternalIssuerCatalog(ILogger<ExternalIssuerCatalog>? logger = null)
+        : this(() => AuthenticationStepTypes.All().Values
+            .Where(option => option is IFederatingAuthenticationStep)
+            .Select(option => (option.Name, (IFederatingAuthenticationStep)option)), logger)
     {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="ExternalIssuerCatalog"/> class over the given federating steps.</summary>
+    /// <param name="federating">The federating steps, each with the name it is registered by, read on every call.</param>
+    /// <param name="logger">Records an authority that cannot state its issuer.</param>
+    internal ExternalIssuerCatalog(
+        Func<IEnumerable<(string Name, IFederatingAuthenticationStep Step)>> federating, ILogger<ExternalIssuerCatalog>? logger = null)
+    {
+        _federating = federating;
         _logger = logger ?? NullLogger<ExternalIssuerCatalog>.Instance;
     }
 
     /// <inheritdoc />
     /// <remarks>
+    /// Each federating step states every issuer it can prove, so a step that sends different flows to
+    /// different authorities contributes each of them.
     /// An authority that cannot state its issuer is logged and leaves the set incomplete. Failing
     /// the whole read instead would let one misconfigured authority block bindings for every other
     /// one — and an unreadable authority cannot make a readable issuer untrue. The incompleteness
@@ -41,21 +57,29 @@ public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
         var issuers = new List<string>();
         var complete = true;
 
-        foreach (var option in AuthenticationStepTypes.All().Values)
+        foreach (var (name, federating) in _federating())
         {
-            if (option is not IFederatingAuthenticationStep federating)
-                continue;
-
-            var issuer = await federating.GetIssuer(cancellationToken).ConfigureAwait(false);
-            if (issuer.IsFailure || string.IsNullOrWhiteSpace(issuer.Value))
+            var read = await federating.GetIssuers(cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is not { Count: > 0 } stated)
             {
                 ExternalIssuerCatalogLog.IssuerUnreadable(
-                    _logger, option.Name, issuer.IsFailure ? issuer.FailureReason().Message : "no issuer returned");
+                    _logger, name, read.IsFailure ? read.FailureReason().Message : "no issuer returned");
                 complete = false;
                 continue;
             }
 
-            issuers.Add(issuer.Value);
+            foreach (var issuer in stated)
+            {
+                if (string.IsNullOrWhiteSpace(issuer))
+                {
+                    ExternalIssuerCatalogLog.IssuerUnreadable(_logger, name, "an empty issuer returned");
+                    complete = false;
+                }
+                else if (!issuers.Contains(issuer, StringComparer.Ordinal))
+                {
+                    issuers.Add(issuer);
+                }
+            }
         }
 
         return GenericResult<ExternalIssuerSet>.Success(new ExternalIssuerSet(issuers, complete));

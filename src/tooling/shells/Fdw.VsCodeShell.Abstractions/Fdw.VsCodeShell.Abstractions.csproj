@@ -9,6 +9,8 @@
     <Title>Fdw VS Code Shell Abstractions</Title>
     <Description>Manifest, command, webview, and editor-event contracts shared by VS Code extensions built on the FDW VsCodeShell.</Description>
     <IsPackable>true</IsPackable>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

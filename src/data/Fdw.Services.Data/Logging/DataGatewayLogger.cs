@@ -174,7 +174,7 @@ public static partial class DataGatewayLogger
     /// <param name="logger">The logger instance.</param>
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(
-        EventId = 71052,
+        EventId = 61052,
         Level = LogLevel.Error,
         Message = "Container resolution cannot run: no IDataStoreProvider is available on this DataGatewayService instance")]
     public static partial IGenericMessage DataStoreProviderUnavailable(ILogger logger);
@@ -209,7 +209,8 @@ public static partial class DataGatewayLogger
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Warning,
-        Message = "Failed to calculate field {fieldName} in dataset {dataSetName}: {errorMessage}")]
+        Message = "Failed to calculate field {fieldName} in dataset {dataSetName}: {errorMessage}",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage CalculatedFieldFailed(
         ILogger logger,
         string fieldName,
@@ -313,6 +314,138 @@ public static partial class DataGatewayLogger
         string errors);
 
     /// <summary>
+    /// Logs that a Compound union is refused because one of its sources carries a transformation chain (FDW-6946): the store stacks the
+    /// sources' rows in one statement, so a row no longer says which source it came from, and a source's chain cannot be run on its rows
+    /// alone. Refused, never run on every source's rows and never dropped.
+    /// </summary>
+    [MessageLogging(
+        EventId = 21206,
+        Level = LogLevel.Warning,
+        Message = "Compound union data set '{dataSetName}' is refused: its source '{sourceName}' carries a transformation chain, which a union read in one statement cannot run on that source's rows alone",
+        ClientMessage = "Data set '{dataSetName}' stacks its sources in one query, and its source '{sourceName}' carries a transformation chain, which that query cannot run on that source's rows alone")]
+    public static partial IGenericMessage CompoundUnionChainNotRun(
+        ILogger logger,
+        string dataSetName,
+        string sourceName);
+
+    /// <summary>Logs that a data set states a federation option its strategy does not have (FDW-6901): refused, never ignored.</summary>
+    [MessageLogging(
+        EventId = 21207,
+        Level = LogLevel.Warning,
+        Message = "Data set '{dataSetName}' states federation option '{option}', which strategy '{strategy}' does not have; its options are {options}",
+        ClientMessage = "Data set '{dataSetName}' states federation option '{option}', which strategy '{strategy}' does not have; its options are {options}")]
+    public static partial IGenericMessage FederationOptionUnknown(
+        ILogger logger,
+        string dataSetName,
+        string option,
+        string strategy,
+        string options);
+
+    /// <summary>Logs that a data set's federation option value does not parse as the option's type (FDW-6901): refused, never read as another value.</summary>
+    [MessageLogging(
+        EventId = 21208,
+        Level = LogLevel.Warning,
+        Message = "Data set '{dataSetName}' states '{value}' for federation option '{option}', which is not {expected}",
+        ClientMessage = "Data set '{dataSetName}' states '{value}' for federation option '{option}', which is not {expected}")]
+    public static partial IGenericMessage FederationOptionInvalid(
+        ILogger logger,
+        string dataSetName,
+        string option,
+        string value,
+        string expected);
+
+    /// <summary>Logs that a federation setting the host's configuration states cannot be used (FDW-6901): registration is refused, the value never skipped.</summary>
+    [MessageLogging(
+        EventId = 21209,
+        Level = LogLevel.Error,
+        Message = "Configuration key '{key}' states '{value}', which is not {expected}; the data services are not registered",
+        ClientMessage = "Configuration key '{key}' states '{value}', which is not {expected}")]
+    public static partial IGenericMessage FederationSettingInvalid(
+        ILogger logger,
+        string key,
+        string value,
+        string expected);
+
+    /// <summary>
+    /// Logs that a read of a Compound data set names a field none of its sources owns (FDW-4991): its joined query qualifies every field
+    /// with the container of the source that holds it, and one no source holds would reach no column.
+    /// </summary>
+    [MessageLogging(
+        EventId = 21200,
+        Level = LogLevel.Warning,
+        Message = "A read of Compound data set '{dataSetName}' names field '{fieldName}', which none of its sources holds",
+        ClientMessage = "Field '{fieldName}' is not a field of data set '{dataSetName}'")]
+    public static partial IGenericMessage CompoundFieldNotOwned(
+        ILogger logger,
+        string dataSetName,
+        string fieldName);
+
+    /// <summary>
+    /// Logs that a read of a Federated data set names a field its joined rows do not carry (FDW-5049): neither a stored field of the data
+    /// set nor a logical name one of its sources maps. Such a condition used to be dropped, so the read answered rows it excludes.
+    /// </summary>
+    [MessageLogging(
+        EventId = 21202,
+        Level = LogLevel.Warning,
+        Message = "A read of Federated data set '{dataSetName}' filters on field '{fieldName}', which none of its fields or source mappings carries",
+        ClientMessage = "Field '{fieldName}' is not a field of data set '{dataSetName}'")]
+    public static partial IGenericMessage FederatedFieldNotCarried(
+        ILogger logger,
+        string dataSetName,
+        string fieldName);
+
+    /// <summary>
+    /// Logs that a page of a Compound data set is refused because one of its key fields is held by a source an outer join may leave
+    /// without a row (FDW-5024): that key can be NULL, so a page cut by it repeats or skips rows.
+    /// </summary>
+    [MessageLogging(
+        EventId = 21201,
+        Level = LogLevel.Warning,
+        Message = "A page of Compound data set '{dataSetName}' is refused: key field '{fieldName}' comes from a source an outer join may leave without a row",
+        ClientMessage = "Data set '{dataSetName}' cannot be read a page at a time: its key field '{fieldName}' comes from a source an outer join may leave empty, so it can be null; key it on fields every joined row has")]
+    public static partial IGenericMessage CompoundKeyOnOptionalSide(
+        ILogger logger,
+        string dataSetName,
+        string fieldName);
+
+    /// <summary>
+    /// Logs that a write through a data set with its own filters is refused because it cannot be narrowed to them (FDW-5069): a bulk
+    /// update or delete, or an upsert, chooses its rows inside the connection, so it could touch rows outside the data set.
+    /// </summary>
+    [MessageLogging(
+        EventId = 21203,
+        Level = LogLevel.Warning,
+        Message = "A {commandType} through data set '{dataSetName}' is refused: the data set has its own filters, and a {commandType} cannot be narrowed to them",
+        ClientMessage = "Data set '{dataSetName}' has its own filters, so a {commandType} through it is refused: it cannot be limited to the rows the data set holds; write row by row or through its source")]
+    public static partial IGenericMessage FilteredDataSetWriteNotScopable(
+        ILogger logger,
+        string dataSetName,
+        string commandType);
+
+    /// <summary>Logs that an insert through a data set is refused because one of its rows is outside the data set's own filters (FDW-5069).</summary>
+    [MessageLogging(
+        EventId = 21204,
+        Level = LogLevel.Warning,
+        Message = "An insert through data set '{dataSetName}' is refused: row {rowIndex} is outside the data set's own filters",
+        ClientMessage = "Row {rowIndex} is outside data set '{dataSetName}': it does not satisfy the data set's own filters, so it is not inserted through it")]
+    public static partial IGenericMessage FilteredDataSetInsertRowOutsideFilter(
+        ILogger logger,
+        string dataSetName,
+        int rowIndex);
+
+    /// <summary>Logs that an insert through a filtered data set is refused because one of its rows cannot be read as values to check (FDW-5069).</summary>
+    [MessageLogging(
+        EventId = 21205,
+        Level = LogLevel.Warning,
+        Message = "An insert through data set '{dataSetName}' is refused: row {rowIndex} cannot be read to check it against the data set's own filters: {reason}",
+        ClientMessage = "Row {rowIndex} could not be checked against the own filters of data set '{dataSetName}': {reason}")]
+    public static partial IGenericMessage FilteredDataSetInsertRowUnreadable(
+        ILogger logger,
+        string dataSetName,
+        int rowIndex,
+        string reason);
+
+    /// <summary>
     /// Logs when a join references an unknown source.
     /// </summary>
     [MessageLogging(
@@ -377,16 +510,33 @@ public static partial class DataGatewayLogger
         double joinMs);
 
     /// <summary>
-    /// Logs a warning when a dataset has multiple sources but no joins defined.
+    /// Logs the options a Federated read resolved for its strategy (FDW-6901): whether it reads its sources in parallel, how many at once, and whether
+    /// in their Priority order. Each comes from the data set, else the FDW-level settings, else the strategy's own declared value.
     /// </summary>
     [MessageLogging(
-        EventId = 41002,
-        Level = LogLevel.Warning,
-        Message = "Dataset '{dataSetName}' has {sourceCount} sources but no joins - using Cartesian product")]
-    public static partial IGenericMessage DataSetNoJoins(
+        EventId = 11049,
+        Level = LogLevel.Trace,
+        Message = "Data set '{dataSetName}' reads under strategy '{strategy}': in parallel {readsInParallel}, at most {maxParallelReads} at once, in Priority order {ordersSources}")]
+    public static partial IGenericMessage FederationOptionsResolved(
         ILogger logger,
         string dataSetName,
-        int sourceCount);
+        string strategy,
+        bool readsInParallel,
+        int maxParallelReads,
+        bool ordersSources);
+
+    /// <summary>
+    /// Logs the rows a union data set stacked from its sources, in the data set's field order (FDW-6946).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11047,
+        Level = LogLevel.Debug,
+        Message = "Data set '{dataSetName}' stacked {rowCount} rows from its {sourceCount} sources as a union")]
+    public static partial IGenericMessage UnionRowsStacked(
+        ILogger logger,
+        string dataSetName,
+        int sourceCount,
+        int rowCount);
 
     /// <summary>
     /// Logs when no DataStoreType is found for a given store type name.
@@ -425,7 +575,7 @@ public static partial class DataGatewayLogger
     /// Logs when access is denied to a container that requires a specific permission.
     /// </summary>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 101000,
         Level = LogLevel.Warning,
         Message = "Access denied to container '{containerName}' — requires permission '{requiredPermission}'")]
     public static partial IGenericMessage ContainerAccessDenied(
@@ -437,7 +587,7 @@ public static partial class DataGatewayLogger
     /// Logs when the DataStore was resolved but has no ConnectionId (empty Guid).
     /// </summary>
     [MessageLogging(
-        EventId = 41003,
+        EventId = 61022,
         Level = LogLevel.Error,
         Message = "DataStore '{dataStoreName}' has no ConnectionId. Cannot route container command.")]
     public static partial IGenericMessage DataStoreHasNoConnectionId(
@@ -560,13 +710,12 @@ public static partial class DataGatewayLogger
     [MessageLogging(
         EventId = 11044,
         Level = LogLevel.Debug,
-        Message = "Joined '{leftSource}'.'{leftField}' with '{rightSource}'.'{rightField}' using {joinType} join - Result count: {count}")]
+        Message = "Joined '{leftSource}' with '{rightSource}' on {columnPairs} column pair(s) using {joinType} join - Result count: {count}")]
     public static partial IGenericMessage JoinCompleted(
         ILogger logger,
         string leftSource,
-        string leftField,
         string rightSource,
-        string rightField,
+        int columnPairs,
         string joinType,
         int count);
 
@@ -651,8 +800,8 @@ public static partial class DataGatewayLogger
     /// Logs a vectorized command refused because the store's connection is not vectorized (FDW-1354).
     /// </summary>
     [MessageLogging(
-        EventId = 61013,
-        Level = LogLevel.Error,
+        EventId = 21013,
+        Level = LogLevel.Warning,
         Message = "Data store '{dataStore}' does not hold vectors: its connection is not vectorized, so the {commandType} command is refused")]
     public static partial IGenericMessage VectorizedNotSupported(ILogger logger, string dataStore, string commandType);
 
@@ -762,7 +911,8 @@ public static partial class DataGatewayLogger
         EventId = 61014,
         Level = LogLevel.Error,
         Message = "Federated DataSet '{dataSetName}' has no resolvable federation strategy: {reason}",
-        ClientMessage = "Federated DataSet '{dataSetName}' has no resolvable federation strategy")]
+        ClientMessage = "Federated DataSet '{dataSetName}' has no resolvable federation strategy",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage FederationStrategyMissing(
         ILogger logger,
         string dataSetName,
@@ -798,4 +948,21 @@ public static partial class DataGatewayLogger
         string dataSetName,
         string sourceName,
         string reason);
+
+    /// <summary>Logs a Federated join refused because the read was built without the policy that says how a join in memory matches text.</summary>
+    [MessageLogging(EventId = 91990, Level = LogLevel.Error,
+        Message = "DataSet '{dataSetName}' was not joined: the read was built without the policy that says whether a join in memory ignores case (IInMemoryJoinPolicy)")]
+    public static partial IGenericMessage JoinPolicyMissing(ILogger logger, string dataSetName);
+
+    /// <summary>Logs that the host registered the data gateway domain but nothing registered the policy a gateway is built with, which says whether a join in memory ignores case.</summary>
+    [MessageLogging(EventId = 91991, Level = LogLevel.Critical,
+        Message = "The data gateway domain is registered but nothing registered IInMemoryJoinPolicy, which says whether a join run in memory ignores case; register the Settings service type (Fdw.Services.Settings, SettingsServiceTypes), which registers it; the host does not start",
+        ClientMessage = "The data gateway domain needs the Settings service type to be registered, and it is not")]
+    public static partial IGenericMessage JoinPolicyNotRegistered(ILogger logger);
+
+    /// <summary>Logs that the host registered the data gateway domain but nothing registered the federation settings a gateway is built with.</summary>
+    [MessageLogging(EventId = 91992, Level = LogLevel.Critical,
+        Message = "The data gateway domain is registered but nothing registered FederationSettings, the strategy a Federated data set that states none reads under; register the data store domain (Fdw.Services.Data, DataStoreServiceTypes), which registers them; the host does not start",
+        ClientMessage = "The data gateway domain needs the data store domain to be registered, and it is not")]
+    public static partial IGenericMessage FederationSettingsNotRegistered(ILogger logger);
 }

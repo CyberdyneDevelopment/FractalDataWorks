@@ -30,8 +30,12 @@ public interface IPatVault : IDataVault
     /// <param name="label">The user-assigned label.</param>
     /// <param name="expiresAt">Optional UTC expiration; <c>null</c> for non-expiring.</param>
     /// <param name="maxActiveTokens">The per-user active-token limit the vault enforces before inserting.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<Guid>> Create(Guid userId, string rawToken, string prefix, string label, DateTime? expiresAt, int maxActiveTokens, CancellationToken cancellationToken = default);
+    Task<IGenericResult<Guid>> Create(Guid userId, string rawToken, string prefix, string label, DateTime? expiresAt, int maxActiveTokens, bool statesAuthorizationDetails, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Peppers the candidate raw token and looks it up; on a live, non-revoked, non-expired match

@@ -6,6 +6,13 @@ namespace Fdw.Services.Pipelines.Clients.Abstractions;
 /// <summary>One component of a graph as the API states it (FDW-1396, FDW-2041).</summary>
 public class GraphComponentPayload
 {
+    /// <summary>
+    /// Gets or sets the stored component's id, by which an evaluation is attached to it (FDW-8120). A read of a graph, and the answer of a create or an update,
+    /// fill it. A write never takes it from the caller: a stated id is ignored, and a component that keeps its name keeps the id it has. Null in a graph data
+    /// set's answer.
+    /// </summary>
+    public System.Guid? Id { get; set; }
+
     /// <summary>Gets or sets the component's name, unique within the graph.</summary>
     public string Name { get; set; } = string.Empty;
 

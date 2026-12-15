@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Workspace.Roslyn.Results;
 using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Workspace.Roslyn;
 
@@ -19,12 +21,16 @@ namespace Fdw.Workspace.Roslyn;
 [ExcludeFromCodeCoverage] // Excluded: requires Roslyn MSBuildWorkspace
 public sealed class NullRoslynWorkspace : IRoslynWorkspace
 {
-    /// <summary>
-    /// Gets the singleton instance of the null workspace.
-    /// </summary>
-    public static NullRoslynWorkspace Instance { get; } = new();
+    private readonly ILogger _logger;
 
-    private NullRoslynWorkspace() { }
+    /// <summary>
+    /// Initializes a new instance of the <see cref="NullRoslynWorkspace"/> class.
+    /// </summary>
+    /// <param name="logger">The logger the refusals of this workspace are written to.</param>
+    public NullRoslynWorkspace(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
 
     private static InvalidOperationException NoWorkspaceError() =>
         new("No solution is loaded. Use the OpenSolution tool to load a solution first.");
@@ -61,7 +67,7 @@ public sealed class NullRoslynWorkspace : IRoslynWorkspace
 
     /// <inheritdoc/>
     public IGenericResult<Solution> RestoreSnapshot(string snapshotId) =>
-        GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+        GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
 
     /// <inheritdoc/>
     public IEnumerable<SnapshotInfo> ListSnapshots() => [];
@@ -112,11 +118,11 @@ public sealed class NullRoslynWorkspace : IRoslynWorkspace
     public Task<IGenericResult<ProjectInfo>> LoadProject(
         string projectName,
         CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded")));
+        Task.FromResult(GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger));
 
     /// <inheritdoc/>
     public IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false) =>
-        GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+        GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
 
     /// <inheritdoc/>
     public bool HasPendingChanges(string projectName) => false;

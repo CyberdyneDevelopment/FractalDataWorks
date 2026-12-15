@@ -31,7 +31,6 @@ public static class FieldTypeConversion
     /// <returns><see langword="true"/> when the value was converted.</returns>
     public static bool TryConvert(object value, string targetType, out object? converted, out string? reason)
     {
-        ArgumentNullException.ThrowIfNull(value);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetType);
         converted = null;
         var target = DataTypeNames.Find(targetType);
@@ -54,14 +53,13 @@ public static class FieldTypeConversion
             return false;
         }
 
-        var read = target.Convert(text);
-        if (read.IsFailure || read.Value is null)
+        if (!target.Reads(text, out var read))
         {
             reason = $"'{text}' is not a value of {target.Name}";
             return false;
         }
 
-        converted = read.Value;
+        converted = read;
         return true;
     }
 

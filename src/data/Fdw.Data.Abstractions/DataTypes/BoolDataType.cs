@@ -29,4 +29,7 @@ public sealed class BoolDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => (bool)value ? "true" : "false";
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => true;
 }

@@ -16,7 +16,7 @@ public sealed class DataStoreNotFoundCode : DataServiceResultCodeBase
     /// </summary>
     public DataStoreNotFoundCode()
         : base(31006, "DataStoreNotFound", ResultSeverities.ByName("Error"),
-            "DataStore '{DataStoreName}' not found",
+            "DataStore with ID '{DataStoreId}' not found",
             isRetryable: false)
     {
     }

@@ -9,6 +9,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions;
 
@@ -67,9 +68,6 @@ public abstract class CalculationEntityTypeBase :
     /// <exception cref="ArgumentException">The configuration is not an instance of <see cref="ConfigurationType"/>.</exception>
     public IReadOnlyDictionary<string, object?> SettingValues(IGenericConfiguration configuration)
     {
-        if (configuration is null)
-            throw new ArgumentNullException(nameof(configuration));
-
         if (!ConfigurationType.IsInstanceOfType(configuration))
             throw new ArgumentException(
                 $"The configuration is a {configuration.GetType().Name}, not the {ConfigurationType.Name} that calculation type '{Name}' reads.",
@@ -98,7 +96,7 @@ public abstract class CalculationEntityTypeBase :
     public abstract void Configure(IServiceCollection services, IConfiguration configuration);
 
     /// <inheritdoc />
-    public abstract IGenericResult ValidateConfiguration(IGenericConfiguration configuration);
+    public abstract IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger);
 
     /// <inheritdoc />
     public abstract Task<IGenericResult<string>> Execute(

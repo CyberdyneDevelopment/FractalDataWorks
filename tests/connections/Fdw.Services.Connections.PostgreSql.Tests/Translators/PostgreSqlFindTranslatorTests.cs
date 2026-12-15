@@ -7,6 +7,7 @@ using Fdw.Schema.Properties;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -24,7 +25,7 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns(fields ?? Array.Empty<IField>());
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
 
         var mockContainer = new Mock<IStorageContainer>();
         mockContainer.Setup(c => c.Name).Returns(tableName);
@@ -65,7 +66,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme", CaseSensitive = false };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("ILIKE @searchTerm");
@@ -83,7 +84,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "Acme", CaseSensitive = true };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("LIKE @searchTerm");
@@ -102,7 +103,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "test" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("\"sales\".\"orders\"");
@@ -120,7 +121,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "test" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("WHERE FALSE");
@@ -144,7 +145,7 @@ public sealed class PostgreSqlFindTranslatorTests
             FieldNames = new[] { "name", "email" }
         };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var sql = result.Value!.CommandText;
@@ -167,7 +168,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "test" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var sql = result.Value!.CommandText;
@@ -190,7 +191,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "test" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var sql = result.Value!.CommandText;
@@ -211,7 +212,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -227,7 +228,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme", MaxResults = 25 };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("LIMIT 25");
@@ -244,7 +245,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("LIMIT");
@@ -261,7 +262,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme", MaxResults = 10 };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("TOP");
@@ -280,7 +281,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme", CaseSensitive = false };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var sql = result.Value!.CommandText;
@@ -301,7 +302,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "Acme", CaseSensitive = true };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         var sql = result.Value!.CommandText;
@@ -320,7 +321,7 @@ public sealed class PostgreSqlFindTranslatorTests
         });
         var command = new FindCommand<object> { SearchTerm = "acme" };
 
-        var result = await _sut.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("__fdw_match_");

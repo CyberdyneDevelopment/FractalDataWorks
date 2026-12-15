@@ -36,16 +36,14 @@ public sealed class GuideImplementationTranslator
     {
         if (string.IsNullOrEmpty(command.GuidesPath))
         {
-            GuideImplementationTranslatorLog.GuidesPathRequired(Logger);
             return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
-                RoslynResultCodes.ByName("GuidesPathRequired"));
+                RoslynResultCodes.ByName("GuidesPathRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.TypeName) && string.IsNullOrEmpty(command.ProjectName))
         {
-            GuideImplementationTranslatorLog.EitherTypeNameOrProjectNameRequired(Logger);
             return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
-                RoslynResultCodes.ByName("EitherTypeNameOrProjectNameRequired"));
+                RoslynResultCodes.ByName("EitherTypeNameOrProjectNameRequired"), Logger);
         }
 
         GuideImplementationTranslatorLog.Resolving(Logger, command.GuidesPath);
@@ -73,10 +71,10 @@ public sealed class GuideImplementationTranslator
 
         if (guides.Count == 0)
         {
-            GuideImplementationTranslatorLog.NoImplementationGuide(Logger, target.Value!.Label);
             return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
                 RoslynResultCodes.ByName("NoImplementationGuide"),
-                ResultDetails.Create().With("Target", target.Value.Label));
+                Logger,
+                ResultDetails.Create().With("Target", target.Value!.Label));
         }
 
         GuideImplementationTranslatorLog.Resolved(Logger, guides.Count, target.Value!.Label);

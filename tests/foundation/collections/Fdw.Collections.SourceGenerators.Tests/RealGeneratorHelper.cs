@@ -22,16 +22,18 @@ internal static class RealGeneratorHelper
 
     /// <summary>
     /// Runs <paramref name="generator"/> over <paramref name="source"/> and returns the compilation with its output
-    /// added, and the diagnostics the generator reported.
+    /// added, and the diagnostics the generator reported. <paramref name="extraReferences"/> are referenced besides the runtime and the
+    /// test project's own dependencies: a compilation reference as a workspace gives, or an emitted image as a build gives.
     /// </summary>
     public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics) Run(
         IIncrementalGenerator generator,
-        string source)
+        string source,
+        IReadOnlyList<MetadataReference>? extraReferences = null)
     {
         var compilation = CSharpCompilation.Create(
             assemblyName: "SentinelGuard" + Guid.NewGuid().ToString("N"),
             syntaxTrees: [CSharpSyntaxTree.ParseText(source)],
-            references: References.Value,
+            references: extraReferences is null ? References.Value : [.. References.Value, .. extraReferences],
             options: new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
@@ -40,6 +42,32 @@ internal static class RealGeneratorHelper
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
         return (output, diagnostics);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="generators"/> together over <paramref name="source"/>, parsed and generated as C# preview (the
+    /// extension blocks TypeOptionExtensionGenerator writes are C# 14), and returns the compilation with their output added,
+    /// the diagnostics they reported, and the run result, whose GeneratedTrees say which files each generator added.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics, GeneratorDriverRunResult RunResult) RunAll(
+        IReadOnlyList<IIncrementalGenerator> generators,
+        string source)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var compilation = CSharpCompilation.Create(
+            assemblyName: "OptionNames" + Guid.NewGuid().ToString("N"),
+            syntaxTrees: [CSharpSyntaxTree.ParseText(source, parseOptions)],
+            references: References.Value,
+            options: new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        var driver = CSharpGeneratorDriver.Create(
+                generators.Select(g => g.AsSourceGenerator()),
+                parseOptions: parseOptions)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        return (output, diagnostics, driver.GetRunResult());
     }
 
     /// <summary>

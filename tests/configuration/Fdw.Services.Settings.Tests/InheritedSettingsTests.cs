@@ -3,9 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,6 +36,8 @@ public sealed class InheritedSettingsTests
     private readonly Mock<ITenantSettingConfigurationProvider> _tenantProvider = new();
     private readonly Mock<IOrganizationSettingConfigurationProvider> _organizationProvider = new();
     private readonly Mock<IOrganizationScope> _scope = new();
+    private readonly Mock<IDescriptionReader> _reader = new();
+    private readonly Dictionary<Guid, DescriptionEntry> _texts = [];
 
     public InheritedSettingsTests()
     {
@@ -44,6 +50,10 @@ public sealed class InheritedSettingsTests
         _organizationProvider.Setup(p => p.Get(It.IsAny<CancellationToken>())).Returns(() =>
             Task.FromResult<IGenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>>(
                 GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([.. _organizations])));
+        // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so a setting that has no member is looked up as a record.
+        _serverProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _tenantProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _organizationProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(_server, row))
             .ReturnsAsync(GenericResult.Success());
@@ -63,6 +73,8 @@ public sealed class InheritedSettingsTests
             .Callback((IOrganizationSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(_organizations, row))
             .ReturnsAsync(GenericResult.Success());
         _scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        _reader.Setup(r => r.ReadMany(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(_texts));
     }
 
     // A save stores the row it was given, replacing the one of the same name, as the store would.
@@ -77,7 +89,7 @@ public sealed class InheritedSettingsTests
     }
 
     private InheritedSettings Create()
-        => new(_serverProvider.Object, _tenantProvider.Object, _organizationProvider.Object, _scope.Object, NullLogger<InheritedSettings>.Instance);
+        => new(_serverProvider.Object, _tenantProvider.Object, _organizationProvider.Object, _scope.Object, _reader.Object, NullLogger<InheritedSettings>.Instance);
 
     private void Platform(string name, string value, bool locked = false)
         => _server.Add(new ServerSettingImplementationConfiguration { IsActive = true, Name = name, SettingValue = value, DataType = "Int32", IsLocked = locked });
@@ -98,12 +110,92 @@ public sealed class InheritedSettingsTests
     {
         Platform("MaxRows", "500");
 
-        var view = await Create().Get(SettingScope.ForTenant(Tenant), "MaxRows");
+        var view = await Create().Get(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
 
         view.IsSuccess.ShouldBeTrue();
         view.Value!.Value.ShouldBe("500");
         view.Value.SetAt.ShouldBe(SettingScope.PlatformLevel);
         view.Value.IsLocked.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ASettingsDescriptionIsReadOnceForTheWholeListAndTheRowsCarryNone()
+    {
+        var maxRows = new ServerSettingImplementationConfiguration { Id = Guid.NewGuid(), IsActive = true, Name = "MaxRows", SettingValue = "500", DataType = "Int32" };
+        var maxDepth = new ServerSettingImplementationConfiguration { Id = Guid.NewGuid(), IsActive = true, Name = "MaxDepth", SettingValue = "8", DataType = "Int32" };
+        _server.AddRange([maxRows, maxDepth]);
+        _texts[maxRows.Id] = new DescriptionEntry(new DescriptionKey(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, maxRows.Id, "en-US"), "MaxRows", null, "The most rows a query reads");
+
+        var listed = await Create().List(SettingScope.ForTenant(Tenant), TestContext.Current.CancellationToken);
+
+        listed.IsSuccess.ShouldBeTrue();
+        listed.Value!.Single(s => s.Name == "MaxRows").Description.ShouldBe("The most rows a query reads");
+        listed.Value!.Single(s => s.Name == "MaxDepth").Description.ShouldBeNull();
+        maxRows.Description.ShouldBeNull();
+        _reader.Verify(r => r.ReadMany(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName,
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(maxRows.Id) && ids.Contains(maxDepth.Id)), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AReadThatFailsFailsTheAnswerAndNoTextStandsInForIt()
+    {
+        Platform("MaxRows", "500");
+        _reader.Setup(r => r.ReadMany(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new GenericMessage("DescriptionLanguageNotStated")));
+
+        var one = await Create().Get(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
+        var all = await Create().List(SettingScope.ForTenant(Tenant), TestContext.Current.CancellationToken);
+
+        one.IsFailure.ShouldBeTrue();
+        all.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task APlatformValueSetForASettingWithNoRowSavesARowThatCarriesNoText()
+    {
+        var saved = new List<IServerSettingImplementationConfiguration>();
+        _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => { saved.Add(row); Keep(_server, row); })
+            .ReturnsAsync(GenericResult.Success());
+
+        var set = await Create().Set(SettingScope.ForPlatform(), SettingDefinitions.DescriptionLanguage, "en-US", locked: false, TestContext.Current.CancellationToken);
+
+        set.IsSuccess.ShouldBeTrue();
+        saved.Single().Name.ShouldBe(SettingDefinitions.DescriptionLanguage);
+        saved.Single().Description.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task InForceAnswersTheValueThatAppliesLeavesOutAnUndefinedSettingAndReadsNoDescription()
+    {
+        Platform("MaxRows", "500");
+        Platform("MaxDepth", "8", locked: true);
+        ForTenant("MaxRows", "300");
+        ForTenant("MaxDepth", "4");
+        ForTenant("Undefined", "1");
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows", "MaxDepth", "Undefined"], TestContext.Current.CancellationToken);
+
+        inForce.IsSuccess.ShouldBeTrue();
+        inForce.Value!.Select(setting => (setting.Name, setting.Value)).ShouldBe([("MaxRows", "300"), ("MaxDepth", "8")]);
+        _reader.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task InForceFailsWhenATenantReadFailsAndNeverAnswersThePlatformValue()
+    {
+        Platform("MaxRows", "500");
+        _tenantProvider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("The store is away")));
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -114,8 +206,8 @@ public sealed class InheritedSettingsTests
         ForTenant("MaxRows", "300");
         ForOrganization("MaxRows", "100");
 
-        var atTenant = await Create().Get(SettingScope.ForTenant(Tenant), "MaxRows");
-        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows");
+        var atTenant = await Create().Get(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
+        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows", TestContext.Current.CancellationToken);
 
         atTenant.Value!.Value.ShouldBe("300");
         atTenant.Value.SetAt.ShouldBe(SettingScope.TenantLevel);
@@ -131,7 +223,7 @@ public sealed class InheritedSettingsTests
         ForTenant("MaxRows", "300");
         ForOrganization("MaxRows", "100");
 
-        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows");
+        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows", TestContext.Current.CancellationToken);
 
         atOrganization.Value!.Value.ShouldBe("500");
         atOrganization.Value.SetAt.ShouldBe(SettingScope.PlatformLevel);
@@ -146,7 +238,7 @@ public sealed class InheritedSettingsTests
         ForTenant("MaxRows", "300", locked: true);
         ForOrganization("MaxRows", "100");
 
-        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows");
+        var atOrganization = await Create().Get(SettingScope.ForOrganization(Finance), "MaxRows", TestContext.Current.CancellationToken);
 
         atOrganization.Value!.Value.ShouldBe("300");
         atOrganization.Value.SetAt.ShouldBe(SettingScope.TenantLevel);
@@ -159,7 +251,7 @@ public sealed class InheritedSettingsTests
     {
         Platform("MaxRows", "500", locked: true);
 
-        var set = await Create().Set(SettingScope.ForTenant(Tenant), "MaxRows", "300", false);
+        var set = await Create().Set(SettingScope.ForTenant(Tenant), "MaxRows", "300", false, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         _tenantProvider.Verify(p => p.Save(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -172,7 +264,7 @@ public sealed class InheritedSettingsTests
         Platform("MaxRows", "500");
         ForTenant("MaxRows", "300", locked: true);
 
-        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", false);
+        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", false, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         _organizationProvider.Verify(p => p.Save(It.IsAny<IOrganizationSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -185,7 +277,7 @@ public sealed class InheritedSettingsTests
         Platform("MaxRows", "500");
         ForTenant("MaxRows", "300", locked: true);
 
-        var platform = await Create().Set(SettingScope.ForPlatform(), "MaxRows", "400", false);
+        var platform = await Create().Set(SettingScope.ForPlatform(), "MaxRows", "400", false, TestContext.Current.CancellationToken);
 
         platform.IsSuccess.ShouldBeTrue();
         _server.Single().SettingValue.ShouldBe("400");
@@ -197,7 +289,7 @@ public sealed class InheritedSettingsTests
     {
         Platform("MaxRows", "500");
 
-        var set = await Create().Set(SettingScope.ForTenant(Tenant), "MaxRows", "300", true);
+        var set = await Create().Set(SettingScope.ForTenant(Tenant), "MaxRows", "300", true, TestContext.Current.CancellationToken);
 
         set.IsSuccess.ShouldBeTrue();
         set.Value!.Value.ShouldBe("300");
@@ -214,7 +306,7 @@ public sealed class InheritedSettingsTests
     {
         Platform("MaxRows", "500");
 
-        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", false);
+        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", false, TestContext.Current.CancellationToken);
 
         set.IsSuccess.ShouldBeTrue();
         var row = _organizations.Single();
@@ -228,7 +320,7 @@ public sealed class InheritedSettingsTests
     {
         Platform("MaxRows", "500");
 
-        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", true);
+        var set = await Create().Set(SettingScope.ForOrganization(Finance), "MaxRows", "100", true, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         _organizations.ShouldBeEmpty();
@@ -241,7 +333,7 @@ public sealed class InheritedSettingsTests
         Platform("MaxRows", "500");
         ForTenant("MaxRows", "300", locked: true);
 
-        var lifted = await Create().Lift(SettingScope.ForTenant(Tenant), "MaxRows");
+        var lifted = await Create().Lift(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
 
         lifted.IsSuccess.ShouldBeTrue();
         lifted.Value!.IsLocked.ShouldBeFalse();
@@ -256,7 +348,7 @@ public sealed class InheritedSettingsTests
         Platform("MaxRows", "500");
         ForTenant("MaxRows", "300");
 
-        var lifted = await Create().Lift(SettingScope.ForTenant(Tenant), "MaxRows");
+        var lifted = await Create().Lift(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
 
         lifted.IsFailure.ShouldBeTrue();
     }
@@ -265,7 +357,7 @@ public sealed class InheritedSettingsTests
     [Trait("Priority", "P0")]
     public async Task ASettingThePlatformDoesNotDefineIsNotFoundBelowThePlatform()
     {
-        var set = await Create().Set(SettingScope.ForTenant(Tenant), "Nothing", "1", false);
+        var set = await Create().Set(SettingScope.ForTenant(Tenant), "Nothing", "1", false, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         _tenants.ShouldBeEmpty();
@@ -279,7 +371,7 @@ public sealed class InheritedSettingsTests
         _scope.Setup(s => s.TenantOf(It.IsAny<string>(), other, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the caller does not act in the organization")));
 
-        var listed = await Create().List(SettingScope.ForOrganization(other));
+        var listed = await Create().List(SettingScope.ForOrganization(other), TestContext.Current.CancellationToken);
 
         listed.IsFailure.ShouldBeTrue();
         _serverProvider.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
@@ -293,7 +385,7 @@ public sealed class InheritedSettingsTests
         Platform("MaxDepth", "5", locked: true);
         ForTenant("MaxRows", "300");
 
-        var listed = await Create().List(SettingScope.ForTenant(Tenant));
+        var listed = await Create().List(SettingScope.ForTenant(Tenant), TestContext.Current.CancellationToken);
 
         listed.Value!.Count.ShouldBe(2);
         listed.Value.Single(s => s.Name == "MaxRows").SetAt.ShouldBe(SettingScope.TenantLevel);
@@ -316,7 +408,10 @@ public sealed class InheritedSettingsTests
         var role = new Mock<IRoleSettingConfigurationProvider>();
         var provider = new DefaultEffectiveSettingsProvider(server.Object, tenant.Object, role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
 
-        provider.GetEffectiveValue<int>("MaxRows", Tenant).ShouldBe(500);
+        var read = ReadForTenant(provider, "MaxRows", Tenant);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value!.TryGetValue(out var value).ShouldBeTrue();
+        value.ShouldBe(500);
     }
 
     [Fact]
@@ -329,12 +424,48 @@ public sealed class InheritedSettingsTests
         var settings = Create();
         var organization = SettingScope.ForOrganization(other);
 
-        await settings.List(organization);
-        await settings.Get(organization, "MaxRows");
-        await settings.Set(organization, "MaxRows", "1", false);
-        await settings.Lift(organization, "MaxRows");
+        await settings.List(organization, TestContext.Current.CancellationToken);
+        await settings.Get(organization, "MaxRows", TestContext.Current.CancellationToken);
+        await settings.Set(organization, "MaxRows", "1", false, TestContext.Current.CancellationToken);
+        await settings.Lift(organization, "MaxRows", TestContext.Current.CancellationToken);
 
         _scope.Verify(s => s.TenantOf(OrganizationRights.Read, other, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _scope.Verify(s => s.TenantOf(OrganizationRights.Write, other, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ASettingWhoseRecordHasNoValueRowFailsEveryReadAndWriteAndIsNeverReadAsNotStated()
+    {
+        _serverProvider.Setup(p => p.Get(ServerSettingStore.AskingFor("MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = "MaxRows" }));
+        var settings = Create();
+
+        var inForce = await settings.InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+        var one = await settings.Get(SettingScope.ForTenant(Tenant), "MaxRows", TestContext.Current.CancellationToken);
+        var set = await settings.Set(SettingScope.ForPlatform(), "MaxRows", "1", locked: false, TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
+        one.IsFailure.ShouldBeTrue();
+        set.IsFailure.ShouldBeTrue();
+        inForce.FailureReason().Code.ShouldNotBeNull().ShouldEndWith("60389");
+        _server.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ATenantsRecordWithNoValueRowFailsTheReadOfTheSettingForThatTenant()
+    {
+        Platform("MaxRows", "500");
+        _tenantProvider.Setup(p => p.Get(ServerSettingStore.AskingFor($"{Tenant}/MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{Tenant}/MaxRows" }));
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
+
+        inForce.IsFailure.ShouldBeTrue();
+    }
+
+    // The 1.8.0 call shapes of the synchronous Read<T> with a tenant and no role, made in methods that are not tests: xUnit1051 asks a test to pass its token to any
+    // member that has an overload taking one, and these calls exist to prove that a call with no token still binds the synchronous member (FDW-9091, r839 CS0121).
+    private static IGenericResult<StatedSetting<int>> ReadForTenant(DefaultEffectiveSettingsProvider provider, string name, Guid tenantId) => provider.Read<int>(name, tenantId);
 }

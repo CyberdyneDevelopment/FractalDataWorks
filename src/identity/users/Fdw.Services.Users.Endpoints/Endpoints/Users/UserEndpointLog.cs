@@ -88,7 +88,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when a password reset is refused because the caller is not the platform administrator.
     /// </summary>
-    [MessageLogging(EventId = 50001, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109001, Level = LogLevel.Warning,
         Message = "Refused to reset the password of '{user}': only the platform administrator (an Admin acting in the global tenant) may set a user's password")]
     public static partial IGenericMessage ResetPasswordRequiresPlatformAdmin(
         ILogger logger,
@@ -98,7 +98,7 @@ public static partial class UserEndpointLog
     /// Logs when a caller asked to require a password change on an account whose home tenant is not
     /// the one they are acting in.
     /// </summary>
-    [MessageLogging(EventId = 50002, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109002, Level = LogLevel.Warning,
         Message = "Refused to require a password change for '{user}': the account's home tenant is not the tenant the caller is acting in")]
     public static partial IGenericMessage RequirePasswordChangeNotHomeTenant(
         ILogger logger,
@@ -126,7 +126,7 @@ public static partial class UserEndpointLog
     /// Logs when a first-password grant is refused because the caller administers neither the
     /// account's home tenant nor the platform.
     /// </summary>
-    [MessageLogging(EventId = 50003, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109003, Level = LogLevel.Warning,
         Message = "Refused to set a first password for '{user}': the caller administers neither the account's home tenant nor the platform")]
     public static partial IGenericMessage PasswordLoginNotPermitted(
         ILogger logger,
@@ -135,7 +135,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when a first-password grant is refused because the account already has a password.
     /// </summary>
-    [MessageLogging(EventId = 50004, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109004, Level = LogLevel.Warning,
         Message = "Refused to set a first password for '{user}': a password is already set, and replacing one is a platform-administrator reset")]
     public static partial IGenericMessage PasswordLoginAlreadySet(
         ILogger logger,
@@ -165,7 +165,7 @@ public static partial class UserEndpointLog
     /// <summary>
     /// Logs when removing a password login is refused to a caller who does not administer the account (FDW-910).
     /// </summary>
-    [MessageLogging(EventId = 50006, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109006, Level = LogLevel.Warning,
         Message = "Refused to remove the password login of '{user}': the caller administers neither the account's home tenant nor the platform")]
     public static partial IGenericMessage PasswordRemovalNotPermitted(
         ILogger logger,
@@ -221,7 +221,7 @@ public static partial class UserEndpointLog
     /// Logs when an API key operation is refused because the caller administers neither the
     /// account's home tenant nor the platform, and is not the account itself.
     /// </summary>
-    [MessageLogging(EventId = 50005, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109005, Level = LogLevel.Warning,
         Message = "Refused an API key operation on '{user}': the caller is neither the account, its home-tenant administrator, nor a platform administrator")]
     public static partial IGenericMessage ApiKeyOperationNotPermitted(
         ILogger logger,
@@ -273,7 +273,7 @@ public static partial class UserEndpointLog
     /// A link lets whoever holds it set the password, so creating one takes the same authority as
     /// setting the password directly.
     /// </remarks>
-    [MessageLogging(EventId = 50007, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109007, Level = LogLevel.Warning,
         Message = "Refused to create a password link for '{user}': only the platform administrator (an Admin acting in the global tenant) may set a user's password")]
     public static partial IGenericMessage PasswordLinkRequiresPlatformAdmin(
         ILogger logger,
@@ -306,7 +306,7 @@ public static partial class UserEndpointLog
         string reason);
 
     /// <summary>Logs that a read of an account's sign-ins is refused (FDW-2729).</summary>
-    [MessageLogging(EventId = 50008, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 109008, Level = LogLevel.Warning,
         Message = "Refused a read of the sign-ins of '{user}': the caller is neither the account, its home-tenant administrator, nor a platform administrator")]
     public static partial IGenericMessage SignInsNotPermitted(
         ILogger logger,
@@ -327,12 +327,12 @@ public static partial class UserEndpointLog
         ILogger logger,
         string setting);
 
-    /// <summary>Logs that the request failed: API key kind must be 'user' or 'agent'.</summary>
-    [MessageLogging(EventId = 21044, Level = LogLevel.Warning, Message = "API key kind must be 'user' or 'agent'.", ClientMessage = "API key kind must be 'user' or 'agent'.")]
-    public static partial IGenericMessage RevokeApiKeyApiKeyKindMustBe(ILogger logger);
+    /// <summary>Logs that the request failed: its API key kind is none this host holds.</summary>
+    [MessageLogging(EventId = 21044, Level = LogLevel.Warning, Message = "API key kind must be one of: {kinds}.", ClientMessage = "API key kind must be one of: {kinds}.")]
+    public static partial IGenericMessage RevokeApiKeyApiKeyKindMustBe(ILogger logger, string kinds);
 
     /// <summary>Logs that the request failed: The key could not be revoked.</summary>
-    [MessageLogging(EventId = 21045, Level = LogLevel.Warning, Message = "The key could not be revoked.", ClientMessage = "The key could not be revoked.")]
+    [MessageLogging(EventId = 91045, Level = LogLevel.Error, Message = "The key could not be revoked.", ClientMessage = "The key could not be revoked.")]
     public static partial IGenericMessage RevokeApiKeyTheKeyCouldNotBe(ILogger logger);
 
     /// <summary>Logs that the request failed: Name exactly one of subject (bind now) or invitedEmail (invite).</summary>
@@ -348,7 +348,7 @@ public static partial class UserEndpointLog
     public static partial IGenericMessage BindExternalIdentityWhetherThisPlatformCanResolve(ILogger logger);
 
     /// <summary>Logs that the request failed: The binding could not be removed.</summary>
-    [MessageLogging(EventId = 21047, Level = LogLevel.Warning, Message = "The binding could not be removed.", ClientMessage = "The binding could not be removed.")]
+    [MessageLogging(EventId = 91047, Level = LogLevel.Error, Message = "The binding could not be removed.", ClientMessage = "The binding could not be removed.")]
     public static partial IGenericMessage UnbindExternalIdentityTheBindingCouldNotBe(ILogger logger);
 
     /// <summary>Logs that the request failed: Password links are not configured on this host.</summary>
@@ -372,11 +372,11 @@ public static partial class UserEndpointLog
     public static partial IGenericMessage ResetPasswordNoEnabledPasswordSignIn(ILogger logger);
 
     /// <summary>Logs that the request failed: Failed to reset password.</summary>
-    [MessageLogging(EventId = 21048, Level = LogLevel.Warning, Message = "Failed to reset password.", ClientMessage = "Failed to reset password.")]
+    [MessageLogging(EventId = 91048, Level = LogLevel.Error, Message = "Failed to reset password.", ClientMessage = "Failed to reset password.")]
     public static partial IGenericMessage ResetPasswordFailedToResetPassword(ILogger logger);
 
     /// <summary>Logs that the request failed: The account could not be marked to change its password.</summary>
-    [MessageLogging(EventId = 21049, Level = LogLevel.Warning, Message = "The account could not be marked to change its password.", ClientMessage = "The account could not be marked to change its password.")]
+    [MessageLogging(EventId = 91049, Level = LogLevel.Error, Message = "The account could not be marked to change its password.", ClientMessage = "The account could not be marked to change its password.")]
     public static partial IGenericMessage RequirePasswordChangeTheAccountCouldNotBe(ILogger logger);
 
     /// <summary>Logs that the request failed: No enabled password sign-in flow admits this account; grant it the permission the flow requires first.</summary>
@@ -388,15 +388,15 @@ public static partial class UserEndpointLog
     public static partial IGenericMessage SetPasswordLoginAPasswordIsAlreadySet(ILogger logger);
 
     /// <summary>Logs that the request failed: The password could not be set.</summary>
-    [MessageLogging(EventId = 21050, Level = LogLevel.Warning, Message = "The password could not be set.", ClientMessage = "The password could not be set.")]
+    [MessageLogging(EventId = 91050, Level = LogLevel.Error, Message = "The password could not be set.", ClientMessage = "The password could not be set.")]
     public static partial IGenericMessage SetPasswordLoginThePasswordCouldNotBe(ILogger logger);
 
-    /// <summary>Logs that the request failed: API key kind must be 'user' or 'agent'.</summary>
-    [MessageLogging(EventId = 21051, Level = LogLevel.Warning, Message = "API key kind must be 'user' or 'agent'.", ClientMessage = "API key kind must be 'user' or 'agent'.")]
-    public static partial IGenericMessage CreateApiKeyApiKeyKindMustBe(ILogger logger);
+    /// <summary>Logs that the request failed: its API key kind is none this host holds.</summary>
+    [MessageLogging(EventId = 21051, Level = LogLevel.Warning, Message = "API key kind must be one of: {kinds}.", ClientMessage = "API key kind must be one of: {kinds}.")]
+    public static partial IGenericMessage CreateApiKeyApiKeyKindMustBe(ILogger logger, string kinds);
 
     /// <summary>Logs that the request failed: The key could not be minted.</summary>
-    [MessageLogging(EventId = 21052, Level = LogLevel.Warning, Message = "The key could not be minted.", ClientMessage = "The key could not be minted.")]
+    [MessageLogging(EventId = 91052, Level = LogLevel.Error, Message = "The key could not be minted.", ClientMessage = "The key could not be minted.")]
     public static partial IGenericMessage CreateApiKeyReturnedNothing(ILogger logger);
 
     /// <summary>Logs that User was not found, or is not visible to the caller.</summary>
@@ -554,4 +554,70 @@ public static partial class UserEndpointLog
     /// <summary>Logs that get user preferences failed unexpectedly.</summary>
     [MessageLogging(EventId = 91015, Level = LogLevel.Error, Message = "Get user preferences failed unexpectedly", ClientMessage = "Get user preferences failed unexpectedly")]
     public static partial IGenericMessage GetUserPreferencesFaulted(ILogger logger);
+
+    /// <summary>Logs that a caller who may not make the change asked to change a user's audience (FDW-8366, FDW-8386).</summary>
+    [MessageLogging(EventId = 100013, Level = LogLevel.Warning, Message = "The request to change the audience of user '{identifier}' was refused: the caller may not make this change", ClientMessage = "You are not allowed to make this change to the user's audience")]
+    public static partial IGenericMessage UserAudienceForbidden(ILogger logger, string identifier);
+
+    /// <summary>Logs that a request to set a user's audience gave no tenant (FDW-8366).</summary>
+    [MessageLogging(EventId = 21055, Level = LogLevel.Warning, Message = "A request to set a user's audience gave no tenant", ClientMessage = "tenantId is required; to clear the audience, send DELETE to this address")]
+    public static partial IGenericMessage UserAudienceTenantRequired(ILogger logger);
+
+    /// <summary>Logs that the user whose audience was to change was not found, or is not visible to the caller (FDW-8366).</summary>
+    [MessageLogging(EventId = 31016, Level = LogLevel.Warning, Message = "User '{identifier}' whose audience was to change was not found, or is not visible to the caller", ClientMessage = "User '{identifier}' was not found")]
+    public static partial IGenericMessage UserAudienceUserNotFound(ILogger logger, string identifier);
+
+    /// <summary>Logs that the tenant given as a user's audience was not found (FDW-8366).</summary>
+    [MessageLogging(EventId = 31017, Level = LogLevel.Warning, Message = "Tenant '{tenantId}' given as a user's audience was not found", ClientMessage = "The tenant was not found")]
+    public static partial IGenericMessage UserAudienceTenantNotFound(ILogger logger, Guid tenantId);
+
+    /// <summary>Logs that a user's audience was changed and the change could not be recorded (FDW-8366).</summary>
+    [MessageLogging(EventId = 91053, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the change could not be recorded: {reason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the change could not be recorded. Sending the same request again records it with the new audience as both the old and the new value.")]
+    public static partial IGenericMessage UserAudienceNotAudited(ILogger logger, string identifier, string? reason);
+
+    /// <summary>Logs that a user's audience was changed and the sign-ins they already had could not be ended (FDW-8366).</summary>
+    [MessageLogging(EventId = 91054, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended, so those keep the audience they were given until they expire; send the same request again to end them: {reason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them.")]
+    public static partial IGenericMessage UserAudienceSignInsNotEnded(ILogger logger, string identifier, string? reason);
+
+    /// <summary>Logs that a user's audience was changed, and neither were their sign-ins ended nor was the change recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91055, Level = LogLevel.Error, Message = "The audience of user '{identifier}' was changed, but the sign-ins they already had could not be ended and the change could not be recorded: {reason}; {recordReason}",
+        ClientMessage = "The audience of user '{identifier}' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value.")]
+    public static partial IGenericMessage UserAudienceSignInsNotEndedNorAudited(ILogger logger, string identifier, string? reason, string? recordReason);
+
+    /// <summary>Logs that a user's audience was changed (FDW-8366).</summary>
+    [MessageLogging(EventId = 10011, Level = LogLevel.Information, Message = "The audience of user '{identifier}' was changed")]
+    public static partial IGenericMessage UserAudienceChanged(ILogger logger, string identifier);
+
+    /// <summary>Logs that a user's account is read for the tenant it serves (FDW-8531).</summary>
+    [MessageLogging(EventId = 10012, Level = LogLevel.Trace, Message = "Reading the account of user '{identifier}' for the tenant it serves")]
+    public static partial IGenericMessage ReadingUserAudience(ILogger logger, string identifier);
+
+    /// <summary>Logs that the host registers no store for API keys' authorization details (FDW-9649).</summary>
+    [MessageLogging(EventId = 91056, Level = LogLevel.Error,
+        Message = "No API key authorization detail store is registered on this host, so a key's authorization details can be neither kept nor read",
+        ClientMessage = "This host cannot keep or read the authorization details of API keys")]
+    public static partial IGenericMessage ApiKeyAuthorizationDetailStoreMissing(ILogger logger);
+
+    /// <summary>Logs that a key was minted, its authorization details could not be stored, and the key was revoked (FDW-9649).</summary>
+    [MessageLogging(EventId = 91057, Level = LogLevel.Error,
+        Message = "A '{kind}' API key {keyId} was minted but its authorization details could not be stored, so it was revoked",
+        ClientMessage = "The key's authorization details could not be stored, so no key was issued")]
+    public static partial IGenericMessage ApiKeyDetailsNotStoredKeyRevoked(ILogger logger, string kind, Guid keyId);
+
+    /// <summary>
+    /// Logs that a key was minted, its authorization details could not be stored, and the key could not be revoked either (FDW-9649). The key states
+    /// details on its row, so with none stored it is refused at every use until it is revoked.
+    /// </summary>
+    [MessageLogging(EventId = 91058, Level = LogLevel.Critical,
+        Message = "A '{kind}' API key {keyId} was minted, its authorization details could not be stored and it could not be revoked: it states details that are not stored, so it is refused at every use until it is revoked",
+        ClientMessage = "The key's authorization details could not be stored and the key {keyId} could not be revoked. It is refused at every use; revoke it")]
+    public static partial IGenericMessage ApiKeyDetailsNotStoredKeyNotRevoked(ILogger logger, string kind, Guid keyId);
+
+    /// <summary>Logs that a key's authorization details could not be read for a key listing (FDW-9649).</summary>
+    [MessageLogging(EventId = 91059, Level = LogLevel.Error,
+        Message = "The authorization details of the '{kind}' API key {keyId} could not be read, so the keys cannot be listed",
+        ClientMessage = "The keys could not be listed: the authorization details of one could not be read")]
+    public static partial IGenericMessage ApiKeyDetailsNotListed(ILogger logger, string kind, Guid keyId);
 }

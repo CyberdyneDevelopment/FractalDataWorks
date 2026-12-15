@@ -56,6 +56,9 @@ public sealed partial class SimpleDataSetConfiguration : ISimpleDataSetConfigura
     public string? SourceDataSetName { get; set; }
 
     /// <summary>Gets or sets the description.</summary>
+    // Why [NotStored]: the text of a description is read from the descriptions table and filled in by the data set provider once for the whole read (FDW-6208); the column
+    // is gone from the table, so no read selects it and no save writes it. The member stays, so every caller of Description still gets the text.
+    [Fdw.Data.NotStored]
     public string Description { get; set; } = string.Empty;
 
     /// <summary>
@@ -66,6 +69,12 @@ public sealed partial class SimpleDataSetConfiguration : ISimpleDataSetConfigura
 
     /// <summary>Gets or sets the logical id of the user who created the data set; null when it has no owner (FDW-4346).</summary>
     public Guid? OwnerUserId { get; set; }
+
+    /// <summary>Gets or sets the kind of owner, a name in the DataOptionOwnerKinds collection (FDW-8784); null when it has no owner. Set with <see cref="OwnerId"/>.</summary>
+    public string? OwnerKind { get; set; }
+
+    /// <summary>Gets or sets the logical id of the owning user, workspace or organization (FDW-8784); null when it has no owner. Set with <see cref="OwnerKind"/>.</summary>
+    public Guid? OwnerId { get; set; }
 
     /// <summary>Gets or sets the version.</summary>
     public string Version { get; set; } = string.Empty;

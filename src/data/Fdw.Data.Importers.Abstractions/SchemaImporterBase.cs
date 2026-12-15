@@ -5,6 +5,8 @@ using Fdw.Data.SchemaImporters.Abstractions.Configuration;
 using Fdw.Data.SchemaImporters.Abstractions.Results;
 using Fdw.Results;
 using Fdw.Services.Connections;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.SchemaImporters.Abstractions;
 
@@ -21,11 +23,16 @@ public abstract class SchemaImporterBase<TConfig> : TypeOptionBase<SchemaImporte
     /// <param name="name">Name of this importer.</param>
     /// <param name="description">Description of what this importer does.</param>
     /// <param name="dataStoreType">Type of DataStore this importer targets.</param>
-    protected SchemaImporterBase(string name, string description, string dataStoreType)
+    /// <param name="logger">The logger the importer writes its refusals to; a null logger writes nowhere.</param>
+    protected SchemaImporterBase(string name, string description, string dataStoreType, ILogger? logger = null)
         : base(name, configurationKey: $"SchemaImporters:{name}", displayName: name, description: description, category: dataStoreType)
     {
         DataStoreType = dataStoreType;
+        Logger = logger ?? NullLogger.Instance;
     }
+
+    /// <summary>Gets the logger the importer writes its refusals to.</summary>
+    protected ILogger Logger { get; }
 
     /// <inheritdoc/>
     public string DataStoreType { get; }
@@ -49,7 +56,7 @@ public abstract class SchemaImporterBase<TConfig> : TypeOptionBase<SchemaImporte
     {
         if (string.IsNullOrWhiteSpace(source))
         {
-            return Task.FromResult(GenericResult<bool>.Failure(SchemaImporterResultCodes.ByName("SourceRequired")));
+            return Task.FromResult(GenericResult<bool>.Failure(SchemaImporterResultCodes.ByName("SourceRequired"), Logger));
         }
 
         return Task.FromResult(GenericResult<bool>.Success(true));

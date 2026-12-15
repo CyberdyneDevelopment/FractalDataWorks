@@ -47,9 +47,6 @@ public sealed class RemoveGlobalUsingsTranslator
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        if (command is null) throw new ArgumentNullException(nameof(command));
-        if (solution is null) throw new ArgumentNullException(nameof(solution));
-
         RemoveGlobalUsingsTranslatorLog.Removing(Logger, command.Project ?? string.Empty, command.DryRun);
 
         if (string.IsNullOrWhiteSpace(command.Project))
@@ -159,8 +156,7 @@ public sealed class RemoveGlobalUsingsTranslator
 
     private IGenericResult<IRoslynCommandResult> Fail(string code, ResultDetails details)
     {
-        RemoveGlobalUsingsTranslatorLog.Failed(Logger, code);
-        return GenericResult<IRoslynCommandResult>.Failure(RoslynResultCodes.ByName(code), details);
+        return GenericResult<IRoslynCommandResult>.Failure(RoslynResultCodes.ByName(code), Logger, details);
     }
 
     /// <summary>

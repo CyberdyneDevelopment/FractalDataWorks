@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
+using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Graphs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,13 +17,11 @@ namespace Fdw.Services.Etl.Execution;
 /// <remarks>
 /// <para>
 /// A run may start when fewer runs than its server limit are in flight, fewer runs of its tenant than its tenant limit are in flight,
-/// fewer runs of its own pipeline than that pipeline's limit are in flight (FDW-3117), and no run in flight writes a table it writes. A run that must run alone starts only when nothing is in flight, and while it is in flight
-/// nothing else starts. A run takes every table it writes at once, so two runs can never each hold a table the other waits for.
+/// and fewer runs of its own pipeline than that pipeline's limit are in flight (FDW-3117). No run takes the whole host (FDW-8763), and what a run writes decides nothing here (FDW-9066).
 /// </para>
 /// <para>
 /// Waiting runs are tried in the order they arrived each time a place frees. A later run may start while an earlier one waits, unless it
-/// writes a table the earlier one writes, is a run of the same pipeline, or the earlier one must run alone: that keeps the order for the
-/// runs that share a table or a pipeline and stops a run that needs the whole host from being passed for ever.
+/// is a run of the same pipeline: that keeps the order for the runs of one pipeline.
 /// </para>
 /// <para>
 /// A run whose pipeline refuses a run past its limit is not queued when its pipeline already has that many runs in flight or waiting: its
@@ -49,13 +48,19 @@ public sealed class PipelineRunScheduler
     private readonly ILogger _logger;
     private readonly IPipelineWaitObserver? _observer;
 
+    // The limits in force (FDW-9639): the latest read of the server limit and of each tenant's. An admission puts in force what it read, and the refresh of
+    // the limits (PipelineRunLimitRefresh) what it reads on each of its passes, so a changed setting reaches the runs that wait without a restart.
+    private readonly Dictionary<Guid, int> _tenantLimits = [];
+    private int _serverLimit;
+    private int _untenantedLimit;
+
     /// <summary>Initializes a new instance of the <see cref="PipelineRunScheduler"/> class.</summary>
     /// <param name="time">The clock the queued and started times are read from.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="observer">Told each time the runs that wait change (FDW-3161); none when nothing watches the waiting runs.</param>
     public PipelineRunScheduler(TimeProvider time, ILogger<PipelineRunScheduler>? logger = null, IPipelineWaitObserver? observer = null)
     {
-        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _time = time;
         _logger = logger ?? NullLogger<PipelineRunScheduler>.Instance;
         _observer = observer;
     }
@@ -84,13 +89,20 @@ public sealed class PipelineRunScheduler
         }
     }
 
+    /// <summary>Gets the time a run whose start states <paramref name="dueAt"/> is held until: the due time when it is later than now, otherwise none.</summary>
+    /// <param name="dueAt">The time the start states the run is due; none for a run not due at a stated time.</param>
+    /// <returns>The due time when it has not come yet; none when the run is due now.</returns>
+    public DateTimeOffset? HeldUntilDue(DateTimeOffset? dueAt) => dueAt is { } due && due > _time.GetUtcNow() ? due : null;
+
     /// <summary>Queues a run, in the order it arrived, without waiting for its turn.</summary>
     /// <param name="claim">What the run needs.</param>
-    /// <param name="heldUntil">When a run that was held before a host restart is due: it is held again until then, and starts at once when that time has passed (FDW-3216); none for a run that arrives now.</param>
+    /// <param name="heldUntil">
+    /// When a held run is due: a run whose start states a later due time, or a run that was held before a host restart (FDW-3216). It is held until then and joins
+    /// the list at that time; a time that has passed joins it at once. None for a run that is due when it arrives.
+    /// </param>
     /// <returns>The run's place, which <see cref="Wait"/> completes once the run may start; a place that is refused (<see cref="PipelineRunPlace.IsRefused"/>) is not queued and never starts.</returns>
     public PipelineRunPlace Queue(PipelineRunClaim claim, DateTimeOffset? heldUntil = null)
     {
-        ArgumentNullException.ThrowIfNull(claim);
         if (claim.ServerLimit < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(claim), claim.ServerLimit, "A claim's server limit is at least one.");
@@ -114,6 +126,7 @@ public sealed class PipelineRunScheduler
     // Called with the gate held. Where a run that arrives goes: held for the time it is due, refused, held past its pipeline's limit, or into the list.
     private void Admit(PipelineRunPlace place, PipelineRunClaim claim, DateTimeOffset? heldUntil)
     {
+        PutInForce(claim.TenantId, claim.ServerLimit, claim.TenantLimit);
         if (heldUntil is { } due)
         {
             HoldUntil(place, due);
@@ -141,7 +154,6 @@ public sealed class PipelineRunScheduler
     /// <returns>A task that ends when the run may start.</returns>
     public async Task Wait(PipelineRunPlace place, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(place);
         if (place.IsRefused)
         {
             throw new InvalidOperationException("A refused run is never queued, so it has no turn to wait for.");
@@ -174,19 +186,65 @@ public sealed class PipelineRunScheduler
         }
     }
 
+    /// <summary>Says where the claim of a run stands (FDW-8012), which the list then answers. A run that has no place here, as one carried out at once has none, is not listed and is ignored.</summary>
+    /// <param name="executionId">The run.</param>
+    /// <param name="state">The state of its claim, or <see langword="null"/> when it holds no claim and asks for none.</param>
+    public void ClaimStands(Guid executionId, IPipelineRunClaimState? state)
+    {
+        lock (_gate)
+        {
+            // Why found by the run and not by the flow: a run carried out at once is started from its parent's flow, whose place is the parent's.
+            if (_running.Concat(_waiting).Concat(_delayed).FirstOrDefault(place => place.Claim.Run.ExecutionId == executionId) is { } found)
+            {
+                found.ClaimState = state;
+            }
+        }
+    }
+
     /// <summary>Says that the run in the current flow holds a place; the worker calls it on the task that runs the run.</summary>
     /// <param name="place">The place the run holds.</param>
     public void Hold(PipelineRunPlace place)
     {
-        ArgumentNullException.ThrowIfNull(place);
         _held.Value = place;
+    }
+
+    /// <summary>Gets the tenants whose runs wait, are held or are in flight: the tenants whose limits the refresh of the limits reads (FDW-9639).</summary>
+    /// <returns>Each tenant once; null for runs that belong to no tenant.</returns>
+    public IReadOnlyList<Guid?> Tenants()
+    {
+        lock (_gate)
+        {
+            return [.. _running.Concat(_waiting).Concat(_delayed).Select(place => place.Claim.TenantId).Distinct()];
+        }
+    }
+
+    /// <summary>
+    /// Puts in force the limits just read for a tenant's runs (FDW-9639), and when they changed starts every waiting run they now allow. A raised limit admits more
+    /// runs on this pass; a lowered one admits none beyond it, and stops no run that is in flight.
+    /// </summary>
+    /// <param name="tenantId">The tenant the limits were read for; null for runs that belong to no tenant.</param>
+    /// <param name="limits">The server limit and the tenant's limit, as the settings state them now.</param>
+    public void LimitsRead(Guid? tenantId, PipelineRunLimitValues limits)
+    {
+        lock (_gate)
+        {
+            if (limits.PerServer == _serverLimit && limits.PerTenant == TenantLimitOf(tenantId))
+            {
+                return;
+            }
+
+            PipelineRunSchedulerLog.LimitsChanged(_logger, limits.PerServer, limits.PerTenant, _running.Count, _waiting.Count);
+            PutInForce(tenantId, limits.PerServer, limits.PerTenant);
+            Dispatch();
+        }
+
+        Changed();
     }
 
     /// <summary>Gives a place back when the run ends.</summary>
     /// <param name="place">The place the run holds.</param>
     public void Release(PipelineRunPlace place)
     {
-        ArgumentNullException.ThrowIfNull(place);
         _held.Value = null;
         lock (_gate)
         {
@@ -199,8 +257,9 @@ public sealed class PipelineRunScheduler
     }
 
     /// <summary>Hands the place of the run in the current flow back for as long as the returned handle lives.</summary>
+    /// <param name="cancellationToken">Ends the wait to take the place again when the handle is disposed (FDW-7431): the run leaves the waiting list at once and the disposal ends in the cancel.</param>
     /// <returns>A handle that takes the place again when disposed; one that does nothing when the current flow holds no place.</returns>
-    public IAsyncDisposable Yield()
+    public IAsyncDisposable Yield(CancellationToken cancellationToken = default)
     {
         var place = _held.Value;
         if (place is null)
@@ -220,7 +279,7 @@ public sealed class PipelineRunScheduler
 
         Changed();
         PipelineRunSchedulerLog.PlaceHandedBack(_logger);
-        return new TakeAgain(this, place);
+        return new TakeAgain(this, place, cancellationToken);
     }
 
     // Called with the gate held. The runs of one pipeline that are running or waiting, which is what its limit counts.
@@ -260,8 +319,8 @@ public sealed class PipelineRunScheduler
         PipelineRunSchedulerLog.RunHeld(_logger, place.Claim.Run.PipelineName, cap.Limit, due, delay.Description);
     }
 
-    // Called with the gate held. Puts a run that was held before a host restart back in the held list for the time it was held until; a time that has
-    // passed means the run is due, and it joins the list like a held run whose time comes (FDW-3216).
+    // Called with the gate held. Puts a run in the held list for the time it is due: a run started due later, or one held before a host restart (FDW-3216).
+    // A time that has passed means the run is due, and it joins the list like a held run whose time comes.
     private void HoldUntil(PipelineRunPlace place, DateTimeOffset due)
     {
         var now = _time.GetUtcNow();
@@ -356,21 +415,15 @@ public sealed class PipelineRunScheduler
     private PipelineRunBlock? BlockerOf(PipelineRunPlace candidate, int index)
     {
         var claim = candidate.Claim;
-        if (claim.Alone)
+        if (_running.Count >= _serverLimit)
         {
-            return _running.Count == 0 && index == 0
-                ? null
-                : new PipelineRunBlock(RunWaitReasons.NeedsHostAlone, null, _running.Concat(_waiting.Take(index)).First().Claim.Run.ExecutionId, null);
+            return new PipelineRunBlock(RunWaitReasons.ServerLimit, _serverLimit, null, null);
         }
 
-        if (_running.Count >= claim.ServerLimit)
+        var tenantLimit = TenantLimitOf(claim.TenantId);
+        if (_running.Count(place => place.Claim.TenantId == claim.TenantId) >= tenantLimit)
         {
-            return new PipelineRunBlock(RunWaitReasons.ServerLimit, claim.ServerLimit, null, null);
-        }
-
-        if (_running.Count(place => place.Claim.TenantId == claim.TenantId) >= claim.TenantLimit)
-        {
-            return new PipelineRunBlock(RunWaitReasons.TenantLimit, claim.TenantLimit, null, null);
+            return new PipelineRunBlock(RunWaitReasons.TenantLimit, tenantLimit, null, null);
         }
 
         if (claim.Cap is { } cap && _running.Count(place => string.Equals(place.Claim.Cap?.Key, cap.Key, StringComparison.Ordinal)) >= cap.Limit)
@@ -378,34 +431,43 @@ public sealed class PipelineRunScheduler
             return new PipelineRunBlock(RunWaitReasons.PipelineLimit, cap.Limit, null, null);
         }
 
-        if (_running.FirstOrDefault(place => place.Claim.Alone) is { } alone)
-        {
-            return new PipelineRunBlock(RunWaitReasons.RunningAlone, null, alone.Claim.Run.ExecutionId, null);
-        }
-
-        if (_running.FirstOrDefault(place => place.Claim.WriteKeys.Overlaps(claim.WriteKeys)) is { } sharing)
-        {
-            return new PipelineRunBlock(
-                RunWaitReasons.SharedTable, null, sharing.Claim.Run.ExecutionId, sharing.Claim.WriteKeys.First(key => claim.WriteKeys.Contains(key)));
-        }
-
-        return _waiting.Take(index).FirstOrDefault(earlier => earlier.Claim.Alone || earlier.Claim.WriteKeys.Overlaps(claim.WriteKeys) || SamePipeline(earlier, claim)) is { } ahead
+        return _waiting.Take(index).FirstOrDefault(earlier => SamePipeline(earlier, claim)) is { } ahead
             ? new PipelineRunBlock(RunWaitReasons.BehindEarlierRun, null, ahead.Claim.Run.ExecutionId, null)
             : null;
     }
 
+    // Called with the gate held.
+    private int TenantLimitOf(Guid? tenantId) => tenantId is { } tenant ? _tenantLimits.GetValueOrDefault(tenant) : _untenantedLimit;
+
+    // Called with the gate held.
+    private void PutInForce(Guid? tenantId, int serverLimit, int tenantLimit)
+    {
+        _serverLimit = serverLimit;
+        if (tenantId is { } tenant)
+        {
+            _tenantLimits[tenant] = tenantLimit;
+        }
+        else
+        {
+            _untenantedLimit = tenantLimit;
+        }
+    }
+
     private static PipelineRunQueueEntry Entry(PipelineRunPlace place, PipelineRunBlock? waiting) =>
-        new(place.Claim.Run, place.QueuedAt, place.StartedAt, waiting);
+        new(place.Claim.Run, place.QueuedAt, place.StartedAt, waiting) { StatedKey = place.Claim.StatedKey, ClaimState = place.ClaimState };
 
     private static bool SamePipeline(PipelineRunPlace earlier, PipelineRunClaim claim) =>
         claim.Cap is { } cap && string.Equals(earlier.Claim.Cap?.Key, cap.Key, StringComparison.Ordinal);
 
-    private async Task Reenter(PipelineRunPlace place)
+    private async Task Reenter(PipelineRunPlace place, CancellationToken cancellationToken)
     {
         Enlist(place);
         Changed();
 
-        // Not cancellable: the run ends by releasing its place, so it has to hold it again first.
+        // Why a cancel may end this wait (FDW-7431): Release gives a place back only if the run still has it in the running or the waiting list, and does nothing
+        // for one in neither, so a run that is withdrawn here and then ends releases nothing and starts no second run. A place that has already started is not
+        // affected, as for a first entry.
+        using var registration = cancellationToken.Register(() => Withdraw(place, cancellationToken));
         await place.WaitForTurn().ConfigureAwait(false);
         PipelineRunSchedulerLog.PlaceTakenAgain(_logger);
     }
@@ -417,8 +479,8 @@ public sealed class PipelineRunScheduler
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class TakeAgain(PipelineRunScheduler owner, PipelineRunPlace place) : IAsyncDisposable
+    private sealed class TakeAgain(PipelineRunScheduler owner, PipelineRunPlace place, CancellationToken cancellationToken) : IAsyncDisposable
     {
-        public async ValueTask DisposeAsync() => await owner.Reenter(place).ConfigureAwait(false);
+        public async ValueTask DisposeAsync() => await owner.Reenter(place, cancellationToken).ConfigureAwait(false);
     }
 }

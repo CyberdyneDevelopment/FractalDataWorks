@@ -32,18 +32,18 @@ public sealed class ComputeRowFailureTests
             "PerUnit",
             [new TableInputDefinition("Trades", [new TableColumnDefinition("TradeId", "Text"), new TableColumnDefinition("Notional", "Number"), new TableColumnDefinition("Qty", "Number")])],
             [],
-            [new TableOutputDefinition("Lines", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Each", Divide(Field("Notional"), Field("Qty")))])])).IsSuccess.ShouldBeTrue();
+            [new TableOutputDefinition("Lines", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Each", Divide(Field("Notional"), Field("Qty")))])]), NullLogger.Instance).IsSuccess.ShouldBeTrue();
         return built;
     }
 
     private static Mock<IEffectiveSettingsProvider> Settings()
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(200);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(5000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(32);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(1000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(1000);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(200)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(5000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
         return settings;
     }
 
@@ -89,6 +89,26 @@ public sealed class ComputeRowFailureTests
             builtSets: resolved.Value.Sets);
         var result = await new ComputeTransformType().TransformBatch(Trades(), stage, context, TestContext.Current.CancellationToken);
         return (result, context);
+    }
+
+    [Fact]
+    public async Task ACancelledTokenStopsTheStageBeforeTheSetIsEvaluated()
+    {
+        // FDW-7428: Evaluate is synchronous and takes no token, so the rows are checked as they are copied in and the token once more before and after the call.
+        var stage = Stage("Fail");
+        var resolved = await Resolve(stage);
+        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
+        var context = new TransformContext(
+            Guid.NewGuid(),
+            NullLogger.Instance,
+            new Dictionary<string, object?>(),
+            builtCalculations: resolved.Value!.Calculations,
+            builtSets: resolved.Value.Sets);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ComputeTransformType().TransformBatch(Trades(), stage, context, cancelled.Token));
+        context.Rejections.ShouldBeEmpty();
     }
 
     [Fact]

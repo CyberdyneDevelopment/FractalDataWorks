@@ -8,6 +8,7 @@ using Fdw.Services.Pipelines.Endpoints;
 using Fdw.Services.Pipelines.Webhooks;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests.Webhooks;
 
@@ -41,7 +42,7 @@ public sealed class WebhookPayloadTests
     {
         var pipeline = Pipeline();
 
-        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), pipeline, ["Operator"], Secret);
+        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), pipeline, ["Operator"], Secret, NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
         var trigger = read.Value!;
@@ -64,7 +65,7 @@ public sealed class WebhookPayloadTests
         payload.Enabled = null;
 
         WebhookChecker.Problems(payload, ["Region"]).ShouldContain("enabled is not stated");
-        WebhookPayloadReader.Read(payload, Guid.NewGuid(), Pipeline(), ["Operator"], Secret).IsFailure.ShouldBeTrue();
+        WebhookPayloadReader.Read(payload, Guid.NewGuid(), Pipeline(), ["Operator"], Secret, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Theory]
@@ -120,7 +121,7 @@ public sealed class WebhookPayloadTests
     [Trait("Category", "Security")]
     public void TheAnswerNeverCarriesTheSecretHashAndTheTypeHasNoMemberForIt()
     {
-        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret);
+        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret, NullLogger.Instance);
 
         var written = WebhookPayloadWriter.Write(read.Value!);
         var json = JsonSerializer.Serialize(written);
@@ -137,7 +138,7 @@ public sealed class WebhookPayloadTests
     [Trait("Category", "Api")]
     public void AWrittenTriggerGivesBackWhatWasRead()
     {
-        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret);
+        var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret, NullLogger.Instance);
 
         var written = WebhookPayloadWriter.Write(read.Value!);
 

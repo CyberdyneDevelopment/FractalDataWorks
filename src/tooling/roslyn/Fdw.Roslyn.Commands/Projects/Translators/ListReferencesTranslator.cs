@@ -43,10 +43,10 @@ public sealed class ListReferencesTranslator : RoslynCommandTranslatorBase<ListR
 
         if (project is null)
         {
-            ListReferencesTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<QueryResult<ReferenceListResult>>>(
                 GenericResult<QueryResult<ReferenceListResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 

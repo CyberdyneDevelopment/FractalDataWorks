@@ -8,6 +8,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <Description>HTTP endpoints for the Data domain, extracted from Fdw.Web.Api.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -67,6 +69,9 @@
     <ProjectReference Include="..\..\endpoints\Fdw.Web.Http.Abstractions\Fdw.Web.Http.Abstractions.csproj" />
     <ProjectReference Include="..\Fdw.Services.Data\Fdw.Services.Data.csproj" />
     <ProjectReference Include="..\..\tags\Fdw.Services.Tags\Fdw.Services.Tags.csproj" />
+    <ProjectReference Include="..\..\pipelines\Fdw.Services.Pipelines.Endpoints\Fdw.Services.Pipelines.Endpoints.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Data.Graphs\Fdw.Services.Data.Graphs.csproj" />
+    <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy\Fdw.Services.Multitenancy.csproj" />
   </ItemGroup>
 
 </Project>

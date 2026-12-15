@@ -9,6 +9,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Sessions;
+using Fdw.Services.Authentication.Tests.Flow;
 using Fdw.Services.Authentication.Validation;
 using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
@@ -150,7 +151,7 @@ public sealed class ForwardedCallerTokenProviderTests
     {
         var issuer = Issuer();
         var accessor = new HttpContextAccessor { HttpContext = SessionRequest(SessionEnds) };
-        var provider = new ForwardedCallerTokenProvider(accessor, issuer.Object);
+        var provider = new ForwardedCallerTokenProvider(accessor, issuer.Object, new NothingEndedRecheck());
 
         await provider.GetAccessToken(TestContext.Current.CancellationToken);
         accessor.HttpContext = SessionRequest(SessionEnds);
@@ -176,7 +177,7 @@ public sealed class ForwardedCallerTokenProviderTests
     }
 
     private static ForwardedCallerTokenProvider Provider(HttpContext context, Mock<ITokenIssuer> issuer)
-        => new(new HttpContextAccessor { HttpContext = context }, issuer.Object);
+        => new(new HttpContextAccessor { HttpContext = context }, issuer.Object, new NothingEndedRecheck());
 
     private static Mock<ITokenIssuer> Issuer(Action<IssuanceRequest>? capture = null)
     {

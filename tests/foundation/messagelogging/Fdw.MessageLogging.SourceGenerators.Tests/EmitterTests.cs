@@ -159,6 +159,7 @@ public sealed class EmitterTests
                         Message = "Test message",
                         Level = 2, // Information
                         EventId = 1,
+                        TypeCode = "FDW",
                         EventName = null,
                         IsExtensionMethod = false,
                         Modifiers = "public static",
@@ -267,6 +268,7 @@ public sealed class EmitterTests
                 Message = "[Releases] Refused {operation} after {count} tries: {reason}",
                 Level = 3, // Warning
                 EventId = 20001,
+                TypeCode = "FDW",
                 EventName = null,
                 IsExtensionMethod = false,
                 Modifiers = "public static",

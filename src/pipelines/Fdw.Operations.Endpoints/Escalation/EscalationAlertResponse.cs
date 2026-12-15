@@ -9,7 +9,7 @@ public sealed class EscalationAlertResponse
     /// <summary>Gets or sets the alert's id.</summary>
     public Guid Id { get; set; }
 
-    /// <summary>Gets or sets the tenant the threshold belongs to.</summary>
+    /// <summary>Gets or sets the tenant the evaluation belongs to.</summary>
     public Guid TenantId { get; set; }
 
     /// <summary>Gets or sets what kind of owner fired: Server, Pipeline, Schedule or Component.</summary>
@@ -18,11 +18,11 @@ public sealed class EscalationAlertResponse
     /// <summary>Gets or sets the owner's name.</summary>
     public string SubjectName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the threshold's name.</summary>
-    public string ThresholdName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the evaluation's name.</summary>
+    public string EvaluationName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the escalation policy the alert follows.</summary>
-    public string PolicyName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the Id of the Alert policy the alert follows (FDW-9493).</summary>
+    public Guid PolicyId { get; set; }
 
     /// <summary>Gets or sets the state: Firing, Acknowledged or Resolved.</summary>
     public string State { get; set; } = string.Empty;
@@ -33,7 +33,7 @@ public sealed class EscalationAlertResponse
     /// <summary>Gets or sets when that level was sent; when the alert fired while none has been.</summary>
     public DateTimeOffset LevelReachedAt { get; set; }
 
-    /// <summary>Gets or sets when the threshold fired.</summary>
+    /// <summary>Gets or sets when the evaluation fired.</summary>
     public DateTimeOffset FiredAt { get; set; }
 
     /// <summary>Gets or sets who acknowledged the alert; null while nobody has.</summary>
@@ -59,11 +59,10 @@ public sealed class EscalationAlertResponse
     /// <returns>The response.</returns>
     public static EscalationAlertResponse Of(EscalationAlert alert)
     {
-        ArgumentNullException.ThrowIfNull(alert);
         return new EscalationAlertResponse
         {
-            Id = alert.Id, TenantId = alert.TenantId, SubjectKind = alert.SubjectKind, SubjectName = alert.SubjectName, ThresholdName = alert.ThresholdName,
-            PolicyName = alert.PolicyName, State = alert.State, CurrentLevel = alert.CurrentLevel, LevelReachedAt = alert.LevelReachedAt, FiredAt = alert.FiredAt,
+            Id = alert.Id, TenantId = alert.TenantId, SubjectKind = alert.SubjectKind, SubjectName = alert.SubjectName, EvaluationName = alert.EvaluationName,
+            PolicyId = alert.PolicyId, State = alert.State, CurrentLevel = alert.CurrentLevel, LevelReachedAt = alert.LevelReachedAt, FiredAt = alert.FiredAt,
             AcknowledgedBy = alert.AcknowledgedBy, AcknowledgedAt = alert.AcknowledgedAt, ResolvedBy = alert.ResolvedBy, ResolvedAt = alert.ResolvedAt,
             Subject = alert.Subject, Message = alert.Message,
         };

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using Fdw.Documents.Records.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Documents.Records.Abstractions;
 
@@ -25,35 +26,43 @@ public static class PublicIds
     private const int VersionDigit = 12;
     private const int VariantDigit = 16;
 
+    /// <summary>Says what is wrong with an id as a public id, without building a failure: it must be a UUIDv7 the application set.</summary>
+    /// <param name="id">The id.</param>
+    /// <returns>The reason it is refused, or null when it is a UUIDv7 the application set.</returns>
+    public static string? Problem(Guid id)
+    {
+        if (id == Guid.Empty)
+        {
+            return "it is empty, and a public id is set by the application, never generated";
+        }
+
+        var digits = id.ToString("N", CultureInfo.InvariantCulture);
+        if (digits[VersionDigit] != '7')
+        {
+            return string.Concat("it is a version ", digits.Substring(VersionDigit, 1), " id, not version 7");
+        }
+
+        return digits[VariantDigit] is '8' or '9' or 'a' or 'b' ? null : "its variant is not the RFC 9562 variant";
+    }
+
     /// <summary>Checks that an id is a UUIDv7 the application set.</summary>
     /// <param name="id">The id.</param>
     /// <param name="entity">What the id is of (for example Document or StoredMedia), named in the refusal.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The id, or a failure coded <c>PublicIdInvalid</c> naming the entity, the id and the reason.</returns>
-    public static IGenericResult<Guid> Check(Guid id, string entity)
+    public static IGenericResult<Guid> Check(Guid id, string entity, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(entity))
         {
             throw new ArgumentException("The entity the id is of must be named.", nameof(entity));
         }
 
-        if (id == Guid.Empty)
-        {
-            return Refused(id, entity, "it is empty, and a public id is set by the application, never generated");
-        }
-
-        var digits = id.ToString("N", CultureInfo.InvariantCulture);
-        if (digits[VersionDigit] != '7')
-        {
-            return Refused(id, entity, string.Concat("it is a version ", digits.Substring(VersionDigit, 1), " id, not version 7"));
-        }
-
-        return digits[VariantDigit] is '8' or '9' or 'a' or 'b'
-            ? GenericResult<Guid>.Success(id)
-            : Refused(id, entity, "its variant is not the RFC 9562 variant");
+        return Problem(id) is { } reason ? Refused(id, entity, reason, logger) : GenericResult<Guid>.Success(id);
     }
 
-    private static IGenericResult<Guid> Refused(Guid id, string entity, string reason) =>
+    private static IGenericResult<Guid> Refused(Guid id, string entity, string reason, ILogger logger) =>
         GenericResult<Guid>.Failure(
             DocumentRecordResultCodes.ByName("PublicIdInvalid"),
+            logger,
             ResultDetails.Create("Id", id.ToString("D", CultureInfo.InvariantCulture), "Entity", entity, "Reason", reason));
 }

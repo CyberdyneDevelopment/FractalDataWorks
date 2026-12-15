@@ -5,6 +5,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Connections.Sql.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Sql.Tests;
 
@@ -43,7 +44,7 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
         SoftDeleteOptions options, IStorageContainer container, string? filter = null)
     {
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var sql = SqlTranslatorProxy.ExposeSoftDeleteUpdate("\"authz\".\"Role\"", Dialect, options, container, "now()", filter, (n, v) => parameters[n] = v);
+        var sql = SqlTranslatorProxy.ExposeSoftDeleteUpdate("\"authz\".\"Role\"", Dialect, options, container, "now()", filter, (n, v) => parameters[n] = v, NullLogger.Instance);
         return (sql, parameters);
     }
 

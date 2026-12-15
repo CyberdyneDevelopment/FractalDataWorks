@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -33,14 +32,10 @@ public static class WorkspacePermissionsOrUndo
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(permissions);
-        ArgumentNullException.ThrowIfNull(workspaces);
-        ArgumentNullException.ThrowIfNull(logger);
-
         var created = await permissions.Create(workspaceId, workspaceName, cancellationToken).ConfigureAwait(false);
         if (created.IsSuccess) return created;
 
-        WorkspaceLifecycleLog.UndoingCreate(logger, workspaceName, string.Join(" <- ", created.CodeChain.Select(code => code.Name)));
+        WorkspaceLifecycleLog.UndoingCreate(logger, workspaceName, created.FailureReason().Message);
         var retired = await permissions.Remove(workspaceId, cancellationToken).ConfigureAwait(false);
         var deleted = await workspaces.Delete(workspaceId, cancellationToken).ConfigureAwait(false);
         if (retired.IsSuccess && deleted.IsSuccess)
@@ -50,12 +45,9 @@ public static class WorkspacePermissionsOrUndo
         }
 
         var id = workspaceId.ToString("D", CultureInfo.InvariantCulture);
-        var left = (retired.IsSuccess, deleted.IsSuccess) switch
-        {
-            (false, false) => $"the workspace and its permissions workspaces/{id}:*",
-            (false, true) => $"its permissions workspaces/{id}:*",
-            _ => "the workspace",
-        };
+        var left = retired.IsSuccess
+            ? "the workspace"
+            : deleted.IsSuccess ? $"its permissions workspaces/{id}:*" : $"the workspace and its permissions workspaces/{id}:*";
         return GenericResult.Failure(
             WorkspacesResultCodes.ByName("WorkspaceCompensationFailed"), logger,
             ResultDetails.Create("name", workspaceName, "step", "creating its permissions", "undo", left));

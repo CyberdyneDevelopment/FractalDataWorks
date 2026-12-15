@@ -26,21 +26,26 @@ public static class GraphShapeValidator
     /// <param name="graph">The stored graph.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
-    public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, ILogger logger)
+    public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, ILogger logger) => Problems(graph, null, logger);
+
+    /// <summary>Lists every rule a graph that is read and not loaded breaks (FDW-5291).</summary>
+    /// <remarks>
+    /// The end's output is judged as the read builds it: consumed by the read's own component (<see cref="GraphEnd.ToReader"/>), so it is neither unlinked
+    /// nor lost. An end that names a component that is not a top-level component of the graph is a problem of its own.
+    /// </remarks>
+    /// <param name="graph">The stored graph.</param>
+    /// <param name="end">The output the read takes the rows of; none for a graph that is run and not read.</param>
+    /// <param name="logger">The logger a condition's refusal is written to.</param>
+    /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
+    public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(logger);
-        if (graph.Components.Count == 0)
+        // A graph with no components is abstract (FDW-8724) when it states what it will read and write; with neither it has nothing to run and nothing planned.
+        if (graph.Components.Count == 0 && graph.IntendedFlows.Count == 0)
         {
-            return [new GraphProblem([], $"graph pipeline '{graph.Name}' has no components, so there is nothing to run")];
+            return [NoComponents(graph)];
         }
 
-        var problems = new List<GraphProblem>();
-        if (graph.LinkCapacity < 1)
-        {
-            problems.Add(new GraphProblem(["linkCapacity"], $"graph pipeline '{graph.Name}' does not state how many batches a link buffers ({graph.LinkCapacity} is not at least one)"));
-        }
-
+        var problems = new List<GraphProblem>(LinkCapacityProblems(graph));
         if (graph.MaxParallelRuns < 1)
         {
             problems.Add(new GraphProblem(["maxParallelRuns"], $"graph pipeline '{graph.Name}' does not state how many of its runs may run at once ({graph.MaxParallelRuns} is not at least one)"));
@@ -52,14 +57,71 @@ public static class GraphShapeValidator
         }
 
         problems.AddRange(DelayedStartProblems(graph));
-        problems.AddRange(LinkEndProblems(graph));
+        problems.AddRange(IntendedFlowProblems(graph));
+        if (graph.Components.Count > 0)
+        {
+            problems.AddRange(StructureProblems(graph, end, logger));
+        }
+
+        return problems;
+    }
+
+    // What an abstract pipeline plans to read and write (FDW-8724): each flow by its own rules, and none beside components, since a built pipeline's graph is what
+    // it reads and writes. The save that gives a pipeline its components carries no flows.
+    private static IEnumerable<GraphProblem> IntendedFlowProblems(GraphPipelineConfiguration graph)
+    {
+        if (graph.IntendedFlows.Count == 0)
+        {
+            return [];
+        }
+
+        if (graph.Components.Count > 0)
+        {
+            return [new GraphProblem(["intendedFlows"], $"graph pipeline '{graph.Name}' has components, so it states no intended flows: what it reads and writes is its graph")];
+        }
+
+        var validator = new PipelineIntendedFlowConfigurationValidator();
+        return graph.IntendedFlows.SelectMany((flow, position) => validator.Validate(flow).Errors
+            .Select(error => new GraphProblem(["intendedFlows", position.ToString(System.Globalization.CultureInfo.InvariantCulture), error.PropertyName], $"graph pipeline '{graph.Name}': intended flow {position + 1}: {error.ErrorMessage}")));
+    }
+
+    /// <summary>Lists every rule a graph breaks as a graph (FDW-6131): its components, lines, variables, parameters and buffering, whatever kind holds it.</summary>
+    /// <remarks>
+    /// What the pipeline does with its runs (how many run at once, what happens when that many already run) is the pipeline's and is judged by
+    /// <see cref="Problems(GraphPipelineConfiguration, GraphEnd?, ILogger)"/>, which judges the graph by this too.
+    /// </remarks>
+    /// <param name="graph">The stored graph.</param>
+    /// <param name="end">The output a read takes the rows of; none for a graph that is run and not read.</param>
+    /// <param name="logger">The logger a condition's refusal is written to.</param>
+    /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
+    public static IReadOnlyList<GraphProblem> GraphProblems(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
+    {
+        return graph.Components.Count == 0
+            ? [NoComponents(graph)]
+            : [.. LinkCapacityProblems(graph), .. StructureProblems(graph, end, logger)];
+    }
+
+    private static GraphProblem NoComponents(IGraphPipelineConfiguration graph) =>
+        new([], $"graph pipeline '{graph.Name}' has no components, so there is nothing to run");
+
+    private static List<GraphProblem> LinkCapacityProblems(IGraphPipelineConfiguration graph) =>
+        graph.LinkCapacity < 1
+            ? [new GraphProblem(["linkCapacity"], $"graph pipeline '{graph.Name}' does not state how many batches a link buffers ({graph.LinkCapacity} is not at least one)")]
+            : [];
+
+    // The lines, the read's end, every component against its kind, and the flow of each level.
+    private static List<GraphProblem> StructureProblems(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
+    {
+        var problems = new List<GraphProblem>(LinkEndProblems(graph));
+        problems.AddRange(EndProblems(graph, end));
         var broken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         problems.AddRange(GraphComponentValidator.Problems(graph, broken, logger));
         foreach (var level in Levels(graph))
         {
-            problems.AddRange(LevelProblems(graph, level, broken, logger));
+            problems.AddRange(LevelProblems(graph, level, level is null ? end : null, broken, logger));
         }
 
+        problems.AddRange(DecisionProblems.Of(graph, logger));
         return problems;
     }
 
@@ -81,7 +143,7 @@ public static class GraphShapeValidator
 
     // A line whose end names a component the graph does not have. No level can judge it: a level takes the lines with an end among its own
     // components, and a line to a component that is nowhere is not a line between two components of one place.
-    private static IEnumerable<GraphProblem> LinkEndProblems(GraphPipelineConfiguration graph)
+    private static IEnumerable<GraphProblem> LinkEndProblems(IGraphPipelineConfiguration graph)
     {
         var names = new HashSet<string>(graph.Components.Select(component => component.Name), StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < graph.Links.Count; index++)
@@ -101,7 +163,7 @@ public static class GraphShapeValidator
     }
 
     // The top level and the body of each loop: the components that share a parent. A loop that is itself broken is not looked into twice.
-    private static IEnumerable<string?> Levels(GraphPipelineConfiguration graph)
+    private static IEnumerable<string?> Levels(IGraphPipelineConfiguration graph)
     {
         yield return null;
         foreach (var loop in graph.Components.Where(component => ComponentTypes.ByName(component.ComponentType).HoldsComponents))
@@ -112,7 +174,7 @@ public static class GraphShapeValidator
 
     // One level: the shape of its flow by the engine's own graph check, over components that have only their nodes, and a line that leaves
     // the level is refused (a loop's body runs again each round, so its lines cannot reach outside it).
-    private static IEnumerable<GraphProblem> LevelProblems(GraphPipelineConfiguration graph, string? parent, HashSet<string> broken, ILogger logger)
+    private static IEnumerable<GraphProblem> LevelProblems(IGraphPipelineConfiguration graph, string? parent, GraphEnd? end, HashSet<string> broken, ILogger logger)
     {
         var members = graph.Components.Where(component => string.Equals(component.ParentComponent, parent, StringComparison.OrdinalIgnoreCase)).ToList();
         if (members.Count == 0)
@@ -152,13 +214,13 @@ public static class GraphShapeValidator
             yield break;
         }
 
-        var rows = CompletionLines.Rows(links);
-        foreach (var problem in ReservedNameProblems(movers, rows))
+        var rows = CompletionLines.Rows(links, graph.Components);
+        foreach (var problem in ReservedNameProblems(movers, rows, graph.Components))
         {
             yield return problem;
         }
 
-        foreach (var problem in FlowShapeProblems(graph, movers, rows, inLevel, broken, logger))
+        foreach (var problem in FlowShapeProblems(graph, movers, rows, inLevel, end, broken, logger))
         {
             yield return problem;
         }
@@ -166,36 +228,60 @@ public static class GraphShapeValidator
 
     // The engine's own graph check over the components that move rows and the lines that carry rows.
     private static IEnumerable<GraphProblem> FlowShapeProblems(
-        GraphPipelineConfiguration graph,
+        IGraphPipelineConfiguration graph,
         IReadOnlyList<PipelineComponentConfiguration> movers,
         IReadOnlyList<PipelineLinkConfiguration> rows,
         HashSet<string> inLevel,
+        GraphEnd? end,
         HashSet<string> broken,
         ILogger logger)
     {
         var shapes = movers
             .Select(component =>
             {
-                var (inputs, outputs) = ComponentShapes.Of(component, rows);
+                var (inputs, outputs) = ComponentShapes.Of(component, rows, graph.Components);
                 return (IFlowComponent)new ShapeFlowComponent(component.Name, inputs, outputs, logger);
             })
             .ToList();
         var flow = new FlowGraph(
-            shapes,
-            [.. rows.Select(link => new FlowLink(link.FromComponent, link.FromOutput, link.ToComponent, link.ToInput))],
+            WithReader(shapes, end, inLevel, logger),
+            WithReaderLink([.. rows.Select(link => new FlowLink(link.FromComponent, link.FromOutput, link.ToComponent, link.ToInput))], end, inLevel),
             [.. graph.DroppedOutputs.Where(output => inLevel.Contains(output.ComponentName)).Select(output => new FlowDroppedOutput(output.ComponentName, output.OutputName))],
             ComponentStages.Of(movers));
         foreach (var problem in FlowGraphValidator.Problems(flow).Where(problem => problem.Component is null || !broken.Contains(problem.Component)))
         {
-            yield return new GraphProblem(PathOf(problem, graph.Links, rows), problem.Reason);
+            // Why the read's own line has its own path: it is added after the stored lines (WithReaderLink), so its index is one past them and no stored line is at it; the line is the stated fields out, named at fieldsOutOutput.
+            yield return new GraphProblem(
+                end is not null && inLevel.Contains(end.Component) && problem.LinkIndex == rows.Count ? ["fieldsOutOutput"] : PathOf(problem, graph.Links, rows),
+                problem.Reason);
+        }
+    }
+
+    // Why the read's own component is judged here: the read adds it after the end (GraphFlowBuilder.BuildRead), so the check judges the flow the read builds. Only an
+    // end among the components of the level counts; one that names a component elsewhere is a problem of its own (EndProblems).
+    private static List<IFlowComponent> WithReader(List<IFlowComponent> shapes, GraphEnd? end, HashSet<string> inLevel, ILogger logger) =>
+        end is not null && inLevel.Contains(end.Component)
+            ? [.. shapes, new ShapeFlowComponent(GraphEnd.ReaderName, [FlowDestination.InputName], [], logger)]
+            : shapes;
+
+    private static List<FlowLink> WithReaderLink(List<FlowLink> rows, GraphEnd? end, HashSet<string> inLevel) =>
+        end is not null && inLevel.Contains(end.Component) ? [.. rows, end.ToReader()] : rows;
+
+    // An end whose component is not a top-level component of the graph: the read adds its component at the top level, so a component in a loop's body, or none, has no
+    // output for it to take.
+    private static IEnumerable<GraphProblem> EndProblems(IGraphPipelineConfiguration graph, GraphEnd? end)
+    {
+        if (end is not null && !graph.Components.Any(component => component.ParentComponent is null && string.Equals(component.Name, end.Component, StringComparison.OrdinalIgnoreCase)))
+        {
+            yield return new GraphProblem(["fieldsOutComponent"], $"the fields out come from component '{end.Component}', which is not a component of graph '{graph.Name}'");
         }
     }
 
     // The completion lines of a level (FDW-3640): judged by the validator the run also uses, over every member, so a line from or to an action is covered.
     private static IEnumerable<GraphProblem> CompletionProblems(
-        GraphPipelineConfiguration graph, IReadOnlyList<PipelineComponentConfiguration> members, IReadOnlyList<PipelineLinkConfiguration> links, HashSet<string> broken)
+        IGraphPipelineConfiguration graph, IReadOnlyList<PipelineComponentConfiguration> members, IReadOnlyList<PipelineLinkConfiguration> links, HashSet<string> broken)
     {
-        var completions = CompletionLines.Completions(links);
+        var completions = CompletionLines.Completions(links, graph.Components);
         if (completions.Count == 0)
         {
             yield break;
@@ -204,7 +290,7 @@ public static class GraphShapeValidator
         var stages = ComponentStages.Of(members);
         var found = FlowCompletionValidator.Problems(
             [.. members.Select(member => member.Name)],
-            [.. CompletionLines.Rows(links).Select(link => new FlowLink(link.FromComponent, link.FromOutput, link.ToComponent, link.ToInput))],
+            [.. CompletionLines.Rows(links, graph.Components).Select(link => new FlowLink(link.FromComponent, link.FromOutput, link.ToComponent, link.ToInput))],
             [.. completions.Select(CompletionLines.ToCompletion)],
             name => FlowStage.RankIn(stages, name));
         foreach (var problem in found.Where(problem => problem.Component is null || !broken.Contains(problem.Component)))
@@ -219,9 +305,9 @@ public static class GraphShapeValidator
 
     // A row output a person names done would read as a completion output (FDW-3640): the name is refused, naming the component.
     private static IEnumerable<GraphProblem> ReservedNameProblems(
-        IReadOnlyList<PipelineComponentConfiguration> movers, IReadOnlyList<PipelineLinkConfiguration> rows) =>
+        IReadOnlyList<PipelineComponentConfiguration> movers, IReadOnlyList<PipelineLinkConfiguration> rows, IEnumerable<PipelineComponentConfiguration> components) =>
         movers
-            .Where(component => ComponentShapes.Of(component, rows).Outputs.Any(CompletionNodes.IsDone))
+            .Where(component => ComponentShapes.Of(component, rows, components).Outputs.Any(CompletionNodes.IsDone))
             .Select(component => new GraphProblem(
                 ["components", component.Name],
                 $"component '{component.Name}' has an output named '{CompletionNodes.Done}', which is the name every component's completion output has; give the output another name"));
@@ -232,8 +318,6 @@ public static class GraphShapeValidator
     /// <returns>Success, or the first refusal.</returns>
     public static IGenericResult Validate(GraphPipelineConfiguration graph, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(logger);
         var problems = Problems(graph, logger);
         return problems.Count == 0
             ? GenericResult.Success()

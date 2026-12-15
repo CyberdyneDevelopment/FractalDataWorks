@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Configuration;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
@@ -13,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Connections.Configuration;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -28,7 +28,7 @@ public class ConnectionNamesTests
 
     private static readonly ClaimsPrincipal Caller = new();
 
-    private static DomainConfiguration Connection(string name)
+    private static ConnectionDomainConfiguration Connection(string name)
         => new() { Id = Guid.NewGuid(), Name = name, Domain = "Connection", Implementation = "MsSql" };
 
     private static Mock<IAuthorizationService> Authorization(bool allowed)
@@ -41,13 +41,13 @@ public class ConnectionNamesTests
     }
 
     // The connections the store holds; a read by ids answers those of them the caller names.
-    private static Mock<IDomainRecordProvider<DomainConfiguration>> Connections(params DomainConfiguration[] held)
+    private static Mock<IDomainRecordProvider<ConnectionDomainConfiguration>> Connections(params ConnectionDomainConfiguration[] held)
     {
-        var connections = new Mock<IDomainRecordProvider<DomainConfiguration>>();
+        var connections = new Mock<IDomainRecordProvider<ConnectionDomainConfiguration>>();
         connections
             .Setup(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                GenericResult<IReadOnlyList<DomainConfiguration>>.Success(held.Where(connection => ids.Contains(connection.Id)).ToList()));
+                GenericResult<IReadOnlyList<ConnectionDomainConfiguration>>.Success(held.Where(connection => ids.Contains(connection.Id)).ToList()));
         return connections;
     }
 
@@ -107,10 +107,10 @@ public class ConnectionNamesTests
     {
         // Why: "the caller may not see it" and "the connections could not be read" are different facts, and an
         // empty name reported for the second would be a silent outage.
-        var connections = new Mock<IDomainRecordProvider<DomainConfiguration>>();
+        var connections = new Mock<IDomainRecordProvider<ConnectionDomainConfiguration>>();
         connections
             .Setup(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DomainConfiguration>>.Failure(new GenericMessage("connection store unavailable")));
+            .ReturnsAsync(GenericResult<IReadOnlyList<ConnectionDomainConfiguration>>.Failure(new GenericMessage("connection store unavailable")));
         var sut = new ConnectionNames(connections.Object, Authorization(true).Object, NullLogger.Instance);
 
         var read = await sut.Read(new[] { Guid.NewGuid() }, Caller, TestContext.Current.CancellationToken);

@@ -65,10 +65,7 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionSaveFailed(_logger, ex, session.Id);
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return GenericResult<bool>.Failure(WorkspaceManagementLog.SessionSaveFailed(_logger, ex, session.Id));
         }
     }
 
@@ -81,7 +78,7 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
 
             if (!File.Exists(filePath))
                 return GenericResult<WorkspaceSession>.Failure(
-                    WorkspaceResultCodes.ByName("SessionNotFound"),
+                    WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                     ResultDetails.Create("SessionId", sessionId));
 
 #if NETSTANDARD2_0
@@ -93,17 +90,14 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
 
             var session = JsonSerializer.Deserialize<WorkspaceSession>(json, _jsonOptions);
             if (session is null)
-                return GenericResult<WorkspaceSession>.Failure(WorkspaceResultCodes.ByName("SessionDeserializationFailed"));
+                return GenericResult<WorkspaceSession>.Failure(WorkspaceResultCodes.ByName("SessionDeserializationFailed"), _logger);
 
             WorkspaceManagementLog.SessionLoadedFromFile(_logger, sessionId, filePath);
             return GenericResult<WorkspaceSession>.Success(session);
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionLoadFailed(_logger, ex, sessionId);
-            return GenericResult<WorkspaceSession>.Failure(
-                WorkspaceResultCodes.ByName("SessionLoadFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return GenericResult<WorkspaceSession>.Failure(WorkspaceManagementLog.SessionLoadFailed(_logger, ex, sessionId));
         }
     }
 
@@ -124,10 +118,7 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionDeleteFailed(_logger, ex, sessionId);
-            return Task.FromResult(GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionDeleteFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult(GenericResult<bool>.Failure(WorkspaceManagementLog.SessionDeleteFailed(_logger, ex, sessionId)));
         }
     }
 

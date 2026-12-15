@@ -8,6 +8,7 @@ using Fdw.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Sql.Tests;
 
@@ -27,7 +28,7 @@ public sealed class SqlTranslatorBaseFailLoudTests
         var nonDbPath = new Mock<IPath>();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(nonDbPath.Object);
@@ -48,7 +49,7 @@ public sealed class SqlTranslatorBaseFailLoudTests
         command.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         command.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
@@ -66,7 +67,7 @@ public sealed class SqlTranslatorBaseFailLoudTests
         command.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         command.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -84,7 +85,7 @@ public sealed class SqlTranslatorBaseFailLoudTests
 
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([idField.Object]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([idField.Object]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([idField.Object]);
 
         var container = new Mock<IDataContainer>();
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(dbPath);
@@ -100,7 +101,7 @@ public sealed class SqlTranslatorBaseFailLoudTests
         command.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         command.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }

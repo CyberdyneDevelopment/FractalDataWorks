@@ -42,26 +42,24 @@ public sealed class AnalyzeComplexityTranslator
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeComplexityTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeComplexityTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            AnalyzeComplexityTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
             return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var methods = new List<MethodComplexity>();
@@ -107,7 +105,6 @@ public sealed class AnalyzeComplexityTranslator
 
         foreach (var node in method.DescendantNodes())
         {
-#pragma warning disable FDW018 // External Roslyn SyntaxKind enum — cannot convert to TypeCollection
             complexity += node.Kind() switch
             {
                 SyntaxKind.IfStatement => 1,
@@ -124,7 +121,6 @@ public sealed class AnalyzeComplexityTranslator
                 SyntaxKind.SwitchExpressionArm => 1,
                 _ => 0
             };
-#pragma warning restore FDW018
         }
 
         return complexity;

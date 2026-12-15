@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 
@@ -55,5 +56,6 @@ public abstract class ValidationRuleTypeBase : TypeOptionBase<ValidationRuleType
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

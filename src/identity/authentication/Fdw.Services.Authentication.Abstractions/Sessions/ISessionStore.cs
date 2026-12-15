@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.TokenManagers.Abstractions;
+using Fdw.Services.Buffering;
 
 namespace Fdw.Services.Authentication.Abstractions.Sessions;
 
@@ -23,6 +24,7 @@ namespace Fdw.Services.Authentication.Abstractions.Sessions;
 /// revoked, or belongs to another service, so a caller cannot learn that an id was ever real.
 /// </para>
 /// </remarks>
+[MustStayInline("The session slide: a use of a session moves its idle end in a write guarded on the session still being live, and a write that finds it revoked refuses the request.")]
 public interface ISessionStore
 {
     /// <summary>Creates a session asserting what <paramref name="assertion"/> names.</summary>

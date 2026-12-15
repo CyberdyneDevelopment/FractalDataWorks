@@ -1,5 +1,7 @@
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using TypedValidationResult = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleResult;
 
 namespace Fdw.Orchestration.Pipelines.Abstractions.Tests;
@@ -22,35 +24,12 @@ public class ValidationRuleTypeBaseTests
             IReadOnlyDictionary<string, object?> record,
             IReadOnlyList<string> fields,
             IReadOnlyDictionary<string, object?> parameters,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(
                 GenericResult<TypedValidationResult>.Success(TypedValidationResult.Success()));
         }
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsRequiresFields()
-    {
-        var sut = new TestValidationRuleType("NotNull",
-            requiresFields: true,
-            supportsMultipleFields: false);
-
-        sut.RequiresFields.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsSupportsMultipleFields()
-    {
-        var sut = new TestValidationRuleType("CrossFieldCheck",
-            requiresFields: true,
-            supportsMultipleFields: true);
-
-        sut.SupportsMultipleFields.ShouldBeTrue();
     }
 
     [Fact]
@@ -121,7 +100,7 @@ public class ValidationRuleTypeBaseTests
         var fields = new List<string> { "Name" };
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
 
-        var result = await sut.Validate(record, fields, parameters, TestContext.Current.CancellationToken);
+        var result = await sut.Validate(record, fields, parameters, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.IsValid.ShouldBeTrue();

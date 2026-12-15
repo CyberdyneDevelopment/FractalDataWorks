@@ -7,6 +7,7 @@ using Fdw.Services.Connections.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Tests;
 
@@ -26,7 +27,7 @@ public class HostIdentityGateTests
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("MsSql");
-        type.Setup(t => t.UsesHostIdentity(connection.Object)).Returns(answer);
+        type.Setup(t => t.UsesHostIdentity(connection.Object, It.IsAny<ILogger>())).Returns(answer);
         return (type, connection.Object);
     }
 

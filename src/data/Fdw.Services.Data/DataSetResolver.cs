@@ -10,6 +10,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Conventions;
 
 namespace Fdw.Services.Data;
 
@@ -23,6 +24,7 @@ namespace Fdw.Services.Data;
 public sealed class DataSetResolver : IDataSetResolver
 {
     /// <summary>The most views a chain may hold, the view itself included: the same limit the variation domain refuses a deeper chain at.</summary>
+    [ConfigurationPending("FDW-7105")]
     public const int MaxChainDepth = 8;
 
     private readonly IDataSetConfigurationProvider _dataSets;
@@ -36,8 +38,8 @@ public sealed class DataSetResolver : IDataSetResolver
     public DataSetResolver(
         IDataSetConfigurationProvider dataSets, IDataSetVariationConfigurationProvider variations, ILogger<DataSetResolver>? logger)
     {
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
-        _variations = variations ?? throw new ArgumentNullException(nameof(variations));
+        _dataSets = dataSets;
+        _variations = variations;
         _logger = logger ?? NullLogger<DataSetResolver>.Instance;
     }
 
@@ -48,7 +50,8 @@ public sealed class DataSetResolver : IDataSetResolver
     /// <inheritdoc />
     public async Task<IGenericResult<ResolvedDataSet?>> Resolve(string name, int levels, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (string.IsNullOrWhiteSpace(name))
+            return GenericResult<ResolvedDataSet?>.Failure(DataSetResolverLog.DataSetNameRequired(_logger));
 
         var read = await _dataSets.Get(name, levels, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)

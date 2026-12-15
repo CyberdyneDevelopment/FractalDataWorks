@@ -6,6 +6,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Orchestration.Pipelines.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using ValidationRuleTypesCollection = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleTypes;
 
 namespace Fdw.Orchestration.Pipelines.TypeCollections.ValidationRuleTypes;
@@ -40,12 +41,13 @@ public sealed class CustomValidationRuleType : ValidationRuleTypeBase
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (!parameters.TryGetValue("Validator", out var validatorObj))
         {
             return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("ValidatorParameterRequired")));
+                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("ValidatorParameterRequired"), logger));
         }
 
         // Support different validator types
@@ -62,7 +64,7 @@ public sealed class CustomValidationRuleType : ValidationRuleTypeBase
         }
 
         return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("InvalidValidatorType")));
+            GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("InvalidValidatorType"), logger));
     }
 
     private static async Task<IGenericResult<ValidationRuleResult>> ExecuteAsyncValidator(

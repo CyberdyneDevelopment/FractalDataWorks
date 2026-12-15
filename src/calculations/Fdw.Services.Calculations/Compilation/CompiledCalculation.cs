@@ -4,6 +4,7 @@ using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Compilation;
 
@@ -22,19 +23,22 @@ public sealed class CompiledCalculation : ICompiledCalculation
     private readonly Action<IReadOnlyDictionary<string, object?>, CalculationRunState, decimal[]> _evaluate;
     private readonly List<string> _resultNames;
     private readonly List<string> _nodeLabels;
+    private readonly ILogger _logger;
 
     internal CompiledCalculation(
         Action<IReadOnlyDictionary<string, object?>, CalculationRunState, decimal[]> evaluate,
         List<string> emittedNames,
         List<ICalculationValueKind> emittedKinds,
         List<string> resultNames,
-        List<string> nodeLabels)
+        List<string> nodeLabels,
+        ILogger logger)
     {
         _evaluate = evaluate;
         EmittedNames = emittedNames;
         EmittedKinds = emittedKinds;
         _resultNames = resultNames;
         _nodeLabels = nodeLabels;
+        _logger = logger;
     }
 
     /// <summary>Gets the names of the results the run writes out, in the order they are written to the results array.</summary>
@@ -71,6 +75,7 @@ public sealed class CompiledCalculation : ICompiledCalculation
     public IGenericResult Describe(CalculationRunState state) =>
         GenericResult.Failure(
             CalculationTreeResultCodes.ById(state.Code),
+            _logger,
             ResultDetails.Create(
                 "result", _resultNames[state.FailedResult],
                 "node", state.Node >= 0 && state.Node < _nodeLabels.Count ? _nodeLabels[state.Node] : OverflowNode,

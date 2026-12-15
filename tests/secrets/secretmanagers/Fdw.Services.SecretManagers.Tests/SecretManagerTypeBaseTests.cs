@@ -21,6 +21,7 @@ public sealed class SecretManagerTypeBaseTests
     private sealed class TestSecretManagerType
         : SecretManagerTypeBase<ISecretManager, ISecretManagerServiceFactory<ISecretManager, ISecretManagerImplementationConfiguration>, ISecretManagerImplementationConfiguration>
     {
+        public override bool BuildableFromDeclarationAlone => false;
 
         public TestSecretManagerType(
             string[] supportedSecretStores,
@@ -111,30 +112,6 @@ public sealed class SecretManagerTypeBaseTests
         sut.SupportsExpiration.ShouldBeFalse();
         sut.SupportsTagging.ShouldBeFalse();
         sut.Priority.ShouldBe(50);
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorThrowsWhenSupportedSecretStoresIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TestSecretManagerType(
-                supportedSecretStores: null!,
-                supportedSecretTypes: new List<string> { "Password" }));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorThrowsWhenSupportedSecretTypesIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TestSecretManagerType(
-                supportedSecretStores: new[] { "Test" },
-                supportedSecretTypes: null!));
     }
 
     [Fact]

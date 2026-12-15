@@ -62,7 +62,7 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     protected DataQueryEndpointBase(ILogger logger, IDataGatewayProvider dataGateways, IFilterCalculations? calculations = null)
     {
         Logger = logger ?? NullLogger.Instance;
-        _query = new DataSetQuery(dataGateways ?? throw new ArgumentNullException(nameof(dataGateways)), Logger, calculations);
+        _query = new DataSetQuery(dataGateways, Logger, calculations);
     }
 
     /// <summary>Gets the logger.</summary>
@@ -111,9 +111,6 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <returns>A response the stream's rows are written into, ending in <c>rowCount</c> and <c>complete</c>.</returns>
     protected virtual DataQueryStreamResponse NewStreamResponse(TRequest req, DataQueryStream stream)
     {
-        ArgumentNullException.ThrowIfNull(req);
-        ArgumentNullException.ThrowIfNull(stream);
-
         return new DataQueryStreamResponse(stream, req.Skip);
     }
 
@@ -141,6 +138,18 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     protected virtual Task<IGenericResult<QueryFilterNode?>> ScopeFilter(TRequest req, CancellationToken ct)
         => Task.FromResult(GenericResult<QueryFilterNode?>.Success(null));
 
+    /// <summary>
+    /// The name the answer carries as <c>dataSetName</c>: the name the caller reached the rows by (FDW-5446). A variation is read by running its root, so the
+    /// data set resolved is the root and its own name would tell a person who holds only the variation what it varies. A route that reaches a data set by a
+    /// name that is not the data set's own returns that name; one that does not gives the data set's own name.
+    /// </summary>
+    /// <param name="req">The request.</param>
+    /// <param name="dataSet">The data set the request's name resolved to, which is what is read.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The name to answer under, or the refusal the caller is answered with.</returns>
+    protected virtual Task<IGenericResult<string>> AnswerName(TRequest req, IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+        => Task.FromResult(GenericResult<string>.Success(dataSet.Name));
+
     /// <summary>Starts the response with whatever the route adds to a page.</summary>
     /// <param name="req">The request.</param>
     /// <returns>A response the page is written into.</returns>
@@ -153,10 +162,10 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         var dataSet = await ResolveDataSet(req, ct).ConfigureAwait(false);
         if (dataSet.IsFailure) return dataSet.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
-        var paging = PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take);
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take, ct).ConfigureAwait(false);
         if (paging.IsFailure) return paging.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
         if (rowCap.IsFailure) return rowCap.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
         return GenericResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>.Success(
@@ -169,9 +178,12 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         var page = await _query.Run(dataSet, req, paging.Take, rowCap, token => ScopeFilter(req, token), ct).ConfigureAwait(false);
         if (page.IsFailure) return page.ToNewResult<TResponse>();
 
+        var answerName = await AnswerName(req, dataSet, ct).ConfigureAwait(false);
+        if (answerName.IsFailure) return answerName.ToNewResult<TResponse>();
+
         var read = page.Value!;
         var response = NewResponse(req);
-        response.DataSetName = read.DataSetName;
+        response.DataSetName = answerName.Value!;
         response.Columns = read.Columns;
         response.Rows = read.Rows;
         response.Skip = req.Skip;
@@ -187,7 +199,7 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <summary>Answers a caller no page limit applies to by writing every row as it is read.</summary>
     private async Task Stream(TRequest req, IDataSetImplementationConfiguration dataSet, int rowCap, CancellationToken ct)
     {
-        var batchSize = PaginationQuery.ResolveBatchSize(HttpContext, Logger);
+        var batchSize = await PaginationQuery.ResolveBatchSize(HttpContext, Logger, ct).ConfigureAwait(false);
         if (batchSize.IsFailure)
         {
             await SendFailure(batchSize).ConfigureAwait(false);
@@ -202,6 +214,15 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
             await SendFailure(opened).ConfigureAwait(false);
             return;
         }
+
+        var answerName = await AnswerName(req, dataSet, ct).ConfigureAwait(false);
+        if (answerName.IsFailure)
+        {
+            await SendFailure(answerName).ConfigureAwait(false);
+            return;
+        }
+
+        opened.Value!.AnswerAs(answerName.Value!);
 
         try
         {

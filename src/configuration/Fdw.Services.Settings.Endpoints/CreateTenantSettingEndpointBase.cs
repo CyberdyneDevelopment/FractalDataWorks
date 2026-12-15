@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +18,7 @@ public abstract class CreateTenantSettingEndpointBase : CrudCreateEndpointBase<C
 {
     private readonly ITenantSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="CreateTenantSettingEndpointBase"/> class.</summary>
     protected CreateTenantSettingEndpointBase(ILogger<CreateTenantSettingEndpointBase> logger, ITenantSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -38,8 +37,12 @@ public abstract class CreateTenantSettingEndpointBase : CrudCreateEndpointBase<C
     protected override async Task<IGenericResult<bool>> CheckExists(CreateTenantSettingRequest request, CancellationToken ct)
     {
         var tenantSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var tenantSettings = tenantSettingsResult.IsSuccess ? tenantSettingsResult.Value! : (IReadOnlyList<TenantSettingImplementationConfiguration>)[];
-        var existing = tenantSettings
+
+        // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a list that could not be read (FDW-7144).
+        if (tenantSettingsResult.IsFailure)
+            return tenantSettingsResult.ToNewResult<bool>();
+
+        var existing = tenantSettingsResult.Value!
             .FirstOrDefault(s => s.TenantId == request.TenantId
                                  && string.Equals(s.SettingName, request.SettingName, StringComparison.OrdinalIgnoreCase));
         return GenericResult<bool>.Success(existing is not null);
@@ -63,7 +66,7 @@ public abstract class CreateTenantSettingEndpointBase : CrudCreateEndpointBase<C
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "TenantSetting", "TenantSetting", config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "TenantSetting", "TenantSetting", config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<TenantSettingSummaryDto>();

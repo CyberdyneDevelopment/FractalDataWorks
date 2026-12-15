@@ -35,6 +35,7 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         Projection = new ProjectionExpression { Fields = [new ProjectionField { PropertyName = "Name" }] },
         Aggregation = new AggregationExpression { GroupByFields = ["Name"], Aggregations = new Dictionary<string, string> { ["Id"] = "Count" } },
         Joins = [new JoinExpression { TargetContainerName = "Users", JoinType = "Inner", JoinConditions = [("UsersRowId", "RowId")] }],
+        Unions = [new UnionBranch { ContainerName = "FormerUsers", Fields = [new ProjectionField { PropertyName = "Name", Alias = "Name" }] }],
     };
 
     // For each member that changes the answer, the base query with only that member changed.
@@ -69,10 +70,16 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         {
             Joins = [new JoinExpression { TargetContainerName = "Roles", JoinType = "Inner", JoinConditions = [("UsersRowId", "RowId")] }],
         },
+        [nameof(IQueryCommand.Unions)] = query => query with
+        {
+            Unions = [new UnionBranch { ContainerName = "ArchivedUsers", Fields = [new ProjectionField { PropertyName = "Name", Alias = "Name" }] }],
+        },
         [nameof(IQueryCommand.ReadsForWrite)] = query => query with { ReadsForWrite = true },
+        [nameof(IQueryCommand.ClaimsRows)] = query => query with { ClaimsRows = true },
         [nameof(IQueryCommand.IncludeMetadata)] = query => query with { IncludeMetadata = true },
         [nameof(IQueryCommand.IncludeDescriptions)] = query => query with { IncludeDescriptions = true },
         [nameof(IQueryCommand.IncludeKeys)] = query => query with { IncludeKeys = true },
+        [nameof(IQueryCommand.IncludePrivileged)] = query => query with { IncludePrivileged = true },
     };
 
     // The members that identify one command instance and not the question it asks: keying them would make every read miss.
@@ -173,6 +180,52 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
     public void AFilterNodeThatIsNeitherAConditionNorAGroupIsRefused()
         => Should.Throw<InvalidOperationException>(() => Key(Base() with { Filter = new FilterExpression { Root = new OtherNode() } }));
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void TwoLanguagesOfAGatheredJoinOrARelatedRowsConditionGetDifferentKeys()
+    {
+        Key(Base() with { Joins = [GatheredDescriptions("en-US")] }).ShouldNotBe(Key(Base() with { Joins = [GatheredDescriptions("fr-FR")] }));
+        Key(Base() with { Filter = RelatedDescriptions("en-US", negated: false) })
+            .ShouldNotBe(Key(Base() with { Filter = RelatedDescriptions("fr-FR", negated: false) }));
+        Key(Base() with { Filter = RelatedDescriptions("en-US", negated: false) })
+            .ShouldNotBe(Key(Base() with { Filter = RelatedDescriptions("en-US", negated: true) }));
+    }
+
+    // Two reads that differ only in the path of the container a join or a union reads are two answers (FDW-8945): the containers of one name in two paths hold different rows.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AJoinOrAUnionThatDiffersOnlyInThePathItStatesGetsAnotherKey()
+    {
+        static JoinExpression Join(string? path) => new() { TargetContainerName = "Users", TargetPathName = path, JoinType = "Inner", JoinConditions = [("UsersRowId", "RowId")] };
+        static UnionBranch Branch(string? path) => new() { ContainerName = "FormerUsers", PathName = path, Fields = [new ProjectionField { PropertyName = "Name", Alias = "Name" }] };
+
+        Key(Base() with { Joins = [Join("usr")] }).ShouldNotBe(Key(Base() with { Joins = [Join("tmp")] }));
+        Key(Base() with { Joins = [Join("usr")] }).ShouldNotBe(Key(Base() with { Joins = [Join(null)] }));
+        Key(Base() with { Unions = [Branch("usr")] }).ShouldNotBe(Key(Base() with { Unions = [Branch("tmp")] }));
+        Key(Base() with { Unions = [Branch("usr")] }).ShouldNotBe(Key(Base() with { Unions = [Branch(null)] }));
+    }
+
+    private static JoinExpression GatheredDescriptions(string language) => new()
+    {
+        TargetContainerName = "Description",
+        JoinType = "Left",
+        JoinConditions = [("Id", "ThingId")],
+        Gathered = new GatheredRows { Alias = "OwnDescription", OrderField = "Ordinal", TextField = "Text", Filter = Where("Language", language).Root },
+    };
+
+    private static FilterExpression RelatedDescriptions(string language, bool negated) => new()
+    {
+        Root = new RelatedRowsFilter
+        {
+            TargetContainerName = "Description",
+            KeyConditions = [("Id", "ThingId")],
+            TargetFilter = Where("Language", language).Root,
+            Negated = negated,
+        },
+    };
+
     /// <summary>A filter node the key cannot describe.</summary>
     private sealed class OtherNode : IFilterNode
     {
@@ -203,12 +256,18 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
 
         public required IReadOnlyList<IJoinExpression> Joins { get; init; }
 
+        public required IReadOnlyList<IUnionBranch> Unions { get; init; }
+
         public bool ReadsForWrite { get; init; }
+
+        public bool ClaimsRows { get; init; }
 
         public bool IncludeMetadata { get; init; }
 
         public bool IncludeDescriptions { get; init; }
 
         public bool IncludeKeys { get; init; }
+
+        public bool IncludePrivileged { get; init; }
     }
 }

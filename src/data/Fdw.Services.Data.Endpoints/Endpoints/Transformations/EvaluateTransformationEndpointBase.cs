@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -9,6 +8,7 @@ using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Query;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +34,7 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
     protected EvaluateTransformationEndpointBase(ILogger<EvaluateTransformationEndpointBase> logger, IFilterCalculations calculations)
     {
         Logger = logger ?? NullLogger<EvaluateTransformationEndpointBase>.Instance;
-        _calculations = calculations ?? throw new ArgumentNullException(nameof(calculations));
+        _calculations = calculations;
     }
 
     /// <summary>Gets the logger.</summary>
@@ -51,7 +51,7 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
             s.Summary = "Evaluate a Built transformation";
             s.Description =
                 "Evaluates a Built transformation that keeps one result, with a value for each input it declares, and answers the value " +
-                "and its kind (Number or DateTime). The body is an object with an inputs member (an empty object for none). An unknown " +
+                "and its kind (Number, Date or DateTime). The body is an object with an inputs member (an empty object for none). An unknown " +
                 "name, a missing input or an input of the wrong type is refused with the reason.";
         });
     }
@@ -85,29 +85,21 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
         await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
     }
 
-    // A Number input takes a JSON number and a Flag input true or false; the calculation checks each against what it declares.
+    // A Number input takes a JSON number, a Flag input true or false and a Date input a text written yyyy-MM-dd; the calculation checks each against what it declares.
     private IGenericResult<IReadOnlyDictionary<string, object?>> Inputs(EvaluateTransformationRequest req)
     {
         var values = new Dictionary<string, object?>(req.Inputs.Count, StringComparer.Ordinal);
         foreach (var input in req.Inputs)
         {
-#pragma warning disable FDW018 // External System.Text.Json JsonValueKind enum — cannot convert to TypeCollection
-            switch (input.Value.ValueKind)
+            var kind = JsonInputKinds.ByValueKind(input.Value.ValueKind);
+            var read = ReferenceEquals(kind, JsonInputKinds.NotFound) ? null : kind.Read(input.Value);
+            if (read is null)
             {
-                case JsonValueKind.Number when input.Value.TryGetDecimal(out var number):
-                    values[input.Key] = number;
-                    break;
-                case JsonValueKind.True:
-                    values[input.Key] = true;
-                    break;
-                case JsonValueKind.False:
-                    values[input.Key] = false;
-                    break;
-                default:
-                    return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                        FilterCalculationLog.InputWrongType(Logger, req.Name, input.Key, "Number or Flag", input.Value.ValueKind.ToString()));
+                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
+                    FilterCalculationLog.InputWrongType(Logger, req.Name, input.Key, "Number, Flag or Date", input.Value.ValueKind.ToString()));
             }
-#pragma warning restore FDW018
+
+            values[input.Key] = read;
         }
 
         return GenericResult<IReadOnlyDictionary<string, object?>>.Success(values);

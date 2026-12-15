@@ -12,7 +12,7 @@ namespace Fdw.Web.Api.Tests;
 /// </summary>
 public sealed class ConfigurationValidatorCoverageTests
 {
-    private static IEnumerable<Type> WrittenTypes()
+    internal static IEnumerable<Type> WrittenTypes()
     {
         var seen = new HashSet<Type>();
         var queue = new Queue<Type>(

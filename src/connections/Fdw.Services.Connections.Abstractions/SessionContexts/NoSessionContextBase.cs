@@ -18,7 +18,7 @@ namespace Fdw.Services.Connections.Abstractions;
 public abstract class NoSessionContextBase : TypeOptionBase<ISessionContext>, ISessionContext
 {
     /// <summary>
-    /// The partition every caller through a kind with no session-context concept shares.
+    /// The prefix of every partition of a kind with no session-context concept; the caller's tenant follows it.
     /// </summary>
     /// <remarks>
     /// A literal rather than an empty string so it is visible and greppable in a dumped cache key —
@@ -45,17 +45,18 @@ public abstract class NoSessionContextBase : TypeOptionBase<ISessionContext>, IS
 
     /// <inheritdoc />
     /// <remarks>
-    /// Non-virtual and constant. The kind never tells its store who is calling, so the store cannot
-    /// vary its answer by caller and every caller may share one cached result. Returning the same
-    /// token for every input is the whole statement — it is not a fallback for an input this option
-    /// failed to interpret.
+    /// Non-virtual, and the same for every caller acting in one tenant. The kind never tells its store who is calling, so the store cannot
+    /// vary its answer by user and every user of a tenant may share one cached result. The tenant is part of it because a cached read
+    /// is keyed by the data store's name, and a name is unique only within a tenant: two tenants may each hold a store of one name on
+    /// different connections, and the one entry they would share is the first tenant's rows given to the second (FDW-9319). A caller who
+    /// acts in no tenant has the partition with an empty tenant, which no tenant's partition equals.
     /// </remarks>
     public string CachePartition(IAuthenticationContext? authenticationContext)
-        => NoSessionContextPartition;
+        => string.Concat(NoSessionContextPartition, ":", authenticationContext?.ActiveTenantId?.ToString() ?? string.Empty);
 
     /// <inheritdoc />
     /// <remarks>
-    /// Unbounded, for the same reason the partition is constant: the kind never describes the calling
+    /// Unbounded, for the same reason the partition carries no user: the kind never describes the calling
     /// principal to its store, so no per-principal rule exists to read live state and nothing about
     /// who is asking can change what comes back. Results here age like any other data — the command's
     /// own duration governs, and this imposes no security ceiling on top of it.

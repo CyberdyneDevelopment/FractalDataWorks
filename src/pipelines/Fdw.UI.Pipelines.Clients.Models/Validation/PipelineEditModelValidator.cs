@@ -17,9 +17,6 @@ public class PipelineEditModelValidator : AbstractValidator<PipelineEditModel>
             .NotEmpty().WithMessage("Name is required")
             .Length(1, 128).WithMessage("Name must be 1-128 characters");
 
-        RuleFor(x => x.Description)
-            .MaximumLength(2000).WithMessage("Description must be 2000 characters or less");
-
         RuleFor(x => x.Status)
             .IsInEnum().WithMessage("Status must be a valid PipelineStatus value");
 

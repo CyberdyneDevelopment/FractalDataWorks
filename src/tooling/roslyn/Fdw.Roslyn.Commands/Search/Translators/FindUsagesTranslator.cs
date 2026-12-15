@@ -38,9 +38,8 @@ public sealed class FindUsagesTranslator : RoslynCommandTranslatorBase<FindUsage
     {
         if (string.IsNullOrEmpty(command.FilePath))
         {
-            FindUsagesTranslatorLog.FilePathRequired(Logger);
             return GenericResult<QueryResult<IReadOnlyList<UsageInfo>>>.Failure(
-                RoslynResultCodes.ByName("FilePathRequired"));
+                RoslynResultCodes.ByName("FilePathRequired"), Logger);
         }
 
         FindUsagesTranslatorLog.Finding(Logger, command.FilePath, command.Position);
@@ -48,18 +47,17 @@ public sealed class FindUsagesTranslator : RoslynCommandTranslatorBase<FindUsage
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindUsagesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<UsageInfo>>>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindUsagesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<UsageInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -67,9 +65,8 @@ public sealed class FindUsagesTranslator : RoslynCommandTranslatorBase<FindUsage
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindUsagesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<QueryResult<IReadOnlyList<UsageInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var token = syntaxRoot.FindToken(command.Position);
@@ -77,9 +74,9 @@ public sealed class FindUsagesTranslator : RoslynCommandTranslatorBase<FindUsage
 
         if (symbol is null)
         {
-            FindUsagesTranslatorLog.NoSymbolFoundAtOffset(Logger, command.FilePath, command.Position);
             return GenericResult<QueryResult<IReadOnlyList<UsageInfo>>>.Failure(
                 RoslynResultCodes.ByName("NoSymbolFoundAtOffset"),
+                Logger,
                 ResultDetails.Create().With("Position", command.Position));
         }
 

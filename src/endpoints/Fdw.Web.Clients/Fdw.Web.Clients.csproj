@@ -9,6 +9,8 @@
     <Title>Fdw Web Clients</Title>
     <Description>Concrete HTTP implementation classes for Fdw API clients.</Description>
     <PackageTags>api;clients;http</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,6 +31,7 @@
     <ProjectReference Include="..\..\identity\authentication\Fdw.Web.Http.Authentication\Fdw.Web.Http.Authentication.csproj" />
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections.Abstractions\Fdw.Services.Connections.Abstractions.csproj" />
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
+    <ProjectReference Include="..\..\foundation\services\Fdw.Services\Fdw.Services.csproj" />
   </ItemGroup>
 
 </Project>

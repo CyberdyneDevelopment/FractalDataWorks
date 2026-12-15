@@ -28,7 +28,7 @@ public sealed class SchemaInformation
     /// <summary>
     /// Gets the connection ID that this DataStore was discovered from.
     /// </summary>
-    public Guid ConnectionId => DataStore.ConnectionId;
+    public Guid ConnectionId { get; }
 
     /// <summary>
     /// Gets the timestamp of the last successful schema discovery.
@@ -39,9 +39,11 @@ public sealed class SchemaInformation
     /// Initializes a new instance of <see cref="SchemaInformation"/>.
     /// </summary>
     /// <param name="dataStore">The DataStore configuration including nested paths and containers.</param>
-    public SchemaInformation(IDataStoreImplementationConfiguration dataStore)
+    /// <param name="connectionId">The connection the store was found for or discovered from; given, because an abstract store states none (FDW-8723).</param>
+    public SchemaInformation(IDataStoreImplementationConfiguration dataStore, Guid connectionId)
     {
         DataStore = dataStore;
+        ConnectionId = connectionId;
         Paths = dataStore.Paths;
     }
 }

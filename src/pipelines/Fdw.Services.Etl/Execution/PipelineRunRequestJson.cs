@@ -21,7 +21,8 @@ internal static class PipelineRunRequestJson
 
     internal sealed record RequestRecord(
         Guid ExecutionId, Guid PipelineId, string PipelineName, string TriggerSource, string? ScheduleName, Guid? ScheduleId, Guid? TenantId,
-        IReadOnlyList<string> RunRoles, int? TestRowsPerSource, IReadOnlyList<ValueRecord>? Values, int? TimeoutSeconds);
+        IReadOnlyList<string> RunRoles, int? TestRowsPerSource, IReadOnlyList<ValueRecord>? Values, int? TimeoutSeconds, Guid? PersonId, Guid? ContinuesRun,
+        JsonElement? GivenParameters);
 
     internal sealed record ValueRecord(string Name, string? Type, bool IsList, JsonElement? Value);
 
@@ -31,8 +32,6 @@ internal static class PipelineRunRequestJson
     /// <returns>The text, or a failure naming the parameter whose value cannot be kept.</returns>
     public static IGenericResult<string> Write(PipelineExecutionRequest request, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(logger);
         List<ValueRecord>? values = null;
         if (request.Parameters is { } parameters)
         {
@@ -51,7 +50,8 @@ internal static class PipelineRunRequestJson
 
         return GenericResult<string>.Success(JsonSerializer.Serialize(new RequestRecord(
             request.ExecutionId, request.PipelineId, request.PipelineName, request.TriggerSource, request.ScheduleName, request.ScheduleId, request.TenantId,
-            [.. request.RunRoles], request.TestRowsPerSource, values, request.TimeoutSeconds)));
+            [.. request.RunRoles], request.TestRowsPerSource, values, request.TimeoutSeconds, request.PersonId, request.ContinuesRun,
+            request.GivenParameters is { } given ? JsonSerializer.SerializeToElement(given) : null)));
     }
 
     /// <summary>Reads a request written by <see cref="Write"/>.</summary>
@@ -62,8 +62,6 @@ internal static class PipelineRunRequestJson
     /// <returns>The request, or a failure naming what cannot be read.</returns>
     public static IGenericResult<PipelineExecutionRequest> Read(Guid executionId, string text, DateTimeOffset? heldUntil, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(logger);
         RequestRecord? record;
         try
         {
@@ -107,7 +105,10 @@ internal static class PipelineRunRequestJson
             Parameters = values,
             TestRowsPerSource = record.TestRowsPerSource,
             TimeoutSeconds = record.TimeoutSeconds,
-            HeldUntil = heldUntil
+            HeldUntil = heldUntil,
+            PersonId = record.PersonId,
+            ContinuesRun = record.ContinuesRun,
+            GivenParameters = record.GivenParameters is { ValueKind: JsonValueKind.Object } given ? Given(given) : null
         });
     }
 
@@ -196,4 +197,8 @@ internal static class PipelineRunRequestJson
             return false;
         }
     }
+
+    // What the run was given, as its stored request kept it (FDW-9639): the event's data as JSON, written into the run's record as it was read.
+    private static Dictionary<string, object?> Given(JsonElement given)
+        => given.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value.Clone(), StringComparer.Ordinal);
 }

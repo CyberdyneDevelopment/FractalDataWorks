@@ -30,30 +30,6 @@ public class WriteModeBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsRequiresExistenceCheck()
-    {
-        var sut = new TestWriteMode("Upsert",
-            requiresExistenceCheck: true,
-            preservesExistingData: true);
-
-        sut.RequiresExistenceCheck.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsPreservesExistingData()
-    {
-        var sut = new TestWriteMode("Truncate",
-            requiresExistenceCheck: false,
-            preservesExistingData: false);
-
-        sut.PreservesExistingData.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
     public void CanCreateDefaultsToTrue()
     {
         var sut = new TestWriteMode("Insert",

@@ -49,7 +49,7 @@ public interface IPipelineClient
     Task<IGenericResult<GraphPayload>> CreateGraphFromTemplate(GraphFromTemplatePayload request, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Lists the pipelines that are templates (FDW-3379).
+    /// Lists the pipelines that are templates (FDW-3379): every template, read page by page until the host says no page follows (FDW-8831).
     /// </summary>
     Task<IGenericResult<IReadOnlyList<PipelineSummaryResponse>>> ListTemplates(CancellationToken cancellationToken = default);
 

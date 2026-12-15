@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.Models;
 
@@ -33,6 +34,16 @@ public sealed class PaginatedResponse<T>
     /// Gets a value indicating whether there are more items beyond this page.
     /// </summary>
     public bool HasMore => Skip + Items.Count < TotalCount;
+
+    /// <summary>
+    /// Gets the members the list answered without (FDW-8360): one for each member the read selected and could not compose, whatever page is asked, with its code.
+    /// Empty when every member was composed.
+    /// </summary>
+    /// <remarks>
+    /// Why on every page and whatever the filters: a member that could not be composed has none of the fields a filter or the page order reads, so the answer states
+    /// it rather than leaving it out without a word. They are not counted in <see cref="TotalCount"/>.
+    /// </remarks>
+    public IReadOnlyList<LeftOutListMember> LeftOut { get; init; } = [];
 
     /// <summary>
     /// Creates a new <see cref="PaginatedResponse{T}"/> from the provided data.

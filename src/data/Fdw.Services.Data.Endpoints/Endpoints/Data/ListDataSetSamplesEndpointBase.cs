@@ -21,7 +21,7 @@ public abstract class ListDataSetSamplesEndpointBase : Endpoint<DataSetNameReque
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<ListDataSetSamplesEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ListDataSetSamplesEndpointBase"/> class.</summary>
     /// <remarks>
     /// The rows are configuration rows in the data set store the host declared, so they go through that store's
     /// configuration gateway: the main gateway refuses a request over a host-declared store.
@@ -62,13 +62,25 @@ public abstract class ListDataSetSamplesEndpointBase : Endpoint<DataSetNameReque
         if (dataSet.IsFailure) { await SendError(dataSet, ct).ConfigureAwait(false); return; }
         if (dataSet.Value is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetSampleEndpointLog.ListDataSetSamplesNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
 
+        var allowed = DataSetFieldAccess.AllowStandIns(dataSet.Value, _logger);
+        if (allowed.IsFailure) { await SendError(allowed, ct).ConfigureAwait(false); return; }
+
         var fieldNamesById = dataSet.Value.Fields.ToDictionary(f => f.Id, f => f.Name);
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
         if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
 
+        // A sample's description is in the descriptions table, in the language of the caller's tenant (FDW-6208): one read for every sample of the data set.
+        var descriptions = await _dataSets.SampleDescriptions(dataSet.Value.Id, ct).ConfigureAwait(false);
+        if (descriptions.IsFailure || descriptions.Value is not { } descriptionsById)
+        {
+            DataSetSampleEndpointLog.SamplesListFailed(_logger, req.Name);
+            await SendError(descriptions, ct).ConfigureAwait(false);
+            return;
+        }
+
         var samples = await DataSetSampleReader.ListForDataSet(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, dataSet.Value.Id, fieldNamesById, ct)
+            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, dataSet.Value.Id, fieldNamesById, descriptionsById, ct)
             .ConfigureAwait(false);
         if (samples.IsFailure)
         {

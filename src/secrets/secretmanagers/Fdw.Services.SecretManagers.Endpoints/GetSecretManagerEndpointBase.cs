@@ -13,6 +13,8 @@ using Fdw.Web.RestEndpoints.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Descriptions.Abstractions;
+using Fdw.Web.RestEndpoints.Security;
 
 namespace Fdw.Services.SecretManagers.Endpoints;
 
@@ -23,6 +25,7 @@ namespace Fdw.Services.SecretManagers.Endpoints;
 public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRequest, SecretManagerDetailResponse>
 {
     private readonly ISecretManagerConfigurationProvider _configProvider;
+    private readonly IDescriptionReader _descriptions;
     private readonly ILogger<GetSecretManagerEndpointBase> _logger;
 
     /// <summary>
@@ -30,9 +33,11 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
     /// </summary>
     protected GetSecretManagerEndpointBase(
         ISecretManagerConfigurationProvider configProvider,
+        IDescriptionReader descriptions,
         ILogger<GetSecretManagerEndpointBase> logger)
     {
         _configProvider = configProvider;
+        _descriptions = descriptions;
         _logger = logger ?? NullLogger<GetSecretManagerEndpointBase>.Instance;
     }
 
@@ -59,6 +64,12 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
     public override async Task HandleAsync(GetSecretManagerRequest req, CancellationToken ct)
     {
         SecretManagerEndpointLog.GettingSecretManager(_logger, req.Name);
+
+        // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
+        // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
+        // The scope holds for the read of the manager and of its description, and ends with the route.
+        using var platform = PlatformAdministratorScope.Enter(
+            "GET /secret-managers/{Name}", User, Resolve<ISystemRoleConfiguration>(), Resolve<IAuthenticationContextAccessor>(), _logger);
 
         var getResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
         var config = getResult.IsSuccess ? getResult.Value : null;
@@ -87,6 +98,14 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
         if (shown.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(shown, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        // The secret manager domain never fills a record on load (FDW-6208): a description the settings show is read here, once for this answer, and a failed read fails the route.
+        var described = await SecretManagerDescriptions.Fill(shown.Value!, config, _descriptions, ct).ConfigureAwait(false);
+        if (described.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(described, HttpContext)).ConfigureAwait(false);
             return;
         }
 

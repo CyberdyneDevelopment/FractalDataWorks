@@ -61,7 +61,8 @@ public static partial class OperationsLog
     /// <summary>
     /// Logs when a root execution item is created without the tenant it runs for.
     /// </summary>
-    [MessageLogging(EventId = 21004, Level = LogLevel.Error, Message = "Execution item '{name}' was not given the tenant it runs for")]
+    [MessageLogging(EventId = 21004, Level = LogLevel.Error, Message = "Execution item '{name}' was not given the tenant it runs for",
+        ClientMessage = "The run has no tenant: your sign-in states none and the request states none. State the tenant the run belongs to, or sign in to a tenant.")]
     public static partial IGenericMessage ExecutionTenantRequired(ILogger logger, string name);
 
     /// <summary>
@@ -73,8 +74,27 @@ public static partial class OperationsLog
     /// <summary>
     /// Logs when a caller creates an execution item for a tenant it does not act in.
     /// </summary>
-    [MessageLogging(EventId = 21006, Level = LogLevel.Error, Message = "Execution item '{name}' states tenant '{tenantId}', which is not a tenant the caller acts in")]
+    [MessageLogging(EventId = 21006, Level = LogLevel.Error, Message = "Execution item '{name}' states tenant '{tenantId}', which is not a tenant the caller acts in",
+        ClientMessage = "The run's tenant is not one you act in. State a tenant you act in, or sign in to that tenant.")]
     public static partial IGenericMessage ExecutionTenantNotCallers(ILogger logger, string name, Guid tenantId);
+
+    /// <summary>
+    /// Logs when an execution item states the empty tenant (FDW-7989): an item belongs to a tenant, and no tenant is assumed in place of the one missing.
+    /// </summary>
+    [MessageLogging(EventId = 21007, Level = LogLevel.Error, Message = "Execution item '{name}' states the empty tenant; an execution item is recorded only in the tenant it runs for",
+        ClientMessage = "The run's tenant is the empty tenant (00000000-0000-0000-0000-000000000000), which is no tenant. State a real tenant for the run, or sign in to a tenant.")]
+    public static partial IGenericMessage ExecutionTenantEmpty(ILogger logger, string name);
+
+    /// <summary>
+    /// Logs when an execution item would be recorded under a parent that was recorded with the empty tenant (FDW-7989): its tenant is not guessed, so
+    /// nothing new is recorded under it.
+    /// </summary>
+    /// <remarks>
+    /// Internal (9), not Validation: no caller states the parent's tenant. The item was recorded so by a host's trigger before 1.7.0, so it is the host
+    /// owner's to correct, and a route that reaches it answers 500, never a 400 that tells a caller to change a request it cannot change.
+    /// </remarks>
+    [MessageLogging(EventId = 91003, Level = LogLevel.Error, Message = "Execution item '{name}' is not recorded under '{parentId}': that item was recorded without a tenant, so its run must be triggered again")]
+    public static partial IGenericMessage ExecutionParentHasNoTenant(ILogger logger, string name, Guid parentId);
 
     /// <summary>
     /// Logs that the store the execution tracker reads and writes was never named by the host.
@@ -85,7 +105,7 @@ public static partial class OperationsLog
     /// the Operations option as part of the platform bootstrap whether or not it ever tracks an execution
     /// - refusing to start those hosts is what this event exists to avoid.
     /// </remarks>
-    [MessageLogging(EventId = 61000, Level = LogLevel.Error, Message = "OperationsServiceTypes.OperationalConnection is not set; the host must name the store the execution tracker reads and writes before executions can be tracked")]
+    [MessageLogging(EventId = 61000, Level = LogLevel.Error, Message = "The host names no operational store: its PipelineRuns row (hst.PipelineRuns, named for the host) is missing, so executions cannot be tracked or the audit written")]
     public static partial IGenericMessage OperationalConnectionNotSet(ILogger logger);
 
     /// <summary>
@@ -93,6 +113,13 @@ public static partial class OperationsLog
     /// </summary>
     [MessageLogging(EventId = 71000, Level = LogLevel.Error, Message = "Failed to persist execution item '{executionItemId}': {errorMessage}")]
     public static partial IGenericMessage ExecutionItemPersistFailed(ILogger logger, Guid executionItemId, string errorMessage);
+
+    /// <summary>
+    /// Logs when the last event sequence number of an execution item cannot be read (FDW-4945): the event is not written, because a
+    /// guessed number could repeat one the item already holds.
+    /// </summary>
+    [MessageLogging(EventId = 71005, Level = LogLevel.Error, Message = "The last event sequence number of execution item '{executionItemId}' could not be read; no event is written with a guessed number")]
+    public static partial IGenericMessage EventSequenceUnread(ILogger logger, Guid executionItemId);
 
     /// <summary>
     /// Logs when an execution item is completed successfully.
@@ -343,7 +370,7 @@ public static partial class OperationsLog
     /// <summary>
     /// Logs when a pipeline name given for the latest runs is blank.
     /// </summary>
-    [MessageLogging(EventId = 61152, Level = LogLevel.Error, Message = "A pipeline name given for the latest runs is blank; every name must be stated")]
+    [MessageLogging(EventId = 21152, Level = LogLevel.Warning, Message = "A pipeline name given for the latest runs is blank; every name must be stated")]
     public static partial IGenericMessage LatestRunsNameBlank(ILogger logger);
 
     /// <summary>
@@ -363,4 +390,193 @@ public static partial class OperationsLog
     /// </summary>
     [MessageLogging(EventId = 11311, Level = LogLevel.Debug, Message = "Read the latest run of {found} of {asked} pipeline name(s) in {pieces} piece(s) of at most {chunkSize}")]
     public static partial IGenericMessage LatestRunsRead(ILogger logger, int found, int asked, int pieces, int chunkSize);
+
+    // =============================================================================
+    // How far a caller reaches (FDW-8429, FDW-8194)
+    // =============================================================================
+
+    /// <summary>Logs, as the host starts, that a server setting widening what callers reach is on.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11020, Level = LogLevel.Information, Message = "The reach of callers is widened: the server setting '{setting}' is on")]
+    public static partial IGenericMessage ExecutionReachWidened(ILogger logger, string setting);
+
+    /// <summary>Logs that a reach setting's server row could not be read; the read's own failure is the cause.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 71006, Level = LogLevel.Error, Message = "The server setting '{setting}' could not be read, so what it decides (what a caller reaches, which tenant a run is recorded in) is not known; nothing is assumed for it")]
+    public static partial IGenericMessage ExecutionReachSettingUnread(ILogger logger, string setting);
+
+    /// <summary>Logs that the memberships of a principal could not be read; the read's own failure is the cause.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="principalId">The principal.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 71007, Level = LogLevel.Error, Message = "The memberships of '{principalId}' could not be read, so whether it is a member of the global tenant is not known")]
+    public static partial IGenericMessage ExecutionReachMembershipUnread(ILogger logger, Guid principalId);
+
+    /// <summary>Logs that a reach setting's row states neither true nor false.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <param name="value">What the row states.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61001, Level = LogLevel.Error, Message = "The server setting '{setting}' states '{value}', which is neither true nor false")]
+    public static partial IGenericMessage ExecutionReachSettingNotTrueOrFalse(ILogger logger, string setting, string value);
+
+    /// <summary>Logs that a setting that needs memberships is on in a host that registers no reader of them.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61002, Level = LogLevel.Critical,
+        Message = "The server setting '{setting}' is on, but nothing registered IUserTenantsHeld, which says who is a member of the global tenant; register the Users service type, or turn the setting off")]
+    public static partial IGenericMessage ExecutionReachMembershipsNotRegistered(ILogger logger, string setting);
+
+    /// <summary>Logs that the server setting that chooses the tenant of a person's manual trigger states a value that is none of the choices (FDW-8428).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <param name="value">What the setting states.</param>
+    /// <param name="choices">The choices there are, in order.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61005, Level = LogLevel.Error,
+        Message = "The server setting '{setting}' states '{value}', which is none of its choices ({choices}); the tenant of a manual trigger's run is not known, and nothing is assumed for it",
+        ClientMessage = "The server setting that chooses the tenant of a manual trigger's run states a value that is not one of its choices; ask a platform administrator to correct it")]
+    public static partial IGenericMessage ManualTriggerChoiceUnknown(ILogger logger, string setting, string value, string choices);
+
+    /// <summary>Logs that a reach setting has neither a server row nor a declared value.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 61003, Level = LogLevel.Error, Message = "The server setting '{setting}' has no row and the operations service option declares no value for it")]
+    public static partial IGenericMessage ExecutionReachSettingNotDeclared(ILogger logger, string setting);
+
+    // =============================================================================
+    // Execution subjects and their reads (FDW-9505)
+    // =============================================================================
+
+    /// <summary>Logs that an item whose type executes a configuration was created without stating it.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="itemType">The item's type.</param>
+    /// <param name="subjectKind">The kind of configuration the type executes.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20032, Level = LogLevel.Error,
+        Message = "Execution item '{name}' is a {itemType}, which executes a {subjectKind}, and states no {subjectKind} Id",
+        ClientMessage = "The execution states no Id of the configuration it executes, and its type needs one.")]
+    public static partial IGenericMessage ExecutionSubjectNotStated(ILogger logger, string name, string itemType, string subjectKind);
+
+    /// <summary>Logs that an item whose type executes no configuration of its own stated one.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="itemType">The item's type.</param>
+    /// <param name="subjectId">The Id it stated.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20033, Level = LogLevel.Error,
+        Message = "Execution item '{name}' is a {itemType}, which executes no configuration of its own, and states subject '{subjectId}'",
+        ClientMessage = "The execution states the Id of a configuration, and its type executes none.")]
+    public static partial IGenericMessage ExecutionSubjectNotTaken(ILogger logger, string name, string itemType, Guid subjectId);
+
+    /// <summary>Logs that a read of the items that ended in a window was asked for a window whose start is not before its end.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="itemType">The type of the items asked for.</param>
+    /// <param name="from">The start of the window.</param>
+    /// <param name="to">The end of the window.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20031, Level = LogLevel.Error,
+        Message = "The {itemType} items that ended from {from} to {to} were asked for: the window's start is not before its end",
+        ClientMessage = "The window's start must be before its end.")]
+    public static partial IGenericMessage ExecutionWindowInvalid(ILogger logger, string itemType, DateTimeOffset from, DateTimeOffset to);
+
+    /// <summary>Logs that a read of a subject's newest ended items was asked for fewer than one.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="itemType">The type of the items asked for.</param>
+    /// <param name="count">The count asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 20034, Level = LogLevel.Error,
+        Message = "The newest {count} ended {itemType} items were asked for: the count must be at least 1",
+        ClientMessage = "The number of executions to read must be at least 1.")]
+    public static partial IGenericMessage ExecutionReadCountInvalid(ILogger logger, string itemType, int count);
+
+    /// <summary>Logs a read of a subject's items and how many it found.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="read">The read: Running, NewestEnded, Last or EndedBetween.</param>
+    /// <param name="itemType">The type of the items.</param>
+    /// <param name="subjectId">The subject read, or null for every subject.</param>
+    /// <param name="count">How many items it found.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11021, Level = LogLevel.Trace, Message = "{read} read {count} {itemType} item(s) of subject '{subjectId}'")]
+    public static partial IGenericMessage ExecutionItemsRead(ILogger logger, string read, string itemType, Guid? subjectId, int count);
+    /// <summary>Logs that an item was asked to start in a terminal state (FDW-9639): an item is started, and ends by a close.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="name">The item's name.</param>
+    /// <param name="state">The starting state asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 29639, Level = LogLevel.Error,
+        Message = "Execution item '{name}' was asked to start in '{state}', a terminal state; an item starts in a state that does not end it",
+        ClientMessage = "An execution cannot start in a state that ends it.")]
+    public static partial IGenericMessage ExecutionStartingStateTerminal(ILogger logger, string name, string state);
+
+    /// <summary>
+    /// Logs that a held item was asked to end with no end time stated (FDW-9639): the caller states when the item ended, as its end is written after it, and
+    /// the tracker never stands the time of the write in for it.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="state">The terminal state asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 29640, Level = LogLevel.Error,
+        Message = "Execution item '{executionItemId}' was asked to end '{state}' with no end time; the caller states when the item ended")]
+    public static partial IGenericMessage ExecutionEndTimeNotStated(ILogger logger, Guid executionItemId, string state);
+
+    /// <summary>
+    /// Logs that a held item was not changed because another writer moved it from the state the caller holds (FDW-9639): the change is refused, never
+    /// written over the other.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="heldState">The state the caller holds.</param>
+    /// <param name="newState">The state the caller asked for.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49639, Level = LogLevel.Warning,
+        Message = "Execution item '{executionItemId}' was not moved from '{heldState}' to '{newState}': it is no longer in '{heldState}', another writer moved it first")]
+    public static partial IGenericMessage ExecutionStateMoved(ILogger logger, Guid executionItemId, string heldState, string newState);
+
+    /// <summary>Logs that another writer took an event number of an item first, so its events are written again after the newest number (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="firstNumber">The first number the batch took.</param>
+    /// <param name="nextNumber">The number the batch is written from now.</param>
+    /// <param name="attempt">The attempt that found the number taken.</param>
+    /// <param name="attempts">How many attempts the Operations option declares.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49640, Level = LogLevel.Warning,
+        Message = "Event number {firstNumber} of execution item '{executionItemId}' was taken by another writer (attempt {attempt} of {attempts}); the events are written again from {nextNumber}")]
+    public static partial IGenericMessage ExecutionEventNumberTaken(ILogger logger, Guid executionItemId, int firstNumber, int nextNumber, int attempt, int attempts);
+
+    /// <summary>Logs that the events of an item were not written because other writers took their numbers on every attempt (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="attempts">How many attempts were made: the Operations option's ExecutionEventAttempts.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 49641, Level = LogLevel.Error,
+        Message = "The events of execution item '{executionItemId}' were not written: other writers took their numbers on each of {attempts} attempt(s)")]
+    public static partial IGenericMessage ExecutionEventNumbersSpent(ILogger logger, Guid executionItemId, int attempts);
+
+    /// <summary>Logs that the records of a change of an item could not be written (FDW-9639): its transaction was rolled back, so none of them was kept.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="step">What could not be done: opening the transaction, writing the item, writing its events or committing.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 79639, Level = LogLevel.Error,
+        Message = "The records of execution item '{executionItemId}' were not written: {step} failed, and nothing of the change was kept")]
+    public static partial IGenericMessage ExecutionRecordsNotWritten(ILogger logger, Guid executionItemId, string step);
+
+    /// <summary>Logs a batch of events written on an item in one insert (FDW-9639).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionItemId">The item.</param>
+    /// <param name="count">How many events were written.</param>
+    /// <param name="firstNumber">The number of the first.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 19639, Level = LogLevel.Debug, Message = "Recorded {count} event(s) on execution item '{executionItemId}' from number {firstNumber}")]
+    public static partial IGenericMessage ExecutionEventsRecorded(ILogger logger, Guid executionItemId, int count, int firstNumber);
 }

@@ -8,6 +8,7 @@ using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.ResultCodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions;
 
@@ -34,10 +35,10 @@ public abstract class CalculationEntityBase<TConfiguration> : CalculationEntityT
                configuration.GetSection($"Calculations:{Name}"));
 
     /// <inheritdoc />
-    public sealed override IGenericResult ValidateConfiguration(IGenericConfiguration configuration)
+    public sealed override IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger)
     {
         if (configuration is not TConfiguration typed)
-            return GenericResult.Failure(CalculationEntityResultCodes.ByName("ConfigurationTypeMismatch"));
+            return GenericResult.Failure(CalculationEntityResultCodes.ByName("ConfigurationTypeMismatch"), logger);
         return ValidateTypedConfiguration(typed);
     }
 

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -47,6 +48,11 @@ namespace Fdw.Services.Users.Tests.TestSupport;
 /// <see cref="Implementations"/> is exposed so a write test can assert what reached the
 /// implementation row, which is where a save actually lands.
 /// </para>
+/// <para>
+/// A save is kept: its values are copied onto the record held, and the record gets a new version. A read in a unit of work answers a copy
+/// of the stored record, and retiring a version fails unless it is the current one, as the real retire does. <see cref="Caches"/> makes
+/// the reads outside a unit answer an old copy (FDW-8366).
+/// </para>
 /// </remarks>
 /// <typeparam name="TProvider">The domain provider under test.</typeparam>
 /// <typeparam name="TContract">The domain's implementation contract.</typeparam>
@@ -61,6 +67,9 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
 {
     private readonly List<TDomain> _rows = [];
     private readonly Dictionary<Guid, TContract> _byRow = [];
+    private readonly Dictionary<Guid, TContract> _cached = [];
+    private readonly Dictionary<Guid, int> _versions = [];
+    private int _lastVersion;
     private IGenericMessage? _readFailure;
     private Guid? _removeAfterServing;
 
@@ -94,13 +103,23 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     /// <summary>The faked gateway underneath, for tests that assert on the domain row itself.</summary>
     public Mock<IConfigurationGateway> Gateway { get; }
 
+    /// <summary>Gets or sets what another unit does just before a version is read; it runs once.</summary>
+    public Action? BeforeVersionIsRead { get; set; }
+
+    /// <summary>Gets or sets what another unit does just after a version is read; it runs once.</summary>
+    public Action? AfterVersionIsRead { get; set; }
+
+    /// <summary>Gets the number of times a version was read.</summary>
+    public int VersionReads { get; private set; }
+
     /// <summary>Every read of the domain table the store received, in order.</summary>
     public List<IDataCommand> DomainReads { get; } = [];
 
     /// <summary>A store, empty, whose rows are written under <paramref name="implementationName"/>.</summary>
     public static ConfigurationStore<TProvider, TContract, TDomain> Empty(
         Func<IConfigurationGatewayProvider, TProvider> create,
-        string implementationName)
+        string implementationName,
+        Type configurationType)
     {
         var gateway = new Mock<IConfigurationGateway>();
         GatewayWriteTransaction.StubOn(gateway);
@@ -197,6 +216,11 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
 
+        store.AnswerVersions();
+
+        // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks its child lists
+        // as it would the real one's (FDW-8314); a stand-in that states none is refused with SERVICES-60006.
+        store.Implementations.SetupGet(p => p.ConfigurationType).Returns(configurationType);
         store.Provider.Register(implementationName, store.Implementations.Object);
         return store;
     }
@@ -208,9 +232,10 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     public static ConfigurationStore<TProvider, TContract, TDomain> Holding(
         Func<IConfigurationGatewayProvider, TProvider> create,
         string implementationName,
+        Type configurationType,
         params TContract[] items)
     {
-        var store = Empty(create, implementationName);
+        var store = Empty(create, implementationName, configurationType);
         foreach (var item in items) store.Holds(item);
         return store;
     }
@@ -219,9 +244,10 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     public static ConfigurationStore<TProvider, TContract, TDomain> Unreadable(
         Func<IConfigurationGatewayProvider, TProvider> create,
         string implementationName,
+        Type configurationType,
         string reason)
     {
-        var store = Empty(create, implementationName);
+        var store = Empty(create, implementationName, configurationType);
         store.CannotBeRead(new GenericMessage(reason));
         return store;
     }
@@ -234,6 +260,7 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         // One row per id: a store cannot hold the same configuration twice, and appending a second
         // row for an id already held would return one record twice from a single read.
         _byRow[item.Id] = item;
+        _versions[item.Id] = ++_lastVersion;
         _rows.RemoveAll(row => row.Id == item.Id);
         var row = new TDomain
         {
@@ -257,6 +284,102 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         }
 
         _rows.Add(row);
+    }
+
+    /// <summary>The record the store holds now, whatever a cache holds.</summary>
+    /// <param name="id">The record's id.</param>
+    /// <returns>The stored record.</returns>
+    public TContract Stored(Guid id) => _byRow[id];
+
+    /// <summary>Makes the reads outside a unit of work answer a copy of the record as it is now, whatever is stored later, as a host's cache does.</summary>
+    /// <param name="id">The record's id.</param>
+    public void Caches(Guid id) => _cached[id] = CopyOf(_byRow[id]);
+
+    /// <summary>Stores a change another host makes: the record gets a new version, and what this host has cached stays.</summary>
+    /// <param name="id">The record's id.</param>
+    /// <param name="change">The change.</param>
+    public void ChangedElsewhere(Guid id, Action<TContract> change)
+    {
+        var record = CopyOf(_byRow[id]);
+        change(record);
+        Holds(record);
+    }
+
+    /// <summary>Removes a record, as a delete on another host does.</summary>
+    /// <param name="id">The record's id.</param>
+    public void RemovedElsewhere(Guid id)
+    {
+        _byRow.Remove(id);
+        _versions.Remove(id);
+        _rows.RemoveAll(row => row.Id == id);
+    }
+
+    private static TContract CopyOf(TContract record)
+    {
+        var copy = (TContract)Activator.CreateInstance(record.GetType())!;
+        CopyValues(record, copy);
+        return copy;
+    }
+
+    private static void CopyValues(TContract from, TContract to)
+    {
+        var mapper = PocoMapperCollection.ByName(from.GetType().Name);
+        foreach (var (column, value) in mapper.MapToParameters(from))
+            mapper.SetValue(to, column, value);
+
+        to.Id = from.Id;
+        to.Name = from.Name;
+        to.Domain = from.Domain;
+        to.Implementation = from.Implementation;
+    }
+
+    // What the real implementation provider answers a change that rereads the stored record (FDW-8366).
+    private void AnswerVersions()
+    {
+        var versions = Implementations.As<IConfigurationVersionParticipant<TContract>>();
+        versions
+            .Setup(p => p.ReadVersion(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, ConfigurationWriteScope _, CancellationToken _) =>
+            {
+                VersionReads++;
+                var before = BeforeVersionIsRead;
+                BeforeVersionIsRead = null;
+                before?.Invoke();
+
+                IReadOnlyDictionary<string, object?>? version = _versions.TryGetValue(id, out var current)
+                    ? new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = current }
+                    : null;
+
+                var after = AfterVersionIsRead;
+                AfterVersionIsRead = null;
+                after?.Invoke();
+                return GenericResult<IReadOnlyDictionary<string, object?>?>.Success(version);
+            });
+        versions
+            .Setup(p => p.ReadStored(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, ConfigurationWriteScope _, CancellationToken _) =>
+                GenericResult<TContract?>.Success(_byRow.TryGetValue(id, out var record) ? CopyOf(record) : default));
+        versions
+            .Setup(p => p.SupersedeVersion(
+                It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
+                It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataContainer _, IReadOnlyDictionary<string, object?> _, IReadOnlyDictionary<string, object?> expected,
+                ConfigurationWriteScope _, CancellationToken _) =>
+                expected["RowId"] is int version && _versions.ContainsValue(version)
+                    ? GenericResult.Success()
+                    : GenericResult.Failure(ConfigurationWriteLog.ExpectedVersionReplaced(NullLogger.Instance, "ConfigurationRetire")));
+    }
+
+    // A save is kept on the record held, so a test that holds the record sees it, and the record gets a new version.
+    private void Keep(TContract record)
+    {
+        if (!_byRow.TryGetValue(record.Id, out var held))
+            return;
+
+        if (!ReferenceEquals(held, record))
+            CopyValues(record, held);
+
+        _versions[record.Id] = ++_lastVersion;
     }
 
     /// <summary>
@@ -326,11 +449,10 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         if (_removeAfterServing == id)
         {
             _removeAfterServing = null;
-            _byRow.Remove(id);
-            _rows.RemoveAll(row => row.Id == id);
+            RemovedElsewhere(id);
         }
 
-        return GenericResult<TContract>.Success(item);
+        return GenericResult<TContract>.Success(_cached.TryGetValue(id, out var cached) ? CopyOf(cached) : item);
     }
 
     /// <summary>Makes every read of this store fail.</summary>
@@ -340,6 +462,7 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     public void SaveSucceeds()
         => Implementations
             .Setup(p => p.Save(It.IsAny<TContract>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Callback((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => Keep(record))
             .ReturnsAsync((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
 
     /// <summary>Makes the implementation write fail.</summary>
@@ -372,13 +495,13 @@ internal static class ConfigurationStore
     public static ConfigurationStore<UserTenantConfigurationProvider, IUserTenantImplementationConfiguration, DomainConfiguration> UserTenants(
         params IUserTenantImplementationConfiguration[] items)
         => ConfigurationStore<UserTenantConfigurationProvider, IUserTenantImplementationConfiguration, DomainConfiguration>.Holding(
-            NewUserTenantProvider, UserTenantsImplementation, items);
+            NewUserTenantProvider, UserTenantsImplementation, typeof(UserTenantImplementationConfiguration), items);
 
     /// <summary>A user-tenant store whose rows cannot be read.</summary>
     public static ConfigurationStore<UserTenantConfigurationProvider, IUserTenantImplementationConfiguration, DomainConfiguration> UnreadableUserTenants(
         string reason)
         => ConfigurationStore<UserTenantConfigurationProvider, IUserTenantImplementationConfiguration, DomainConfiguration>.Unreadable(
-            NewUserTenantProvider, UserTenantsImplementation, reason);
+            NewUserTenantProvider, UserTenantsImplementation, typeof(UserTenantImplementationConfiguration), reason);
 
     /// <summary>The conditions a read command filters on, the version predicates among them.</summary>
     /// <param name="command">A command a store received.</param>
@@ -407,13 +530,13 @@ internal static class ConfigurationStore
     public static ConfigurationStore<UserConfigurationProvider, IUserImplementationConfiguration, UserDomainConfiguration> Users(
         params IUserImplementationConfiguration[] items)
         => ConfigurationStore<UserConfigurationProvider, IUserImplementationConfiguration, UserDomainConfiguration>.Holding(
-            NewUserProvider, UsersImplementation, items);
+            NewUserProvider, UsersImplementation, typeof(UserImplementationConfiguration), items);
 
     /// <summary>A user store whose rows cannot be read.</summary>
     public static ConfigurationStore<UserConfigurationProvider, IUserImplementationConfiguration, UserDomainConfiguration> UnreadableUsers(
         string reason)
         => ConfigurationStore<UserConfigurationProvider, IUserImplementationConfiguration, UserDomainConfiguration>.Unreadable(
-            NewUserProvider, UsersImplementation, reason);
+            NewUserProvider, UsersImplementation, typeof(UserImplementationConfiguration), reason);
 
     /// <summary>The users-service configuration this store holds.</summary>
     public static ConfigurationStore<UsersServiceConfigurationProvider, IUsersServiceImplementationConfiguration, DomainConfiguration> UsersService(
@@ -422,6 +545,7 @@ internal static class ConfigurationStore
             gateways => new UsersServiceConfigurationProvider(
                 NullLogger<UsersServiceConfigurationProvider>.Instance, gateways, StoreName, "usr", "UsersService"),
             UsersServiceImplementation,
+            typeof(UsersServiceImplementationConfiguration),
             items);
 
     private static UserConfigurationProvider NewUserProvider(IConfigurationGatewayProvider gateways)

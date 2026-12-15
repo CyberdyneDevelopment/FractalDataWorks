@@ -27,14 +27,14 @@ public sealed class ConstantValueSourceFactory : ValueSourceFactoryBase
         }
 
         var type = DataTypes.ByName(source.ConstantDataType);
-        var value = ReferenceEquals(type, DataTypes.NotFound) ? null : type.Convert(source.ConstantValue);
-        if (value is null || value.IsFailure)
+        object? value = null;
+        if (ReferenceEquals(type, DataTypes.NotFound) || !type.Reads(source.ConstantValue, out value))
         {
             return GenericResult<ColumnValueSource>.Failure(
                 PipelineRunLog.ConstantUnreadable(logger, owner, source.ColumnName, source.ConstantDataType));
         }
 
-        return GenericResult<ColumnValueSource>.Success(new ConstantValueSource(value.Value));
+        return GenericResult<ColumnValueSource>.Success(new ConstantValueSource(value));
     }
 
     /// <inheritdoc/>

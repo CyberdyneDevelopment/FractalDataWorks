@@ -2,6 +2,7 @@ using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Links;
 using Fdw.Documents.Records.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Records.Abstractions.Tests;
 
@@ -46,7 +47,7 @@ public sealed class DocumentLinkRuleTests
     private static readonly IReadOnlyList<ILinkKindDefinition> Kinds = [new LinkKind("Replaces"), new LinkKind("Supersedes", Rayburn)];
 
     private static Task<IGenericResult> Check(Link link, Targets targets) =>
-        DocumentLinkRule.Check(link, Rayburn, Kinds, targets, TestContext.Current.CancellationToken);
+        DocumentLinkRule.Check(link, Rayburn, Kinds, targets, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -117,7 +118,7 @@ public sealed class DocumentLinkRuleTests
         IReadOnlyList<ILinkKindDefinition> kinds = [new LinkKind("Replaces", Locked: true), new LinkKind("Replaces", Rayburn, Finance)];
 
         var result = await DocumentLinkRule.Check(
-            new Link(Guid.CreateVersion7(), "Replaces", "Site", Site), Rayburn, kinds, new Targets(Site), TestContext.Current.CancellationToken);
+            new Link(Guid.CreateVersion7(), "Replaces", "Site", Site), Rayburn, kinds, new Targets(Site), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }

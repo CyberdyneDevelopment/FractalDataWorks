@@ -34,7 +34,8 @@ public static partial class DataSetBuilderLog
 
     /// <summary>Logs failure when source resolution fails during dataset construction.</summary>
     [MessageLogging(EventId = 91008, Level = LogLevel.Error,
-        Message = "DataSetBuilder.Create failed for '{dataSetName}': source resolution returned failure")]
+        Message = "DataSetBuilder.Create failed for '{dataSetName}': source resolution returned failure",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'E', 'T', 'B', 'U', 'I', 'L', 'D', 'E', 'R' })]
     public static partial IGenericMessage SourceResolutionFailed(ILogger logger, string dataSetName);
 
     /// <summary>Logs failure when a join cannot be built from configuration.</summary>

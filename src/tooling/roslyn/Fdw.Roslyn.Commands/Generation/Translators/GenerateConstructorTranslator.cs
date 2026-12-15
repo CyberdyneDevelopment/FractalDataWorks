@@ -43,18 +43,17 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GenerateConstructorTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GenerateConstructorTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +62,8 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GenerateConstructorTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -78,17 +76,15 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (typeDecl is null)
         {
-            GenerateConstructorTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var symbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            GenerateConstructorTranslatorLog.FailedToGetTypeSymbol(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"));
+                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
@@ -102,9 +98,8 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (fields.Count == 0)
         {
-            GenerateConstructorTranslatorLog.NoFieldsFoundToGenerateConstructorParameters(Logger, typeName);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoFieldsFoundToGenerateConstructorParameters"));
+                RoslynResultCodes.ByName("NoFieldsFoundToGenerateConstructorParameters"), Logger);
         }
 
         // Build constructor parameters

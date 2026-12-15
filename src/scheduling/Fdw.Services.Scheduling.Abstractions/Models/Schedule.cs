@@ -107,21 +107,21 @@ public sealed class Schedule : IGenericSchedule
         ILogger<Schedule>? logger = null)
     {
         // IFractalSchedule properties
-        ScheduleId = scheduleId ?? throw new ArgumentNullException(nameof(scheduleId));
-        ScheduleName = scheduleName ?? throw new ArgumentNullException(nameof(scheduleName));
-        ProcessId = processId ?? throw new ArgumentNullException(nameof(processId));
-        CronExpression = cronExpression ?? throw new ArgumentNullException(nameof(cronExpression));
+        ScheduleId = scheduleId;
+        ScheduleName = scheduleName;
+        ProcessId = processId;
+        CronExpression = cronExpression;
         IsActive = isActive;
-        TimeZoneId = timeZoneId ?? throw new ArgumentNullException(nameof(timeZoneId));
+        TimeZoneId = timeZoneId;
         NextExecution = nextExecution;
         Metadata = metadata;
 
         // Extended properties
-        Id = id ?? throw new ArgumentNullException(nameof(id));
-        Name = name ?? throw new ArgumentNullException(nameof(name));
-        ProcessType = processType ?? throw new ArgumentNullException(nameof(processType));
-        ProcessConfiguration = processConfiguration ?? throw new ArgumentNullException(nameof(processConfiguration));
-        Trigger = trigger ?? throw new ArgumentNullException(nameof(trigger));
+        Id = id;
+        Name = name;
+        ProcessType = processType;
+        ProcessConfiguration = processConfiguration;
+        Trigger = trigger;
         CreatedAt = createdAt;
         UpdatedAt = updatedAt;
         Description = description;
@@ -239,10 +239,9 @@ public sealed class Schedule : IGenericSchedule
     /// <param name="processConfiguration">Configuration for the process.</param>
     /// <param name="trigger">The trigger that defines when to execute.</param>
     /// <param name="description">Optional description of the schedule.</param>
-    /// <param name="isActive">Whether the schedule should be active initially (default: true).</param>
+    /// <param name="isActive">Whether the schedule is active initially; the caller states it.</param>
     /// <param name="metadata">Optional metadata for the schedule.</param>
     /// <returns>A new schedule instance.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are empty or whitespace.</exception>
     /// <remarks>
     /// <para>
@@ -272,8 +271,8 @@ public sealed class Schedule : IGenericSchedule
         string processType,
         object processConfiguration,
         IGenericTrigger trigger,
+        bool isActive,
         string? description = null,
-        bool isActive = true,
         IReadOnlyDictionary<string, object>? metadata = null)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -325,7 +324,6 @@ public sealed class Schedule : IGenericSchedule
     /// <param name="nextExecution">The next scheduled execution time.</param>
     /// <param name="metadata">Optional metadata for the schedule.</param>
     /// <returns>A schedule instance with the specified data.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are empty or whitespace.</exception>
     /// <remarks>
     /// <para>
@@ -359,8 +357,8 @@ public sealed class Schedule : IGenericSchedule
         IGenericTrigger trigger,
         DateTime createdAt,
         DateTime updatedAt,
+        bool isActive,
         string? description = null,
-        bool isActive = true,
         string? processId = null,
         DateTime? nextExecution = null,
         IReadOnlyDictionary<string, object>? metadata = null)
@@ -546,7 +544,7 @@ public sealed class Schedule : IGenericSchedule
     /// Extracts the cron expression from a trigger configuration.
     /// </summary>
     /// <param name="trigger">The trigger to extract from.</param>
-    /// <returns>The cron expression or a default if not found.</returns>
+    /// <returns>The cron expression, or empty when the trigger states none.</returns>
     [ExcludeFromCodeCoverage] // Helper method - tested through factory methods
     private static string ExtractCronExpression(IGenericTrigger trigger)
     {
@@ -557,15 +555,15 @@ public sealed class Schedule : IGenericSchedule
             return cronExpression;
         }
 
-        // Default for non-cron triggers
-        return "@manual";
+        // A trigger that states no cron expression (a manual, event or once trigger) gives the schedule none: nothing is made up (FDW-8150).
+        return string.Empty;
     }
 
     /// <summary>
     /// Extracts the timezone identifier from a trigger configuration.
     /// </summary>
     /// <param name="trigger">The trigger to extract from.</param>
-    /// <returns>The timezone ID or UTC as default.</returns>
+    /// <returns>The timezone ID, or empty when the trigger states none.</returns>
     [ExcludeFromCodeCoverage] // Helper method - tested through factory methods
     private static string ExtractTimeZoneId(IGenericTrigger trigger)
     {
@@ -576,7 +574,8 @@ public sealed class Schedule : IGenericSchedule
             return timeZoneId;
         }
 
-        return "UTC";
+        // A trigger that states no time zone gives the schedule none: nothing assumes UTC (FDW-2059, FDW-8150).
+        return string.Empty;
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 
@@ -159,6 +160,14 @@ public class IEtlPipelineTests
         {
             var result = Mock.Of<IEtlPipelineExecutionResult>();
             return Task.FromResult(GenericResult<IEtlPipelineExecutionResult>.Success(result));
+        }
+
+        public Task<IGenericResult<Evaluated<IEtlPipelineExecutionResult>>> Evaluate(
+            Fdw.Services.Etl.Abstractions.Execution.PipelineExecutionOptions options,
+            CancellationToken cancellationToken = default)
+        {
+            var evaluated = new Evaluated<IEtlPipelineExecutionResult>(Mock.Of<IEtlPipelineExecutionResult>(), [], [], []);
+            return Task.FromResult(GenericResult<Evaluated<IEtlPipelineExecutionResult>>.Success(evaluated));
         }
 
         public IGenericResult Validate()

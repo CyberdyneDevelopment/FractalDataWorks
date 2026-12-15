@@ -34,7 +34,8 @@ public sealed class ValuesFromKeyType : KeyTypeBase
             isPrimaryKey: false,
             hasConstraint: true,
             isReference: true,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 }

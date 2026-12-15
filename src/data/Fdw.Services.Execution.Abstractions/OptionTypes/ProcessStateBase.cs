@@ -1,4 +1,5 @@
 using Fdw.Collections;
+using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 
 namespace Fdw.Services.Execution.Abstractions.OptionTypes;
 
@@ -25,6 +26,13 @@ public abstract class ProcessStateBase : TypeOptionBase<IProcessState>, ITypeOpt
         IsActive = isActive;
         IsInitial = isInitial;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Abstract, so every state states its own (FDW-9505): a constructor parameter of the option's type could not be built by the collection's NotFound
+    /// sentinel (TC009), and a name looked up by ByName would resolve a mistyped name to NotFound without a word.
+    /// </remarks>
+    public abstract IExecutionStateType ClosesWith { get; }
 
     /// <summary>
     /// Whether this is a terminal state (no further transitions possible).

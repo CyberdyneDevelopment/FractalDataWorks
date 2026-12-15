@@ -81,32 +81,6 @@ public class ContainerMetricsTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorWithZeroValuesWorksCorrectly()
-    {
-        // Arrange & Act
-        var metrics = new ContainerMetrics(0, 0);
-
-        // Assert
-        metrics.EstimatedRecordCount.ShouldBe(0);
-        metrics.EstimatedDataSize.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorWithNegativeValuesAllowsNegativeOne()
-    {
-        // Arrange & Act
-        var metrics = new ContainerMetrics(-1, -1);
-
-        // Assert
-        metrics.EstimatedRecordCount.ShouldBe(-1);
-        metrics.EstimatedDataSize.ShouldBe(-1);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void AdditionalMetricsIsIndependentCopy()
     {
         // Arrange

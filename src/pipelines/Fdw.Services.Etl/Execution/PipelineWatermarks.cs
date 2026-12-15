@@ -130,6 +130,7 @@ public static class PipelineWatermarks
             Update.In<EtlPipelineWatermarkRecord>(ContainerName).DataStore(operationalStore).Path(PathName)
                 .Where("Id", row.Id)
                 .Where("LastSuccessfulRun", new LessThanOperator(), startedAt)
+                .Sets(nameof(EtlPipelineWatermarkRecord.LastSuccessfulRun), nameof(EtlPipelineWatermarkRecord.ExecutionId))
                 .Value(Row(row.Id, pipelineId, tenantId, startedAt, executionId)),
             cancellationToken).ConfigureAwait(false);
         if (moved.IsFailure)

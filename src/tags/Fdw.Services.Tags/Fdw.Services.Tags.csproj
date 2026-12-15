@@ -11,6 +11,8 @@
     <Title>Fdw Tags</Title>
     <Description>Tags service domain: one tag table, a factless link table per taggable kind, and the Tags service that links and unlinks them</Description>
     <PackageTags>tags;service-domain</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>
@@ -38,6 +40,8 @@
     <ProjectReference Include="..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
     <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy\Fdw.Services.Multitenancy.csproj" />
     <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy.Abstractions\Fdw.Services.Multitenancy.Abstractions.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Services.Descriptions\Fdw.Services.Descriptions.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Services.Descriptions.Abstractions\Fdw.Services.Descriptions.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,4 +49,10 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="postdeploy\**\*.sql" Pack="true" PackagePath="postdeploy\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

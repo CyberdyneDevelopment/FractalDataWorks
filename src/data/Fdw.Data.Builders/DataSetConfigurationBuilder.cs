@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Data.Abstractions;
 using Fdw.Data.DataContainers.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.ServiceTypes;
 using Fdw.Data.Builders.Results;
 
@@ -39,8 +42,22 @@ public sealed class DataSetConfigurationBuilder
     private string? _recordTypeName;
     private readonly List<DataSetFieldConfiguration> _fields = new();
     private readonly List<string> _keyFields = new();
+    // The key type each key was given; a key with none refuses the build (FDW-8042).
+    private readonly Dictionary<string, string> _keyTypes = new(StringComparer.Ordinal);
     private readonly List<DataSetSourceConfiguration> _sources = new();
     private CachingConfiguration? _caching;
+    // What a call was given that it cannot use; Build refuses with the first (FDW-7937).
+    private readonly List<BuilderProblem> _problems = new();
+    private readonly ILogger _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DataSetConfigurationBuilder"/> class.
+    /// </summary>
+    /// <param name="logger">The logger the refusals of <see cref="Build"/> are written to, and handed to the field builders it makes.</param>
+    public DataSetConfigurationBuilder(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
 
     /// <summary>
     /// Gets the source configurations created by this builder.
@@ -91,7 +108,7 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder WithVersion(string version)
     {
-        _version = version ?? throw new ArgumentNullException(nameof(version));
+        _version = version;
         return this;
     }
 
@@ -124,10 +141,6 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder WithRecordType(Type recordType)
     {
-        if (recordType == null)
-        {
-            throw new ArgumentNullException(nameof(recordType));
-        }
         _recordTypeName = recordType.AssemblyQualifiedName ?? throw new ArgumentException($"{recordType} has no assembly-qualified name, so it cannot be named as a record type.", nameof(recordType));
         return this;
     }
@@ -150,14 +163,18 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder AddField(DataSetFieldConfiguration field)
     {
-        if (field != null)
+        if (field is null)
         {
-            _fields.Add(field);
-            if (field.IsKey && !_keyFields.Contains(field.Name, StringComparer.Ordinal))
-            {
-                _keyFields.Add(field.Name);
-            }
+            Refuse("DatasetFieldAbsent", "AddField");
+            return this;
         }
+
+        _fields.Add(field);
+        if (field.IsKey && !_keyFields.Contains(field.Name, StringComparer.Ordinal))
+        {
+            _keyFields.Add(field.Name);
+        }
+
         return this;
     }
 
@@ -168,15 +185,22 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder AddField(Func<DataSetFieldConfigurationBuilder, IGenericResult<DataSetFieldConfiguration>> builderFunc)
     {
-        if (builderFunc != null)
+        if (builderFunc is null)
         {
-            var builder = new DataSetFieldConfigurationBuilder();
-            var result = builderFunc(builder);
-            if (result.IsSuccess && result.Value != null)
-            {
-                AddField(result.Value);
-            }
+            Refuse("DatasetFieldAbsent", "AddField");
+            return this;
         }
+
+        var result = builderFunc(new DataSetFieldConfigurationBuilder(_logger));
+        if (result.IsSuccess && result.Value is { } built)
+        {
+            return AddField(built);
+        }
+
+        // A field that could not be built is refused with its own code; a success with no field is a field nobody gave.
+        _problems.Add(result.IsFailure && result.Code is { } innerCode
+            ? new BuilderProblem(innerCode, result.Details)
+            : BuilderProblem.InCall(BuilderResultCodes.ByName("DatasetFieldAbsent"), "AddField"));
         return this;
     }
 
@@ -208,13 +232,24 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder AddFields(IEnumerable<DataSetFieldConfiguration> fields)
     {
-        if (fields != null)
+        if (fields is null)
         {
-            foreach (var field in fields.Where(f => f != null))
+            Refuse("DatasetFieldAbsent", "AddFields");
+            return this;
+        }
+
+        foreach (var field in fields)
+        {
+            if (field is null)
+            {
+                Refuse("DatasetFieldAbsent", "AddFields");
+            }
+            else
             {
                 AddField(field);
             }
         }
+
         return this;
     }
 
@@ -227,7 +262,10 @@ public sealed class DataSetConfigurationBuilder
     /// <param name="isNullable">Whether the calculated value may be no value.</param>
     /// <param name="description">Optional description of the calculation.</param>
     /// <returns>This builder instance for method chaining.</returns>
-    /// <exception cref="ArgumentException">No option, or more than one, reads <paramref name="type"/>.</exception>
+    /// <remarks>
+    /// When no <c>DataTypes</c> option, or more than one, reads <paramref name="type"/> the field is not added and <c>Build</c> refuses with
+    /// <c>FieldTypeReadByNoDataType</c> or <c>FieldTypeReadByManyDataTypes</c>.
+    /// </remarks>
     public DataSetConfigurationBuilder WithCalculatedField(
         string name,
         Type type,
@@ -235,10 +273,16 @@ public sealed class DataSetConfigurationBuilder
         bool isNullable,
         string? description = null)
     {
+        var typeName = TypeNameReadBy(type, "WithCalculatedField");
+        if (typeName is null)
+        {
+            return this;
+        }
+
         var field = new DataSetFieldConfiguration
         {
             Name = name,
-            TypeName = FieldDataType.NameFor(type),
+            TypeName = typeName,
             Description = description,
             IsKey = false,
             IsRequired = false,
@@ -273,33 +317,55 @@ public sealed class DataSetConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a field name to the primary key.
+    /// Adds a field name to the primary key with its key type. A field already a key takes the type given here.
     /// </summary>
     /// <param name="fieldName">The name of the field that is part of the primary key.</param>
+    /// <param name="keyType">
+    /// The name of a <c>KeyTypes</c> option a data set key may have; <see cref="Build"/> refuses any other, and a key given none.
+    /// </param>
     /// <returns>This builder instance for method chaining.</returns>
-    public DataSetConfigurationBuilder AddKeyField(string fieldName)
+    public DataSetConfigurationBuilder AddKeyField(string fieldName, string keyType)
     {
-        if (!string.IsNullOrWhiteSpace(fieldName) && !_keyFields.Contains(fieldName, StringComparer.Ordinal))
+        if (string.IsNullOrWhiteSpace(fieldName))
         {
-            _keyFields.Add(fieldName);
+            Refuse("DatasetKeyFieldAbsent", "AddKeyField");
         }
+        else
+        {
+            if (!_keyFields.Contains(fieldName, StringComparer.Ordinal))
+                _keyFields.Add(fieldName);
+            _keyTypes[fieldName] = keyType;
+        }
+
         return this;
     }
 
     /// <summary>
-    /// Adds multiple field names to the primary key.
+    /// Adds multiple field names to the primary key, all of one key type.
     /// </summary>
     /// <param name="fieldNames">The names of fields that are part of the primary key.</param>
+    /// <param name="keyType">The name of a <c>KeyTypes</c> option a data set key may have.</param>
     /// <returns>This builder instance for method chaining.</returns>
-    public DataSetConfigurationBuilder AddKeyFields(IEnumerable<string> fieldNames)
+    public DataSetConfigurationBuilder AddKeyFields(IEnumerable<string> fieldNames, string keyType)
     {
-        if (fieldNames != null)
+        if (fieldNames is null)
         {
-            foreach (var fieldName in fieldNames.Where(n => !string.IsNullOrWhiteSpace(n)))
+            Refuse("DatasetKeyFieldAbsent", "AddKeyFields");
+            return this;
+        }
+
+        foreach (var fieldName in fieldNames)
+        {
+            if (string.IsNullOrWhiteSpace(fieldName))
             {
-                AddKeyField(fieldName);
+                Refuse("DatasetKeyFieldAbsent", "AddKeyFields");
+            }
+            else
+            {
+                AddKeyField(fieldName, keyType);
             }
         }
+
         return this;
     }
 
@@ -314,12 +380,15 @@ public sealed class DataSetConfigurationBuilder
     /// </remarks>
     public DataSetConfigurationBuilder AddSource(DataSetSourceConfiguration source)
     {
-        if (source != null)
+        if (source is null)
         {
-            // Remove existing source with same name if present
-            _sources.RemoveAll(s => string.Equals(s.SourceName, source.SourceName, StringComparison.OrdinalIgnoreCase));
-            _sources.Add(source);
+            Refuse("DatasetSourceAbsent", "AddSource");
+            return this;
         }
+
+        // Remove existing source with same name if present
+        _sources.RemoveAll(s => string.Equals(s.SourceName, source.SourceName, StringComparison.OrdinalIgnoreCase));
+        _sources.Add(source);
         return this;
     }
 
@@ -335,6 +404,7 @@ public sealed class DataSetConfigurationBuilder
     {
         if (string.IsNullOrWhiteSpace(sourceName))
         {
+            Refuse("DatasetSourceNameRequired", "AddSource");
             return this;
         }
 
@@ -356,13 +426,24 @@ public sealed class DataSetConfigurationBuilder
     /// <returns>This builder instance for method chaining.</returns>
     public DataSetConfigurationBuilder AddSources(IEnumerable<DataSetSourceConfiguration> sources)
     {
-        if (sources != null)
+        if (sources is null)
         {
-            foreach (var source in sources.Where(s => s != null))
+            Refuse("DatasetSourceAbsent", "AddSources");
+            return this;
+        }
+
+        foreach (var source in sources)
+        {
+            if (source is null)
+            {
+                Refuse("DatasetSourceAbsent", "AddSources");
+            }
+            else
             {
                 AddSource(source);
             }
         }
+
         return this;
     }
 
@@ -392,6 +473,11 @@ public sealed class DataSetConfigurationBuilder
             return validationResult;
         }
 
+        if (KeyTypeRefusal(dataSetName) is { } untyped)
+        {
+            return untyped;
+        }
+
         var config = new SimpleDataSetConfiguration
         {
             Id = _dataSetId,
@@ -406,7 +492,7 @@ public sealed class DataSetConfigurationBuilder
                 .Select((name, i) => new DataSetKeyFieldConfiguration
                 {
                     KeyName = name,
-                    KeyType = "Surrogate",
+                    KeyType = KeyTypes.ByName(_keyTypes[name]).Name,
                     Ordinal = i
                 })
                 .ToList(),
@@ -417,25 +503,53 @@ public sealed class DataSetConfigurationBuilder
         return GenericResult<SimpleDataSetConfiguration>.Success(config);
     }
 
+    // The refusal of the first key that was given no key type, or one a data set key may not have (FDW-8042); null when every key has one.
+    private IGenericResult<SimpleDataSetConfiguration>? KeyTypeRefusal(string dataSetName)
+    {
+        foreach (var key in _keyFields)
+        {
+            var stated = _keyTypes.GetValueOrDefault(key);
+            if (string.IsNullOrWhiteSpace(stated) || KeyTypes.ByName(stated) is not { AllowsDataSetKey: true })
+            {
+                return GenericResult<SimpleDataSetConfiguration>.Failure(
+                    BuilderResultCodes.ByName("DatasetKeyTypeNotAllowed"),
+                    _logger,
+                    ResultDetails.Create()
+                        .With("DatasetName", dataSetName)
+                        .With("KeyField", key)
+                        .With("KeyType", stated ?? string.Empty)
+                        .With("Allowed", AllowedDataSetKeyTypes.Listed()));
+            }
+        }
+
+        return null;
+    }
+
     private IGenericResult<SimpleDataSetConfiguration>? ValidateBuildInputs(out string dataSetName, out string recordTypeName)
     {
         dataSetName = _dataSetName ?? string.Empty;
         recordTypeName = _recordTypeName ?? string.Empty;
 
+        if (_problems.Count > 0)
+        {
+            return GenericResult<SimpleDataSetConfiguration>.Failure(_problems[0].Code, _logger, _problems[0].Details);
+        }
+
         if (string.IsNullOrWhiteSpace(_dataSetName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("DatasetNameRequired"));
+            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("DatasetNameRequired"), _logger);
         }
 
         if (string.IsNullOrWhiteSpace(_recordTypeName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("RecordTypeNameRequired"));
+            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("RecordTypeNameRequired"), _logger);
         }
 
         if (VersionToBuild() is null)
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetVersionRequired"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -443,6 +557,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetMissingFields"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -450,6 +565,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetMissingKeyFields"),
+                _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -463,6 +579,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetDuplicateFields"),
+                _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("DuplicateFields", string.Join(", ", duplicateFields)));
@@ -473,6 +590,7 @@ public sealed class DataSetConfigurationBuilder
         {
             return GenericResult<SimpleDataSetConfiguration>.Failure(
                 BuilderResultCodes.ByName("DatasetInvalidKeyFields"),
+                _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("InvalidKeyFields", string.Join(", ", invalidKeyFields)));
@@ -495,9 +613,34 @@ public sealed class DataSetConfigurationBuilder
         _recordTypeName = null;
         _fields.Clear();
         _keyFields.Clear();
+        _keyTypes.Clear();
         _sources.Clear();
         _caching = null;
+        _problems.Clear();
         return this;
+    }
+
+    // Records that a call was given an input it cannot use; Build refuses with the first one recorded.
+    private void Refuse(string codeName, string call) =>
+        _problems.Add(BuilderProblem.InCall(BuilderResultCodes.ByName(codeName), call));
+
+    // The one data type the collection says reads a .NET type, else null after recording why Build must refuse.
+    private string? TypeNameReadBy(Type type, string call)
+    {
+        var reading = DataTypes.ByClrType(type);
+        if (reading.Count == 1)
+        {
+            return reading[0].Name;
+        }
+
+        _problems.Add(reading.Count == 0
+            ? new BuilderProblem(BuilderResultCodes.ByName("FieldTypeReadByNoDataType"), ResultDetails.Create("Type", type.ToString()).With("Call", call))
+            : new BuilderProblem(
+                BuilderResultCodes.ByName("FieldTypeReadByManyDataTypes"),
+                ResultDetails.Create("Type", type.ToString())
+                    .With("DataTypes", string.Join(", ", reading.Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal)))
+                    .With("Call", call)));
+        return null;
     }
 
     // The stated version, else the one the Simple kind declares (or a host's override of it); null when neither is there.

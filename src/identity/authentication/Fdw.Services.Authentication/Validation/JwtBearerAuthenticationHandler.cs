@@ -71,16 +71,16 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         IRoleGrants roleGrants,
         ILogger<JwtBearerAuthenticationHandler>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _roleGrants = roleGrants ?? throw new ArgumentNullException(nameof(roleGrants));
+        _configuration = configuration;
+        _roleGrants = roleGrants;
         _log = logger ?? NullLogger<JwtBearerAuthenticationHandler>.Instance;
     }
 
     /// <inheritdoc />
     public Task InitializeAsync(AuthenticationScheme scheme, HttpContext context)
     {
-        _scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _scheme = scheme;
+        _context = context;
         return Task.CompletedTask;
     }
 
@@ -198,6 +198,10 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
 
             RoleClaimType = ClaimDefinitions.roles.Name,
             NameClaimType = ClaimDefinitions.sub.Name,
+
+            // The identity names its scheme, as the API key and session identities do, so a request's credential kind can be read from the
+            // principal alone (FDW-9787). Left unstated, the library names it AuthenticationTypes.Federation, the same for every bearer scheme.
+            AuthenticationType = _scheme!.Name,
 
             // Pinned rather than read from the token's own header: an attacker who chooses the
             // algorithm can choose one this key trivially satisfies.

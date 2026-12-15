@@ -75,7 +75,6 @@ public sealed class Trigger : IGenericTrigger
     /// <param name="modifiedUtc">When the trigger was last modified.</param>
     /// <param name="metadata">Optional metadata for the trigger.</param>
     /// <param name="logger">Optional logger instance.</param>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are empty or whitespace.</exception>
 #pragma warning disable FDW007 // Sequential property initialization with validation checks
     private Trigger(
@@ -89,9 +88,9 @@ public sealed class Trigger : IGenericTrigger
         IReadOnlyDictionary<string, object>? metadata,
         ILogger<Trigger>? logger = null)
     {
-        TriggerId = triggerId ?? throw new ArgumentNullException(nameof(triggerId));
-        TriggerName = triggerName ?? throw new ArgumentNullException(nameof(triggerName));
-        TriggerType = triggerType ?? throw new ArgumentNullException(nameof(triggerType));
+        TriggerId = triggerId;
+        TriggerName = triggerName;
+        TriggerType = triggerType;
         IsEnabled = isEnabled;
         CreatedUtc = createdUtc;
         ModifiedUtc = modifiedUtc;
@@ -208,7 +207,6 @@ public sealed class Trigger : IGenericTrigger
     /// <param name="isEnabled">Whether the trigger is enabled (default: true).</param>
     /// <param name="metadata">Optional additional metadata.</param>
     /// <returns>A new cron trigger instance.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are empty or whitespace.</exception>
     /// <remarks>
     /// <para>
@@ -299,7 +297,6 @@ public sealed class Trigger : IGenericTrigger
     /// <param name="isEnabled">Whether the trigger is enabled (default: true).</param>
     /// <param name="metadata">Optional additional metadata.</param>
     /// <returns>A new interval trigger instance.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are invalid.</exception>
     /// <remarks>
     /// <para>
@@ -393,7 +390,6 @@ public sealed class Trigger : IGenericTrigger
     /// <param name="isEnabled">Whether the trigger is enabled (default: true).</param>
     /// <param name="metadata">Optional additional metadata.</param>
     /// <returns>A new once trigger instance.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are invalid.</exception>
     /// <remarks>
     /// <para>
@@ -475,7 +471,6 @@ public sealed class Trigger : IGenericTrigger
     /// <param name="isEnabled">Whether the trigger is enabled (default: true).</param>
     /// <param name="metadata">Optional additional metadata.</param>
     /// <returns>A new manual trigger instance.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="ArgumentException">Thrown when required parameters are empty or whitespace.</exception>
     /// <remarks>
     /// <para>
@@ -813,201 +808,13 @@ public sealed class Trigger : IGenericTrigger
         // from a registry and call its ValidateTrigger method. For this implementation,
         // we'll do basic trigger-type-specific validation.
 
-        return TriggerType switch
-        {
-            "Cron" => ValidateCronTrigger(),
-            "Interval" => ValidateIntervalTrigger(),
-            "Once" => ValidateOnceTrigger(),
-            "Manual" => ValidateManualTrigger(),
-            _ => GenericResult.Failure(
+        var check = StoredTriggerChecks.ByName(TriggerType);
+        return ReferenceEquals(check, StoredTriggerChecks.NotFound)
+            ? GenericResult.Failure(
                 SchedulingResultCodes.ByName("UnknownTriggerType"),
+                _logger,
                 ResultDetails.Create("TriggerType", TriggerType))
-        };
-    }
-
-    /// <summary>
-    /// Validates cron trigger configuration.
-    /// </summary>
-    /// <returns>Validation result for cron configuration.</returns>
-    [ExcludeFromCodeCoverage] // Helper method - detailed validation tested in trigger type tests
-    private IGenericResult ValidateCronTrigger()
-    {
-        if (!Configuration.TryGetValue(Cron.CronExpressionKey, out var cronObj) ||
-            cronObj is not string cronExpression ||
-            string.IsNullOrWhiteSpace(cronExpression))
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionRequired"));
-        }
-
-        // Basic cron expression validation - detailed validation would be in TriggerType
-        if (cronExpression.Split(' ').Length < 5)
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("CronExpressionInvalidFieldCount"));
-        }
-
-        return GenericResult.Success();
-    }
-
-    /// <summary>
-    /// Validates interval trigger configuration.
-    /// </summary>
-    /// <returns>Validation result for interval configuration.</returns>
-    [ExcludeFromCodeCoverage] // Helper method - detailed validation tested in trigger type tests
-    private IGenericResult ValidateIntervalTrigger()
-    {
-        if (!Configuration.TryGetValue(Interval.IntervalMinutesKey, out var intervalObj) ||
-            !TryConvertToInt(intervalObj, out var intervalMinutes) ||
-            intervalMinutes <= 0)
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("IntervalMinutesRequired"));
-        }
-
-        if (Configuration.TryGetValue(Interval.StartTimeKey, out var startTimeObj) &&
-            startTimeObj != null &&
-            !TryConvertToDateTime(startTimeObj, out var _))
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("IntervalStartTimeInvalid"));
-        }
-
-        return GenericResult.Success();
-    }
-
-    /// <summary>
-    /// Validates once trigger configuration.
-    /// </summary>
-    /// <returns>Validation result for once configuration.</returns>
-    [ExcludeFromCodeCoverage] // Helper method - detailed validation tested in trigger type tests
-    private IGenericResult ValidateOnceTrigger()
-    {
-        if (!Configuration.TryGetValue(Once.StartTimeKey, out var executeObj) ||
-            executeObj is not DateTime executeAtUtc)
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtRequired"));
-        }
-
-        if (executeAtUtc.Kind != DateTimeKind.Utc)
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("OnceExecuteAtMustBeUtc"));
-        }
-
-        return GenericResult.Success();
-    }
-
-    /// <summary>
-    /// Validates manual trigger configuration.
-    /// </summary>
-    /// <returns>Validation result for manual configuration.</returns>
-    [ExcludeFromCodeCoverage] // Helper method - detailed validation tested in trigger type tests
-    private IGenericResult ValidateManualTrigger()
-    {
-        // Manual triggers have minimal validation requirements
-        if (Configuration.TryGetValue(Manual.AllowConcurrentKey, out var allowConcurrentObj) &&
-            !TryConvertToBool(allowConcurrentObj, out var _))
-        {
-            return GenericResult.Failure(SchedulingResultCodes.ByName("ManualAllowConcurrentInvalid"));
-        }
-
-        return GenericResult.Success();
-    }
-
-    /// <summary>
-    /// Attempts to convert an object to an integer.
-    /// </summary>
-    /// <param name="value">The value to convert.</param>
-    /// <param name="result">The converted integer value.</param>
-    /// <returns><c>true</c> if conversion succeeded; otherwise, <c>false</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility method - tested through validation methods
-    private static bool TryConvertToInt(object? value, out int result)
-    {
-        result = 0;
-
-        return value switch
-        {
-            int intValue => TryAssignInt(intValue, out result),
-            string stringValue when int.TryParse(stringValue, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedInt) => TryAssignInt(parsedInt, out result),
-            _ => false
-        };
-    }
-
-    /// <summary>
-    /// Attempts to convert an object to a DateTime.
-    /// </summary>
-    /// <param name="value">The value to convert.</param>
-    /// <param name="result">The converted DateTime value.</param>
-    /// <returns><c>true</c> if conversion succeeded; otherwise, <c>false</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility method - tested through validation methods
-    private static bool TryConvertToDateTime(object? value, out DateTime result)
-    {
-        result = default;
-
-        return value switch
-        {
-            DateTime dateTimeValue => TryAssignDateTime(dateTimeValue, out result),
-            DateTimeOffset dateTimeOffsetValue => TryAssignDateTime(dateTimeOffsetValue.DateTime, out result),
-            string stringValue => DateTime.TryParse(stringValue, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out result),
-            _ => false
-        };
-    }
-
-    /// <summary>
-    /// Helper method to assign a DateTime value to the result parameter.
-    /// </summary>
-    /// <param name="value">The value to assign.</param>
-    /// <param name="result">The result parameter to assign to.</param>
-    /// <returns>Always returns <c>true</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility helper - tested through conversion methods
-    private static bool TryAssignDateTime(DateTime value, out DateTime result)
-    {
-        result = value;
-        return true;
-    }
-
-    /// <summary>
-    /// Attempts to convert an object to a boolean.
-    /// </summary>
-    /// <param name="value">The value to convert.</param>
-    /// <param name="result">The converted boolean value.</param>
-    /// <returns><c>true</c> if conversion succeeded; otherwise, <c>false</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility method - tested through validation methods
-    private static bool TryConvertToBool(object? value, out bool result)
-    {
-        result = false;
-
-        return value switch
-        {
-            bool boolValue => TryAssignBool(boolValue, out result),
-            string stringValue when string.Equals(stringValue, "true", StringComparison.OrdinalIgnoreCase) => TryAssignBool(true, out result),
-            string stringValue when string.Equals(stringValue, "false", StringComparison.OrdinalIgnoreCase) => TryAssignBool(false, out result),
-            int intValue when intValue == 0 => TryAssignBool(false, out result),
-            int intValue when intValue == 1 => TryAssignBool(true, out result),
-            _ => false
-        };
-    }
-
-    /// <summary>
-    /// Helper method to assign an integer value to the result parameter.
-    /// </summary>
-    /// <param name="value">The value to assign.</param>
-    /// <param name="result">The result parameter to assign to.</param>
-    /// <returns>Always returns <c>true</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility helper - tested through conversion methods
-    private static bool TryAssignInt(int value, out int result)
-    {
-        result = value;
-        return true;
-    }
-
-    /// <summary>
-    /// Helper method to assign a boolean value to the result parameter.
-    /// </summary>
-    /// <param name="value">The value to assign.</param>
-    /// <param name="result">The result parameter to assign to.</param>
-    /// <returns>Always returns <c>true</c>.</returns>
-    [ExcludeFromCodeCoverage] // Utility helper - tested through conversion methods
-    private static bool TryAssignBool(bool value, out bool result)
-    {
-        result = value;
-        return true;
+            : check.Check(Configuration, _logger);
     }
 
     #endregion

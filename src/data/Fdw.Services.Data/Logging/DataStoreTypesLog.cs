@@ -173,7 +173,8 @@ public static partial class DataStoreTypesLog
     [MessageLogging(
         EventId = 61020,
         Level = LogLevel.Error,
-        Message = "[DataStoreTypes] DataStore '{dataStoreName}' has no Implementation configured. Skipping.")]
+        Message = "[DataStoreTypes] DataStore '{dataStoreName}' has no Implementation configured. Skipping.",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'T', 'O', 'R', 'E', 'T', 'Y', 'P', 'E', 'S' })]
     public static partial IGenericMessage DataStoreMissingImplementation(ILogger logger, string dataStoreName);
 
     // ═══════════════════════════════════════════════════════════════════════════

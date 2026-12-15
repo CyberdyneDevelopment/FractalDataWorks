@@ -192,20 +192,55 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             ["Fdw.Data.BothMapperDirection"] = MapperDirection.Both,
         };
 
-#pragma warning disable FDW017
-    private enum MapperDirection
+    // Why not a TypeCollection: a source generator runs inside the compiler before TypeCollections exist, so it cannot load Fdw.Collections.
+    private sealed class MapperDirection
     {
-        Input = 0,
-        Output = 1,
-        Both = 2,
+        public static readonly MapperDirection Input = new(1, nameof(Input));
+        public static readonly MapperDirection Output = new(2, nameof(Output));
+        public static readonly MapperDirection Both = new(3, nameof(Both));
+
+        private MapperDirection(int id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+
+        public static System.Collections.Generic.IReadOnlyList<MapperDirection> All { get; } = [Input, Output, Both];
+
+        public int Id { get; }
+
+        public string Name { get; }
+
+        public static MapperDirection? ByName(string name) =>
+            All.FirstOrDefault(direction => string.Equals(direction.Name, name, System.StringComparison.Ordinal));
+
+        // Why: the generated mapper's doc comment writes the direction by name.
+        public override string ToString() => Name;
     }
 
-    private enum ChildKind
+    // Why not a TypeCollection: a source generator runs inside the compiler before TypeCollections exist, so it cannot load Fdw.Collections.
+    private sealed class ChildKind
     {
-        TypedList = 0,
-        PropertyCollection = 1,
+        public static readonly ChildKind TypedList = new(1, nameof(TypedList));
+        public static readonly ChildKind PropertyCollection = new(2, nameof(PropertyCollection));
+
+        private ChildKind(int id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+
+        public static System.Collections.Generic.IReadOnlyList<ChildKind> All { get; } = [TypedList, PropertyCollection];
+
+        public int Id { get; }
+
+        public string Name { get; }
+
+        public static ChildKind? ByName(string name) =>
+            All.FirstOrDefault(kind => string.Equals(kind.Name, name, System.StringComparison.Ordinal));
+
+        public override string ToString() => Name;
     }
-#pragma warning restore FDW017
 
     private static void GenerateMapper(SourceProductionContext context, TypeInfo typeInfo)
     {
@@ -231,7 +266,8 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
 
                 public override IGenericResult<object> MapFromReader(
                     DbDataReader reader,
-                    IStorageContainer container)
+                    IStorageContainer container,
+                    ILogger logger)
                 {
                     try
                     {
@@ -246,12 +282,14 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
                     {
                         return GenericResult<object>.Failure(
                             global::Fdw.Data.Abstractions.Results.MapperResultCodes.MappingFailed,
+                            logger,
                             global::Fdw.Results.ResultDetails.Create("Type", "{{typeInfo.Name}}", "Source", "reader", "Error", ex.Message));
                     }
                 }
 
                 public override IGenericResult<object> MapFromDictionary(
-                    IDictionary<string, object?> data)
+                    IDictionary<string, object?> data,
+                    ILogger logger)
                 {
                     try
                     {
@@ -266,6 +304,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
                     {
                         return GenericResult<object>.Failure(
                             global::Fdw.Data.Abstractions.Results.MapperResultCodes.MappingFailed,
+                            logger,
                             global::Fdw.Results.ResultDetails.Create("Type", "{{typeInfo.Name}}", "Source", "dictionary", "Error", ex.Message));
                     }
                 }
@@ -290,6 +329,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             using Fdw.Data.Abstractions;
             using Fdw.Data.Abstractions.Mappers.PocoMappers;
             using Fdw.Results;
+            using Microsoft.Extensions.Logging;
 
             namespace {{typeInfo.Namespace}};
 
@@ -387,7 +427,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
     private static string GenerateSetValue(TypeInfo typeInfo)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("            public override void SetValue(object instance, string columnName, object? value)");
+        sb.AppendLine("            public override global::Fdw.Results.IGenericResult SetValue(object instance, string columnName, object? value)");
         sb.AppendLine("            {");
         sb.AppendLine($"                var typed = ({typeInfo.FullyQualifiedName})instance;");
         sb.AppendLine("                switch (columnName)");
@@ -395,8 +435,13 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
 
         foreach (var prop in typeInfo.Properties)
         {
+            // An init-only property can be set only in an object initializer, so it is answered as a failure and never skipped (FDW-8590).
             if (prop.IsInitOnly)
+            {
+                sb.AppendLine($"                    case \"{prop.ColumnName}\": return NotSettable(\"{prop.ColumnName}\");");
                 continue;
+            }
+
             var baseType = prop.TypeName;
             sb.AppendLine($"                    case \"{prop.ColumnName}\": typed.{prop.Name} = ({baseType})value!; break;");
         }
@@ -404,7 +449,15 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         // Unknown column is a no-op (mirrors the old GetProperty(name)?.SetValue null-conditional).
         sb.AppendLine("                    default: break;");
         sb.AppendLine("                }");
+        sb.AppendLine();
+        sb.AppendLine("                return global::Fdw.Results.GenericResult.Success();");
         sb.AppendLine("            }");
+        sb.AppendLine();
+
+        var initOnly = string.Join(", ", typeInfo.Properties.Where(p => p.IsInitOnly).Select(p => $"\"{p.ColumnName}\""));
+        sb.AppendLine($"            private static readonly string[] _initOnlyPropertyNames = new string[] {{ {initOnly} }};");
+        sb.AppendLine();
+        sb.AppendLine("            public override global::System.Collections.Generic.IReadOnlyList<string> InitOnlyPropertyNames => _initOnlyPropertyNames;");
 
         return sb.ToString();
     }
@@ -552,7 +605,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
     }
 
     // Exhaustive type mapping for DbDataReader methods
-#pragma warning disable FDW006, FDW007, FDW018 // External Roslyn SpecialType enum — cannot convert to TypeCollection
+#pragma warning disable FDW006, FDW007
     private static string GetReaderMethod(SpecialType specialType, string fullTypeName)
     {
         var baseType = fullTypeName.TrimEnd('?');
@@ -576,7 +629,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             }
         };
     }
-#pragma warning restore FDW006, FDW007, FDW018
+#pragma warning restore FDW006, FDW007
 
     /// <summary>
     /// Gets the appropriate default value expression for a property type.

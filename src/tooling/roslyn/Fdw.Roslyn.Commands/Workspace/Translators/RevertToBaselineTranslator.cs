@@ -46,10 +46,9 @@ public sealed class RevertToBaselineTranslator
 
         if (baseline is null)
         {
-            RevertToBaselineTranslatorLog.NoBaselineSet(Logger);
             return Task.FromResult<IGenericResult<MutationResult<BaselineData>>>(
                 GenericResult<MutationResult<BaselineData>>.Failure(
-                    RoslynResultCodes.ByName("NoBaselineSet")));
+                    RoslynResultCodes.ByName("NoBaselineSet"), Logger));
         }
 
         var projectCount = baseline.Projects.Count();

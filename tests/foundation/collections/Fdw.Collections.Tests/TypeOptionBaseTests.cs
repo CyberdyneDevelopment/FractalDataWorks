@@ -45,16 +45,6 @@ public class TypeOptionBaseTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithCategory_SetsCategory()
-    {
-        var option = new TestOption(1, "Test", "MyCategory");
-
-        option.Category.ShouldBe("MyCategory");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
     public void Constructor_WithNullCategory_ReturnsNotCategorized()
     {
         var option = new TestOption(1, "Test", (string?)null);
@@ -70,48 +60,6 @@ public class TypeOptionBaseTests
         var option = new TestOption(1, "Test", string.Empty);
 
         option.Category.ShouldBe("NotCategorized");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithNullName_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new TestOption(1, null!));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithFullMetadata_SetsAllProperties()
-    {
-        var option = new TestOption(5, "Custom", "cfg:Custom", "Custom Display", "A custom option", "Advanced");
-
-        option.Id.ShouldBe(5);
-        option.Name.ShouldBe("Custom");
-        option.ConfigurationKey.ShouldBe("cfg:Custom");
-        option.DisplayName.ShouldBe("Custom Display");
-        option.Description.ShouldBe("A custom option");
-        option.Category.ShouldBe("Advanced");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithFullMetadataNullConfigKey_IsRefused()
-    {
-        // A type option states its configuration key; a missing one is refused rather than derived (FDW-3580).
-        Should.Throw<ArgumentNullException>(() => new TestOption(5, "Custom", null!, null!, null!, null))
-            .ParamName.ShouldBe("configurationKey");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithFullMetadataNullName_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TestOption(5, null!, "key", "display", "desc", "cat"));
     }
 
     #endregion

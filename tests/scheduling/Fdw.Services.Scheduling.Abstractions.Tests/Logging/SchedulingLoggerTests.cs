@@ -1,3 +1,4 @@
+using System;
 using Fdw.Services.Scheduling.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -371,6 +372,21 @@ public class SchedulingLoggerTests
         message.Message.ShouldContain("bad cron");
     }
 
+    // FDW-9092: the start time key and the exception's text each fill their own place in the message.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Scheduling")]
+    public void InvalidStartTimeWithExceptionNamesTheKeyAndKeepsTheExceptionText()
+    {
+        // Act
+        var message = SchedulingLogger.InvalidStartTimeWithException(_logger, new ArgumentException("the time does not exist"), "StartTime", "the time does not exist");
+
+        // Assert
+        message.ShouldNotBeNull();
+        message.Message.ShouldContain("'StartTime'");
+        message.Message.ShouldContain("the time does not exist");
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Scheduling")]
@@ -383,6 +399,21 @@ public class SchedulingLoggerTests
         message.ShouldNotBeNull();
         message.Message.ShouldContain("Start time");
         message.Message.ShouldContain("StartTime");
+    }
+
+    // FDW-9098: the message of a once trigger that has run states when it ran.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Scheduling")]
+    public void OnceTriggerAlreadyRanStatesWhenItRan()
+    {
+        // Act
+        var message = SchedulingLogger.OnceTriggerAlreadyRan(_logger, "2026-12-03 09:30:00");
+
+        // Assert
+        message.ShouldNotBeNull();
+        message.Message.ShouldContain("2026-12-03 09:30:00");
+        message.Message.ShouldNotContain("Start time");
     }
 
     [Fact]

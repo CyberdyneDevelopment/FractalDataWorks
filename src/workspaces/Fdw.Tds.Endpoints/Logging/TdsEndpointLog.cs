@@ -123,7 +123,7 @@ public static partial class TdsEndpointLog
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="sessionId">The connection's session id.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 50003, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 10003, Level = LogLevel.Debug,
         Message = "SPID {sessionId}: the platform session was not closed with the connection (already ended, or the store did not answer); it ends at its own expiry")]
     public static partial IGenericMessage SessionNotClosed(ILogger logger, int sessionId);
 

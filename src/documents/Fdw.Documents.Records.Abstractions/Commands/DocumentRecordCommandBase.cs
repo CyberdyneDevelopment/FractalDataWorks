@@ -58,7 +58,15 @@ public abstract class DocumentRecordCommandBase : IDocumentRecordCommand
     /// <param name="entity">What the id is of.</param>
     /// <returns>The problem, or null.</returns>
     protected static string? IdProblem(Guid id, string entity) =>
-        PublicIds.Check(id, entity).IsFailure ? $"the {entity} id '{id}' is not a UUIDv7 the application set" : null;
+        PublicIds.Problem(id) is not null ? $"the {entity} id '{id}' is not a UUIDv7 the application set" : null;
+
+    /// <summary>Says what is wrong with a requirement a write carries beyond its id: its status must be given, and its rule, when it names one, must be a UUIDv7 the application set.</summary>
+    /// <param name="requirement">The requirement, or null when none was given (the caller reports that).</param>
+    /// <returns>The problem, or null.</returns>
+    protected static string? RequirementProblem(IRecordRequirement? requirement) =>
+        requirement is null
+            ? null
+            : First(requirement.RuleId is { } rule ? IdProblem(rule, "RequirementRule") : null, TextProblem(requirement.Status, "requirement status"));
 
     /// <summary>Says what is wrong with an entity a write carries: missing, or a public id that is not a UUIDv7.</summary>
     /// <typeparam name="TEntity">The entity.</typeparam>
@@ -69,6 +77,27 @@ public abstract class DocumentRecordCommandBase : IDocumentRecordCommand
     protected static string? EntityProblem<TEntity>(TEntity? entity, Func<TEntity, Guid> id, string what)
         where TEntity : class
         => entity is null ? $"the {what} is missing" : IdProblem(id(entity), what);
+
+    /// <summary>Says what is wrong with a text a command carries: it must be present.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="what">What the text is.</param>
+    /// <returns>The problem, or null.</returns>
+    protected static string? TextProblem(string? text, string what) =>
+        string.IsNullOrWhiteSpace(text) ? $"the {what} is not given" : null;
+
+    /// <summary>Says what is wrong with a time a command carries: it must be set.</summary>
+    /// <param name="at">The time.</param>
+    /// <param name="what">What the time is.</param>
+    /// <returns>The problem, or null.</returns>
+    protected static string? TimeProblem(DateTimeOffset at, string what) =>
+        at == default ? $"the {what} is not set" : null;
+
+    /// <summary>Says what is wrong with a page a caller asks for: where it starts and how many rows it holds are the caller's, never set in code.</summary>
+    /// <param name="skip">The rows to skip.</param>
+    /// <param name="take">The rows to take.</param>
+    /// <returns>The problem, or null.</returns>
+    protected static string? PageProblem(int skip, int take) =>
+        skip < 0 ? $"the number of rows to skip {skip} is negative" : take <= 0 ? $"the number of rows to take {take} is not above zero" : null;
 
     /// <summary>Says what is wrong with an expected revision.</summary>
     /// <param name="expectedRevision">The revision.</param>

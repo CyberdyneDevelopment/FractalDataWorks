@@ -39,10 +39,10 @@ public sealed class UserPermissions : IUserPermissions
         ILogger<UserPermissions>? logger,
         IOrgAccessProvider orgAccessProvider)
     {
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
+        _grants = grants;
+        _authContextAccessor = authContextAccessor;
         _logger = logger ?? NullLogger<UserPermissions>.Instance;
-        _orgAccessProvider = orgAccessProvider ?? throw new ArgumentNullException(nameof(orgAccessProvider));
+        _orgAccessProvider = orgAccessProvider;
     }
 
     /// <inheritdoc />
@@ -61,8 +61,8 @@ public sealed class UserPermissions : IUserPermissions
         _ = Guid.TryParse(userId, out var subjectId);
         var grantsResult = await _grants.Get(subjectId, cancellationToken).ConfigureAwait(false);
         if (!grantsResult.IsSuccess || grantsResult.Value is null)
-            return GenericResult<EffectiveAuthorization>.Failure(
-                AuthorizationLog.UserRoleAssignmentLoadFailed(_logger, userId));
+            return UpstreamFailure.Of(grantsResult, AuthorizationLog.UserRoleAssignmentLoadFailed(_logger, userId))
+                .ToNewResult<EffectiveAuthorization>();
 
         var grants = grantsResult.Value;
         var assignedRoles = grants.Select(g => g.RoleId).Distinct().Count();

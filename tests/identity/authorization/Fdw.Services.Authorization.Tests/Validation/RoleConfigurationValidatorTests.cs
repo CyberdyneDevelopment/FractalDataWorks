@@ -211,21 +211,21 @@ public sealed class RoleConfigurationValidatorTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void ValidateFailsWithDescriptionExceedingTheColumnsFiveHundred()
+    public void ValidatePassesWithALongDescriptionBecauseTheLimitIsTheDescriptionStores()
     {
         // Arrange
         var config = new RoleImplementationConfiguration
         {
             IsTenantScoped = true,
             Name = "Admin",
-            Description = new string('A', 501)
+            Description = new string('A', 20_000)
         };
 
         // Act
         var result = _validator.TestValidate(config);
 
         // Assert
-        result.ShouldHaveValidationErrorFor(x => x.Description);
+        result.ShouldNotHaveValidationErrorFor(x => x.Description);
     }
 
     [Fact]

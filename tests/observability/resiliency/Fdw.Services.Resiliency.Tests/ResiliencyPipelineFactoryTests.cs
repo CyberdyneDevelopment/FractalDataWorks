@@ -11,7 +11,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <summary>
 /// Unit tests for ResiliencyPipelineFactory.
 /// </summary>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyPipelineFactoryTests
 {
     private readonly Mock<ILogger<ResiliencyPipelineFactory>> _loggerMock;
@@ -21,15 +20,6 @@ public sealed class ResiliencyPipelineFactoryTests
     {
         _loggerMock = new Mock<ILogger<ResiliencyPipelineFactory>>();
         _factory = new ResiliencyPipelineFactory(_loggerMock.Object);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void ConstructorThrowsWhenLoggerIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new ResiliencyPipelineFactory(null!));
     }
 
     [Fact]

@@ -5,6 +5,8 @@
     <RootNamespace>Fdw.Sql.Workspace</RootNamespace>
     <AssemblyName>Fdw.Sql.Workspace</AssemblyName>
     <Description>SQL Server Data Tools (.sqlproj) workspace abstraction: load, edit, snapshot, apply-to-disk. Parallel to Fdw.Workspace.Roslyn.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9012, FDW-9079, FDW-9054): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

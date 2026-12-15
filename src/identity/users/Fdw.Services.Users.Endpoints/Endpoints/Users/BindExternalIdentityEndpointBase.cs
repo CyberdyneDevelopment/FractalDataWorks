@@ -66,7 +66,7 @@ public abstract class BindExternalIdentityEndpointBase : Endpoint<BindExternalId
     public override async Task HandleAsync(BindExternalIdentityRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         if (userResult.IsFailure)
         {

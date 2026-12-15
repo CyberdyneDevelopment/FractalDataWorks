@@ -60,7 +60,7 @@ public static partial class AuthorizationLog
     /// <summary>
     /// Logs when authorization is denied for a specific permission.
     /// </summary>
-    [MessageLogging(EventId = 51001, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101001, Level = LogLevel.Warning,
         Message = "Authorization denied for user '{userId}' on permission '{permission}'")]
     public static partial IGenericMessage AuthorizationDenied(
         ILogger logger,
@@ -178,7 +178,7 @@ public static partial class AuthorizationLog
     public static partial IGenericMessage RoleExpansionNamesRequired(ILogger logger);
 
     /// <summary>Logs when a declared role name matches no row in the role catalogue.</summary>
-    [MessageLogging(EventId = 71006, Level = LogLevel.Error,
+    [MessageLogging(EventId = 61006, Level = LogLevel.Error,
         Message = "Role '{roleName}' does not exist in the role catalogue — the declaration names a row that is not there")]
     public static partial IGenericMessage RoleNameUnknown(ILogger logger, string roleName);
 

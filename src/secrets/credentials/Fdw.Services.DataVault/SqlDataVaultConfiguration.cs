@@ -84,4 +84,8 @@ public partial class SqlDataVaultConfiguration : IDataVaultImplementationConfigu
     /// The pepper itself is NEVER stored here — only the pointer to it.
     /// </summary>
     public string PepperSecretName { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    /// <remarks>Only a platform administrator states the pepper reference; a vault whose reference no administrator stated does not read its pepper (FDW-9354).</remarks>
+    public Guid? SecretReferenceStatedBy { get; set; }
 }

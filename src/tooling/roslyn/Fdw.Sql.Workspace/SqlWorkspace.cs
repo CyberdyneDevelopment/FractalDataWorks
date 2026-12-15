@@ -74,9 +74,9 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
     public IGenericResult<TSqlModel> RestoreSnapshot(string snapshotId)
     {
         if (string.IsNullOrWhiteSpace(snapshotId))
-            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotIdRequired);
+            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotIdRequired, _logger);
         if (!_snapshots.TryGetValue(snapshotId, out var snap))
-            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotNotFound, ResultDetails.Create("SnapshotId", snapshotId));
+            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotNotFound, _logger, ResultDetails.Create("SnapshotId", snapshotId));
         _scripts.Clear();
         foreach (var kv in snap.Scripts) _scripts[kv.Key] = kv.Value;
         RebuildModel();
@@ -117,7 +117,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
             if (_lastApplied.TryGetValue(path, out var prev) && string.Equals(prev, current, StringComparison.Ordinal))
                 continue;
 
-            var fileResult = await WriteFile(path, current, cancellationToken).ConfigureAwait(false);
+            var fileResult = await WriteFile(path, current, _logger, cancellationToken).ConfigureAwait(false);
             if (fileResult.IsSuccess)
             {
                 _lastApplied[path] = current;
@@ -132,7 +132,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
         {
             var aggregated = string.Join(" || ", failures);
             return GenericResult<IReadOnlyList<string>>.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
+                SqlWorkspaceResultCodes.ApplyChangesFailed, _logger,
                 ResultDetails.Create("WrittenCount", written.Count)
                     .With("ErrorCount", failures.Count)
                     .With("Errors", aggregated));
@@ -140,7 +140,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
         return GenericResult<IReadOnlyList<string>>.Success(written);
     }
 
-    private static async Task<IGenericResult> WriteFile(string path, string content, CancellationToken cancellationToken)
+    private static async Task<IGenericResult> WriteFile(string path, string content, ILogger logger, CancellationToken cancellationToken)
     {
         try
         {
@@ -150,13 +150,13 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
         catch (IOException ex)
         {
             return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
+                SqlWorkspaceResultCodes.ApplyChangesFailed, logger,
                 ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
         catch (UnauthorizedAccessException ex)
         {
             return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
+                SqlWorkspaceResultCodes.ApplyChangesFailed, logger,
                 ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
     }
@@ -183,8 +183,9 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
     /// <summary>Loads a .sqlproj into a workspace by parsing the project XML and reading every &lt;Build/&gt; include.</summary>
     public static async Task<IGenericResult<ISqlWorkspace>> Load(string sqlprojPath, ILogger<SqlWorkspace>? logger = null, CancellationToken cancellationToken = default)
     {
+        var log = logger ?? NullLogger<SqlWorkspace>.Instance;
         if (!File.Exists(sqlprojPath))
-            return GenericResult<ISqlWorkspace>.Failure(SqlWorkspaceResultCodes.ProjectNotFound, ResultDetails.Create("Path", sqlprojPath));
+            return GenericResult<ISqlWorkspace>.Failure(SqlWorkspaceResultCodes.ProjectNotFound, log, ResultDetails.Create("Path", sqlprojPath));
 
         var projectDir = Path.GetDirectoryName(Path.GetFullPath(sqlprojPath))!;
         var doc = await Task.Run(() => XDocument.Load(sqlprojPath), cancellationToken).ConfigureAwait(false);
@@ -212,7 +213,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             scripts[path] = text;
-            var addResult = AddScriptToModel(model, text, path);
+            var addResult = AddScriptToModel(model, text, path, log);
             if (!addResult.IsSuccess)
                 parseFailures.Add(addResult.FailureReason().Message);
         }
@@ -227,7 +228,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
         return GenericResult<ISqlWorkspace>.Success(ws);
     }
 
-    private static IGenericResult AddScriptToModel(TSqlModel model, string text, string path)
+    private static IGenericResult AddScriptToModel(TSqlModel model, string text, string path, ILogger logger)
     {
         try
         {
@@ -239,7 +240,7 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
 #pragma warning restore CA1031
         {
             return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
+                SqlWorkspaceResultCodes.ApplyChangesFailed, logger,
                 ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
     }

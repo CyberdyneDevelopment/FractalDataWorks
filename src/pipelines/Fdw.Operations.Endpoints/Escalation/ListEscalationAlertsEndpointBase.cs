@@ -24,7 +24,7 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
     /// <param name="alerts">The alerts.</param>
     protected ListEscalationAlertsEndpointBase(IEscalationAlerts alerts)
     {
-        _alerts = alerts ?? throw new ArgumentNullException(nameof(alerts));
+        _alerts = alerts;
     }
 
     /// <summary>Configures the route, the permission and the OpenAPI metadata.</summary>
@@ -63,7 +63,7 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
 
         // Why the shared mechanism: the page the caller asked for, the default and the largest page are the settings every list endpoint reads, and a setting that is not set fails the
         // call and names it, so no page size is assumed here.
-        var paging = PaginationQuery.Resolve(HttpContext, Logger, req.Skip.GetValueOrDefault(), req.Take);
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip.GetValueOrDefault(), req.Take, ct).ConfigureAwait(false);
         if (paging.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);
@@ -76,6 +76,13 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
             return;
         }
 
+        var refresh = await RefreshSeconds(ct).ConfigureAwait(false);
+        if (refresh.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var matching = listed.Value.Where(alert => Matches(alert, req)).ToList();
         await Send.OkAsync(
             new EscalationAlertListResponse
@@ -84,20 +91,23 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
                 Total = matching.Count,
                 Skip = paging.Value.Skip,
                 Take = paging.Value.Take,
-                RefreshSeconds = RefreshSeconds(),
+                RefreshSeconds = refresh.Value is { } shown && shown.TryGetValue(out var refreshSeconds) ? refreshSeconds : null,
             },
             ct).ConfigureAwait(false);
     }
 
     private static bool Matches(EscalationAlert alert, EscalationAlertListRequest req) =>
         (req.Open is not { } open || open == !string.Equals(alert.State, EscalationAlertStates.Resolved, StringComparison.Ordinal))
-        && (req.Policy is null || string.Equals(alert.PolicyName, req.Policy, StringComparison.Ordinal))
+        && (req.PolicyId is not { } policyId || alert.PolicyId == policyId)
         && (req.SubjectKind is null || string.Equals(alert.SubjectKind, req.SubjectKind, StringComparison.Ordinal))
         && (req.SubjectName is null || string.Equals(alert.SubjectName, req.SubjectName, StringComparison.Ordinal));
 
     // The interval the setting gives the caller's scope; none is assumed.
-    private int? RefreshSeconds() => Setting(SettingDefinitions.EscalationAlertsRefreshSeconds);
-
-    private int? Setting(string name) =>
-        Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(name, out var value) && value > 0 ? value : null;
+    private async Task<IGenericResult<StatedSetting<int>>> RefreshSeconds(CancellationToken cancellationToken)
+    {
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.EscalationAlertsRefreshSeconds, null, null, cancellationToken).ConfigureAwait(false);
+        return read.IsSuccess && read.Value is { } stated && stated.TryGetValue(out var value) && value <= 0
+            ? GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing)
+            : read;
+    }
 }

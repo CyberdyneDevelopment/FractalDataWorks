@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
 
 namespace Fdw.Services.Authorization.Abstractions;
 
@@ -49,9 +50,13 @@ public interface IOrganizationRoles
     /// <returns>The role, or the reason it could not be read.</returns>
     Task<IGenericResult<OrganizationRoleView>> Get(Guid organizationId, string roleName, CancellationToken cancellationToken = default);
 
-    /// <summary>Lists the roles of an organization.</summary>
+    /// <summary>Lists the roles of an organization that a search selects.</summary>
     /// <param name="organizationId">The organization.</param>
+    /// <param name="search">
+    /// The text looked for in a role's name and, as far as the <c>DescriptionSearchReach</c> setting reaches, its description, in the one query that reads the
+    /// roles (FDW-8147); null when the request searches nothing.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The roles by name, or the reason they could not be read.</returns>
-    Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, DomainSearch? search, CancellationToken cancellationToken = default);
 }

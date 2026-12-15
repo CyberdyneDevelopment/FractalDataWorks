@@ -36,7 +36,8 @@ public static partial class MoveProjectsTranslatorLog
     /// <summary>Error: the requested target folder is the project's current folder.</summary>
     /// <remarks>Mirrors <c>RoslynResultCodes.TargetSameAsCurrent</c> (41001).</remarks>
     [MessageLogging(EventId = 41001, Level = LogLevel.Error,
-        Message = "MoveProjectsTranslator: project '{projectName}' is already in the requested target folder")]
+        Message = "MoveProjectsTranslator: project '{projectName}' is already in the requested target folder",
+        TypeCode = new[] { 'M', 'O', 'V', 'E', 'P', 'R', 'O', 'J', 'E', 'C', 'T', 'S' })]
     public static partial IGenericMessage TargetSameAsCurrent(ILogger logger, string projectName);
 
     /// <summary>Information: move computation completed.</summary>

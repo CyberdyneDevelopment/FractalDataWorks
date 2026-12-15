@@ -149,7 +149,8 @@ public static partial class DataSetProviderLog
 
     /// <summary>Logs when cfg DataSet loading fails. The read is returned as a failure, not as an empty list (FDW-3630).</summary>
     [MessageLogging(EventId = 71019, Level = LogLevel.Error, Message = "Failed to load cfg DataSets from database: {reason}",
-        ClientMessage = "The data sets could not be read from the configuration store")]
+        ClientMessage = "The data sets could not be read from the configuration store",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'E', 'T', 'P', 'R', 'O', 'V', 'I', 'D', 'E', 'R' })]
     public static partial IGenericMessage CfgDataSetLoadFailed(ILogger logger, string reason);
 
     /// <summary>Logs when a field lookup by name fails on a built dataset.</summary>

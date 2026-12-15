@@ -84,4 +84,15 @@ public interface IExecutionItem
     /// Gets the tenant the execution belongs to. A child always belongs to its root's tenant.
     /// </summary>
     Guid TenantId { get; }
+
+    /// <summary>
+    /// Gets the Id of the configuration the item executes (FDW-9505): the pipeline for a run, the schedule for a fire. Null for an item whose type's
+    /// <see cref="IExecutionItemType.SubjectKind"/> takes none, and for a run recorded before the upgrade whose pipeline was not found.
+    /// </summary>
+    Guid? SubjectId { get; }
+
+    /// <summary>
+    /// Gets when the item was due to start (FDW-9505): the scheduled fire time of a fire. Null for an item that was not due at a stated time.
+    /// </summary>
+    DateTimeOffset? DueAt { get; }
 }

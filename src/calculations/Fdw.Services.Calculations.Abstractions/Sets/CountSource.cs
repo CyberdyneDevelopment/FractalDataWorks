@@ -97,7 +97,7 @@ public sealed class CountSource : RowSourceDefinition
         var n = value.Value;
         if (n < 0m || n != decimal.Truncate(n) || n > scope.Limits.MaxRows)
         {
-            return SetFailure.Of("SetRowCountInvalid", output, $"the count formula gave {n}; the limit is {scope.Limits.MaxRows}");
+            return SetFailure.Of("SetRowCountInvalid", scope.Logger, output, $"the count formula gave {n}; the limit is {scope.Limits.MaxRows}");
         }
 
         var limit = WithinLimit(output, drivers.Count + (int)n, scope);

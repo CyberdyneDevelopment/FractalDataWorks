@@ -25,7 +25,8 @@ public class ScheduleAdditionalTests
             trigger: trigger,
             createdAt: DateTime.UtcNow,
             updatedAt: DateTime.UtcNow,
-            processId: processId
+            processId: processId,
+            isActive: true
         );
 
         // Assert
@@ -51,7 +52,8 @@ public class ScheduleAdditionalTests
             trigger: trigger,
             createdAt: DateTime.UtcNow,
             updatedAt: DateTime.UtcNow,
-            nextExecution: nextExec
+            nextExecution: nextExec,
+            isActive: true
         );
 
         // Assert
@@ -101,7 +103,8 @@ public class ScheduleAdditionalTests
             processConfiguration: config,
             trigger: trigger,
             createdAt: DateTime.UtcNow,
-            updatedAt: DateTime.UtcNow
+            updatedAt: DateTime.UtcNow,
+            isActive: true
         );
 
         // Assert
@@ -123,7 +126,8 @@ public class ScheduleAdditionalTests
             name: "Test Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
@@ -134,7 +138,7 @@ public class ScheduleAdditionalTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Scheduling")]
-    public void ManualTriggerUsesDefaultCronExpression()
+    public void ManualTriggerGivesTheScheduleNoCronExpression()
     {
         // Arrange
         var trigger = Trigger.CreateManual("Manual Trigger");
@@ -145,11 +149,12 @@ public class ScheduleAdditionalTests
             name: "Manual Schedule",
             processType: "TestProcess",
             processConfiguration: config,
-            trigger: trigger
+            trigger: trigger,
+            isActive: true
         );
 
         // Assert
-        schedule.CronExpression.ShouldBe("@manual");
+        schedule.CronExpression.ShouldBeEmpty();
     }
 
     [Fact]
@@ -181,7 +186,7 @@ public class ScheduleAdditionalTests
     public void EqualsReturnsFalseForNullObject()
     {
         var trigger = Trigger.CreateCron("Test", "0 9 * * *");
-        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger);
+        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger, isActive: true);
 
         schedule.Equals(null).ShouldBeFalse();
     }
@@ -192,7 +197,7 @@ public class ScheduleAdditionalTests
     public void EqualsReturnsFalseForDifferentType()
     {
         var trigger = Trigger.CreateCron("Test", "0 9 * * *");
-        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger);
+        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger, isActive: true);
 
         schedule.Equals("not a schedule").ShouldBeFalse();
     }
@@ -204,7 +209,7 @@ public class ScheduleAdditionalTests
     {
         // Arrange
         var trigger = Trigger.CreateCron("Test", "0 9 * * *");
-        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger);
+        var schedule = Schedule.CreateNew("Test", "Process", new { }, trigger, isActive: true);
         schedule.UpdateNextExecution(DateTime.UtcNow.AddHours(1));
 
         // Act
@@ -232,7 +237,8 @@ public class ScheduleAdditionalTests
             trigger: trigger,
             createdAt: DateTime.UtcNow,
             updatedAt: DateTime.UtcNow,
-            metadata: metadata
+            metadata: metadata,
+            isActive: true
         );
 
         // Assert
@@ -257,7 +263,8 @@ public class ScheduleAdditionalTests
             processConfiguration: new { Setting = "Value" },
             trigger: trigger,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            isActive: true
         );
 
         // Act
@@ -281,7 +288,8 @@ public class ScheduleAdditionalTests
             processType: "TestProcess",
             processConfiguration: new { },
             trigger: trigger,
-            metadata: null
+            metadata: null,
+            isActive: true
         );
 
         // Assert
@@ -305,7 +313,8 @@ public class ScheduleAdditionalTests
             trigger: trigger,
             createdAt: DateTime.UtcNow,
             updatedAt: DateTime.UtcNow,
-            description: "A test description"
+            description: "A test description",
+            isActive: true
         );
 
         // Assert

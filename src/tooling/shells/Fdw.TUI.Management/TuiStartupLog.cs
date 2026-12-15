@@ -14,6 +14,7 @@ namespace Fdw.TUI.Management;
 /// the same text the log holds.
 /// </remarks>
 [ExcludeFromCodeCoverage]
+[MessageLoggingTypeCode("FDW")]
 public static partial class TuiStartupLog
 {
     /// <summary>Logs that no menu theme is configured.</summary>
@@ -23,7 +24,8 @@ public static partial class TuiStartupLog
         EventId = 60001,
         Level = LogLevel.Error,
         Message = "No menu theme is configured. Set Tui:Theme to a MenuThemes name (Dark, Light or HighContrast)",
-        ClientMessage = "No menu theme is configured. Set Tui:Theme to a MenuThemes name (Dark, Light or HighContrast)")]
+        ClientMessage = "No menu theme is configured. Set Tui:Theme to a MenuThemes name (Dark, Light or HighContrast)",
+        TypeCode = new[] { 'T', 'U', 'I', 'S', 'T', 'A', 'R', 'T', 'U', 'P' })]
     public static partial IGenericMessage MenuThemeNotConfigured(ILogger logger);
 
     /// <summary>Logs a configured menu theme that names no MenuThemes option.</summary>

@@ -5,6 +5,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Sql.Commands.Abstractions.Results;
 using Fdw.Sql.Workspace;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Sql.Commands.Abstractions;
 
@@ -25,7 +26,7 @@ public abstract class SqlCommandTranslatorBase : TypeOptionBase<SqlCommandTransl
     public abstract Type CommandType { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default);
+    public abstract Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Typed translator base. Down-casts the command and dispatches to <see cref="Translate"/>.</summary>
@@ -43,12 +44,13 @@ public abstract class SqlCommandTranslatorBase<TCommand, TResult> : SqlCommandTr
     protected SqlCommandTranslatorBase(string name, string description) : base(name, description) { }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    public override async Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (command is not TCommand typed)
         {
             return GenericResult<ISqlCommandResult>.Failure(
                 SqlResultCodes.CommandExecutionFailed,
+                logger,
                 ResultDetails.Create("Expected", typeof(TCommand).Name).With("Actual", command.GetType().Name));
         }
         var result = await Translate(typed, workspace, cancellationToken).ConfigureAwait(false);
@@ -56,6 +58,7 @@ public abstract class SqlCommandTranslatorBase<TCommand, TResult> : SqlCommandTr
         {
             return GenericResult<ISqlCommandResult>.Failure(
                 SqlResultCodes.CommandExecutionFailed,
+                logger,
                 ResultDetails.Create("Message", result.FailureReason().Message));
         }
         return GenericResult<ISqlCommandResult>.Success(result.Value!);

@@ -24,7 +24,7 @@ public sealed class TenantFoundingTests
     private static readonly Guid Administrator = new("22222222-0000-0000-0000-000000000001");
     private static readonly Guid NewTenantId = new("11111111-0000-0000-0000-000000000009");
     private static readonly Guid DefaultOrganizationId = new("44444444-0000-0000-0000-000000000009");
-    private static readonly Guid DefaultWorkspaceId = new("66666666-0000-0000-0000-000000000009");
+    private static readonly Guid MadeWorkspaceId = new("66666666-0000-0000-0000-000000000009");
     private static readonly NewTenant Beta = new("Beta", "beta", null, null, true, "main");
 
     private static IGenericResult Failed(string reason) => GenericResult.Failure(new GenericMessage(reason));
@@ -33,7 +33,8 @@ public sealed class TenantFoundingTests
     {
         public Mock<ITenantWriter> Tenants { get; } = new();
         public Mock<IOrganizationWriter> Organizations { get; } = new();
-        public Mock<IOrganizationProvider> OrganizationReader { get; } = new();
+        public Mock<IWorkspaceFoundingPolicy> Policy { get; } = new();
+        public NewOrganization? OrganizationMade { get; private set; }
         public Mock<IDefaultWorkspaceFounding> DefaultWorkspaces { get; } = new();
         public Mock<IUserConfigurationProvider> Users { get; } = new();
         public Mock<IUserTenantConfigurationProvider> Memberships { get; } = new();
@@ -48,14 +49,11 @@ public sealed class TenantFoundingTests
                 .ReturnsAsync(GenericResult.Success());
             Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
             Tenants.Setup(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Organizations.Setup(o => o.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(DefaultOrganizationId));
-            OrganizationReader.Setup(o => o.Get(DefaultOrganizationId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(
-                new OrganizationConfiguration
-                {
-                    Id = DefaultOrganizationId, TenantId = NewTenantId, Name = "Beta", Slug = "main", IsDefault = true,
-                    DefaultWorkspaceId = DefaultWorkspaceId,
-                }));
-            DefaultWorkspaces.Setup(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(DefaultWorkspaceId));
+            Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+            Organizations.Setup(o => o.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
+                .Callback<NewOrganization, CancellationToken>((made, _) => OrganizationMade = made)
+                .ReturnsAsync(GenericResult<Guid>.Success(DefaultOrganizationId));
+            DefaultWorkspaces.Setup(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(MadeWorkspaceId));
             DefaultWorkspaces.Setup(w => w.Remove(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
             Memberships.Setup(m => m.Save(It.IsAny<UserTenantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult.Success());
@@ -64,7 +62,7 @@ public sealed class TenantFoundingTests
         }
 
         public TenantFounding Founding() =>
-            new(Tenants.Object, Organizations.Object, OrganizationReader.Object, DefaultWorkspaces.Object, Users.Object, Memberships.Object, GrantRule.Object,
+            new(Tenants.Object, Organizations.Object, DefaultWorkspaces.Object, Policy.Object, Users.Object, Memberships.Object, GrantRule.Object,
                 Roles.Object, NullLogger<TenantFounding>.Instance);
 
         public void NothingMade() =>
@@ -102,10 +100,54 @@ public sealed class TenantFoundingTests
         rig.Organizations.Verify(o => o.Create(
             It.Is<NewOrganization>(n => n.TenantId == NewTenantId && n.Name == "Beta" && n.Slug == "main" && n.IsDefault),
             It.IsAny<CancellationToken>()), Times.Once);
+        var stated = rig.OrganizationMade.ShouldNotBeNull().DefaultWorkspaceId.ShouldNotBeNull();
         rig.DefaultWorkspaces.Verify(w => w.Found(
-            It.Is<NewDefaultWorkspace>(n => n.WorkspaceId == DefaultWorkspaceId && n.TenantId == NewTenantId && n.OwnerName == "Beta"
+            It.Is<NewDefaultWorkspace>(n => n.WorkspaceId == stated && n.TenantId == NewTenantId && n.OwnerName == "Beta"
                 && n.OrganizationId == DefaultOrganizationId && n.OwnerUserId == Administrator),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task WithTheSettingOffATenantIsMadeWithAnOrganizationNamingNoWorkspaceAndNoWorkspaceIsMade()
+    {
+        var rig = new Rig();
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        rig.OrganizationMade.ShouldNotBeNull().DefaultWorkspaceId.ShouldBeNull();
+        rig.DefaultWorkspaces.Verify(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>()), Times.Never);
+        rig.Roles.Verify(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task WithTheSettingOffALaterFailureRemovesTheTenantAndRemovesNoWorkspace()
+    {
+        var rig = new Rig();
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
+        rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        rig.Tenants.Verify(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>()), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Remove(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ASettingThatCannotBeReadMakesNothing()
+    {
+        var rig = new Rig();
+        rig.Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("no setting")));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        rig.NothingMade();
     }
 
     [Theory]
@@ -168,11 +210,91 @@ public sealed class TenantFoundingTests
     {
         var rig = new Rig();
         rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(null!));
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("USERS-32730");
+        rig.NothingMade();
+    }
+
+    // FDW-5271: a dropped request (the proxy or client gave up) cancels the caller's token. Before the first write that stops the founding and nothing is made.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingCancelledBeforeItsFirstWriteMakesNothing()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        await dropped.CancelAsync();
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("USERS-10010");
+        rig.NothingMade();
+    }
+
+    // FDW-5271: once the tenant is written, a dropped request no longer stops the founding: every later write is made with a token it does not cancel,
+    // so the first administrator holds the role. Before, the next step answered the cancel and the undo was cancelled too, leaving the tenant half made.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingWhoseRequestIsDroppedAfterTheTenantIsMadeIsFinished()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        rig.Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()))
+            .Callback(() => dropped.Cancel())
+            .ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        rig.Organizations.Verify(o => o.Create(It.IsAny<NewOrganization>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Memberships.Verify(m => m.Save(It.IsAny<UserTenantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Roles.Verify(r => r.Assign(Administrator, "Admin", NewTenantId, It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Tenants.Verify(t => t.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-5271: a founding whose request was dropped and whose role then fails is undone whole: each removal is made with a token the dropped request does not cancel.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFoundingWhoseRequestIsDroppedAndThenFailsIsUndoneWhole()
+    {
+        var rig = new Rig();
+        using var dropped = new CancellationTokenSource();
+        rig.Tenants.Setup(t => t.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()))
+            .Callback(() => dropped.Cancel())
+            .ReturnsAsync(GenericResult<Guid>.Success(NewTenantId));
+        rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", dropped.Token);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("role refused");
+        rig.Memberships.Verify(m => m.Delete($"{Administrator}:{NewTenantId}", It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Remove(It.IsAny<NewDefaultWorkspace>(), It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+        rig.Tenants.Verify(w => w.Delete(NewTenantId, It.Is<CancellationToken>(t => !t.IsCancellationRequested)), Times.Once);
+    }
+
+    // A read of the person that failed is passed up with its own failure, not answered as "no account" (FDW-5271, the FDW-7144 pattern).
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task APersonWhoseReadFailedIsAnsweredWithThatFailureAndMakesNothing()
+    {
+        var rig = new Rig();
+        rig.Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.CurrentMessage.ShouldBe("the store is down");
         rig.NothingMade();
     }
 
@@ -219,7 +341,7 @@ public sealed class TenantFoundingTests
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("membership refused");
         rig.Tenants.Verify(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>()), Times.Once);
-        rig.DefaultWorkspaces.Verify(w => w.Remove(It.Is<NewDefaultWorkspace>(n => n.WorkspaceId == DefaultWorkspaceId), It.IsAny<CancellationToken>()), Times.Once);
+        rig.DefaultWorkspaces.Verify(w => w.Remove(It.Is<NewDefaultWorkspace>(n => n.WorkspaceId == rig.OrganizationMade!.DefaultWorkspaceId), It.IsAny<CancellationToken>()), Times.Once);
         rig.Memberships.Verify(m => m.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         rig.Roles.Verify(r => r.Assign(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -249,7 +371,7 @@ public sealed class TenantFoundingTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
-    public async Task AnUndoThatFailsStillReportsTheOriginalFailureAndTriesTheTenant()
+    public async Task AnUndoThatFailsSaysTheTenantWasLeftHalfFoundedKeepsTheStepsFailureAsTheCauseAndTriesTheTenant()
     {
         var rig = new Rig();
         rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
@@ -257,8 +379,25 @@ public sealed class TenantFoundingTests
 
         var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
 
+        // FDW-5271 review: a repeat of this request would answer 409, so the answer says the tenant was left half-founded; the step's failure is still first.
         result.IsFailure.ShouldBeTrue();
-        result.CurrentMessage.ShouldNotBeNull().ShouldContain("role refused");
+        result.Messages[0].Message.ShouldBe("role refused");
+        result.Messages[^1].Code.ShouldBe("USERS-72734");
         rig.Tenants.Verify(t => t.Delete(NewTenantId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A failed step whose undo removed everything answers the step's own failure alone: nothing is left, so a repeat can succeed.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AFailedStepUndoneWholeAnswersTheStepsOwnFailureAlone()
+    {
+        var rig = new Rig();
+        rig.Roles.Setup(r => r.Assign(Administrator, "Admin", NewTenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failed("role refused"));
+
+        var result = await rig.Founding().Found(Beta, Administrator, "Admin", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("role refused");
+        result.Messages.ShouldNotContain(message => message.Code == "USERS-72734");
     }
 }

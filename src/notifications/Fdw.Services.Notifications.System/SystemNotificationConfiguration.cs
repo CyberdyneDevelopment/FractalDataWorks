@@ -18,7 +18,7 @@ namespace Fdw.Services.Notifications.System;
 [GenerateMapper]
 [ManagedConfiguration( ServiceCategory = "Notification",
     ServiceType = "System")]
-public sealed partial class SystemNotificationConfiguration : INotificationImplementationConfiguration
+public sealed partial class SystemNotificationConfiguration : INotificationImplementationConfiguration, IDescribedConfiguration
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>
@@ -56,6 +56,9 @@ public sealed partial class SystemNotificationConfiguration : INotificationImple
     /// Gets or sets the key name within the secret manager to retrieve.
     /// </summary>
     public string? SecretKeyName { get; set; }
+
+    /// <inheritdoc/>
+    public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <summary>Gets or sets what the notification is for, kept on the domain row.</summary>
     public string? Description { get; set; }

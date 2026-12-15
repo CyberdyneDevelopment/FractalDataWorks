@@ -3,6 +3,7 @@ using System.Text.Json;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
@@ -21,6 +22,7 @@ public sealed class GraphStageListBindingMappingTests
         once.Settings["batchSize"] = Json("100");
         return new GraphPayload
         {
+            Implementation = "Graph",
             Name = "DistinctBound",
             IsEnabled = true,
             LinkCapacity = 4,
@@ -36,7 +38,7 @@ public sealed class GraphStageListBindingMappingTests
     [Trait("Category", "DataIntegrity")]
     public void ABoundDistinctIsReadWithTheBindingAndNoKeyColumnStored()
     {
-        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         var component = read.Value!.Components.Single();
@@ -51,7 +53,7 @@ public sealed class GraphStageListBindingMappingTests
     [Trait("Category", "DataIntegrity")]
     public void ABoundDistinctIsWrittenBackAsTheBindingWhereTheKeyColumnsWouldBe()
     {
-        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
         var written = GraphPayloadWriter.Write(read.Value!).Components.Single();
 
@@ -68,6 +70,7 @@ public sealed class GraphStageListBindingMappingTests
         ordered.Settings["batchSize"] = Json("100");
         var payload = new GraphPayload
         {
+            Implementation = "Graph",
             Name = "SortBound",
             IsEnabled = true,
             LinkCapacity = 4,
@@ -77,7 +80,7 @@ public sealed class GraphStageListBindingMappingTests
             Components = [ordered],
         };
 
-        var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         var component = read.Value!.Components.Single();

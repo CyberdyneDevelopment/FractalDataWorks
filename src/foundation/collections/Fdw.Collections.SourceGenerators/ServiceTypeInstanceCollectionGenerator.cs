@@ -143,6 +143,9 @@ public class ServiceTypeInstanceCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member, and is reported as ST007 (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(context, collection.ClassName, options);
+
             // Find child collections for this parent
             var childCollections = collections
                 .Where(c => string.Equals(c.ParentCollectionMatchKey, collection.MatchKey, StringComparison.Ordinal) && c.ChildName != null)

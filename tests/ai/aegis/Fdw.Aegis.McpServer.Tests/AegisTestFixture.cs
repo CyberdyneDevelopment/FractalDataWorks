@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Aegis.Abstractions;
 using Fdw.Aegis.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections.Http;
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.SecretManagers.Abstractions;
@@ -98,6 +99,9 @@ public sealed class AegisTestFixture : IAsyncLifetime
         AegisHostRegistration.Configure(builder, loggerFactory: null);
         AegisHostRegistration.Register(builder, schema, loggerFactory: null);
         builder.Services.AddSingleton(SecretManagerSource());
+        // Why registered and strict: SecretManagerTypes requires the descriptions writer at Initialize (SECRETMGR-60391); a real host gets it from the Descriptions service type, which
+        // AegisHostRegistration.RegisterConfigurationSource registers. This fixture builds its own configuration source and never saves a secret manager, so a call to the writer is a defect (FDW-6208).
+        builder.Services.AddSingleton<Fdw.Services.Descriptions.IDescriptionWriter>(new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object);
 
         Host = builder.Build();
 
@@ -145,6 +149,9 @@ public sealed class AegisTestFixture : IAsyncLifetime
         var provider = new Mock<IAegisCommandConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IApprovalPolicyConfiguration>>.Success(commands));
+        // The host builds the domain providers it declares at start and asks each whether its attaches were accepted (FDW-8314), so the stand-in
+        // is a domain provider too and answers that they were.
+        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(GenericResult.Success());
         return provider.Object;
     }
 
@@ -161,6 +168,9 @@ public sealed class AegisTestFixture : IAsyncLifetime
                     Prefix = "FDW_SECRET_",
                 })
                 : throw new InvalidOperationException($"The fixture declares no secret manager named '{name}'."));
+        // The host builds the domain providers it declares at start and asks each whether its attaches were accepted (FDW-8314), so the stand-in
+        // is a domain provider too and answers that they were.
+        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(GenericResult.Success());
         return provider.Object;
     }
 

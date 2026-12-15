@@ -84,7 +84,7 @@ public class QueryCommandBuilder<T>
     }
 
     /// <summary>
-    /// Add a JOIN to a target container on a single column pair (e.g. child FK column → parent key column).
+    /// Add a JOIN to a target container on a single column pair (e.g. child FK column → parent key column), by the container's name only, as in FDW 1.8.0.
     /// </summary>
     /// <param name="targetContainer">The container/table to join to (e.g. the parent table name).</param>
     /// <param name="leftColumn">The column on the primary (FROM) container.</param>
@@ -92,7 +92,30 @@ public class QueryCommandBuilder<T>
     /// <param name="joinType">INNER (default), LEFT, RIGHT, or FULL.</param>
     /// <returns>This builder for chaining.</returns>
     public QueryCommandBuilder<T> Join(string targetContainer, string leftColumn, string rightColumn, string joinType = "INNER")
-        => Join(targetContainer, [(leftColumn, rightColumn)], joinType);
+        => Join(targetContainer, leftColumn, rightColumn, joinType, null);
+
+    /// <summary>
+    /// Add a JOIN to a target container on one or more column pairs (composite / natural keys), by the container's name only, as in FDW 1.8.0.
+    /// </summary>
+    /// <param name="targetContainer">The container/table to join to.</param>
+    /// <param name="conditions">Ordered (leftColumn, rightColumn) pairs combined with AND.</param>
+    /// <param name="joinType">INNER (default), LEFT, RIGHT, or FULL.</param>
+    /// <returns>This builder for chaining.</returns>
+    public QueryCommandBuilder<T> Join(string targetContainer, IReadOnlyList<(string LeftColumn, string RightColumn)> conditions, string joinType = "INNER")
+        => Join(targetContainer, conditions, joinType, null);
+
+    /// <summary>
+    /// Add a JOIN to a target container on a single column pair (e.g. child FK column → parent key column).
+    /// </summary>
+    /// <param name="targetContainer">The container/table to join to (e.g. the parent table name).</param>
+    /// <param name="leftColumn">The column on the primary (FROM) container.</param>
+    /// <param name="rightColumn">The column on the <paramref name="targetContainer"/>.</param>
+    /// <param name="joinType">INNER (default), LEFT, RIGHT, or FULL.</param>
+    /// <param name="targetPath">The name of the path the target container is in; null states the name only (FDW-8945), which a name two paths hold refuses.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <remarks>Both <paramref name="joinType"/> and <paramref name="targetPath"/> are stated here, so a call that leaves them out binds the FDW 1.8.0 form above, which joins on the name only.</remarks>
+    public QueryCommandBuilder<T> Join(string targetContainer, string leftColumn, string rightColumn, string joinType, string? targetPath)
+        => Join(targetContainer, [(leftColumn, rightColumn)], joinType, targetPath);
 
     /// <summary>
     /// Add a JOIN to a target container on one or more column pairs (composite / natural keys).
@@ -100,17 +123,31 @@ public class QueryCommandBuilder<T>
     /// <param name="targetContainer">The container/table to join to.</param>
     /// <param name="conditions">Ordered (leftColumn, rightColumn) pairs combined with AND.</param>
     /// <param name="joinType">INNER (default), LEFT, RIGHT, or FULL.</param>
+    /// <param name="targetPath">The name of the path the target container is in; null states the name only (FDW-8945), which a name two paths hold refuses.</param>
     /// <returns>This builder for chaining.</returns>
-    public QueryCommandBuilder<T> Join(string targetContainer, IReadOnlyList<(string LeftColumn, string RightColumn)> conditions, string joinType = "INNER")
+    public QueryCommandBuilder<T> Join(string targetContainer, IReadOnlyList<(string LeftColumn, string RightColumn)> conditions, string joinType, string? targetPath)
     {
         _joins.Add(new JoinExpression
         {
             TargetContainerName = targetContainer,
+            TargetPathName = targetPath,
             JoinType = joinType,
             JoinConditions = conditions
         });
         return this;
     }
+
+    /// <summary>
+    /// Add an INNER JOIN that continues from a container an earlier join brought in, rather than from
+    /// the primary (FROM) container, by the target's name only, as in FDW 1.8.0.
+    /// </summary>
+    /// <param name="sourceContainer">The earlier join's target the <paramref name="leftColumn"/> belongs to.</param>
+    /// <param name="targetContainer">The container/table to join to.</param>
+    /// <param name="leftColumn">The column on <paramref name="sourceContainer"/>.</param>
+    /// <param name="rightColumn">The column on <paramref name="targetContainer"/>.</param>
+    /// <returns>This builder for chaining.</returns>
+    public QueryCommandBuilder<T> JoinFrom(string sourceContainer, string targetContainer, string leftColumn, string rightColumn)
+        => JoinFrom(sourceContainer, targetContainer, leftColumn, rightColumn, null);
 
     /// <summary>
     /// Add an INNER JOIN that continues from a container an earlier join brought in, rather than from
@@ -120,13 +157,15 @@ public class QueryCommandBuilder<T>
     /// <param name="targetContainer">The container/table to join to.</param>
     /// <param name="leftColumn">The column on <paramref name="sourceContainer"/>.</param>
     /// <param name="rightColumn">The column on <paramref name="targetContainer"/>.</param>
+    /// <param name="targetPath">The name of the path the target container is in; null states the name only (FDW-8945).</param>
     /// <returns>This builder for chaining.</returns>
-    public QueryCommandBuilder<T> JoinFrom(string sourceContainer, string targetContainer, string leftColumn, string rightColumn)
+    public QueryCommandBuilder<T> JoinFrom(string sourceContainer, string targetContainer, string leftColumn, string rightColumn, string? targetPath)
     {
         _joins.Add(new JoinExpression
         {
             SourceContainerName = sourceContainer,
             TargetContainerName = targetContainer,
+            TargetPathName = targetPath,
             JoinType = "INNER",
             JoinConditions = [(leftColumn, rightColumn)]
         });

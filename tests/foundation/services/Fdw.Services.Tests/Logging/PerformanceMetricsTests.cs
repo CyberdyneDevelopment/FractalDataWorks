@@ -22,19 +22,6 @@ public class PerformanceMetricsTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ConstructorWithSensitiveDataSetsAllProperties()
-    {
-        var metrics = new PerformanceMetrics(200.0, 10, "Query", "secret-token");
-
-        metrics.Duration.ShouldBe(200.0);
-        metrics.ItemsProcessed.ShouldBe(10);
-        metrics.OperationType.ShouldBe("Query");
-        metrics.SensitiveData.ShouldBe("secret-token");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
     public void ToStringExcludesSensitiveData()
     {
         var metrics = new PerformanceMetrics(100.0, 5, "Insert", "should-not-appear");

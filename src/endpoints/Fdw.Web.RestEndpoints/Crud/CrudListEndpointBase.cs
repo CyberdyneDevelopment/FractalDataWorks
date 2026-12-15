@@ -110,6 +110,22 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// </summary>
     protected new ILogger Logger { get; }
 
+    /// <summary>
+    /// Gets whether this list reads <c>?q=</c>, <c>?match=</c>, <c>?id=</c> and <c>?total=true</c> from the request (FDW-8147).
+    /// </summary>
+    /// <remarks>
+    /// False keeps a list as it was: those parameters are not read, so a request that carries them is answered as it was before they existed. A list that sets
+    /// this true asks its provider with <see cref="Search"/>; a value of them the request states wrongly is refused before anything is read.
+    /// </remarks>
+    protected virtual bool Searchable => false;
+
+    /// <summary>Gets what this request asked of the list beyond its page; nothing when the list is not <see cref="Searchable"/>.</summary>
+    /// <remarks>
+    /// An endpoint serves one request, so what is read here is this request's. It is read before the items are loaded; settable so a test that calls
+    /// <c>LoadItems</c> directly can state a search without a running host.
+    /// </remarks>
+    protected ListSearch Search { get; set; } = ListSearch.None;
+
     /// <inheritdoc/>
     public override void Configure()
     {
@@ -168,10 +184,17 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
                 }
             }
 
-            var paging = PaginationQuery.Parse(HttpContext, Logger);
+            var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var searched = ReadSearch();
+            if (searched.IsFailure)
+            {
+                await SendErrorResponse(searched, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -185,7 +208,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
                 return;
             }
 
-            var response = paging.Value.Apply(result.Value!);
+            var response = paging.Value.Apply(result.Value!, result.Messages);
 
             EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
 
@@ -236,6 +259,20 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// <returns>A task representing the asynchronous send operation.</returns>
     protected virtual Task SendPaginatedResponse(PaginatedResponse<TSummary> response, CancellationToken ct)
         => Send.ResultAsync(TypedResults.Json(response));
+
+    // The search the request asks for, when this list reads one: a list that does not answers success and reads nothing.
+    private IGenericResult ReadSearch()
+    {
+        if (!Searchable)
+            return GenericResult.Success();
+
+        var search = ListSearch.Parse(HttpContext, Logger);
+        if (search.IsFailure || search.Value is not { } asked)
+            return search;
+
+        Search = asked;
+        return GenericResult.Success();
+    }
 
     /// <summary>
     /// Sends an error response when LoadItems fails. Override to customize error format.
@@ -335,6 +372,22 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// </summary>
     protected new ILogger Logger { get; }
 
+    /// <summary>
+    /// Gets whether this list reads <c>?q=</c>, <c>?match=</c>, <c>?id=</c> and <c>?total=true</c> from the request (FDW-8147).
+    /// </summary>
+    /// <remarks>
+    /// False keeps a list as it was: those parameters are not read, so a request that carries them is answered as it was before they existed. A list that sets
+    /// this true asks its provider with <see cref="Search"/>; a value of them the request states wrongly is refused before anything is read.
+    /// </remarks>
+    protected virtual bool Searchable => false;
+
+    /// <summary>Gets what this request asked of the list beyond its page; nothing when the list is not <see cref="Searchable"/>.</summary>
+    /// <remarks>
+    /// An endpoint serves one request, so what is read here is this request's. It is read before the items are loaded; settable so a test that calls
+    /// <c>LoadItems</c> directly can state a search without a running host.
+    /// </remarks>
+    protected ListSearch Search { get; set; } = ListSearch.None;
+
     /// <inheritdoc/>
     public override void Configure()
     {
@@ -392,6 +445,13 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
                 }
             }
 
+            var searched = ReadSearch();
+            if (searched.IsFailure)
+            {
+                await SendErrorResponse(searched, ct).ConfigureAwait(false);
+                return;
+            }
+
             TaggedWith = TagQuery.Read(HttpContext);
 
             var result = await LoadItems(req, ct).ConfigureAwait(false);
@@ -404,7 +464,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
             // Why the page is cut here rather than left to LoadItems: this envelope used to go out
             // with skip 0 and take = count, claiming a page while carrying the whole table.
-            var paging = ResolvePaging(req);
+            var paging = await ResolvePaging(req, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);
@@ -413,7 +473,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
             EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
 
-            var response = paging.Value.Apply(result.Value!);
+            var response = paging.Value.Apply(result.Value!, result.Messages);
 
             EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
             await Send.ResultAsync(TypedResults.Json(response)).ConfigureAwait(false);
@@ -445,14 +505,29 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// Resolves which page of the loaded list to send.
     /// </summary>
     /// <param name="request">The bound request.</param>
+    /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The page to cut, by default read from <c>?skip=</c> and <c>?take=</c>; a failure when the request's paging is invalid or a paging setting is missing.</returns>
     /// <remarks>
     /// Override when the request type declares its own paging fields (for example Page/PageSize),
     /// so the fields a caller can see in the contract are the ones that take effect. Size the page
-    /// with <see cref="PaginationQuery.Resolve"/> so it honours the same settings as every other list.
+    /// with <see cref="PaginationQuery.Resolve(HttpContext, ILogger, int, int?, CancellationToken)"/> so it honours the same settings as every other list.
     /// </remarks>
-    protected virtual IGenericResult<PaginatedListRequest> ResolvePaging(TListRequest request)
-        => PaginationQuery.Parse(HttpContext, Logger);
+    protected virtual Task<IGenericResult<PaginatedListRequest>> ResolvePaging(TListRequest request, CancellationToken cancellationToken = default)
+        => PaginationQuery.Parse(HttpContext, Logger, cancellationToken);
+
+    // The search the request asks for, when this list reads one: a list that does not answers success and reads nothing.
+    private IGenericResult ReadSearch()
+    {
+        if (!Searchable)
+            return GenericResult.Success();
+
+        var search = ListSearch.Parse(HttpContext, Logger);
+        if (search.IsFailure || search.Value is not { } asked)
+            return search;
+
+        Search = asked;
+        return GenericResult.Success();
+    }
 
     /// <summary>
     /// Sends an error response when LoadItems fails.

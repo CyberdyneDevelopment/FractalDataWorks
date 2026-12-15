@@ -125,9 +125,8 @@ public static class UpdateConnectionChanges
         if (stated is null)
             return GenericResult.Success();
 
-        ConnectionEndpointLog.ConnectionMemberNotSettable(logger, request.Name, stated.Name);
         return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("ConnectionMemberNotSettable"),
+            ConnectionsResultCodes.ByName("ConnectionMemberNotSettable"), logger,
             ResultDetails.Create("name", request.Name, "property", stated.Name));
     }
 

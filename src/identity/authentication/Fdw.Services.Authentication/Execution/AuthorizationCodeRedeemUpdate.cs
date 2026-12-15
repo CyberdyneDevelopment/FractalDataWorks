@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Authentication.Execution;
 
@@ -10,6 +11,7 @@ namespace Fdw.Services.Authentication.Execution;
 /// overwritten.
 /// </summary>
 [ExcludeFromCodeCoverage]
+[UpdateRecord]
 public sealed class AuthorizationCodeRedeemUpdate
 {
     /// <summary>Gets or sets when the code was redeemed.</summary>

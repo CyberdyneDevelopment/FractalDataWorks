@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -31,7 +32,10 @@ public abstract class IdentityServiceBase<TConfiguration, TService>
     {
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
+    public Guid IdentityId => Configuration.Id;
+
+    /// <inheritdoc />
     public abstract Task<IGenericResult<IssuedIdentityToken>> Acquire(IdentityTokenRequest request, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>

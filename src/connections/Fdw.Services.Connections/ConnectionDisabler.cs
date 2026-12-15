@@ -2,23 +2,24 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Policies;
 
 namespace Fdw.Services.Connections;
 
 /// <summary>
-/// Disables a connection when a threshold fires with the DisableConnection consequence (FDW-3951).
+/// Disables a connection when an evaluation fires with the DisableConnection consequence (FDW-3951).
 /// </summary>
 /// <remarks>
 /// The firing names the connection as its subject, or (FDW-4192) is about a pipeline whose values name the connection its last counted failure came from
 /// (<see cref="FailedConnectionValue.Name"/>). It carries the sentence saying which rule matched and the values it
-/// named; that sentence is the reason recorded with the disabled state, and the threshold and rule are who recorded it.
+/// named; that sentence is the reason recorded with the disabled state, and the evaluation and rule are who recorded it.
 /// The state is stamped with the connection's own tenant, read from its row, whichever subject the firing is about, and only the connection's own tenant may disable it:
 /// the firing's tenant is handed to <see cref="IConnectionDisabledStates.Disable"/>, which refuses another tenant's connection with a Forbidden failure. The platform may allow a rule owned
 /// by the global tenant to disable any tenant's connection (a capability, so <see cref="ConnectionDisablingOption"/> declares it, strict by default, and a host changes it at registration
@@ -44,20 +45,15 @@ public sealed class ConnectionDisabler : IConnectionDisabler
         ConnectionDisablingOption options,
         ILogger<ConnectionDisabler>? logger = null)
     {
-        _states = states ?? throw new ArgumentNullException(nameof(states));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _states = states;
+        _tenants = tenants;
+        _options = options;
         _logger = logger ?? NullLogger<ConnectionDisabler>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Disable(EscalationFiring firing, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Disable(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
-        if (firing is null)
-        {
-            throw new ArgumentNullException(nameof(firing));
-        }
-
         var connection = ConnectionOf(firing);
         if (connection.IsFailure)
         {
@@ -75,7 +71,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
             firing.Subject.TenantId,
             mayDisableOthers.Value,
             firing.Reason,
-            FormattableString.Invariant($"threshold '{firing.ThresholdName}' rule {firing.RuleNumber}"),
+            FormattableString.Invariant($"evaluation '{firing.EvaluationName}' rule {firing.RuleNumber}"),
             cancellationToken).ConfigureAwait(false);
 
         return disabled.IsSuccess ? GenericResult.Success() : disabled;
@@ -83,7 +79,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
 
     // Whether the rule's tenant may disable a connection another tenant owns: only when the platform allows it and the tenant is the global tenant. The tenant is read only when the
     // platform allows it at all, so the strict default asks nothing; a tenant that cannot be read fails the consequence and is never assumed to be global or not.
-    private async Task<IGenericResult<bool>> MayDisableOthers(EscalationFiring firing, CancellationToken cancellationToken)
+    private async Task<IGenericResult<bool>> MayDisableOthers(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken)
     {
         var allowed = _options.GlobalRulesMayDisableOthers(_logger);
         if (allowed.IsFailure)
@@ -100,7 +96,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
         if (tenant.IsFailure || tenant.Value is null)
         {
             return GenericResult<bool>.Failure(
-                ConnectionDisabledLog.RequestingTenantNotRead(_logger, firing.Subject.TenantId, firing.ThresholdName, tenant.NoValueReason().Message));
+                ConnectionDisabledLog.RequestingTenantNotRead(_logger, firing.Subject.TenantId, firing.EvaluationName, tenant.NoValueReason().Message));
         }
 
         return GenericResult<bool>.Success(tenant.Value.IsGlobal);
@@ -108,27 +104,27 @@ public sealed class ConnectionDisabler : IConnectionDisabler
 
     // The connection a firing disables: the subject itself when it is a connection; for a pipeline, the connection its values name. Any other subject, or a pipeline
     // whose values name none, is a failure and never a guess.
-    private IGenericResult<Guid> ConnectionOf(EscalationFiring firing)
+    private IGenericResult<Guid> ConnectionOf(PolicyFiring<IEvaluationSubject> firing)
     {
-        if (string.Equals(firing.Subject.Kind, ThresholdSubjectKinds.ByName("Connection").Name, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(firing.Subject.Kind.Name, EvaluationSubjectKinds.ByName("Connection").Name, StringComparison.OrdinalIgnoreCase))
         {
             return GenericResult<Guid>.Success(firing.Subject.SubjectId);
         }
 
-        if (!string.Equals(firing.Subject.Kind, ThresholdSubjectKinds.ByName("Pipeline").Name, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(firing.Subject.Kind.Name, EvaluationSubjectKinds.ByName("Pipeline").Name, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<Guid>.Failure(ConnectionDisabledLog.SubjectNotAConnection(_logger, firing.ThresholdName, firing.Subject.Kind));
+            return GenericResult<Guid>.Failure(ConnectionDisabledLog.SubjectNotAConnection(_logger, firing.EvaluationName, firing.Subject.Kind.Name));
         }
 
         if (!firing.Values.TryGetValue(FailedConnectionValue.Name, out var named) || named is null)
         {
             return GenericResult<Guid>.Failure(ConnectionDisabledLog.FailedConnectionNotNamed(
-                _logger, firing.ThresholdName, firing.Subject.Kind, firing.Subject.Name, FailedConnectionValue.Name));
+                _logger, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name, FailedConnectionValue.Name));
         }
 
         return Guid.TryParse(Convert.ToString(named, CultureInfo.InvariantCulture), out var id) && id != Guid.Empty
             ? GenericResult<Guid>.Success(id)
             : GenericResult<Guid>.Failure(ConnectionDisabledLog.FailedConnectionNotAnId(
-                _logger, firing.ThresholdName, firing.Subject.Kind, firing.Subject.Name, FailedConnectionValue.Name));
+                _logger, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name, FailedConnectionValue.Name));
     }
 }

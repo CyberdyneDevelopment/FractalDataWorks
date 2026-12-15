@@ -26,6 +26,8 @@ public abstract class ExecutionItemTypeBase : TypeOptionBase<ExecutionItemTypeBa
         CanHaveChildren = false;
         CanHaveParent = false;
         CanContainSelf = false;
+        SubjectKind = ExecutionSubjectKinds.NotFound;
+        HandsWorkOn = false;
     }
 
     /// <summary>
@@ -37,19 +39,25 @@ public abstract class ExecutionItemTypeBase : TypeOptionBase<ExecutionItemTypeBa
     /// <param name="canHaveChildren">Whether this type can have children.</param>
     /// <param name="canHaveParent">Whether this type can have a parent.</param>
     /// <param name="canContainSelf">Whether an item of this type can contain another item of the same type (a Job that starts a Job).</param>
+    /// <param name="subjectKind">The kind of configuration an item of this type executes (FDW-9505), an <see cref="ExecutionSubjectKinds"/> option.</param>
+    /// <param name="handsWorkOn">Whether an item of this type hands its work on to the item it starts (FDW-9505); see <see cref="IExecutionItemType.HandsWorkOn"/>.</param>
     protected ExecutionItemTypeBase(
         string name,
         string displayName,
         int hierarchyLevel,
         bool canHaveChildren,
         bool canHaveParent,
-        bool canContainSelf)
+        bool canContainSelf,
+        IExecutionSubjectKind subjectKind,
+        bool handsWorkOn)
         : base(name, $"TypeOptions:{name}", displayName, $"Execution item type: {name}", null)
     {
         HierarchyLevel = hierarchyLevel;
         CanHaveChildren = canHaveChildren;
         CanHaveParent = canHaveParent;
         CanContainSelf = canContainSelf;
+        SubjectKind = subjectKind;
+        HandsWorkOn = handsWorkOn;
     }
 
     /// <inheritdoc />
@@ -63,6 +71,12 @@ public abstract class ExecutionItemTypeBase : TypeOptionBase<ExecutionItemTypeBa
 
     /// <inheritdoc />
     public bool CanContainSelf { get; }
+
+    /// <inheritdoc />
+    public IExecutionSubjectKind SubjectKind { get; }
+
+    /// <inheritdoc />
+    public bool HandsWorkOn { get; }
 
     /// <inheritdoc />
     public bool CanContain(IExecutionItemType childType)

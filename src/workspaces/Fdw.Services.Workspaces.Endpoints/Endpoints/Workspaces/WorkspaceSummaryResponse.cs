@@ -53,6 +53,9 @@ public class WorkspaceSummaryResponse : ResourceSummary
     /// </remarks>
     public string? Purpose { get; set; }
 
+    /// <summary>Gets or sets the workspace's implementation: its type, the name of an option of <c>WorkspaceTypes</c> (DataWorkspace or DataDevelopmentWorkspace).</summary>
+    public string Implementation { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the lifecycle status.</summary>
     public string Status { get; set; } = string.Empty;
 

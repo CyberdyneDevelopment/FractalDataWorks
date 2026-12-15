@@ -76,7 +76,7 @@ public class GenericResult : IGenericResult
     /// <param name="messages">Optional messages.</param>
     protected GenericResult(IResultStatus status, IEnumerable<IGenericMessage>? messages = null)
     {
-        Status = status ?? throw new ArgumentNullException(nameof(status));
+        Status = status;
         IsSuccess = status.IsSuccess;
         if (messages != null)
         {
@@ -104,7 +104,7 @@ public class GenericResult : IGenericResult
     /// <param name="details">Optional details to format into the message.</param>
     protected GenericResult(IResultCode code, bool isSuccess, IResultDetails? details = null)
     {
-        Code = code ?? throw new ArgumentNullException(nameof(code));
+        Code = code;
         Details = details;
         IsSuccess = isSuccess;
         Status = isSuccess ? ResultStatuses.ByName("Success") : ResultStatuses.ByName("Failure");
@@ -117,9 +117,9 @@ public class GenericResult : IGenericResult
             code.Domain));
     }
 
-    // Why a helper: only Success(code) asks the code's severity for the outcome; a null code is refused here, naming it, as the constructors do.
+    // Why a helper: only Success(code) asks the code's severity for the outcome.
     private protected static bool SeveritySucceeded(IResultCode code) =>
-        (code ?? throw new ArgumentNullException(nameof(code))).Severity.IsSuccess;
+        code.Severity.IsSuccess;
 
     /// <summary>
     /// Constructor for GenericResult with IResultCode and inner result for chaining.
@@ -141,8 +141,8 @@ public class GenericResult : IGenericResult
     /// <param name="details">Optional details to format into the message.</param>
     protected GenericResult(IResultCode code, IGenericResult innerResult, bool isSuccess, IResultDetails? details = null)
     {
-        Code = code ?? throw new ArgumentNullException(nameof(code));
-        InnerResult = innerResult ?? throw new ArgumentNullException(nameof(innerResult));
+        Code = code;
+        InnerResult = innerResult;
         Details = details;
         IsSuccess = isSuccess;
         Status = isSuccess ? ResultStatuses.ByName("Success") : ResultStatuses.ByName("Failure");
@@ -194,7 +194,19 @@ public class GenericResult : IGenericResult
         Details = MergeDetails(source.Details, details);
     }
 
-    // The source's details with the added ones over them. The merged bag is never disposed here: a pooled instance is recycled only when someone disposes it.
+    /// <summary>
+    /// Constructor that copies a failure whole and adds a message after its own (FDW-4851). Code, InnerResult, Details, status and
+    /// the outcome carry over.
+    /// </summary>
+    /// <param name="source">The failure to copy.</param>
+    /// <param name="appended">The message added after the source's messages.</param>
+    protected GenericResult(IGenericResult source, IGenericMessage appended)
+        : this(source)
+    {
+        EnsureMessages().Add(appended);
+    }
+
+    // The source's details with the added ones over them, in a new instance; the source's own details are read, never changed.
     private static IResultDetails MergeDetails(IResultDetails? existing, IResultDetails added)
     {
         if (existing is null)
@@ -437,6 +449,30 @@ public class GenericResult : IGenericResult
     /// <returns>A failed result.</returns>
     public static IGenericResult Failure(params IGenericMessage[] messages) => new GenericResult(false, messages);
 
+    /// <summary>
+    /// Creates one failed result from several failed results, keeping the text each coded failure wrote for the caller.
+    /// </summary>
+    /// <param name="failures">The failed results, in the order the answer lists them.</param>
+    /// <returns>
+    /// A failed result whose messages are those of each failure, in order. The message a result's own code built is a client message when that code writes text for the caller
+    /// (<see cref="IResultCode.FormatClientMessage"/>), so an answer can list each refusal with its own code and text (FDW-9069).
+    /// </returns>
+    /// <remarks>
+    /// Why this and not <see cref="Failure(IEnumerable{IGenericMessage})"/> over each result's messages: the message a code builds is written for the log, and the text the code writes for
+    /// the caller is read from the result's code and details, which a flattened list of messages no longer has. The answer then said nothing of why, and listed no refusal.
+    /// </remarks>
+    public static IGenericResult Combine(IEnumerable<IGenericResult> failures) => new GenericResult(false, failures.SelectMany<IGenericResult, IGenericMessage>(MessagesForTheCaller).ToList());
+
+    // The failure's messages, with the one its own code built made a client message when the code writes text for the caller.
+    private static IReadOnlyList<IGenericMessage> MessagesForTheCaller(IGenericResult failure)
+    {
+        if (failure.Code is not { } code || code.FormatClientMessage(failure.Details) is not { Length: > 0 } text)
+            return failure.Messages;
+
+        var own = failure.Messages.FirstOrDefault(message => message is not IClientMessage && string.Equals(message.Code, code.Code, StringComparison.Ordinal));
+        return [.. failure.Messages.Select(message => ReferenceEquals(message, own) ? new ClientMessage(MessageSeverity.Error, message.Message, message.Code, message.Source, text) : message)];
+    }
+
 
     /// <summary>
     /// Creates a failed result with a result code.
@@ -484,6 +520,29 @@ public class GenericResult : IGenericResult
     }
 
     /// <summary>
+    /// Creates the failure of a caller that received a failure: the cause whole, with the caller's own message after its messages
+    /// (FDW-4851). The cause's Code, InnerResult, Details and messages carry over, so what classifies the failure (its code, then
+    /// its first coded message) is still the cause's; the caller's message says where the failure surfaced and classifies it only
+    /// when the cause carries no code.
+    /// </summary>
+    /// <remarks>
+    /// Why not <c>Failure(cause.Messages.Append(context))</c>: that keeps the messages and drops the Code, the chain and the
+    /// details (FDW015). Why not <c>Chain</c>: it puts the caller's result code in front, and that code would choose the status.
+    /// </remarks>
+    /// <param name="cause">The failure the caller received; a success is refused.</param>
+    /// <param name="context">The caller's message, which says where the failure surfaced.</param>
+    /// <returns>A failed result that is the cause with the caller's message last.</returns>
+    public static IGenericResult Caused(IGenericResult cause, IGenericMessage context)
+    {
+        if (cause.IsSuccess)
+        {
+            throw new ArgumentException("A cause is a failure; a success has nothing to carry.", nameof(cause));
+        }
+
+        return new GenericResult(cause, context);
+    }
+
+    /// <summary>
     /// Copies a result and adds details to it, keeping its Code, CodeChain, InnerResult and Messages (FDW-4279). A result is immutable, so this is how a caller
     /// that knows more about a failure than the code that raised it (which connection it came from) states it without rebuilding the failure.
     /// </summary>
@@ -492,16 +551,6 @@ public class GenericResult : IGenericResult
     /// <returns>A result with the source's outcome, code, messages and chain, and its details with the given ones merged over them.</returns>
     public static IGenericResult WithDetails(IGenericResult source, IResultDetails details)
     {
-        if (source is null)
-        {
-            throw new ArgumentNullException(nameof(source));
-        }
-
-        if (details is null)
-        {
-            throw new ArgumentNullException(nameof(details));
-        }
-
         return new GenericResult(source, details);
     }
 
@@ -612,16 +661,6 @@ public class GenericResult<TResult> : GenericResult, IGenericResult<TResult>
     /// <returns>A typed failure with the source's code, messages and chain, and its details with the given ones merged over them.</returns>
     public new static IGenericResult<TResult> WithDetails(IGenericResult source, IResultDetails details)
     {
-        if (source is null)
-        {
-            throw new ArgumentNullException(nameof(source));
-        }
-
-        if (details is null)
-        {
-            throw new ArgumentNullException(nameof(details));
-        }
-
         return new GenericResult<TResult>(source, details);
     }
 
@@ -822,9 +861,6 @@ public class GenericResult<TResult> : GenericResult, IGenericResult<TResult>
     /// <returns>A result carrying the mapped value, or the original failure.</returns>
     public IGenericResult<TNew> Map<TNew>(Func<TResult, TNew> mapper)
     {
-        if (mapper == null)
-            throw new ArgumentNullException(nameof(mapper));
-
         return IsSuccess
             ? GenericResult<TNew>.Success(mapper(Value))
             : GenericResult<TNew>.Failure(Messages);
@@ -840,11 +876,6 @@ public class GenericResult<TResult> : GenericResult, IGenericResult<TResult>
     /// <returns>The value produced by whichever branch was selected.</returns>
     public T Match<T>(Func<TResult, T> success, Func<string, T> failure)
     {
-        if (success == null)
-            throw new ArgumentNullException(nameof(success));
-        if (failure == null)
-            throw new ArgumentNullException(nameof(failure));
-
         return IsSuccess ? success(Value) : failure(this.FailureReason().Message);
     }
 }

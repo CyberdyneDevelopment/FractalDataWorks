@@ -30,14 +30,29 @@ namespace Fdw.Operations.Execution;
 /// Service for tracking execution of workflows, jobs, and other hierarchical items.
 /// Uses DataGateway to persist to the ops schema.
 /// </summary>
-public sealed class ExecutionTrackingService : IExecutionTracker
+public sealed partial class ExecutionTrackingService : IExecutionTracker
 {
     private const string PathName = "ops";
     private const string ContainerNameExecutionItem = "ExecutionItem";
     private const string ContainerNameExecutionEvent = "ExecutionEvent";
 
+    // The sequence number of an item's first event: the definition of the first, not a stand-in for a number that could not be read.
+    private const int FirstSequenceNumber = 1;
+
+    // What a state change writes, and what a close writes before it moves the state. Why only these (FDW-8698): the item was read with the fields a plain
+    // read returns, so a field typed to be withheld (a TenantId typed Metadata, a ResultMessage typed Descriptive) holds its default on it, and writing the
+    // whole item back set every one of them to that default on each state change.
+    private static readonly string[] TransitionSets =
+        [nameof(ExecutionItem.State), nameof(ExecutionItem.StartedAt), nameof(ExecutionItem.CompletedAt), nameof(ExecutionItem.DurationMs)];
+
+    private static readonly string[] ResultSets = [nameof(ExecutionItem.ResultCode), nameof(ExecutionItem.ResultMessage)];
+
+    // What a close of a held item writes in its one update (FDW-9639): the state and its times, and the result.
+    private static readonly string[] CloseSets = [.. TransitionSets, .. ResultSets];
+
     private readonly IDataGatewayProvider _dataGateways;
     private readonly IAuthenticationContextAccessor _authContext;
+    private readonly IExecutionTenantScopes _scopes;
 
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
@@ -47,18 +62,24 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     private readonly INotificationServiceProvider? _notificationProvider;
     private readonly INotificationRuleConfigurationProvider? _notificationRuleProvider;
     private readonly int? _latestRunsChunkSize;
+    private readonly int _eventAttempts;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ExecutionTrackingService"/> class.
     /// </summary>
     /// <param name="dataGateways">The data gateway for persistence.</param>
     /// <param name="loggerFactory">Logger factory.</param>
-    /// <param name="authContext">Supplies the caller, whose tenant scopes every read and control (see <see cref="ExecutionTenantScope"/>).</param>
+    /// <param name="authContext">Supplies the caller, whose reach scopes every read and control.</param>
+    /// <param name="scopes">Says which tenants' items the caller reads and changes.</param>
     /// <param name="dataStoreName">
     /// The store the tracker reads and writes, or null when the host has not named one. Null is
     /// accepted rather than rejected here because every host registers the Operations option as part
     /// of the platform bootstrap, including hosts that never track an execution; refusing construction
     /// would stop those hosts booting. Each operation reports it instead.
+    /// </param>
+    /// <param name="eventAttempts">
+    /// How many times a batch of events is written before it is refused when other writers take its numbers first (FDW-9639): the Operations option's
+    /// declared <c>ExecutionEventAttempts</c>, resolved at registration as a whole number of at least 1.
     /// </param>
     /// <param name="notificationProvider">Optional notification service provider. When null, notification emission is skipped.</param>
     /// <param name="notificationRuleProvider">Optional notification rule configuration provider. When null, notification emission is skipped.</param>
@@ -70,19 +91,23 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         IDataGatewayProvider dataGateways,
         ILoggerFactory loggerFactory,
         IAuthenticationContextAccessor authContext,
+        IExecutionTenantScopes scopes,
         string? dataStoreName,
+        int eventAttempts,
         INotificationServiceProvider? notificationProvider = null,
         INotificationRuleConfigurationProvider? notificationRuleProvider = null,
         int? latestRunsChunkSize = null)
     {
-        _dataGateways = dataGateways ?? throw new ArgumentNullException(nameof(dataGateways));
+        _dataGateways = dataGateways;
         _logger = loggerFactory?.CreateLogger<ExecutionTrackingService>()
             ?? throw new ArgumentNullException(nameof(loggerFactory));
-        _authContext = authContext ?? throw new ArgumentNullException(nameof(authContext));
+        _authContext = authContext;
+        _scopes = scopes;
         _dataStoreName = dataStoreName;
         _notificationProvider = notificationProvider;
         _notificationRuleProvider = notificationRuleProvider;
         _latestRunsChunkSize = latestRunsChunkSize;
+        _eventAttempts = eventAttempts;
     }
 
     /// <summary>
@@ -104,6 +129,8 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         IExecutionItemType itemType,
         string name,
         Guid? tenantId,
+        Guid? subjectId,
+        DateTimeOffset? dueAt,
         Guid? parentId = null,
         string? correlationId = null,
         string? triggerSource = null,
@@ -121,23 +148,31 @@ public sealed class ExecutionTrackingService : IExecutionTracker
                 OperationsLog.ExecutionItemNameRequired(_logger));
         }
 
+        // The item type says whether it executes a configuration (FDW-9505): a type whose kind takes a subject states it, and one whose kind takes none
+        // states none. Nothing is assumed for a subject that is missing, and the empty Id is no subject.
+        if (itemType.SubjectKind.TakesSubject && (subjectId is not { } subject || subject == Guid.Empty))
+            return GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionSubjectNotStated(_logger, name, itemType.Name, itemType.SubjectKind.Name));
+        if (!itemType.SubjectKind.TakesSubject && subjectId is { } stated)
+            return GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionSubjectNotTaken(_logger, name, itemType.Name, stated));
+
         var parentValidation = await ValidateParent(itemType, name, parentId, cancellationToken).ConfigureAwait(false);
         if (!parentValidation.IsSuccess)
         {
             return parentValidation.ToNewResult<IExecutionItem>();
         }
 
-        var (rootId, parentTenantId) = parentValidation.Value;
+        var (rootId, parentTenantId, rootsOwnTree) = parentValidation.Value;
 
-        var tenantResult = ResolveTenant(name, tenantId, parentId, parentTenantId);
+        var tenantResult = await ResolveTenant(name, tenantId, parentId, parentTenantId, cancellationToken).ConfigureAwait(false);
         if (!tenantResult.IsSuccess)
         {
             return tenantResult.ToNewResult<IExecutionItem>();
         }
 
-        var poco = ExecutionItemRecord.CreatePoco(itemType, name, parentId, rootId, tenantResult.Value, correlationId, triggerSource, parameters);
+        var poco = ExecutionItemRecord.CreatePoco(itemType, name, parentId, rootId, tenantResult.Value, subjectId, dueAt, correlationId, triggerSource, parameters);
 
-        if (!parentId.HasValue)
+        // A parentless item, or the child of an item that hands its work on (a run a schedule's fire started, FDW-9505), is the root of its own tree.
+        if (!parentId.HasValue || rootsOwnTree)
         {
             poco.RootExecutionItemId = poco.Id;
         }
@@ -171,11 +206,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // Why the read's own failure is passed up (FDW-7989): a store that could not be read is not an item that is not there.
+        var itemResult = await GetItemToChange(executionItemId, cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult;
         }
 
         var item = itemResult.Value!;
@@ -188,18 +223,20 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         }
 
         var sequenceNumber = await GetNextSequenceNumber(executionItemId, cancellationToken).ConfigureAwait(false);
+        if (sequenceNumber.IsFailure)
+            return sequenceNumber;
 
         item.State = newState.Name;
         ApplyTimingFields(item, newState);
 
-        var updateResult = await PersistItemUpdate(item, executionItemId, cancellationToken).ConfigureAwait(false);
+        var updateResult = await PersistItemUpdate(item, executionItemId, TransitionSets, cancellationToken).ConfigureAwait(false);
         if (!updateResult.IsSuccess)
         {
             return updateResult;
         }
 
         await RecordEventInternal(
-            executionItemId, sequenceNumber, "StateChange",
+            executionItemId, sequenceNumber.Value, "StateChange",
             currentState.Name, newState.Name, message, null, actor,
             cancellationToken).ConfigureAwait(false);
 
@@ -222,19 +259,20 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IExecutionEvent>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        // Verify item exists
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // The item must be one the caller may change; a read that failed is passed up as it failed (FDW-7989).
+        var itemResult = await GetItemToChange(executionItemId, cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult<IExecutionEvent>.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult.ToNewResult<IExecutionEvent>();
         }
 
         var sequenceNumber = await GetNextSequenceNumber(executionItemId, cancellationToken).ConfigureAwait(false);
+        if (sequenceNumber.IsFailure)
+            return sequenceNumber.ToNewResult<IExecutionEvent>();
 
         var eventPoco = await RecordEventInternal(
             executionItemId,
-            sequenceNumber,
+            sequenceNumber.Value,
             eventType,
             null,
             null,
@@ -279,12 +317,12 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         string? resultMessage = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(finalState);
         if (!StoreIsNamed)
             return GenericResult.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
+        // Why the state says whether the end was a success (FDW-9505): a fire closed Completed is a success, and the notification rules hear it as one.
         return finalState.IsTerminal
-            ? await CloseItem(executionItemId, finalState, false, resultCode, resultMessage, cancellationToken).ConfigureAwait(false)
+            ? await CloseItem(executionItemId, finalState, finalState.IsSuccess, resultCode, resultMessage, cancellationToken).ConfigureAwait(false)
             : GenericResult.Failure(OperationsLog.StateIsNotTerminal(_logger, executionItemId, finalState.Name));
     }
 
@@ -297,18 +335,26 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         string? resultMessage,
         CancellationToken cancellationToken)
     {
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        var itemResult = await GetItemToChange(executionItemId, cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
+            return itemResult;
         }
 
         var item = itemResult.Value!;
+
+        // Why nothing is written to an item that has already ended (FDW-6986): its result is the first end's. Writing the code and the message before the transition is refused would leave a state
+        // that says one thing and a reason that says another, and a run's second end (a run cut off after the recovery of half-done runs closed it) must not do that.
+        var ended = ExecutionStateTypes.ByName(item.State);
+        if (ended.IsTerminal)
+        {
+            return GenericResult.Failure(OperationsLog.ExecutionItemAlreadyCompleted(_logger, executionItemId, ended.Name));
+        }
+
         item.ResultCode = resultCode;
         item.ResultMessage = resultMessage;
 
-        var updateResult = await PersistItemUpdate(item, executionItemId, cancellationToken).ConfigureAwait(false);
+        var updateResult = await PersistItemUpdate(item, executionItemId, ResultSets, cancellationToken).ConfigureAwait(false);
         if (!updateResult.IsSuccess)
         {
             return updateResult;
@@ -347,14 +393,15 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IExecutionItem>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var result = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-        {
-            return GenericResult<IExecutionItem>.Failure(
-                OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
-        }
+        // Why the failure is passed up as it is (FDW-8038): a read that failed says so, and only a read that found no item the caller reaches says not found.
+        var scope = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (scope.IsFailure)
+            return scope.ToNewResult<IExecutionItem>();
 
-        return GenericResult<IExecutionItem>.Success(new ExecutionItemRecord(result.Value!));
+        var result = await GetItemInternal(executionItemId, scope.Value!, cancellationToken).ConfigureAwait(false);
+        return !result.IsSuccess || result.Value is not { } item
+            ? result.ToNewResult<IExecutionItem>()
+            : GenericResult<IExecutionItem>.Success(new ExecutionItemRecord(item));
     }
 
     /// <inheritdoc />
@@ -369,10 +416,18 @@ public sealed class ExecutionTrackingService : IExecutionTracker
 
         // Why the item is read first: events carry no tenant of their own; they are the item's, so an
         // item the caller does not reach has no events for them -- the same answer as an unknown id.
-        var itemResult = await GetItemInternal(executionItemId, cancellationToken).ConfigureAwait(false);
+        // A read that failed is not such an item, so its failure is passed up (FDW-7989).
+        // The reach that could not be worked out is not a missing item either.
+        var scope = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (scope.IsFailure)
+            return scope.ToNewResult<IReadOnlyList<IExecutionEvent>>();
+
+        var itemResult = await GetItemInternal(executionItemId, scope.Value!, cancellationToken).ConfigureAwait(false);
         if (!itemResult.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<IExecutionEvent>>.Success(new List<IExecutionEvent>());
+            return FailureCategory.IsMissing(itemResult)
+                ? GenericResult<IReadOnlyList<IExecutionEvent>>.Success(new List<IExecutionEvent>())
+                : itemResult.ToNewResult<IReadOnlyList<IExecutionEvent>>();
         }
 
         var queryCommand = new QueryCommand<ExecutionEvent>
@@ -422,7 +477,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IReadOnlyList<IExecutionItem>>();
+
+        var scope = reach.Value!;
         if (scope.ReachesNothing)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Success(new List<IExecutionItem>());
 
@@ -470,7 +529,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IReadOnlyList<IExecutionItem>>();
+
+        var scope = reach.Value!;
         if (scope.ReachesNothing)
             return GenericResult<IReadOnlyList<IExecutionItem>>.Success(new List<IExecutionItem>());
 
@@ -532,7 +595,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (!StoreIsNamed)
             return GenericResult<IPagedResponse<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        var scope = CallerScope();
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IPagedResponse<IExecutionItem>>();
+
+        var scope = reach.Value!;
         if (scope.ReachesNothing)
         {
             return GenericResult<IPagedResponse<IExecutionItem>>.Success(
@@ -583,7 +650,6 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         IReadOnlyCollection<string> pipelineNames,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(pipelineNames);
         if (!StoreIsNamed)
             return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
         if (_latestRunsChunkSize is not { } chunkSize)
@@ -591,7 +657,11 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         if (pipelineNames.Any(string.IsNullOrWhiteSpace))
             return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Failure(OperationsLog.LatestRunsNameBlank(_logger));
 
-        var scope = CallerScope();
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IReadOnlyDictionary<string, IExecutionItem>>();
+
+        var scope = reach.Value!;
         var names = pipelineNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (scope.ReachesNothing || names.Count == 0)
             return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase));
@@ -616,6 +686,115 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         OperationsLog.LatestRunsRead(_logger, latest.Count, names.Count, (names.Count + chunkSize - 1) / chunkSize, chunkSize);
         return GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(latest);
     }
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IExecutionItem>>> Running(
+        IExecutionItemType itemType,
+        Guid? subjectId,
+        CancellationToken cancellationToken = default)
+        => ReadSubject(nameof(Running), itemType, subjectId, [Condition(nameof(ExecutionItem.CompletedAt), "IsNull", null)],
+            nameof(ExecutionItem.CreatedAt), null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IExecutionItem>>> NewestEnded(
+        IExecutionItemType itemType,
+        Guid subjectId,
+        int count,
+        CancellationToken cancellationToken = default)
+    {
+        if (count < 1)
+            return Task.FromResult<IGenericResult<IReadOnlyList<IExecutionItem>>>(
+                GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.ExecutionReadCountInvalid(_logger, itemType.Name, count)));
+
+        return ReadSubject(nameof(NewestEnded), itemType, subjectId, [Condition(nameof(ExecutionItem.CompletedAt), "IsNotNull", null)],
+            nameof(ExecutionItem.CompletedAt), count, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<ExecutionItemFound>> Last(
+        IExecutionItemType itemType,
+        Guid subjectId,
+        CancellationToken cancellationToken = default)
+    {
+        var read = await ReadSubject(nameof(Last), itemType, subjectId, [], nameof(ExecutionItem.CreatedAt), 1, cancellationToken).ConfigureAwait(false);
+        return read.IsFailure
+            ? read.ToNewResult<ExecutionItemFound>()
+            : GenericResult<ExecutionItemFound>.Success(new ExecutionItemFound(read.Value!));
+    }
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<IExecutionItem>>> EndedBetween(
+        IExecutionItemType itemType,
+        Guid? subjectId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken cancellationToken = default)
+    {
+        if (from >= to)
+            return Task.FromResult<IGenericResult<IReadOnlyList<IExecutionItem>>>(
+                GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.ExecutionWindowInvalid(_logger, itemType.Name, from, to)));
+
+        return ReadSubject(nameof(EndedBetween), itemType, subjectId,
+            [Condition(nameof(ExecutionItem.CompletedAt), "GreaterThanOrEqual", from), Condition(nameof(ExecutionItem.CompletedAt), "LessThan", to)],
+            nameof(ExecutionItem.CompletedAt), null, cancellationToken);
+    }
+
+    // One read of the items of a type (and a subject, when stated) within the caller's tenants, newest first by the field given (FDW-9505). Served by
+    // IX_ops_ExecutionItem_Subject; the four subject reads differ only in their terms, their ordering and how many they take.
+    private async Task<IGenericResult<IReadOnlyList<IExecutionItem>>> ReadSubject(
+        string read,
+        IExecutionItemType itemType,
+        Guid? subjectId,
+        IReadOnlyList<FilterCondition> terms,
+        string newestBy,
+        int? take,
+        CancellationToken cancellationToken)
+    {
+        if (!StoreIsNamed)
+            return GenericResult<IReadOnlyList<IExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
+
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<IReadOnlyList<IExecutionItem>>();
+
+        var scope = reach.Value!;
+        if (scope.ReachesNothing)
+        {
+            OperationsLog.ExecutionItemsRead(_logger, read, itemType.Name, subjectId, 0);
+            return GenericResult<IReadOnlyList<IExecutionItem>>.Success([]);
+        }
+
+        List<FilterCondition> conditions = [Condition(nameof(ExecutionItem.ItemType), "Equal", itemType.Name), .. terms];
+        if (subjectId is { } subject)
+            conditions.Add(Condition(nameof(ExecutionItem.SubjectId), "Equal", subject));
+        if (scope.TenantTerm() is { } tenant)
+            conditions.Add(tenant);
+
+        var query = new QueryCommand<ExecutionItem>
+        {
+            Filter = new FilterExpression
+            {
+                Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = conditions.Cast<IFilterNode>().ToList() }
+            },
+            Ordering = new OrderingExpression
+            {
+                OrderedFields = [new OrderedField { PropertyName = newestBy, Direction = SortDirections.Descending }]
+            },
+            Paging = take is { } most ? new PagingExpression { Skip = 0, Take = most } : null
+        };
+
+        var result = await Gateway.Execute<IEnumerable<ExecutionItem>>(
+            query, TargetFor(ContainerNameExecutionItem), cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+            return result.ToNewResult<IReadOnlyList<IExecutionItem>>();
+
+        IReadOnlyList<IExecutionItem> items = [.. (result.Value ?? []).Select(row => (IExecutionItem)new ExecutionItemRecord(row))];
+        OperationsLog.ExecutionItemsRead(_logger, read, itemType.Name, subjectId, items.Count);
+        return GenericResult<IReadOnlyList<IExecutionItem>>.Success(items);
+    }
+
+    private static FilterCondition Condition(string property, string filterOperator, object? value)
+        => new() { PropertyName = property, Operator = FilterOperators.ByName(filterOperator), Value = value };
 
     // The items of those runs, in pieces, within the caller's tenants.
     private async Task<IGenericResult<IReadOnlyDictionary<Guid, IExecutionItem>>> ReadItemsById(
@@ -654,7 +833,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     {
         var conditions = new List<FilterCondition>();
 
-        if (TenantCondition(scope) is { } tenant)
+        if (scope.TenantTerm() is { } tenant)
             conditions.Add(tenant);
 
         if (itemType != null)
@@ -713,7 +892,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         };
     }
 
-    private async Task<IGenericResult<(Guid RootId, Guid? ParentTenantId)>> ValidateParent(
+    private async Task<IGenericResult<(Guid RootId, Guid? ParentTenantId, bool RootsOwnTree)>> ValidateParent(
         IExecutionItemType itemType,
         string name,
         Guid? parentId,
@@ -721,15 +900,22 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     {
         if (!parentId.HasValue)
         {
-            return GenericResult<(Guid, Guid?)>.Success((Guid.NewGuid(), null));
+            return GenericResult<(Guid, Guid?, bool)>.Success((Guid.NewGuid(), null, true));
         }
 
-        // Scoped like every other read: a parent the caller does not reach is a parent not found.
-        var domainResult = await GetItemInternal(parentId.Value, cancellationToken).ConfigureAwait(false);
+        // Scoped like every other read: a parent the caller does not reach is a parent not found. The read may reach further than the caller
+        // may change (a run of the global tenant reads every tenant's items), so ResolveTenant judges the tenant the child takes. A read that
+        // failed is passed up as it failed (FDW-7989).
+        var reach = await ReadScope(cancellationToken).ConfigureAwait(false);
+        if (reach.IsFailure)
+            return reach.ToNewResult<(Guid, Guid?, bool)>();
+
+        var domainResult = await GetItemInternal(parentId.Value, reach.Value!, cancellationToken).ConfigureAwait(false);
         if (!domainResult.IsSuccess)
         {
-            return GenericResult<(Guid, Guid?)>.Failure(
-                OperationsLog.ParentExecutionItemNotFound(_logger, parentId.Value, name));
+            return FailureCategory.IsMissing(domainResult)
+                ? GenericResult<(Guid, Guid?, bool)>.Failure(OperationsLog.ParentExecutionItemNotFound(_logger, parentId.Value, name))
+                : domainResult.ToNewResult<(Guid, Guid?, bool)>();
         }
 
         var parentItem = domainResult.Value!;
@@ -737,48 +923,78 @@ public sealed class ExecutionTrackingService : IExecutionTracker
 
         if (!parentType.CanContain(itemType))
         {
-            return GenericResult<(Guid, Guid?)>.Failure(
+            return GenericResult<(Guid, Guid?, bool)>.Failure(
                 OperationsLog.InvalidContainment(_logger, parentType.Name, itemType.Name));
         }
 
-        return GenericResult<(Guid, Guid?)>.Success((parentItem.RootExecutionItemId, parentItem.TenantId));
+        // Why a child of an item that hands its work on roots its own tree (FDW-9505): the run a fire starts goes on after the fire ends, and its stages are
+        // listed by the run's Id as their root. The child still takes the parent's tenant.
+        return GenericResult<(Guid, Guid?, bool)>.Success((parentItem.RootExecutionItemId, parentItem.TenantId, parentType.HandsWorkOn));
     }
 
-    // The tenant a new item belongs to. A child is its parent's; a root states its own, and a caller
-    // confined to one tenant may state only that one. Nothing is assumed when the tenant is missing.
-    private IGenericResult<Guid> ResolveTenant(string name, Guid? tenantId, Guid? parentId, Guid? parentTenantId)
+    // The tenant a new item belongs to. A child is its parent's; a root states its own. Either way the tenant is one the caller may change, so a
+    // caller that reads further than it changes (a run of the global tenant) records nothing in another tenant's run. Nothing is assumed when the
+    // tenant is missing or empty, and nothing is recorded under a parent that was recorded with the empty tenant (FDW-7989).
+    private async Task<IGenericResult<Guid>> ResolveTenant(
+        string name, Guid? tenantId, Guid? parentId, Guid? parentTenantId, CancellationToken cancellationToken)
     {
+        var changes = await ChangeScope(cancellationToken).ConfigureAwait(false);
+        if (changes.IsFailure)
+            return changes.ToNewResult<Guid>();
+
         if (parentId is { } parent && parentTenantId is { } inherited)
-        {
-            return tenantId is { } stated && stated != inherited
-                ? GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, name, stated, parent, inherited))
-                : GenericResult<Guid>.Success(inherited);
-        }
+            return ResolveChildTenant(name, tenantId, parent, inherited, changes.Value!);
 
         if (tenantId is not { } rootTenant)
             return GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantRequired(_logger, name));
 
-        return CallerScope().Reaches(rootTenant)
-            ? GenericResult<Guid>.Success(rootTenant)
-            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantNotCallers(_logger, name, rootTenant));
+        return OneTheCallerChanges(name, rootTenant, changes.Value!);
     }
 
-    private ExecutionTenantScope CallerScope() => ExecutionTenantScope.For(_authContext.Current);
+    private IGenericResult<Guid> ResolveChildTenant(string name, Guid? tenantId, Guid parent, Guid inherited, ExecutionTenantScope changes)
+    {
+        if (inherited == Guid.Empty)
+            return GenericResult<Guid>.Failure(OperationsLog.ExecutionParentHasNoTenant(_logger, name, parent));
 
-    // The tenant term every list read carries, or none when the caller reaches every tenant.
-    private static FilterCondition? TenantCondition(ExecutionTenantScope scope)
-        => scope.ReachesAll
-            ? null
-            : new FilterCondition
-            {
-                PropertyName = "TenantId",
-                Operator = FilterOperators.ByName("Equal"),
-                Value = scope.TenantId
-            };
+        if (tenantId is { } stated && stated != inherited)
+        {
+            return stated == Guid.Empty
+                ? GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantEmpty(_logger, name))
+                : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, name, stated, parent, inherited));
+        }
+
+        return OneTheCallerChanges(name, inherited, changes);
+    }
+
+    private IGenericResult<Guid> OneTheCallerChanges(string name, Guid tenant, ExecutionTenantScope changes)
+    {
+        if (tenant == Guid.Empty)
+            return GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantEmpty(_logger, name));
+
+        return changes.Reaches(tenant)
+            ? GenericResult<Guid>.Success(tenant)
+            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantNotCallers(_logger, name, tenant));
+    }
+
+    // The tenants whose items the caller reads, and the narrower set whose items it changes (FDW-7989).
+    private Task<IGenericResult<ExecutionTenantScope>> ReadScope(CancellationToken cancellationToken)
+        => _scopes.ToReadItems(_authContext.Current, cancellationToken);
+
+    private Task<IGenericResult<ExecutionTenantScope>> ChangeScope(CancellationToken cancellationToken)
+        => _scopes.ToChangeItems(_authContext.Current, cancellationToken);
+
+    // One item, among those the caller may change.
+    private async Task<IGenericResult<ExecutionItem>> GetItemToChange(Guid executionItemId, CancellationToken cancellationToken)
+    {
+        var scope = await ChangeScope(cancellationToken).ConfigureAwait(false);
+        return scope.IsFailure
+            ? scope.ToNewResult<ExecutionItem>()
+            : await GetItemInternal(executionItemId, scope.Value!, cancellationToken).ConfigureAwait(false);
+    }
 
     private static FilterExpression Scoped(FilterCondition condition, ExecutionTenantScope scope)
     {
-        if (TenantCondition(scope) is not { } tenant)
+        if (scope.TenantTerm() is not { } tenant)
             return new FilterExpression { Root = condition };
 
         return new FilterExpression
@@ -848,11 +1064,13 @@ public sealed class ExecutionTrackingService : IExecutionTracker
     private async Task<IGenericResult> PersistItemUpdate(
         ExecutionItem item,
         Guid executionItemId,
+        IReadOnlyList<string> sets,
         CancellationToken cancellationToken)
     {
         var updateResult = await Gateway.Execute<int>(
             new UpdateCommand<ExecutionItem>(item)
             {
+                Sets = sets,
                 Filter = new FilterExpression
                 {
                     Root = new FilterCondition
@@ -876,6 +1094,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
 
     private async Task<IGenericResult<ExecutionItem>> GetItemInternal(
         Guid executionItemId,
+        ExecutionTenantScope scope,
         CancellationToken cancellationToken)
     {
         var queryCommand = new QueryCommand<ExecutionItem>
@@ -901,7 +1120,7 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         // An item of a tenant the caller does not reach answers exactly as one that does not exist, so no
         // read, transition, event or completion can touch another tenant's execution.
         var item = result.Value?.FirstOrDefault();
-        if (item == null || !CallerScope().Reaches(item.TenantId))
+        if (item == null || !scope.Reaches(item.TenantId))
         {
             return GenericResult<ExecutionItem>.Failure(
                 OperationsLog.ExecutionItemNotFound(_logger, executionItemId));
@@ -910,7 +1129,9 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         return GenericResult<ExecutionItem>.Success(item);
     }
 
-    private async Task<int> GetNextSequenceNumber(Guid executionItemId, CancellationToken cancellationToken)
+    // The number the next event of an item takes: one past its newest event's, or the first number when it has none. A failed read
+    // fails the caller with its own code; a guessed number could repeat one the item holds (FDW-4945).
+    private async Task<IGenericResult<int>> GetNextSequenceNumber(Guid executionItemId, CancellationToken cancellationToken)
     {
         var queryCommand = new QueryCommand<ExecutionEvent>
         {
@@ -940,12 +1161,10 @@ public sealed class ExecutionTrackingService : IExecutionTracker
         var result = await Gateway.Execute<IEnumerable<ExecutionEvent>>(
             queryCommand, TargetFor(ContainerNameExecutionEvent), cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess)
-        {
-            return 1;
-        }
+            return GenericResult.Caused(result, OperationsLog.EventSequenceUnread(_logger, executionItemId)).ToNewResult<int>();
 
         var lastEvent = result.Value?.FirstOrDefault();
-        return lastEvent is null ? 1 : lastEvent.SequenceNumber + 1;
+        return GenericResult<int>.Success(lastEvent is null ? FirstSequenceNumber : lastEvent.SequenceNumber + 1);
     }
 
     private async Task EmitTerminalNotifications(
@@ -962,12 +1181,14 @@ public sealed class ExecutionTrackingService : IExecutionTracker
                 return;
             }
 
-            if (item.ParentExecutionItemId.HasValue)
+            // Only the root of a tree is reported, once for the whole tree. The root of a run a fire started has a parent, the fire, and is reported; the fire,
+            // which hands its work on, is never (FDW-9505).
+            if (item.RootExecutionItemId != item.Id || ExecutionItemTypes.ByName(item.ItemType).HandsWorkOn)
             {
                 return;
             }
 
-            var rulesResult = await _notificationRuleProvider.Get(cancellationToken).ConfigureAwait(false);
+            var rulesResult = await _notificationRuleProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
             if (!rulesResult.IsSuccess)
             {
                 OperationsLog.NotificationRulesLoadFailed(_logger, item.Id);

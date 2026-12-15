@@ -121,7 +121,6 @@ public static class DataStoreContainerBuilder
     public static IGenericResult? FormatChoicesRefusal(
         string containerName, string? format, IEnumerable<KeyValuePair<string, object?>> choices, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(choices);
         var family = FamilyOf(format);
         var misfit = choices.FirstOrDefault(choice => choice.Value is not null
             && ChoiceFamilies.TryGetValue(choice.Key, out var families)
@@ -203,8 +202,6 @@ public static class DataStoreContainerBuilder
     /// </remarks>
     public static List<DataContainerFieldConfiguration> Fields(IEnumerable<CreateDataStoreContainerFieldRequest> fields)
     {
-        ArgumentNullException.ThrowIfNull(fields);
-
         return fields.Select(f => new DataContainerFieldConfiguration
         {
             Id = Guid.CreateVersion7(),
@@ -227,25 +224,21 @@ public static class DataStoreContainerBuilder
     /// <param name="dataStoreName">The store the container belongs to, for the log.</param>
     /// <param name="keys">The keys the caller supplied.</param>
     /// <param name="container">The container, with its fields already built.</param>
-    /// <param name="referenceable">The containers a Foreign key may reference, with their keys built.</param>
+    /// <param name="referenceable">The containers a Foreign key may reference, each with its path and its keys built.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The key rows, or the first key that could not be resolved.</returns>
     /// <remarks>
     /// Names, not Ids: the caller cannot know a field's Id before the same request creates it, and a
     /// Foreign key's referenced container and key are identified the way every other request in this
-    /// endpoint family identifies them -- by name.
+    /// endpoint family identifies them -- by name, and by path where two paths hold the name (FDW-8880).
     /// </remarks>
     public static IGenericResult<List<DataContainerKeyConfiguration>> Keys(
         string dataStoreName,
         IEnumerable<CreateDataStoreContainerKeyRequest> keys,
         DataContainerConfiguration container,
-        IEnumerable<DataContainerConfiguration> referenceable,
+        IEnumerable<ReferenceableContainer> referenceable,
         ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(keys);
-        ArgumentNullException.ThrowIfNull(container);
-        ArgumentNullException.ThrowIfNull(referenceable);
-
         var candidates = referenceable.ToList();
         var built = new List<DataContainerKeyConfiguration>();
         foreach (var keyRequest in keys)
@@ -265,7 +258,6 @@ public static class DataStoreContainerBuilder
     /// <returns><see langword="true"/> for a Foreign key.</returns>
     public static bool IsForeign(CreateDataStoreContainerKeyRequest key)
     {
-        ArgumentNullException.ThrowIfNull(key);
         return string.Equals(key.TypeId, ForeignKeyType, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -273,7 +265,7 @@ public static class DataStoreContainerBuilder
         string dataStoreName,
         CreateDataStoreContainerKeyRequest keyRequest,
         DataContainerConfiguration container,
-        List<DataContainerConfiguration> candidates,
+        List<ReferenceableContainer> candidates,
         ILogger logger)
     {
         if (KeyTypes.ByName(keyRequest.TypeId) == KeyTypes.NotFound)
@@ -304,7 +296,7 @@ public static class DataStoreContainerBuilder
     private static IGenericResult<Guid?> ReferencedKeyId(
         string dataStoreName,
         CreateDataStoreContainerKeyRequest keyRequest,
-        List<DataContainerConfiguration> candidates,
+        List<ReferenceableContainer> candidates,
         ILogger logger)
     {
         if (!IsForeign(keyRequest))
@@ -313,8 +305,18 @@ public static class DataStoreContainerBuilder
         if (string.IsNullOrEmpty(keyRequest.ReferencedContainerName) || string.IsNullOrEmpty(keyRequest.ReferencedKeyName))
             return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ForeignKeyReferenceMissing(logger, keyRequest.Name));
 
-        var referencedContainer = candidates.FirstOrDefault(
-            c => string.Equals(c.Name, keyRequest.ReferencedContainerName, StringComparison.OrdinalIgnoreCase));
+        // A name two paths hold is not answered with the first of them: the request states the path, or is refused with the paths (FDW-8880).
+        var named = candidates
+            .Where(c => string.Equals(c.Container.Name, keyRequest.ReferencedContainerName, StringComparison.OrdinalIgnoreCase)
+                && (string.IsNullOrEmpty(keyRequest.ReferencedPath) || string.Equals(c.Path, keyRequest.ReferencedPath, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (named.Count > 1)
+        {
+            return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedContainerInSeveralPaths(
+                logger, keyRequest.Name, keyRequest.ReferencedContainerName, dataStoreName, string.Join(", ", named.Select(c => c.Path))));
+        }
+
+        var referencedContainer = named.Count == 1 ? named[0].Container : null;
         if (referencedContainer is null)
         {
             return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedContainerNotFound(

@@ -19,6 +19,13 @@ public interface ISoftDeleteMode : ITypeOption<int, SoftDeleteModeBase>
     /// </summary>
     bool NeedsSourceSet { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether a connection finds the rows this mode flags by an index seek on the filter's key and never by a scan, so the write locks
+    /// only the rows of what it changes, whatever the table's size (FDW-9487). A connection that can state it does (MsSql: <c>WITH (FORCESEEK)</c>); a seek with
+    /// no index to seek on fails the write, it never falls back to a scan.
+    /// </summary>
+    bool SeeksRows { get; }
+
     /// <summary>Describes the first thing wrong with the options for this mode, or returns <see langword="null"/> when they suit it.</summary>
     /// <param name="options">The options being checked.</param>
     /// <returns>The reason, as a message, or <see langword="null"/>.</returns>

@@ -99,7 +99,8 @@ public abstract class ConfigurationWriteCommand<TInput> : DataCommandBase<Config
     /// Makes the step that closes (<c>IsCurrent</c> cleared) or deletes (<c>IsDeleted</c> set) the current rows a match selects,
     /// stamping <c>ModifyDate</c>, as a soft delete of the rows the filter selects. A delete selects only rows
     /// not already deleted, so <c>ModifyDate</c> keeps showing when a row was deleted; a close selects every
-    /// current row, a deleted one too.
+    /// current row, a deleted one too. The mode is <c>KeyMatches</c>: a connection finds the rows by an index seek on the match's key and
+    /// never by a scan, so the write locks only the rows of the member it changes (FDW-9487).
     /// </summary>
     /// <param name="match">The fields to match and their values.</param>
     /// <param name="column">The flag column: <c>IsCurrent</c> to close, <c>IsDeleted</c> to delete.</param>
@@ -109,7 +110,7 @@ public abstract class ConfigurationWriteCommand<TInput> : DataCommandBase<Config
         => new(new DeleteCommand
         {
             Filter = CurrentRows(match, notDeleted: flagValue),
-            SoftDelete = new SoftDeleteOptions(column, SoftDeleteModes.FilterMatches) { FlagValue = flagValue, DeletedAtColumn = ModifiedColumn },
+            SoftDelete = new SoftDeleteOptions(column, SoftDeleteModes.KeyMatches) { FlagValue = flagValue, DeletedAtColumn = ModifiedColumn },
         });
 
     /// <summary>Makes a failed result of the steps from a message.</summary>

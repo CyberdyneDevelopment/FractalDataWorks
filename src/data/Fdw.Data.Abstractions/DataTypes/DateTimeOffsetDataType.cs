@@ -30,4 +30,7 @@ public sealed class DateTimeOffsetDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTimeOffset)value).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

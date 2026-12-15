@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions.Logging;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
@@ -33,10 +34,10 @@ public abstract class PocoMapperBase : TypeOptionBase<string, PocoMapperBase>, I
     public Type TargetType { get; }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container);
+    public abstract IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data);
+    public abstract IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
 
     /// <inheritdoc/>
     public abstract IReadOnlyList<string> GetPropertyNames();
@@ -45,7 +46,16 @@ public abstract class PocoMapperBase : TypeOptionBase<string, PocoMapperBase>, I
     public abstract IReadOnlyDictionary<string, object?> MapToParameters(object instance);
 
     /// <inheritdoc/>
-    public abstract void SetValue(object instance, string columnName, object? value);
+    public abstract IGenericResult SetValue(object instance, string columnName, object? value);
+
+    /// <inheritdoc/>
+    public abstract IReadOnlyList<string> InitOnlyPropertyNames { get; }
+
+    /// <summary>The failure a generated <see cref="SetValue"/> answers for a mapped property that is init-only (FDW-8590).</summary>
+    /// <param name="columnName">The mapped column (property) name that cannot be set.</param>
+    /// <returns>The failure naming this mapper's type and the column.</returns>
+    protected IGenericResult NotSettable(string columnName)
+        => GenericResult.Failure(PocoMapperBaseLog.PropertyNotSettable(NullLogger<PocoMapperBase>.Instance, TargetType.Name, columnName));
 
     /// <inheritdoc/>
     public abstract IList CreateList();

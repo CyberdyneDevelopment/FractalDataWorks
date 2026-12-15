@@ -39,6 +39,23 @@ public sealed class AggregateTransformTypeTests
     private static PipelineTransformAggregationConfiguration Agg(string sourceField, string function, string outputField, int executionOrder = 0) =>
         new() { Id = Guid.NewGuid(), SourceField = sourceField, AggregateFunction = function, OutputField = outputField, ExecutionOrder = executionOrder };
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over its groups is where a cancel can land.
+        var inputs = new List<IDictionary<string, object?>>
+        {
+            new Dictionary<string, object?> { ["Key"] = "a", ["Points"] = 1 },
+            new Dictionary<string, object?> { ["Key"] = "b", ["Points"] = 2 },
+        };
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig(["Key"], Agg("Points", "Sum", "Total")), CreateContext(), cancelled.Token));
+    }
+
     // ── Structural fail-loud branches ────────────────────────────────────────────────────
 
     [Fact]

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -62,6 +63,40 @@ public interface IWorkspaceAccessPolicy
     /// as a value somebody has to remember to turn back into one.
     /// </returns>
     Task<IGenericResult> MayWrite(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the calling user may change <paramref name="workspace"/> as one of its own: its owner, or a member whose role writes.</summary>
+    /// <param name="workspace">The workspace, with its members loaded.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// True or false; a <c>WorkspaceAccessUndetermined</c> failure when the caller's roles cannot be read, so an unknown membership is never
+    /// answered as no membership.
+    /// </returns>
+    /// <remarks>
+    /// <c>workspaces:write</c> does not count: <see cref="MayWrite"/> is the question that admits it. This one is for a decision that treats a
+    /// member differently from anyone else who may change the workspace, such as recording a platform administrator's override of an owner
+    /// (FDW-7990). A caller who is not a member is not refused or logged as refused: the answer is false.
+    /// </remarks>
+    Task<IGenericResult<bool>> WritesAsMember(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets whether the caller is a member of the workspace by their own standing: its owner, or a membership that writes or manages members.</summary>
+    /// <param name="workspace">The workspace, as stored.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>
+    /// Whether they are (FDW-8121); a platform or tenant permission does not count. A failure when the caller's standing cannot be worked out.
+    /// </returns>
+    Task<IGenericResult<bool>> StandsAsMember(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Answers <see cref="WritesAsMember"/> and <see cref="MayWrite"/> for several workspaces at once, reading the caller's roles once (FDW-8015).
+    /// </summary>
+    /// <param name="workspaces">The workspaces, with their members loaded.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// Each workspace's answers by its Id; a <c>WorkspaceAccessUndetermined</c> failure when the caller's roles cannot be read. A workspace the
+    /// caller may not write is answered false and is not logged as a refusal: nothing was asked to be done.
+    /// </returns>
+    Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>> WriteStandings(
+        IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may query the data sets attached to <paramref name="workspace"/>.</summary>
     /// <param name="workspace">The workspace, with its members loaded.</param>

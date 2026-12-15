@@ -11,6 +11,7 @@ fractaldataworks:
 - `Fdw.Services.Multitenancy`: Multi-tenancy service domain: ServiceTypeCollection selecting SingleTenant/Sql tenant resolution per host
 - `Fdw.Services.Multitenancy.Abstractions`
 - `Fdw.Services.Multitenancy.Clients`: API client and registration types for tenant management operations.
+- `Fdw.Services.Multitenancy.Database`: the database core of row-level security: the tenant and security schemas, the membership tables and `fn_TenantFilter`, `fn_TenantWriteFilter` (FDW-6918). Content only, no code.
 - `Fdw.Services.Multitenancy.Endpoints`: HTTP endpoints for the Multitenancy domain, extracted from Fdw.Web.Api.
 
 reference-servicetypes:

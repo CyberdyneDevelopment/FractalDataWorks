@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 
@@ -41,11 +42,13 @@ public interface IValidationRuleType : ITypeOption<int, ValidationRuleTypeBase>
     /// <param name="record">The record to validate.</param>
     /// <param name="fields">The fields this rule applies to.</param>
     /// <param name="parameters">Rule-specific parameters.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing validation outcome.</returns>
     Task<IGenericResult<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

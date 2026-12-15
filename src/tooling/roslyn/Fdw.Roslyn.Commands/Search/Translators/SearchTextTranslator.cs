@@ -38,9 +38,8 @@ public sealed class SearchTextTranslator : RoslynCommandTranslatorBase<SearchTex
     {
         if (string.IsNullOrEmpty(command.Pattern))
         {
-            SearchTextTranslatorLog.PatternRequired(Logger);
             return GenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>.Failure(
-                RoslynResultCodes.ByName("PatternRequired"));
+                RoslynResultCodes.ByName("PatternRequired"), Logger);
         }
 
         SearchTextTranslatorLog.Searching(Logger, command.Pattern, command.IsRegex, command.CaseSensitive, command.MaxResults);
@@ -60,9 +59,9 @@ public sealed class SearchTextTranslator : RoslynCommandTranslatorBase<SearchTex
             }
             catch (ArgumentException ex)
             {
-                SearchTextTranslatorLog.InvalidRegexPattern(Logger, command.Pattern, ex.Message);
                 return GenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>.Failure(
                 RoslynResultCodes.ByName("InvalidRegexPattern"),
+                Logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
             }
         }

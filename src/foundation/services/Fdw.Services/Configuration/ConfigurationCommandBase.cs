@@ -35,7 +35,7 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <inheritdoc />
     public string Name => TableName;
 
-    /// <inheritdoc />
+    /// <summary>Gets the command's identity, which is its table name.</summary>
     public object Id => TableName;
 
     /// <inheritdoc />
@@ -67,6 +67,12 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// override when the identity column differs (e.g. catalog.DataSetAnnotation keys on "DataSetName").
     /// </summary>
     protected virtual string NameColumn => "Name";
+
+    /// <summary>The column that holds this configuration's natural-key name, for a reader that selects rows by name without this command's own read (FDW-9322).</summary>
+    public string NameColumnName => NameColumn;
+
+    /// <summary>The column that holds this configuration's durable id, for the same reader (FDW-9322).</summary>
+    public string IdColumnName => IdColumn;
 
     /// <summary>
     /// The column that holds this configuration's durable id.
@@ -254,6 +260,14 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
             .Build().Command;
     }
 
+    /// <summary>Builds a query for every version of a configuration record by its durable id: current, retired and deleted alike.</summary>
+    /// <param name="dataStoreName">The data store to read from.</param>
+    /// <param name="pathName">The path within the data store.</param>
+    /// <param name="id">The configuration's durable id.</param>
+    /// <remarks>Used only to tell a member that was retired from one that was never there (FDW-6221); every read of a member's content filters on the version.</remarks>
+    public virtual IDataCommand ListVersions(string dataStoreName, string pathName, Guid id)
+        => new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName).Where(IdColumn, id).Build().Command;
+
     /// <summary>Builds a query for all current, non-deleted configuration records.</summary>
     /// <param name="dataStoreName">The data store to read from.</param>
     /// <param name="pathName">The path within the data store.</param>
@@ -308,9 +322,6 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// </remarks>
     public virtual IDataCommand Get(string dataStoreName, string pathName, DomainQuery query, IReadOnlyList<string> keyFields)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(keyFields);
-
         return new QueryCommand<TConfig>
         {
             Filter = QueryFilter(query),
@@ -326,8 +337,6 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <returns>A query whose one row carries the number in <see cref="CountColumn"/>.</returns>
     public virtual IDataCommand Count(string dataStoreName, string pathName, DomainQuery query)
     {
-        ArgumentNullException.ThrowIfNull(query);
-
         return new QueryCommand<Dictionary<string, object?>>
         {
             Filter = QueryFilter(query),
@@ -336,6 +345,24 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
                 GroupByFields = [],
                 Aggregations = new Dictionary<string, string>(StringComparer.Ordinal) { [CountColumn] = "COUNT(*)" },
             },
+        };
+    }
+
+    /// <summary>The rows a domain read selects, read with a join too: each row comes back as its columns, the join's among them (FDW-8143).</summary>
+    /// <param name="rows">A query this class built that selects domain rows.</param>
+    /// <param name="join">The join to add.</param>
+    /// <returns>The query, answering each row by column name.</returns>
+    public IDataCommand Joined(IDataCommand rows, IJoinExpression join)
+    {
+        var query = (IQueryCommand)rows;
+        return new QueryCommand<Dictionary<string, object?>>
+        {
+            Metadata = query.Metadata,
+            Filter = query.Filter,
+            Projection = query.Projection,
+            Ordering = query.Ordering,
+            Paging = query.Paging,
+            Joins = [.. query.Joins, join],
         };
     }
 
@@ -350,6 +377,34 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// </remarks>
     public virtual IDataCommand Supersede(string dataStoreName, string pathName, Guid id)
         => new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [id], markDeleted: false);
+
+    /// <summary>Builds the claim of a configuration record's current row by its durable id (FDW-9487).</summary>
+    /// <param name="id">The configuration's durable id.</param>
+    /// <remarks>
+    /// The same row <see cref="Get(string, string, Guid, DateTimeOffset?)"/> reads, read with <see cref="IQueryCommand.ClaimsRows"/>: the row is
+    /// read under an update lock that the unit of work it runs in holds until it ends, found by an index seek. A write of an existing member
+    /// claims the member's row before it writes any of the member's rows, so a second write of the same member waits at its own claim until
+    /// the first unit ends, and then reads what that unit committed. It is read inside a unit of work only: a gateway refuses a claim sent to it
+    /// on its own (DATAABSTRACTIONS-62042), since there the lock would end with the statement.
+    /// </remarks>
+    public virtual IDataCommand Claim(Guid id)
+        => new QueryCommand<TConfig>
+        {
+            Filter = new FilterExpression
+            {
+                Root = new FilterGroup
+                {
+                    Operator = LogicalOperator.And,
+                    Nodes =
+                    [
+                        new FilterCondition { PropertyName = IdColumn, Operator = FilterOperators.ByName("Equal"), Value = id },
+                        new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
+                        new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
+                    ],
+                },
+            },
+            ClaimsRows = true,
+        };
 
     // The caller's filter narrows the current rows; it never widens them.
     private static FilterExpression QueryFilter(DomainQuery query)
@@ -406,6 +461,19 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <summary>Creates a retire of every current row whose fields hold <paramref name="fieldValues"/>.</summary>
     public virtual IDataCommand Retire(string dataStoreName, string pathName, IReadOnlyDictionary<string, object?> fieldValues, bool markDeleted)
         => new ConfigurationRetireCommand(fieldValues, markDeleted);
+
+    /// <summary>
+    /// Creates a retire of the current row whose fields hold <paramref name="fieldValues"/>, and only while it is still
+    /// <paramref name="expectedVersion"/> (FDW-8366). When it is not, the retire fails.
+    /// </summary>
+    /// <param name="dataStoreName">The data store name.</param>
+    /// <param name="pathName">The path (schema) name.</param>
+    /// <param name="fieldValues">The fields to match and their values.</param>
+    /// <param name="expectedVersion">What identifies the version that was read.</param>
+    /// <returns>The retire command.</returns>
+    public virtual IDataCommand RetireVersion(
+        string dataStoreName, string pathName, IReadOnlyDictionary<string, object?> fieldValues, IReadOnlyDictionary<string, object?> expectedVersion)
+        => new ConfigurationRetireCommand(fieldValues, markDeleted: false) { ExpectedVersion = expectedVersion };
 
     /// <summary>Builds a query returning all versions of a configuration record in descending order.</summary>
     public virtual IDataCommand ViewHistory(string dataStoreName, string pathName, Guid id)

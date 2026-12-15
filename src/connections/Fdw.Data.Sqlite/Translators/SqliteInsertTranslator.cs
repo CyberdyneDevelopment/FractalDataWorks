@@ -15,6 +15,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite;
 
@@ -39,27 +40,28 @@ public sealed class SqliteInsertTranslator : SqliteDataCommandTranslatorBase
     public override Task<IGenericResult<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath")));
+                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             var dataObj = GetCommandData(command);
             if (dataObj == null)
                 return Task.FromResult(
                     GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("MissingInputData"),
+                        SqliteDataResultCodes.ByName("MissingInputData"), logger,
                         ResultDetails.Create("CommandType", "InsertCommand")));
 
             if (dataObj is not IEnumerable rows)
                 return Task.FromResult(
                     GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("InvalidDataType"),
+                        SqliteDataResultCodes.ByName("InvalidDataType"), logger,
                         ResultDetails.Create("ActualType", dataObj.GetType().Name)));
 
             return Task.FromResult(GenericResult<SqliteCommand>.Success(BuildBatchedInsertStatements(container, dbPath, rows, ReturnedColumnsOf(command, container))));
@@ -69,7 +71,7 @@ public sealed class SqliteInsertTranslator : SqliteDataCommandTranslatorBase
             SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Insert", ex.Message);
             return Task.FromResult(
                 GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("InsertTranslationFailed"),
+                    SqliteDataResultCodes.ByName("InsertTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }

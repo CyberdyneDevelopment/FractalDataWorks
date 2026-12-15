@@ -19,22 +19,6 @@ public class ContainerMessageBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorInitializesPropertiesCorrectly()
-    {
-        // Act
-        var message = new TestContainerMessage(100, "TestMessage", MessageSeverity.Warning, "Test message text", "TEST_CODE");
-
-        // Assert
-        message.Id.ShouldBe(100);
-        message.Name.ShouldBe("TestMessage");
-        message.Severity.ShouldBe(MessageSeverity.Warning);
-        message.Message.ShouldBe("Test message text");
-        message.Code.ShouldBe("TEST_CODE");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorWithNullCodeWorks()
     {
         // Act

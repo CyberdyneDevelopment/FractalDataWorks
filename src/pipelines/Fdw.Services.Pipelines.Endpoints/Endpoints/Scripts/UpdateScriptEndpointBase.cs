@@ -1,6 +1,8 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Scripts;
 using Fdw.Services.Results;
@@ -46,13 +48,15 @@ public abstract class UpdateScriptEndpointBase : CrudUpdateEndpointBase<ScriptPa
     /// <inheritdoc />
     protected override async Task<IGenericResult<ScriptPayload>> Update(ScriptPayload request, ScriptPayload existing, CancellationToken ct)
     {
-        var original = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (original.IsFailure || original.Value is null)
+        // A failed read is passed up with its own code; only a script that is not there answers ConfigurationNotFound (FDW-8952).
+        var original = (await _provider.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<ISqlScriptImplementationConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
+        if (original.IsFailure)
         {
-            return GenericResult<ScriptPayload>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"));
+            return original.ToNewResult<ScriptPayload>();
         }
 
-        var script = ScriptPayloadReader.Read(request, original.Value.Id);
+        var script = ScriptPayloadReader.Read(request, original.Value!.Id, Logger);
         if (script.IsFailure || script.Value is null)
         {
             return script.ToNewResult<ScriptPayload>();

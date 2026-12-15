@@ -270,9 +270,111 @@ public static partial class AuthorizationEndpointLog
     /// Logs when a role was removed from a user but their live sessions could not be ended, so tokens
     /// already issued to them still carry the role until they expire.
     /// </summary>
-    [MessageLogging(EventId = 3125, Level = LogLevel.Error,
-        Message = "Role '{roleName}' was revoked from user '{userId}' but their live sessions could not be ended; existing tokens keep the role until they expire")]
+    [MessageLogging(EventId = 91022, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was revoked from user '{userId}' but their live sessions could not be ended; existing tokens keep the role until they expire",
+        ClientMessage = "Role '{roleName}' was removed from the user and is stored, but the user's sign-ins could not be ended, so those keep the role until they expire. Send the same request again to end them.")]
     public static partial IGenericMessage RoleRevokedSessionsNotEnded(ILogger logger, string roleName, string userId);
+
+    /// <summary>Logs that a role was removed from a user but the change could not be recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91023, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was revoked from user '{userId}' but the change could not be recorded in the administrative audit: {reason}",
+        ClientMessage = "Role '{roleName}' was removed from the user and is stored, but the change could not be recorded in the audit. Sending the request again does not record it.")]
+    public static partial IGenericMessage RoleRevokedNotAudited(ILogger logger, string roleName, string userId, string? reason);
+
+    /// <summary>Logs that a role was removed from a user, and neither were their sessions ended nor was the change recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91024, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was revoked from user '{userId}' but their live sessions could not be ended and the change could not be recorded: {reason}",
+        ClientMessage = "Role '{roleName}' was removed from the user and is stored, but the user's sign-ins could not be ended and the change could not be recorded. Send the same request again to end the sign-ins; it does not record the change.")]
+    public static partial IGenericMessage RoleRevokedSessionsNotEndedNorAudited(ILogger logger, string roleName, string userId, string? reason);
+
+    /// <summary>Logs that a revoke of a role the user does not hold could not end the user's sessions (FDW-8504).</summary>
+    [MessageLogging(EventId = 91025, Level = LogLevel.Error,
+        Message = "User '{userId}' does not hold role '{roleName}', but their live sessions could not be ended",
+        ClientMessage = "The user does not hold role '{roleName}', but the user's sign-ins could not be ended. Send the same request again to end them.")]
+    public static partial IGenericMessage AbsentRoleSessionsNotEnded(ILogger logger, string roleName, string userId);
+
+    /// <summary>Logs that a revoke of a role the user does not hold ends the user's sessions (FDW-8504).</summary>
+    [MessageLogging(EventId = 11023, Level = LogLevel.Information,
+        Message = "User '{userId}' does not hold role '{roleName}'; ending their live sessions")]
+    public static partial IGenericMessage AbsentRoleEndingSessions(ILogger logger, string roleName, string userId);
+
+    /// <summary>Logs that a role's permissions were replaced but not every holder's sessions could be ended (FDW-8504).</summary>
+    [MessageLogging(EventId = 91026, Level = LogLevel.Error,
+        Message = "The permissions of role '{roleName}' were replaced but the live sessions of some holders could not be ended: {reason}",
+        ClientMessage = "The permissions of role '{roleName}' were replaced and are stored, but the sign-ins of some who hold it could not be ended, so those keep the old permissions until they expire. Send the same request again to end them.")]
+    public static partial IGenericMessage RolePermissionsSetSessionsNotEnded(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a role's permissions were replaced but the change could not be recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91027, Level = LogLevel.Error,
+        Message = "The permissions of role '{roleName}' were replaced but the change could not be recorded in the administrative audit: {reason}",
+        ClientMessage = "The permissions of role '{roleName}' were replaced and are stored, but the change could not be recorded in the audit. Send the same request again to record it.")]
+    public static partial IGenericMessage RolePermissionsSetNotAudited(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a role's permissions were replaced, and neither were all sessions ended nor was the change recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91028, Level = LogLevel.Error,
+        Message = "The permissions of role '{roleName}' were replaced but the live sessions of some holders could not be ended and the change could not be recorded: {reason}",
+        ClientMessage = "The permissions of role '{roleName}' were replaced and are stored, but the sign-ins of some who hold it could not be ended and the change could not be recorded. Send the same request again.")]
+    public static partial IGenericMessage RolePermissionsSetSessionsNotEndedNorAudited(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a role was not deleted because its holders' sessions could not be ended first (FDW-8504).</summary>
+    [MessageLogging(EventId = 91029, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was not deleted: the live sessions of some holders could not be ended before the delete",
+        ClientMessage = "Role '{roleName}' was not deleted, because the sign-ins of some who hold it could not be ended. Send the same request again.")]
+    public static partial IGenericMessage RoleNotDeletedSessionsNotEnded(ILogger logger, string roleName);
+
+    /// <summary>Logs that a role was deleted but the sessions its holders started during the delete could not be ended (FDW-8504).</summary>
+    [MessageLogging(EventId = 91030, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was deleted but the sessions some holders started during the delete could not be ended: {reason}",
+        ClientMessage = "Role '{roleName}' was deleted, but the sign-ins some holders made while it was being deleted could not be ended; those keep the role's permissions until they expire. Sending the request again cannot end them, because the role no longer exists.")]
+    public static partial IGenericMessage RoleDeletedSessionsNotEnded(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a role was deleted but the change could not be recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91031, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was deleted but the change could not be recorded in the administrative audit: {reason}",
+        ClientMessage = "Role '{roleName}' was deleted, but the change could not be recorded in the audit. Sending the request again does not record it, because the role no longer exists.")]
+    public static partial IGenericMessage RoleDeletedNotAudited(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs a delete refused: the role is shared by every tenant and the caller is not a platform administrator (FDW-8504).</summary>
+    [MessageLogging(EventId = 100006, Level = LogLevel.Warning,
+        Message = "Role '{roleName}' is shared by every tenant; only a platform administrator may delete it",
+        ClientMessage = "Role '{roleName}' is shared by every tenant; only a platform administrator may delete it")]
+    public static partial IGenericMessage DeleteRoleSharedRoleRefused(ILogger logger, string roleName);
+
+    /// <summary>Logs a delete refused: the role belongs to another tenant than the one the caller acts in (FDW-8504).</summary>
+    [MessageLogging(EventId = 100007, Level = LogLevel.Warning,
+        Message = "Role '{roleName}' belongs to another tenant and cannot be deleted from the acting tenant",
+        ClientMessage = "Role '{roleName}' belongs to another tenant and cannot be deleted from the acting tenant")]
+    public static partial IGenericMessage DeleteRoleOtherTenantRoleRefused(ILogger logger, string roleName);
+
+    /// <summary>Logs a delete refused: the role records no tenant (FDW-8504).</summary>
+    [MessageLogging(EventId = 61021, Level = LogLevel.Error,
+        Message = "Role '{roleName}' records no tenant, so it cannot be deleted",
+        ClientMessage = "The role records no tenant, so it cannot be deleted")]
+    public static partial IGenericMessage DeleteRoleTenantNotRecorded(ILogger logger, string roleName);
+
+    /// <summary>Logs that a role was not deleted after its holders' sign-ins were ended (FDW-8504).</summary>
+    [MessageLogging(EventId = 91033, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was not deleted, but the sign-ins of its holders were ended before the delete: {reason}",
+        ClientMessage = "Role '{roleName}' was not deleted, but the sign-ins of its holders were ended, so they must sign in again. Send the same request again to delete it.")]
+    public static partial IGenericMessage RoleNotDeletedHoldersSignedOut(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a role was not deleted after its holders' sign-ins were ended, and that could not be recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91034, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was not deleted, its holders' sign-ins were ended before the delete, and that could not be recorded in the administrative audit: {reason}",
+        ClientMessage = "Role '{roleName}' was not deleted, but the sign-ins of its holders were ended, so they must sign in again, and that could not be recorded in the audit. Send the same request again to delete it.")]
+    public static partial IGenericMessage RoleNotDeletedHoldersSignedOutNotAudited(ILogger logger, string roleName, string? reason);
+
+    /// <summary>Logs that a revoke of a role the user does not hold ended the user's sign-ins and that could not be recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91035, Level = LogLevel.Error,
+        Message = "User '{userId}' does not hold role '{roleName}'; their sign-ins were ended but that could not be recorded in the administrative audit: {reason}",
+        ClientMessage = "The user does not hold role '{roleName}'; the user's sign-ins were ended, but that could not be recorded in the audit. Sending the request again ends them again and records it.")]
+    public static partial IGenericMessage AbsentRoleSessionsEndedNotAudited(ILogger logger, string roleName, string userId, string? reason);
+
+    /// <summary>Logs that a role was deleted, and neither were the later sessions ended nor was the change recorded (FDW-8504).</summary>
+    [MessageLogging(EventId = 91032, Level = LogLevel.Error,
+        Message = "Role '{roleName}' was deleted but the sessions some holders started during the delete could not be ended and the change could not be recorded: {reason}",
+        ClientMessage = "Role '{roleName}' was deleted, but the sign-ins some holders made while it was being deleted could not be ended and the change could not be recorded. Those sign-ins keep the role's permissions until they expire, and sending the request again does neither, because the role no longer exists.")]
+    public static partial IGenericMessage RoleDeletedSessionsNotEndedNorAudited(ILogger logger, string roleName, string? reason);
 
     /// <summary>
     /// Logs when a role change was made but could not be written to the administrative audit.
@@ -320,18 +422,18 @@ public static partial class AuthorizationEndpointLog
     public static partial IGenericMessage RoleHolderHasNoSession(ILogger logger, string roleName, string holderId);
 
     /// <summary>Logs a refused change to a shared role's permissions by a caller who is not a platform administrator.</summary>
-    [MessageLogging(EventId = 51020, Level = LogLevel.Warning,
-        Message = "Role '{roleName}' is shared by every tenant; only a platform administrator may change its permissions")]
+    [MessageLogging(EventId = 101020, Level = LogLevel.Warning,
+        Message = "Role '{roleName}' is shared by every tenant; only a platform administrator may change it")]
     public static partial IGenericMessage SharedRoleChangeRefused(ILogger logger, string roleName);
 
     /// <summary>Logs a refused change to a tenant's own role by a caller acting in another tenant.</summary>
-    [MessageLogging(EventId = 51021, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101021, Level = LogLevel.Warning,
         Message = "Role '{roleName}' belongs to tenant '{roleTenantId}'; it cannot be changed while acting in tenant '{actingTenantId}'")]
     public static partial IGenericMessage TenantRoleChangeRefused(ILogger logger, string roleName, string roleTenantId, string actingTenantId);
 
-    /// <summary>Logs a role whose owning tenant is not recorded, so its permissions cannot be written to it.</summary>
+    /// <summary>Logs a role whose owning tenant is not recorded, so a change to it cannot be placed.</summary>
     [MessageLogging(EventId = 61020, Level = LogLevel.Error,
-        Message = "Role '{roleName}' has no owning tenant recorded; its permissions cannot be changed until it does")]
+        Message = "Role '{roleName}' has no owning tenant recorded; it cannot be changed until it does")]
     public static partial IGenericMessage RoleTenantNotRecorded(ILogger logger, string roleName);
 
     /// <summary>Logs that Role was not found, or is not visible to the caller.</summary>

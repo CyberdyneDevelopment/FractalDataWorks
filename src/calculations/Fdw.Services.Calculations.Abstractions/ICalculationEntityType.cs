@@ -8,6 +8,7 @@ using Fdw.Collections;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions;
 
@@ -55,7 +56,10 @@ public interface ICalculationEntityType : ITypeOption<Guid, CalculationEntityTyp
     /// <summary>
     /// Validates that the provided configuration is correct for this entity type.
     /// </summary>
-    IGenericResult ValidateConfiguration(IGenericConfiguration configuration);
+    /// <param name="configuration">The configuration to check.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Success, or the failure that says what is wrong.</returns>
+    IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Executes the calculation using the provided entity, resolved inputs, and context.

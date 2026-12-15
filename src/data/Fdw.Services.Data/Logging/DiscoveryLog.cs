@@ -61,7 +61,8 @@ public static partial class DiscoveryLog
     [MessageLogging(
         EventId = 61021,
         Level = LogLevel.Warning,
-        Message = "[Discovery] Auto-discovery is not supported for DataStore '{dataStoreName}' (type '{dataStoreType}')")]
+        Message = "[Discovery] Auto-discovery is not supported for DataStore '{dataStoreName}' (type '{dataStoreType}')",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', 'Y' })]
     public static partial IGenericMessage AutoDiscoveryNotSupported(ILogger logger, string dataStoreName, string dataStoreType);
 
     // ═══════════════════════════════════════════════════════════════════════════

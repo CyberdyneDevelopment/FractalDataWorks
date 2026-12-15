@@ -35,6 +35,9 @@ namespace Fdw.Services.Connections.PostgreSql;
 public partial class PostgreSqlConnectionConfiguration : IDatabaseConnectionConfiguration
 {
     /// <inheritdoc/>
+    // Why [NotStored]: a connection's description is a row of the descriptions table under the description type Connection, filled by the connection provider once for every
+    // set it reads and written in the unit of the connection's save (FDW-6208); the column is gone from conn.Connection, so no read selects it and no save writes it.
+    [NotStored]
     public string? Description { get; set; }
 
     /// <inheritdoc/>
@@ -45,6 +48,9 @@ public partial class PostgreSqlConnectionConfiguration : IDatabaseConnectionConf
 
     /// <inheritdoc/>
     public string? Environment { get; set; }
+
+    /// <inheritdoc/>
+    public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <inheritdoc/>
     public bool HealthCheckEnabled { get; set; }
@@ -119,9 +125,11 @@ public partial class PostgreSqlConnectionConfiguration : IDatabaseConnectionConf
     /// Gets or sets the command timeout in seconds, or <see langword="null"/> when the connection states none (FDW-3284).
     /// </summary>
     /// <remarks>
-    /// No number is assumed here or in the column. A connection that states none takes the instance's setting DefaultCommandTimeoutSeconds, and
-    /// is not built when that is not set either.
+    /// No number is assumed here or in the column. A connection that states none takes the default its connection type declares
+    /// (<c>PostgreSqlConnectionType</c>'s DeclaredDefaults), which a host changes with <c>ServiceTypeDefaults.Override</c> before Register (FDW-4904). A create that leaves it out stores
+    /// nothing (<see cref="ResolvedAtUseAttribute"/>), so the default is resolved each time the connection is built.
     /// </remarks>
+    [ResolvedAtUse]
     public int? CommandTimeout { get; set; }
 
     /// <inheritdoc/>
@@ -134,9 +142,11 @@ public partial class PostgreSqlConnectionConfiguration : IDatabaseConnectionConf
     /// Gets or sets the connection timeout in seconds, or <see langword="null"/> when the connection states none (FDW-3580).
     /// </summary>
     /// <remarks>
-    /// No number is assumed here or in the column. A connection that states none takes the instance's setting DefaultConnectionTimeoutSeconds,
-    /// and is not built when that is not set either, as the command timeout is read (FDW-3284).
+    /// No number is assumed here or in the column. A connection that states none takes the default its connection type declares
+    /// (<c>PostgreSqlConnectionType</c>'s DeclaredDefaults), which a host changes with <c>ServiceTypeDefaults.Override</c> before Register (FDW-4904). A create that leaves it out stores
+    /// nothing (<see cref="ResolvedAtUseAttribute"/>), so the default is resolved each time the connection is built.
     /// </remarks>
+    [ResolvedAtUse]
     public int? ConnectionTimeout { get; set; }
 
     /// <summary>

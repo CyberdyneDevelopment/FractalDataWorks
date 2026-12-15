@@ -96,7 +96,7 @@ public static partial class DataStoreProviderLog
     public static partial IGenericMessage ConfigProviderRegistered(ILogger logger, string storeType);
 
     /// <summary>Logs when no factory is registered for a store type.</summary>
-    [MessageLogging(EventId = 61015, Level = LogLevel.Warning, Message = "No factory registered for store type '{storeType}'")]
+    [MessageLogging(EventId = 61015, Level = LogLevel.Warning, Message = "No factory registered for store type '{storeType}'", TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'T', 'O', 'R', 'E', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage NoFactoryRegistered(ILogger logger, string storeType);
 
     /// <summary>Logs when schema discovery fails (method not supported in this path).</summary>
@@ -404,6 +404,6 @@ public static partial class DataStoreProviderLog
     public static partial IGenericMessage LoadFailed(ILogger logger, Exception exception, string error);
 
     /// <summary>Logs when a DataStore is skipped during Load due to a missing name.</summary>
-    [MessageLogging(EventId = 21007, Level = LogLevel.Warning, Message = "[Load] Skipping DataStore with empty name (Id={id})")]
+    [MessageLogging(EventId = 21007, Level = LogLevel.Warning, Message = "[Load] Skipping DataStore with empty name (Id={id})", TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'T', 'O', 'R', 'E', 'P', 'R', 'O', 'V' })]
     public static partial IGenericMessage LoadSkippedEmptyName(ILogger logger, Guid id);
 }

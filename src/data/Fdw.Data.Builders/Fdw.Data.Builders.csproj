@@ -8,6 +8,8 @@
     <LangVersion>preview</LangVersion>
     <RootNamespace>Fdw.Data.Builders</RootNamespace>
     <AssemblyName>Fdw.Data.Builders</AssemblyName>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

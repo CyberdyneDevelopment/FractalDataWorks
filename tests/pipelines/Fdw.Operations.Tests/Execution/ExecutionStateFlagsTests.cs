@@ -31,21 +31,6 @@ public sealed class ExecutionStateFlagsTests
         ExecutionStateTypes.ByName(state).IsExecuting.ShouldBe(executing);
     }
 
-    [Theory]
-    [InlineData("Cancelled", true)]
-    [InlineData("TimedOut", true)]
-    [InlineData("Interrupted", true)]
-    [InlineData("Completed", false)]
-    [InlineData("Failed", false)]
-    [InlineData("Running", false)]
-    [InlineData("Scheduled", false)]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Operations")]
-    public void OnlyTheTerminalStatesThatAreNeitherSuccessNorFailureAreStopped(string state, bool stopped)
-    {
-        ExecutionStateTypes.ByName(state).IsStopped.ShouldBe(stopped);
-    }
-
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Operations")]

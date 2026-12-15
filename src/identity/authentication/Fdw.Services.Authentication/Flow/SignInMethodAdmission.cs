@@ -44,11 +44,11 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
         Func<string, IAuthenticationStep?> step,
         ILogger<SignInMethodAdmission>? logger = null)
     {
-        _flows = flows ?? throw new ArgumentNullException(nameof(flows));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
-        _step = step ?? throw new ArgumentNullException(nameof(step));
+        _flows = flows;
+        _tenants = tenants;
+        _permissions = permissions;
+        _authContextAccessor = authContextAccessor;
+        _step = step;
         _logger = logger ?? NullLogger<SignInMethodAdmission>.Instance;
     }
 
@@ -75,8 +75,6 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
     public async Task<IGenericResult<bool>> MayUse(
         IReadOnlyCollection<string> heldPermissions, string authenticationMethod, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(heldPermissions);
-
         var proving = await Proving(authenticationMethod, cancellationToken).ConfigureAwait(false);
         if (proving.IsFailure)
             return proving.ToNewResult<bool>();
@@ -115,7 +113,7 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
             : GenericResult<List<AuthenticationFlow>>.Success(proving);
     }
 
-    // A step proves what it declares and, when it relays an authority, what that authority permits (FDW-4697).
+    // A step proves what it declares and, when it relays an authority, what the authority its settings in this flow name permits (FDW-4697).
     private async Task<IGenericResult<bool>> Proves(AuthenticationFlow flow, string authenticationMethod, CancellationToken cancellationToken)
     {
         IGenericResult<IReadOnlyList<string>>? unreadable = null;
@@ -124,7 +122,7 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
             if (_step(entry.Name) is not { } step)
                 continue;
 
-            var methods = await StepMethods.Of(step, cancellationToken).ConfigureAwait(false);
+            var methods = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
             if (methods.IsFailure)
                 unreadable ??= methods;
             else if (methods.Value!.Contains(authenticationMethod, StringComparer.Ordinal))

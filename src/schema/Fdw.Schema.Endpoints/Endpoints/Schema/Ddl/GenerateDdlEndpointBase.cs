@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Schema.Ddl;
+using Fdw.Schema.Ddl.Commands;
+using Fdw.Schema.Ddl.Definitions;
+using Fdw.Services.Connections;
+using Fdw.Services.Data;
+using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Connections.Clients.Models;
@@ -90,31 +95,24 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
                 return;
             }
 
-            var containersResult = await DiscoverContainers(req.Name, ct).ConfigureAwait(false);
-
-            if (containersResult.IsFailure)
+            var generator = DdlGeneratorFor(connectionType);
+            if (generator.IsFailure)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(containersResult, HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(generator, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (containersResult.Value == null)
+            // The discovery's choices come from the request (FDW-3823); one left out is refused, naming it.
+            var discovery = DataStoreDiscoveryChoices.FromRequest(
+                req.ExcludedSchemas, req.IncludeOnlySchemas, req.DiscoverViews, req.DiscoverIndexes, req.DiscoverForeignKeys,
+                req.DiscoverDescriptions, req.Name, _logger);
+            if (discovery.IsFailure)
             {
-                SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.Name, "generate-ddl");
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GenerateDdlConnectionNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(discovery, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var containers = containersResult.Value;
-            var ddl = GenerateCreateTableStatements(containers, connectionType, req.SchemaFilter);
-            var statementCount = ddl.Split("CREATE TABLE", StringSplitOptions.None).Length - 1;
-
-            await Send.OkAsync(new GenerateDdlResponse
-            {
-                ConnectionName = req.Name,
-                Ddl = ddl,
-                StatementCount = statementCount
-            }, ct).ConfigureAwait(false);
+            await AnswerWithDdl(req, generator.Value!, discovery.Value!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -128,13 +126,53 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     }
 
     /// <summary>
+    /// Discovers the containers with the stated choices and answers the DDL the connection type's generator writes for them.
+    /// </summary>
+    private async Task AnswerWithDdl(GenerateDdlRequest req, IDdlGenerator generator, DataStoreDiscoveryOptions options, CancellationToken ct)
+    {
+        var containersResult = await DiscoverContainers(req.Name, options, ct).ConfigureAwait(false);
+
+        if (containersResult.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(containersResult, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (containersResult.Value == null)
+        {
+            SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.Name, "generate-ddl");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GenerateDdlConnectionNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var commands = BuildCreateTableCommands(containersResult.Value, req.SchemaFilter);
+        var warnings = WarningsOf(containersResult, containersResult.Value, req.SchemaFilter);
+        var script = generator.GenerateScript(commands);
+        if (script.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(script, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(new GenerateDdlResponse
+        {
+            ConnectionName = req.Name,
+            Ddl = script.Value!,
+            StatementCount = commands.Count,
+            Warnings = warnings,
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Discovers storage containers for the specified connection.
     /// </summary>
     /// <param name="connectionName">The connection name.</param>
+    /// <param name="options">The discovery choices the request stated.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the discovered storage containers.</returns>
     protected abstract Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
         string connectionName,
+        DataStoreDiscoveryOptions options,
         CancellationToken ct);
 
     /// <summary>
@@ -146,63 +184,87 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     protected abstract Task<string?> GetConnectionType(string connectionName, CancellationToken ct);
 
     /// <summary>
-    /// Generates CREATE TABLE DDL statements from discovered containers.
-    /// Override to customize DDL generation for specific database engines.
+    /// Gets the DDL generator of the connection's type: the dialect of the engine the connection is on.
+    /// </summary>
+    /// <remarks>
+    /// Why the connection type decides: the endpoint names no engine, and a type that cannot say its dialect is refused with the
+    /// coded <c>DdlDialectNotOffered</c> (FDW-5959), never given another engine's text. A type name that is not a registered
+    /// connection type is refused too.
+    /// </remarks>
+    /// <param name="connectionType">The connection type's name, as <see cref="GetConnectionType"/> answered it.</param>
+    /// <returns>The generator, or the refusal.</returns>
+    protected virtual IGenericResult<IDdlGenerator> DdlGeneratorFor(string connectionType)
+    {
+        var type = ConnectionTypes.ByName(connectionType);
+
+        // Why ReferenceEquals: ByName answers an unknown name with the NotFound sentinel, never null.
+        return ReferenceEquals(type, ConnectionTypes.NotFound)
+            ? GenericResult<IDdlGenerator>.Failure(SchemaEndpointLog.GenerateDdlConnectionTypeUnknown(_logger, connectionType))
+            : type.DdlGenerator(_logger);
+    }
+
+    /// <summary>
+    /// Builds a CREATE TABLE command for each discovered table, in the order the containers were discovered, grouped by schema.
+    /// The engine's text is the generator's: nothing here writes SQL.
     /// </summary>
     /// <param name="containers">The discovered storage containers.</param>
-    /// <param name="connectionType">The connection type (e.g., "MsSql", "PostgreSql").</param>
     /// <param name="schemaFilter">Optional schema name filter.</param>
-    /// <returns>The generated DDL script.</returns>
-    protected virtual string GenerateCreateTableStatements(
+    /// <returns>The commands.</returns>
+    protected virtual IReadOnlyList<IDdlCommand> BuildCreateTableCommands(
         IReadOnlyList<IStorageContainer> containers,
-        string connectionType,
         string? schemaFilter)
+        => [.. TablesToGenerate(containers, schemaFilter)
+            .SelectMany(group => group.Select(container => CreateTable(group.Key, container)))];
+
+    /// <summary>
+    /// Lists what the generated DDL does not carry of the schema, and the warnings the discovery returned with its success: one for each
+    /// foreign key of a table the DDL is generated for, because a foreign key in the DDL is one column with its referential actions, and
+    /// the discovery holds neither (FDW-6309).
+    /// </summary>
+    /// <param name="discovery">The discovery's result, whose warnings are carried over.</param>
+    /// <param name="containers">The discovered storage containers.</param>
+    /// <param name="schemaFilter">Optional schema name filter.</param>
+    /// <returns>The warnings, in the order of the containers.</returns>
+    protected virtual IList<GenerateDdlWarning> WarningsOf(IGenericResult discovery, IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
     {
-        var sb = new StringBuilder();
-        var quoteOpen = string.Equals(connectionType, "PostgreSql", StringComparison.OrdinalIgnoreCase) ? "\"" : "[";
-        var quoteClose = string.Equals(connectionType, "PostgreSql", StringComparison.OrdinalIgnoreCase) ? "\"" : "]";
-
-        var groups = containers
-            .Where(c => !string.Equals(c.ContainerType.Name, "View", StringComparison.Ordinal))
-            .GroupBy(c => c.Path.PathValue, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var group in groups)
+        var warnings = new List<IGenericMessage>(discovery.Messages);
+        foreach (var group in TablesToGenerate(containers, schemaFilter))
         {
-            if (!string.IsNullOrEmpty(schemaFilter) &&
-                !string.Equals(group.Key, schemaFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            sb.AppendLine(CultureInfo.InvariantCulture, $"-- Schema: {group.Key}");
-
             foreach (var container in group)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"CREATE TABLE {quoteOpen}{group.Key}{quoteClose}.{quoteOpen}{container.Name}{quoteClose} (");
-
-                var fields = container.Schema.Fields;
-                for (var i = 0; i < fields.Count; i++)
-                {
-                    var field = fields[i];
-                    var nullable = field.IsNullable ? "NULL" : "NOT NULL";
-                    var identity = field.IsIdentity ? " IDENTITY(1,1)" : string.Empty;
-                    var separator = i < fields.Count - 1 ? "," : string.Empty;
-
-                    sb.AppendLine(CultureInfo.InvariantCulture, $"    {quoteOpen}{field.Name}{quoteClose} {field.FieldType.TypeName}{identity} {nullable}{separator}");
-                }
-
-                var pkFields = container.Schema.GetIdentityFields().ToList();
-                if (pkFields.Count > 0)
-                {
-                    var pkCols = string.Join(", ", pkFields.Select(f => $"{quoteOpen}{f.Name}{quoteClose}"));
-                    sb.AppendLine(CultureInfo.InvariantCulture, $"    ,CONSTRAINT {quoteOpen}PK_{container.Name}{quoteClose} PRIMARY KEY ({pkCols})");
-                }
-
-                sb.AppendLine(");");
-                sb.AppendLine();
+                foreach (var key in container.Keys.Where(key => key.KeyType.IsReference))
+                    warnings.Add(SchemaEndpointLog.GenerateDdlForeignKeyNotGenerated(_logger, key.KeyName, group.Key, container.Name));
             }
         }
 
-        return sb.ToString();
+        return [.. warnings.Select(message => new GenerateDdlWarning { Code = message.Code ?? string.Empty, Message = message.Message })];
+    }
+
+    private static IEnumerable<IGrouping<string, IStorageContainer>> TablesToGenerate(IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
+        => containers
+            .Where(c => c.SupportedOperations.Contains("Insert", StringComparer.Ordinal))
+            .GroupBy(c => c.Path.PathValue, StringComparer.OrdinalIgnoreCase)
+            .Where(group => string.IsNullOrEmpty(schemaFilter) || string.Equals(group.Key, schemaFilter, StringComparison.OrdinalIgnoreCase));
+
+    private static CreateTableCommand CreateTable(string schemaName, IStorageContainer container)
+    {
+        // The primary key the container declares, the whole key. It was the identity columns, which are not the key: a table whose key
+        // is not an identity column was generated with none, and a table with an identity column that is not its key with a wrong one.
+        var keyColumns = container.PrimaryKeyFieldNames();
+
+        return new CreateTableCommand
+        {
+            SchemaName = schemaName,
+            TableName = container.Name,
+            Columns = [.. container.Schema.Fields.Select(field => new DdlColumnDefinition
+            {
+                Name = field.Name,
+                SqlType = field.FieldType.TypeName,
+                IsNullable = field.IsNullable,
+                IsIdentity = field.IsIdentity,
+            })],
+            PrimaryKeyName = keyColumns.Count > 0 ? $"PK_{container.Name}" : null,
+            PrimaryKeyColumns = keyColumns.Count > 0 ? keyColumns : null,
+        };
     }
 }

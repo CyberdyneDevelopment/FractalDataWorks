@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -25,14 +27,20 @@ public sealed class WorkspaceFoundingPolicy : IWorkspaceFoundingPolicy
     /// <param name="logger">The logger.</param>
     public WorkspaceFoundingPolicy(IEffectiveSettingsProvider settings, ILogger<WorkspaceFoundingPolicy>? logger = null)
     {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _settings = settings;
         _logger = logger ?? NullLogger<WorkspaceFoundingPolicy>.Instance;
     }
 
     /// <inheritdoc/>
-    public IGenericResult<bool> FoundingMakesDefaultWorkspace()
+    public async Task<IGenericResult<bool>> FoundingMakesDefaultWorkspace(CancellationToken cancellationToken = default)
     {
-        if (_settings.TryGetEffectiveValue<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace, out var stated))
+        var read = await _settings.Read<bool>(WorkspaceFoundingOption.FoundingMakesDefaultWorkspace, null, null, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } found)
+        {
+            return read.ToNewResult<bool>();
+        }
+
+        if (found.TryGetValue(out var stated))
         {
             WorkspaceFoundingLog.Resolved(_logger, stated, SourceSetting);
             return GenericResult<bool>.Success(stated);

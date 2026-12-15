@@ -17,7 +17,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// Reads how a pipeline's runs ended, newest first, for the failure rule (FDW-3864). A run that succeeded ends the count; a failed run counts unless the kind of its failure
-/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is passed over; a run that timed out is read as such, and whether it counts is the threshold's to say (FDW-4278).
+/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is passed over; a run that timed out is read as such, and whether it counts is the evaluation's to say (FDW-4278).
 /// </summary>
 public static class PipelineRunOutcomeReader
 {
@@ -40,8 +40,6 @@ public static class PipelineRunOutcomeReader
     public static async Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(
         IDataGateway gateway, IExecutionTracker tracker, ILogger logger, string connection, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(gateway);
-        ArgumentNullException.ThrowIfNull(tracker);
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
             new QueryCommand<Dictionary<string, object?>>
             {
@@ -102,7 +100,7 @@ public static class PipelineRunOutcomeReader
             return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, true, false, null, null, null));
         }
 
-        // A run that passed its time limit has no run.failed event (it did not fail): it is read as timed out, and the threshold that reads it says whether it counts (FDW-4278).
+        // A run that passed its time limit has no run.failed event (it did not fail): it is read as timed out, and the evaluation that reads it says whether it counts (FDW-4278).
         if (string.Equals(status, TimedOutStatus, StringComparison.Ordinal))
         {
             return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, false, null, TimedOutStatus, null, true));
@@ -128,12 +126,10 @@ public static class PipelineRunOutcomeReader
         return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, !transient && !refused, Text(kind.Data, "category"), Text(kind.Data, "code"), ConnectionOf(kind.Data)));
     }
 
-    private static DateTimeOffset ToOffset(object? value) => value switch
-    {
-        DateTimeOffset offset => offset,
-        DateTime time => new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Utc)),
-        _ => throw new ArgumentException($"A run time of type {value?.GetType().Name} cannot be read.", nameof(value)),
-    };
+    private static DateTimeOffset ToOffset(object? value) =>
+        RunTimeShapes.All().FirstOrDefault(shape => shape.Matches(value)) is { } matched && value is not null
+            ? matched.ToOffset(value)
+            : throw new ArgumentException($"A run time of type {value?.GetType().Name} cannot be read.", nameof(value));
 
     // The connection a failed run recorded; a run that recorded none, or text that is not an Id, has none.
     private static Guid? ConnectionOf(IReadOnlyDictionary<string, object?> data) =>

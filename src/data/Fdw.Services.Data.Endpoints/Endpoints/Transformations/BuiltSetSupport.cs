@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Transformations;
@@ -24,7 +26,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// </remarks>
 internal static class BuiltSetSupport
 {
-    internal static IGenericResult<BuiltTransformationConfiguration> Prepare(
+    internal static async Task<IGenericResult<BuiltTransformationConfiguration>> Prepare(
         IEffectiveSettingsProvider settings,
         string name,
         string? description,
@@ -32,15 +34,16 @@ internal static class BuiltSetSupport
         IList<TableInputPayload> tables,
         IList<DerivedValuePayload> derived,
         IList<TableOutputPayload> outputs,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(settings, logger);
+        var limits = await CalculationLimitSettings.Read(settings, logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure)
         {
             return limits.ToNewResult<BuiltTransformationConfiguration>();
         }
 
-        var setLimits = CalculationLimitSettings.ReadSet(settings, logger);
+        var setLimits = await CalculationLimitSettings.ReadSet(settings, logger, cancellationToken).ConfigureAwait(false);
         if (setLimits.IsFailure)
         {
             return setLimits.ToNewResult<BuiltTransformationConfiguration>();
@@ -93,7 +96,7 @@ internal static class BuiltSetSupport
             built.Inputs.Add(scalar);
         }
 
-        var written = BuiltTransformationSetWriter.Apply(built, definition);
+        var written = BuiltTransformationSetWriter.Apply(built, definition, logger);
         return written.IsFailure
             ? written.ToNewResult<BuiltTransformationConfiguration>()
             : GenericResult<BuiltTransformationConfiguration>.Success(built);

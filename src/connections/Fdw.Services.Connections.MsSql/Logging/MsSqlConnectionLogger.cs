@@ -321,7 +321,7 @@ public static partial class MsSqlConnectionLogger
     /// <param name="logger">The logger instance.</param>
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(
-        EventId = 51002,
+        EventId = 69002,
         Level = LogLevel.Error,
         Message = "Authentication validation failed")]
     public static partial IGenericMessage AuthValidationFailed(ILogger logger);
@@ -332,7 +332,7 @@ public static partial class MsSqlConnectionLogger
     /// <param name="logger">The logger instance.</param>
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(
-        EventId = 51003,
+        EventId = 69003,
         Level = LogLevel.Error,
         Message = "Failed to process authentication")]
     public static partial IGenericMessage AuthProcessingFailed(ILogger logger);
@@ -344,7 +344,7 @@ public static partial class MsSqlConnectionLogger
     /// <summary>
     /// Logs when a SQL permission denied error (229) occurs.
     /// </summary>
-    [MessageLogging(EventId = 50001, Level = LogLevel.Error, Message = "SQL permission denied on '{commandText}'")]
+    [MessageLogging(EventId = 69001, Level = LogLevel.Error, Message = "SQL permission denied on '{commandText}'")]
     public static partial IGenericMessage PermissionDenied(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
@@ -356,7 +356,7 @@ public static partial class MsSqlConnectionLogger
     /// <summary>
     /// Logs when a SQL login fails (error 18456).
     /// </summary>
-    [MessageLogging(EventId = 51004, Level = LogLevel.Error, Message = "SQL login failed on '{commandText}'")]
+    [MessageLogging(EventId = 71037, Level = LogLevel.Error, Message = "SQL login failed on '{commandText}'")]
     public static partial IGenericMessage SqlLoginFailed(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
@@ -364,6 +364,18 @@ public static partial class MsSqlConnectionLogger
     /// </summary>
     [MessageLogging(EventId = 71016, Level = LogLevel.Error, Message = "SQL Server unreachable on '{commandText}'")]
     public static partial IGenericMessage SqlServerUnreachable(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
+    /// Logs when the driver failed before SQL Server answered (error number 0): the sign-in or the connection could not be made, such as "Cannot generate SSPI
+    /// context" or a certificate the driver does not trust (FDW-8826). The server refused nothing, so it is a fault of the store's side and not of the request. The
+    /// message carries the command text only; the driver's own words stay on the exception, because they can carry what the connection was given.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The SQL exception the driver raised.</param>
+    /// <param name="commandText">The SQL command text, or the connect text, that was running.</param>
+    /// <returns>A generic message containing the error information.</returns>
+    [MessageLogging(EventId = 71052, Level = LogLevel.Error, Message = "SQL Server could not be signed in to or reached on '{commandText}': the driver failed before the server answered")]
+    public static partial IGenericMessage SqlConnectionNotEstablished(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
     /// Logs when a SQL deadlock occurs (error 1205).
@@ -383,6 +395,15 @@ public static partial class MsSqlConnectionLogger
     /// </summary>
     [MessageLogging(EventId = 22007, Level = LogLevel.Error, Message = "SQL Server rejected the statement with error {errorNumber} on '{commandText}': {errorMessage}")]
     public static partial IGenericMessage SqlStatementFailed(ILogger logger, Exception ex, string commandText, int errorNumber, string errorMessage);
+
+    /// <summary>
+    /// Logs when SQL Server could not plan a statement because no index of its table satisfies the statement's index hint (error 8622, FDW-9487): a
+    /// configuration write forces a seek on the key it matches on, so the database lacks that key's index. Why 61007: the Configuration category (500); the
+    /// database the service runs on is built wrong, and the caller cannot correct it.
+    /// </summary>
+    [MessageLogging(EventId = 61007, Level = LogLevel.Error,
+        Message = "SQL Server could not plan '{commandText}': no index of its table satisfies the statement's index hint (error 8622); the database lacks the index on the key the write matches on")]
+    public static partial IGenericMessage SqlIndexHintUnsatisfiable(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
     /// Logs an unhandled SQL error with full context for diagnosis.
@@ -410,6 +431,16 @@ public static partial class MsSqlConnectionLogger
     /// <returns>A generic message containing the error information.</returns>
     [MessageLogging(EventId = 100011, Level = LogLevel.Warning, Message = "SQL refused a write on '{commandText}': the row-level security policy of the target does not allow it for the caller")]
     public static partial IGenericMessage SqlBlockPredicateViolation(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
+    /// Logs the sweep of a staged key set refused because the stage did not hold the rows the load appended (FDW-4956); nothing was flagged.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The SQL exception.</param>
+    /// <param name="counts">The database's words: the rows the stage holds for the load and the rows it appended.</param>
+    /// <returns>A generic message containing the error information.</returns>
+    [MessageLogging(EventId = 40002, Level = LogLevel.Error, Message = "The absent-key sweep was refused and flagged nothing: {counts}")]
+    public static partial IGenericMessage SqlStageRowCountMismatch(ILogger logger, Exception ex, string counts);
 
     /// <summary>
     /// Logs when a foreign key constraint refused a statement (error 547): a referenced row is missing, or the row is still referenced.
@@ -603,6 +634,11 @@ public static partial class MsSqlConnectionLogger
     /// </summary>
     // Why 20001: the catalog's InvalidInput. The command handed to the connection is the bad input; this
     // is not a database failure, and nothing was sent.
-    [MessageLogging(EventId = 20001, Level = LogLevel.Error, Message = "Input '{name}' is invalid: {reason}")]
+    [MessageLogging(EventId = 20001, Level = LogLevel.Error, Message = "Input '{name}' is invalid: {reason}", TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'C', 'O', 'N', 'N', 'E', 'C', 'T', 'I', 'O', 'N' })]
     public static partial IGenericMessage SessionContextInputInvalid(ILogger logger, string name, string reason);
+
+    /// <summary>Logs a session context batch asked to run under a timeout below one second (FDW-4904); zero would mean "no timeout", so nothing is sent.</summary>
+    [MessageLogging(EventId = 61006, Level = LogLevel.Error,
+        Message = "The session context batch was given a timeout of {timeoutSeconds} seconds; it must be at least one second")]
+    public static partial IGenericMessage SessionContextTimeoutNotPositive(ILogger logger, int timeoutSeconds);
 }

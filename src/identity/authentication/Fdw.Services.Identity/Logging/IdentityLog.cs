@@ -140,7 +140,7 @@ public static partial class IdentityLog
     /// <param name="issuer">The issuing authority that rejected the credential.</param>
     /// <param name="error">The error the provider reported.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 51000, Level = LogLevel.Error, Message = "Identity provider rejected this service's credential: configuration '{configurationName}' at '{issuer}' — {error}")]
+    [MessageLogging(EventId = 69001, Level = LogLevel.Error, Message = "Identity provider rejected this service's credential: configuration '{configurationName}' at '{issuer}' — {error}")]
     public static partial IGenericMessage CredentialRejected(ILogger logger, string configurationName, string issuer, string error);
 
     /// <summary>Logs that the identity provider granted narrower scopes than were requested.</summary>
@@ -149,7 +149,7 @@ public static partial class IdentityLog
     /// <param name="requested">The scopes requested.</param>
     /// <param name="granted">The scopes actually granted.</param>
     /// <returns>The structured message.</returns>
-    [MessageLogging(EventId = 51001, Level = LogLevel.Warning, Message = "Identity token granted narrower scopes than requested: configuration '{configurationName}' requested [{requested}], granted [{granted}]")]
+    [MessageLogging(EventId = 19001, Level = LogLevel.Warning, Message = "Identity token granted narrower scopes than requested: configuration '{configurationName}' requested [{requested}], granted [{granted}]")]
     public static partial IGenericMessage ScopesNarrowed(ILogger logger, string configurationName, string requested, string granted);
 
     /// <summary>Logs that no identity configuration exists under the requested name.</summary>

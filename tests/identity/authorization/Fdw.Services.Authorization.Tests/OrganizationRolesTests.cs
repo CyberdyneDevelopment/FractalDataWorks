@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -45,6 +46,10 @@ public sealed class OrganizationRolesTests
             GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Success());
             Roles.Setup(r => r.Get(ConfigurationLevels.Children, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success([.. Stored]));
+            // The list reads every role its search selects through the provider's one query (FDW-8147); the stand-in answers every stored role.
+            Roles.Setup(r => r.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => GenericResult<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Success(
+                    new ConfigurationPage<IOrganizationRoleImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream([.. Stored]))));
             Roles.Setup(r => r.Save(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult.Success());
             Roles.Setup(r => r.Update(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -282,7 +287,7 @@ public sealed class OrganizationRolesTests
         rig.Has("Clerk", false, Legal, "datasets:read");
         rig.Stored.Add(new OrganizationRoleImplementationConfiguration { Name = $"{Finance}:Gone", OrganizationId = Finance, RoleName = "Gone", IsDeleted = true });
 
-        var result = await rig.Service().List(Finance, TestContext.Current.CancellationToken);
+        var result = await rig.Service().List(Finance, null, TestContext.Current.CancellationToken);
 
         result.Value!.Select(r => r.Name).ShouldBe(["Clerk", "Member"]);
         result.Value!.Single(r => r.Name == "Member").IsBuiltIn.ShouldBeTrue();
@@ -300,9 +305,67 @@ public sealed class OrganizationRolesTests
         await service.Redefine(Legal, "Clerk", null, ["datasets:read"], TestContext.Current.CancellationToken);
         await service.Delete(Legal, "Clerk", TestContext.Current.CancellationToken);
         await service.Get(Legal, "Clerk", TestContext.Current.CancellationToken);
-        await service.List(Legal, TestContext.Current.CancellationToken);
+        await service.List(Legal, null, TestContext.Current.CancellationToken);
 
         rig.Scope.Verify(s => s.TenantOf(OrganizationRights.Write, Legal, It.IsAny<CancellationToken>()), Times.Exactly(3));
         rig.Scope.Verify(s => s.TenantOf(OrganizationRights.Read, Legal, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheListAsksTheProviderForEveryRoleTheSearchSelectsInOneQuery()
+    {
+        var rig = new Rig();
+        rig.Has("Member", true, null, "organizations:read");
+        var search = new DomainSearch("member", Mock.Of<IFilterOperator>());
+
+        var result = await rig.Service().List(Finance, search, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        rig.Roles.Verify(
+            r => r.Get(It.Is<DomainQuery>(q => q.Search == search && q.Skip == 0), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AListWhoseReadFailsAnswersTheReadsOwnFailureFirst()
+    {
+        var rig = new Rig();
+        var cause = Fail("the description of role 'Clerk' is stored with a part missing");
+        rig.Roles.Setup(r => r.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Failure(cause));
+
+        var result = await rig.Service().List(Finance, null, TestContext.Current.CancellationToken);
+
+        // The first message says what failed and decides the answer's code (FDW-8484); the service's own message follows it.
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].ShouldBeSameAs(cause);
+        result.Messages.Count.ShouldBe(2);
+        result.Messages[1].Code.ShouldBe("AUTHORIZATION-72750");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ADeleteTheStoreRefusesAnswersTheStoresOwnFailureFirst()
+    {
+        var rig = new Rig();
+        rig.Has("Clerk", permissions: ["datasets:read"]);
+        var cause = Fail("the store refused the delete");
+        rig.Roles.Setup(r => r.Delete($"{Finance}:Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(cause));
+
+        var result = await rig.Service().Delete(Finance, "Clerk", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].ShouldBeSameAs(cause);
+        result.Messages[1].Code.ShouldBe("AUTHORIZATION-72751");
+    }
+
+    private static async IAsyncEnumerable<IOrganizationRoleImplementationConfiguration> Stream(IReadOnlyList<IOrganizationRoleImplementationConfiguration> roles)
+    {
+        foreach (var role in roles)
+            yield return role;
+
+        await Task.CompletedTask.ConfigureAwait(false);
     }
 }

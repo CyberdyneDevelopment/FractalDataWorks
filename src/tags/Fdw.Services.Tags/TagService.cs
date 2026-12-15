@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Tags.Abstractions;
 using Fdw.Services.Tags.Configuration;
@@ -27,6 +28,7 @@ public sealed class TagService : ITagService
     private readonly ITagConfigurationProvider _tags;
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly ITagScope _scope;
+    private readonly ICitedConfigurations _cited;
     private readonly string _dataStoreName;
     private readonly ILogger _logger;
 
@@ -34,19 +36,22 @@ public sealed class TagService : ITagService
     /// <param name="tags">Reads and writes the tags.</param>
     /// <param name="gateways">Supplies the gateway onto the configuration store, for the link tables.</param>
     /// <param name="scope">Decides whether a tag may be put on a thing.</param>
+    /// <param name="cited">Says whether the thing a tag is put on exists, by the domain its option of TaggableKinds cites.</param>
     /// <param name="dataStoreName">The configuration connection the tag and link tables live on.</param>
     /// <param name="logger">The logger.</param>
     public TagService(
         ITagConfigurationProvider tags,
         IConfigurationGatewayProvider gateways,
         ITagScope scope,
+        ICitedConfigurations cited,
         string dataStoreName,
         ILogger<TagService>? logger = null)
     {
-        _tags = tags ?? throw new ArgumentNullException(nameof(tags));
-        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
-        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
-        _dataStoreName = dataStoreName ?? throw new ArgumentNullException(nameof(dataStoreName));
+        _tags = tags;
+        _gateways = gateways;
+        _scope = scope;
+        _cited = cited;
+        _dataStoreName = dataStoreName;
         _logger = logger ?? NullLogger<TagService>.Instance;
     }
 
@@ -57,8 +62,12 @@ public sealed class TagService : ITagService
         var valid = ValidName(name);
         if (valid.IsFailure) return valid.ToNewResult<TagDomainConfiguration>();
 
-        var held = await Find(name, cancellationToken).ConfigureAwait(false);
-        if (held.IsSuccess && held.Value is { } existing)
+        // Whether the name is held is Lookup's question: a name nobody holds is an answer with no tag, not a refusal, and a failed read is passed up as it
+        // came. Find is the other question, "give me this tag", whose missing tag is a refusal and writes TagNotFound's line (FDW-8856).
+        var held = await Lookup(name, cancellationToken).ConfigureAwait(false);
+        if (held.IsFailure) return held.ToNewResult<TagDomainConfiguration>();
+
+        if (held.Value is { } existing)
             return Refuse<TagDomainConfiguration>("TagNameTaken", "name", name, "ownerKind", existing.OwnerKind, "ownerId", existing.OwnerId.ToString("D"));
 
         var saved = await _tags.Save<ITagImplementationConfiguration>(
@@ -85,6 +94,12 @@ public sealed class TagService : ITagService
 
         var tag = await Find(tagName, cancellationToken).ConfigureAwait(false);
         if (tag.IsFailure || tag.Value is not { } found) return tag;
+
+        // The thing's key is a citation, not a foreign key, for a domain whose row's Id is unique among current rows only (FDW-6221).
+        var cited = await _cited.StateOf(resolved.Kind.Cites, thingId, cancellationToken).ConfigureAwait(false);
+        if (cited.IsFailure) return cited;
+        if (cited.Value == CitedStates.Absent) return Refuse<bool>("TagThingNotFound", "kind", kind, "thingId", thingId.ToString("D"));
+        if (cited.Value == CitedStates.Retired) return Refuse<bool>("TagThingRetired", "kind", kind, "thingId", thingId.ToString("D"));
 
         var allowed = await _scope.Allows(found, resolved.Kind, thingId, cancellationToken).ConfigureAwait(false);
         if (allowed.IsFailure) return allowed;
@@ -165,8 +180,6 @@ public sealed class TagService : ITagService
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<Guid>>> ThingsOf(string kind, IReadOnlyList<string> tagNames, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(tagNames);
-
         var target = Resolve(kind);
         if (target.IsFailure || target.Value is not { } resolved) return target.ToNewResult<IReadOnlyList<Guid>>();
 
@@ -186,16 +199,30 @@ public sealed class TagService : ITagService
         return GenericResult<IReadOnlyList<Guid>>.Success([.. (carrying ?? []).Distinct()]);
     }
 
-    // The tag with this name, as the list shows it: the name is read through the domain provider, then the domain row by its Id.
+    // The tag with this name, as the list shows it, or the refusal that no tag of that name is visible. A failed read is not that refusal: it is passed up
+    // with its own code, category and message (FDW-8951).
     private async Task<IGenericResult<TagDomainConfiguration>> Find(string name, CancellationToken cancellationToken)
     {
+        var found = await Lookup(name, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure) return found.ToNewResult<TagDomainConfiguration>();
+
+        return found.Value is { } tag
+            ? GenericResult<TagDomainConfiguration>.Success(tag)
+            : Refuse<TagDomainConfiguration>("TagNotFound", "name", name);
+    }
+
+    // The tag with this name, read through the domain provider and then as its domain row by its Id: success with no value when no tag of that name is
+    // visible, and the failure of a read that failed. Whether to refuse an absent tag is the caller's question, as it is for every Find of the platform.
+    private async Task<IGenericResult<TagDomainConfiguration?>> Lookup(string name, CancellationToken cancellationToken)
+    {
         var implementation = await _tags.Get(name, cancellationToken).ConfigureAwait(false);
-        if (implementation.IsFailure || implementation.Value is not { } named) return Refuse<TagDomainConfiguration>("TagNotFound", "name", name);
+        if (implementation.IsFailure) return implementation.ToNewResult<TagDomainConfiguration?>();
+        if (implementation.Value is not { } named) return GenericResult<TagDomainConfiguration?>.Success(null);
 
         var rows = await _tags.Get(new[] { named.Id }, cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess && rows.Value is { Count: 1 } one
-            ? GenericResult<TagDomainConfiguration>.Success(one[0])
-            : Refuse<TagDomainConfiguration>("TagNotFound", "name", name);
+        if (rows.IsFailure) return rows.ToNewResult<TagDomainConfiguration?>();
+
+        return GenericResult<TagDomainConfiguration?>.Success(rows.Value is { Count: 1 } one ? one[0] : null);
     }
 
     // Retires every current link of the tag in every taggable kind. A failure stops here, and running the delete again continues.

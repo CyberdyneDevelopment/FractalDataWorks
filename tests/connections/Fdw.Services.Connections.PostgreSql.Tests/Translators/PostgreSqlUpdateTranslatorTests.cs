@@ -8,6 +8,8 @@ using Moq;
 using Npgsql;
 using Shouldly;
 using Xunit;
+using Fdw.Schema;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -19,12 +21,15 @@ public sealed class PostgreSqlUpdateTranslatorTests
     private static Mock<IField> CreateField(
         string name,
         bool isIdentity = false,
-        bool isComputed = false)
+        bool isComputed = false,
+        bool isSystemProvided = false)
     {
         var field = new Mock<IField>();
+        field.Setup(f => f.Role).Returns(DatumTypes.NotYetTyped);
         field.Setup(f => f.Name).Returns(name);
         field.Setup(f => f.IsIdentity).Returns(isIdentity);
         field.Setup(f => f.IsComputed).Returns(isComputed);
+        field.Setup(f => f.IsSystemProvided).Returns(isSystemProvided);
         return field;
     }
 
@@ -36,17 +41,18 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var dbPath = new PostgreSqlDatabasePath(null, "public", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
 
+        // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
-        if (primaryKeyFieldName != null)
-            metadata["SurrogateKeyField"] = primaryKeyFieldName;
+        var keys = primaryKeyFieldName is null ? new List<IContainerKey>() : TestPrimaryKeys.On(primaryKeyFieldName);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Path).Returns(dbPath);
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.Metadata).Returns(metadata);
+        container.Setup(c => c.Keys).Returns(keys);
 
         return container;
     }
@@ -88,7 +94,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("UPDATE \"public\".\"customers\" SET");
@@ -97,6 +103,31 @@ public sealed class PostgreSqlUpdateTranslatorTests
         // Primary key must not appear in SET clause
         result.Value.CommandText.ShouldNotContain("\"id\" = @set_id");
         result.Value.CommandText.ShouldContain("WHERE \"id\" = @where_p0");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TranslateUpdateNeverSetsASystemProvidedFieldTheRecordCarries()
+    {
+        // FDW-9139: 1.8.0 left the system-provided exclusion out of PostgreSQL's rule, so a DEFAULT-filled column the record carried was written.
+        var fields = new[]
+        {
+            CreateField("id").Object,
+            CreateField("name").Object,
+            CreateField("created_at", isSystemProvided: true).Object
+        };
+        var container = CreateContainer(fields: fields, primaryKeyFieldName: "id");
+        var filter = new FilterExpression { Root = new FilterCondition { PropertyName = "id", Operator = new EqualOperator(), Value = 42 } };
+        var command = new Mock<IFilterableCommand>();
+        command.Setup(c => c.Filter).Returns(filter);
+        command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { name = "Updated", created_at = "2026-12-05" });
+
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.CommandText.ShouldContain("\"name\" = @set_name");
+        result.Value.CommandText.ShouldNotContain("created_at\" = @set_");
     }
 
     [Fact]
@@ -121,7 +152,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         command.Setup(c => c.Filter).Returns(filter);
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldNotContain("SET \"id\"");
@@ -135,7 +166,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { name = "Test" });
 
-        var result = await _sut.Translate(command.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -148,7 +179,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -157,7 +188,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { name = "Test" });
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -173,7 +204,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns((IFilterExpression?)null);
 
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -186,7 +217,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var container = CreateContainer();
         var genericCommand = new Mock<IDataCommand>();
 
-        var result = await _sut.Translate(genericCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(genericCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -214,7 +245,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
             primaryKeyFieldName: "id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["name"] = "Updated", ["email"] = "new@test.com" };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("\"name\" = @set_name");
@@ -235,7 +266,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
             primaryKeyFieldName: "id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["email"] = "only@test.com", ["not_a_column"] = 1 };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("\"email\" = @set_email");
@@ -251,7 +282,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var container = CreateContainer(fields: [CreateField("id").Object, CreateField("name").Object], primaryKeyFieldName: "id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["name"] = null };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Parameters.Cast<NpgsqlParameter>().Single(p => p.ParameterName == "set_name").Value.ShouldBe(System.DBNull.Value);
@@ -265,7 +296,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         var container = CreateContainer(fields: [CreateField("id").Object, CreateField("name").Object], primaryKeyFieldName: "id");
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["id"] = 42, ["other"] = "x" };
 
-        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateUpdateById(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -291,7 +322,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
             primaryKeyFieldName: "customer_key");
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(new { name = "x" }).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(new { name = "x" }).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -311,7 +342,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -331,7 +362,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["customer_key"] = null, ["name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NullPrimaryKeyValue");
@@ -349,7 +380,7 @@ public sealed class PostgreSqlUpdateTranslatorTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["customer_key"] = 42, ["name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.CommandText.ShouldContain("WHERE \"customer_key\" = @where_pk");

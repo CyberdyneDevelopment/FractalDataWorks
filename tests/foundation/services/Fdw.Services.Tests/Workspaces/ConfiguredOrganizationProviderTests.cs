@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
@@ -52,6 +53,30 @@ public sealed class ConfiguredOrganizationProviderTests
         using var provider = builder.Services.BuildServiceProvider();
         provider.GetRequiredService<IOrganizationProvider>().ShouldBeOfType<ConfiguredOrganizationProvider>();
         await Task.CompletedTask;
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    [InlineData(1000, 1)]
+    [InlineData(2, 2)]
+    public async Task ASetOfOrganizationsIsReadAKeyChunkAtATimeAndNeverOneByOne(int chunk, int reads)
+    {
+        var held = new[] { "AFC", "NFC", "XFL" }.Select(name => new OrganizationRow { Id = Guid.CreateVersion7(), TenantId = TenantId, Name = name, IsCurrent = true }).ToList();
+        var asked = 0;
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway
+            .Setup(g => g.Execute<IEnumerable<OrganizationRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<IEnumerable<OrganizationRow>>.Success(held.Skip(asked++ * chunk).Take(chunk)));
+        var gateways = new Mock<IConfigurationGatewayProvider>();
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.SetupGet(g => g.KeyChunkSize).Returns(chunk);
+        var provider = new ConfiguredOrganizationProvider(gateways.Object, "ConfigurationDb", "tenant", "Organization", NullLogger<ConfiguredOrganizationProvider>.Instance);
+
+        var result = await provider.GetSet([.. held.Select(row => row.Id)], TestContext.Current.CancellationToken);
+
+        result.Value!.Select(organization => organization.Name).ShouldBe(["AFC", "NFC", "XFL"]);
+        asked.ShouldBe(reads);
     }
 
     [Fact]

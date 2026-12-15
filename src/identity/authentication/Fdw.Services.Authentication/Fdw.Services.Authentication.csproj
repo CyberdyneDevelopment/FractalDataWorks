@@ -8,6 +8,8 @@
     <!-- Enable generator debugging -->
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+    <!-- FDW083 (FDW-8839, FDW-9013): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>    <ProjectReference Include="..\..\..\data\Fdw.Data.Abstractions\Fdw.Data.Abstractions.csproj" />
@@ -76,6 +78,12 @@
 
 
     <ProjectReference Include="..\..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
+
+
+    <ProjectReference Include="..\..\..\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
+
+
+    <ProjectReference Include="..\..\..\data\Fdw.Services.Descriptions.Abstractions\Fdw.Services.Descriptions.Abstractions.csproj" />
   </ItemGroup>
 
   <!-- Why a FrameworkReference: the inbound-token validation domain registers ASP.NET authentication
@@ -99,5 +107,11 @@
          framework, never constructed by a consumer. Testing one means constructing it, so the test
          assembly is granted access rather than widening the package's surface to suit its tests. -->
     <InternalsVisibleTo Include="Fdw.Services.Authentication.Tests" />
+  </ItemGroup>
+
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 </Project>

@@ -97,7 +97,7 @@ public sealed class WorkspaceOwnershipReaderTests
         result.IsSuccess.ShouldBeFalse();
     }
 
-    private static WorkspaceImplementationConfiguration Workspace()
+    private static DataWorkspaceConfiguration Workspace()
         => new() { Id = Guid.NewGuid(), Name = "afc-default", TenantId = Tenant, OrganizationId = Organization };
 
     private static IOrganizationProvider Organizations(OrganizationConfiguration organization)

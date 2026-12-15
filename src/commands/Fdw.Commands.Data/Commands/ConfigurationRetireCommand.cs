@@ -64,6 +64,16 @@ public sealed class ConfigurationRetireCommand
     /// <inheritdoc/>
     public bool MarkDeleted { get; }
 
+    /// <summary>
+    /// Gets the version the retired row must still be, as the values that identify that one version; null when any current version is
+    /// retired.
+    /// </summary>
+    /// <remarks>
+    /// When it is stated and no row is retired, another change replaced that version first, and the command fails (FDW-8366). It is
+    /// compared in the write itself, so it needs no lock and is the same on every store.
+    /// </remarks>
+    public IReadOnlyDictionary<string, object?>? ExpectedVersion { get; init; }
+
     /// <inheritdoc/>
     public override IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
     {
@@ -75,14 +85,19 @@ public sealed class ConfigurationRetireCommand
         if (match.IsFailure)
             return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
 
-        var returned = ReferencedFields(dataContainer);
-        if (returned.IsFailure)
-            return returned.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        match = OnlyExpectedVersion(dataContainer, match.Value!);
+        if (match.IsFailure)
+            return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
 
-        ConfigurationWriteLog.RetirePlanned(log, container.Name, string.Join(", ", match.Value!.Keys), MarkDeleted, string.Join(", ", returned.Value!));
+        var referenced = ReferencedFields(dataContainer);
+        if (referenced.IsFailure)
+            return referenced.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+
+        var returned = Answered(dataContainer, referenced.Value!, match.Value!);
+        ConfigurationWriteLog.RetirePlanned(log, container.Name, string.Join(", ", match.Value!.Keys), MarkDeleted, string.Join(", ", returned));
         return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(
         [
-            ReadCurrentRows(match.Value, returned.Value!, notDeleted: MarkDeleted),
+            ReadCurrentRows(match.Value, returned, notDeleted: MarkDeleted),
             FlagCurrentRows(match.Value, MarkDeleted ? DeletedColumn : CurrentColumn, flagValue: MarkDeleted),
         ]);
     }
@@ -92,7 +107,53 @@ public sealed class ConfigurationRetireCommand
         => answers.Count != 2 || answers[0].Rows is null
             ? GenericResult<ConfigurationWriteResult>.Failure(
                 ConfigurationWriteLog.AnswersNotAssemblable(NullLogger<ConfigurationRetireCommand>.Instance, CommandType, answers.Count))
-            : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult(answers[0].Rows!, null));
+            : Retired(answers[0].Rows!, answers[1].Affected);
+
+    // The fields the retire answers for each row it closes: the ones children are filled from (or the match fields when nothing references the
+    // container), and the container's Logical key, so whatever observes the removal of a row can tell which row went whatever the connection (FDW-9173).
+    private static List<string> Answered(IDataContainer container, IReadOnlyList<string> referenced, IReadOnlyDictionary<string, object?> match)
+    {
+        List<string> fields = referenced.Count > 0 ? [.. referenced] : [.. match.Keys];
+        if (container.LogicalKeyField() is { } logical && !fields.Contains(logical, StringComparer.Ordinal))
+            fields.Add(logical);
+
+        return fields;
+    }
+
+    // The count of the step that retires the row decides, never the rows read before it: two units can read the same version, and only
+    // one of them can retire it.
+    private IGenericResult<ConfigurationWriteResult> Retired(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, int retired)
+        => ExpectedVersion is not null && retired == 0
+            ? GenericResult<ConfigurationWriteResult>.Failure(
+                ConfigurationWriteLog.ExpectedVersionReplaced(NullLogger<ConfigurationRetireCommand>.Instance, CommandType))
+            : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult(rows, null));
+
+    // Adds the version the row must still be to what the command matches; unchanged when the command states none.
+    private IGenericResult<IReadOnlyDictionary<string, object?>> OnlyExpectedVersion(
+        IDataContainer container, IReadOnlyDictionary<string, object?> match)
+    {
+        if (ExpectedVersion is not { } expected)
+            return GenericResult<IReadOnlyDictionary<string, object?>>.Success(match);
+
+        var log = NullLogger<ConfigurationRetireCommand>.Instance;
+        if (expected.Count == 0)
+            return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.NothingToMatch(log, container.Name));
+
+        var narrowed = new Dictionary<string, object?>(match, StringComparer.Ordinal);
+        foreach (var field in expected)
+        {
+            if (!container.Schema.Fields.Any(f => string.Equals(f.Name, field.Key, StringComparison.Ordinal)))
+                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
+                    ConfigurationWriteLog.MatchFieldNotDeclared(log, container.Name, field.Key));
+            if (field.Value is null)
+                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
+                    ConfigurationWriteLog.MatchValueMissing(log, CommandType, container.Name, field.Key));
+
+            narrowed[field.Key] = field.Value;
+        }
+
+        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(narrowed);
+    }
 
     // The fields to match and their values: the command's field values, or the fields of the key it names paired with its key
     // values. Every field must be one the container declares, and every one must have a value.

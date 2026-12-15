@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -18,14 +19,17 @@ public sealed class SetRunScope
     /// <param name="scalars">The single values the calculation reads by name.</param>
     /// <param name="tables">The rows of each table input, by the table's name.</param>
     /// <param name="limits">The limits on rows.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     public SetRunScope(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables,
-        SetLimits limits)
+        SetLimits limits,
+        ILogger logger)
     {
         Scalars = scalars;
         _tables = tables;
         Limits = limits;
+        Logger = logger;
     }
 
     /// <summary>Gets the single values the calculation reads by name.</summary>
@@ -36,6 +40,9 @@ public sealed class SetRunScope
 
     /// <summary>Gets the limits on rows.</summary>
     public SetLimits Limits { get; }
+
+    /// <summary>Gets the logger a refusal of this run is written to.</summary>
+    public ILogger Logger { get; }
 
     /// <summary>Turns a value into the text two rows are compared by: the same value written the same way.</summary>
     /// <param name="value">The key value.</param>
@@ -49,7 +56,7 @@ public sealed class SetRunScope
     public IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Table(string output, string name) =>
         _tables.TryGetValue(name, out var rows)
             ? GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows)
-            : SetFailure.Of<IReadOnlyList<IReadOnlyDictionary<string, object?>>>("SetTableMissing", output, $"table '{name}' was not supplied");
+            : SetFailure.Of<IReadOnlyList<IReadOnlyDictionary<string, object?>>>("SetTableMissing", Logger, output, $"table '{name}' was not supplied");
 
     /// <summary>Gets a table indexed by one column, building the index the first time.</summary>
     /// <param name="output">The output asking, for a refusal.</param>
@@ -85,7 +92,7 @@ public sealed class SetRunScope
         if (rows.Count > Limits.MaxLookupRows)
         {
             return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                "SetRowLimitExceeded", output, $"lookup table '{table}' has {rows.Count} rows; the limit is {Limits.MaxLookupRows}");
+                "SetRowLimitExceeded", Logger, output, $"lookup table '{table}' has {rows.Count} rows; the limit is {Limits.MaxLookupRows}");
         }
 
         var index = new Dictionary<string, IReadOnlyDictionary<string, object?>>(rows.Count, StringComparer.Ordinal);
@@ -94,14 +101,14 @@ public sealed class SetRunScope
             if (!row.TryGetValue(keyColumn, out var key))
             {
                 return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                    "SetColumnMissing", output, $"lookup table '{table}' has a row without column '{keyColumn}'");
+                    "SetColumnMissing", Logger, output, $"lookup table '{table}' has a row without column '{keyColumn}'");
             }
 
             var text = KeyText(key);
             if (index.ContainsKey(text))
             {
                 return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                    "SetLookupKeyAmbiguous", output, $"lookup table '{table}' has two rows with {keyColumn} '{text}'");
+                    "SetLookupKeyAmbiguous", Logger, output, $"lookup table '{table}' has two rows with {keyColumn} '{text}'");
             }
 
             index[text] = row;

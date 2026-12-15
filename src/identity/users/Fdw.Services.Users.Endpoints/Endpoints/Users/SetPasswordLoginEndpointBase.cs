@@ -64,7 +64,7 @@ public abstract class SetPasswordLoginEndpointBase : Endpoint<SetPasswordLoginRe
     public override async Task HandleAsync(SetPasswordLoginRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         // Row-level security hides accounts outside the caller's tenant, so "not found" also covers
         // "not yours to see".
@@ -127,7 +127,7 @@ public abstract class SetPasswordLoginEndpointBase : Endpoint<SetPasswordLoginRe
             .Store(userId, "Password", req.InitialPassword, ct).ConfigureAwait(false);
         if (!storeResult.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.SetPasswordLoginThePasswordCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(storeResult, UserEndpointLog.SetPasswordLoginThePasswordCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 

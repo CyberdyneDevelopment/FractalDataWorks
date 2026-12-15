@@ -155,6 +155,24 @@ internal static class TypeCollectionGeneratorDiagnostics
         isEnabledByDefault: true,
         description: "Each TypeOption gets a static accessor named after it, which would collide with a member the collection generates for itself (All, ByName, ById, ByCategory, Categories, GetMetadata, NotFound, RegisterMember). Reported here rather than left to the C# compiler, which would report a duplicate member inside generated code the author cannot open.");
 
+    public static readonly DiagnosticDescriptor OptionNameNotIdentifier = new(
+        id: "TC016",
+        title: "TypeOption Name Is Not A C# Identifier",
+        messageFormat: "Collection '{0}': TypeOption '{1}' is named '{2}', which is not a C# identifier, so no member can be generated for it. Rename the option: letters, digits and underscores, not starting with a digit, and not a C# keyword.",
+        category: "TypeCollection",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The generators use a TypeOption's name, unchanged, as the name of the members they emit for it: the static accessor on the collection and the extension method TypeOptionExtensionGenerator adds (FDW-9813). A name such as 'orchestration-node' cannot be a member name, so the generator emits nothing for the option and reports this instead of leaving the C# compiler to report errors inside generated code the author cannot open. Reported once, by TypeOptionExtensionGenerator.");
+
+    public static readonly DiagnosticDescriptor ImplementationNameNotIdentifier = new(
+        id: "ST007",
+        title: "Implementation Name Is Not A C# Identifier",
+        messageFormat: "ServiceTypeCollection '{0}': Implementation '{1}' is named '{2}', which is not a C# identifier, so no member can be generated for it. Rename the option: letters, digits and underscores, not starting with a digit, and not a C# keyword.",
+        category: "ServiceType",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The ServiceType collection generators use an Implementation's name, unchanged, as the name of the static accessor they emit for it (FDW-9813). A name such as 'orchestration-node' cannot be a member name, so the generator emits nothing for the Implementation and reports this instead of leaving the C# compiler to report errors inside generated code the author cannot open.");
+
     public static readonly DiagnosticDescriptor DeclaredIdUnreadable = new(
         id: "TC013",
         title: "TypeOption Id Cannot Be Read",

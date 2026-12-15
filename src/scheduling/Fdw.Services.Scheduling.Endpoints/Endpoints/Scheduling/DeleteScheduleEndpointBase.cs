@@ -2,7 +2,8 @@
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Abstractions.Execution;
+using Fdw.Services.Etl.Evaluations;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
 using Fdw.Services.Scheduling.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -18,14 +19,16 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
     where TConfig : class, IScheduleImplementationConfiguration
 {
     private readonly ScheduleConfigurationProvider _provider;
-    private readonly WaitThresholdOwnerRelease _release;
+    private readonly WaitEvaluationOwnerRelease _release;
+    private readonly IRunGrants _runGrants;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DeleteScheduleEndpointBase{TConfig}"/> class.</summary>
     protected DeleteScheduleEndpointBase(
-        ILogger<DeleteScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider, IConfigurationGatewayProvider gateways) : base(logger)
+        ILogger<DeleteScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider, IConfigurationGatewayProvider gateways, IRunGrants runGrants) : base(logger)
     {
         _provider = provider;
-        _release = new WaitThresholdOwnerRelease(gateways, logger);
+        _release = new WaitEvaluationOwnerRelease(gateways, logger);
+        _runGrants = runGrants;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -38,20 +41,28 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(ScheduleNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+
+        // A read that fails is passed up with its own code, never answered as not found (FDW-8360).
+        return existingResult.IsFailure
+            ? existingResult.ToNewResult<bool>()
+            : GenericResult<bool>.Success(existingResult.Value != null);
     }
 
     /// <summary>Performs the delete operation by marking the schedule as deleted via the DataGateway.</summary>
     protected override async Task<IGenericResult> Delete(ScheduleNameRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        var existing = existingResult.IsSuccess ? existingResult.Value : null;
-        if (existing is null)
+        if (existingResult.IsFailure)
+        {
+            return existingResult;
+        }
+
+        if (existingResult.Value is not { } existing)
         {
             return GenericResult.Success();
         }
 
-        // The schedule's own level of thresholds on waiting runs goes with it (FDW-3271).
+        // The schedule's own level of evaluations on waiting runs goes with it (FDW-3271).
         var released = await _release.ReleaseSchedule(request.Name, ct).ConfigureAwait(false);
         if (released.IsFailure)
         {
@@ -63,6 +74,12 @@ public abstract class DeleteScheduleEndpointBase<TConfig> : CrudDeleteEndpointBa
         {
             return GenericResult.Failure(
                 ScheduleEndpointLog.DeleteFailed(Logger, request.Name));
+        }
+
+        // The grant the schedule's runs acted under goes with it (FDW-6144); a failure to revoke is recorded by the grant service and does not undo the delete.
+        if (existing.RunGrantId is { } grantId)
+        {
+            _ = await _runGrants.Revoke(grantId, ct).ConfigureAwait(false);
         }
 
         return deleteResult;

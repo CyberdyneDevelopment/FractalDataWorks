@@ -44,18 +44,17 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            EncapsulateFieldTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -64,9 +63,8 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -75,9 +73,8 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (symbol is not IFieldSymbol fieldSymbol)
         {
-            EncapsulateFieldTranslatorLog.SymbolNotField(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("SymbolNotField"));
+                RoslynResultCodes.ByName("SymbolNotField"), Logger);
         }
 
         var fieldName = fieldSymbol.Name;
@@ -105,18 +102,16 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
         var renamedDocument = renamedSolution.GetDocument(documentId);
         if (renamedDocument is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var renamedRoot = await renamedDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         var renamedText = await renamedDocument.GetTextAsync(cancellationToken).ConfigureAwait(false);
         if (renamedRoot is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         // Position may have shifted by rename, so locate the renamed field by the new name.
@@ -127,9 +122,8 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (fieldDeclaration is null)
         {
-            EncapsulateFieldTranslatorLog.CouldNotFindFieldDeclaration(Logger, command.FilePath, propertyName);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("CouldNotFindFieldDeclaration"));
+                RoslynResultCodes.ByName("CouldNotFindFieldDeclaration"), Logger);
         }
 
         var propertyDecl = BuildAutoPropertyDeclaration(fieldSymbol, propertyName);

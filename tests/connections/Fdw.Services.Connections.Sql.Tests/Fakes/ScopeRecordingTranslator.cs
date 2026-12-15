@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql.Tests.Fakes;
 
@@ -15,7 +16,7 @@ internal sealed class ScopeRecordingTranslator : SqlDataCommandTranslatorBase<ob
 
     public bool RanInAScope { get; private set; }
 
-    public override Task<IGenericResult<object>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken = default)
+    public override Task<IGenericResult<object>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
     {
         var scope = KeyListSpillScope.Current;
         RanInAScope = scope is not null;

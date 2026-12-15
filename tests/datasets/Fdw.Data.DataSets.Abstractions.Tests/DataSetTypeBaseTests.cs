@@ -1,11 +1,13 @@
 using System;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
 using Fdw.Results;
 using System.Threading.Tasks;
 using System.Threading;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 
@@ -38,9 +40,18 @@ public class DataSetTypeBaseTests
             return new DataQueryBuilder<TestRecord>(Name);
         }
 
+        public override bool ConvertsToGraph => false;
+
         public override Task<IGenericResult<T>> Execute<T>(
             IDataSetExecutionContext context, IDataCommand command, CancellationToken cancellationToken = default)
             => Task.FromResult(GenericResult<T>.Success(default!));
+
+        // A test kind no run reads or writes (FDW-8269: every kind states its reads and writes).
+        public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
+            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
+
+        public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
+            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
     }
 
     private static List<IDataField> CreateTestFields()
@@ -263,19 +274,6 @@ public class DataSetTypeBaseTests
 
         // Assert
         decimalFields.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void GetThrowsForNullType()
-    {
-        // Arrange
-        var fields = CreateTestFields();
-        var sut = new TestDataSetType("TestDataSet", "Test description", typeof(TestRecord), fields);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => sut.Get((Type)null!));
     }
 
     [Fact]

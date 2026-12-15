@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Services.Identity.Abstractions;
+using Fdw.Services.SecretManagers.Abstractions;
 
 namespace Fdw.Services.Identity.ClientCredentials;
 
@@ -39,7 +40,7 @@ namespace Fdw.Services.Identity.ClientCredentials;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Identity", ServiceType = "ClientCredentials")]
-public partial class ClientCredentialsConfiguration : IIdentityServiceImplementationConfiguration
+public partial class ClientCredentialsConfiguration : IIdentityServiceImplementationConfiguration, IDescribedConfiguration, IIdentityTokenAddress, ISecretReference
 {
     /// <summary>Gets or sets the domain this implementation belongs to.</summary>
     /// <remarks>Set by the provider from the domain row; never persisted.</remarks>
@@ -80,10 +81,17 @@ public partial class ClientCredentialsConfiguration : IIdentityServiceImplementa
     /// <summary>Gets or sets the key within the secret manager under which the client secret is stored.</summary>
     public string? SecretKeyName { get; set; }
 
+    /// <inheritdoc/>
+    /// <remarks>Only a platform administrator states the secret reference; an identity whose reference no administrator stated does not read it (FDW-9223).</remarks>
+    public Guid? SecretReferenceStatedBy { get; set; }
+
     /// <summary>Gets or sets the space-delimited scopes requested when no caller supplies them.</summary>
     public string? Scopes { get; set; }
 
-    /// <summary>Gets or sets an optional human-readable description for this configuration.</summary>
+    /// <summary>Gets or sets an optional human-readable description for this configuration; <see langword="null"/> on a record that was read.</summary>
+    // Why [NotStored]: the description is kept in the descriptions table under the type Identity (FDW-6208), so the column is gone and no read selects it and no save writes it. This domain never fills
+    // a record on load, so the member is null on a record that was read and null on a save that states none, which keeps the stored text; a text is written and a stated blank removes it.
+    [NotStored]
     public string? Description { get; set; }
 
     // ── Tenant / visibility / audit ──────────────────────────────────────────

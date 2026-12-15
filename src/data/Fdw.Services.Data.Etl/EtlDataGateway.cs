@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -39,6 +38,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Fdw.Services.Data.DataStores;
 
 namespace Fdw.Services.Data.Etl;
 
@@ -50,7 +50,7 @@ namespace Fdw.Services.Data.Etl;
 /// <remarks>
 /// Limit kinds checked, in order, before a <see cref="DataStoreTarget"/> command dispatches:
 ///   1. RateLimit (token bucket, in-memory)
-///   2. ConcurrencyLimit (SemaphoreSlim per connection; a slot is taken without blocking and held
+///   2. ConcurrencyLimit (SemaphoreSlim per limit of a connection row; a slot is taken without blocking and held
 ///      until the call finishes, or the cursor is disposed, so a full connection refuses at once)
 ///   3. MaxResultSize (cap on Paging.Take if command is IQueryCommand)
 ///   4. QueryTimeout (linked CancellationTokenSource wrapping the caller's)
@@ -63,7 +63,7 @@ namespace Fdw.Services.Data.Etl;
 /// cursor. A limit that cannot be resolved refuses the call rather than lifting the limits (FDW-949).
 /// </remarks>
 [ExcludeFromCodeCoverage]
-public sealed partial class EtlDataGateway : IEtlDataGateway
+public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningGateway
 {
     private readonly ILogger<EtlDataGateway> _logger;
     private readonly IDataConnectionProvider _connectionProvider;
@@ -78,17 +78,16 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
 
     private readonly IConnectionConfigurationProvider? _connectionConfigProvider;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
+    private readonly IGraphDataSetRunner? _graphRunner;
+    private readonly FederationSettings? _federation;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy? _joinPolicy;
     private readonly DataGatewayResultCache? _cache;
     private readonly MainDataGatewayConfiguration? _options;
 
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
 
-    private readonly ConcurrentDictionary<string, TokenBucket> _tokenBuckets =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _concurrencyGates =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConnectionLimitGates _limitGates = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EtlDataGateway"/> class.
@@ -119,6 +118,12 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     /// (<see cref="IDataStore.DeclaredByHost"/>). Without it such a request fails loud; a non-system request over one
     /// is refused either way (FDW-1068).
     /// </param>
+    /// <param name="federation">The FDW-level federation settings a Federated data set that states no strategy reads under (FDW-6806).</param>
+    /// <param name="graphRunner">
+    /// What runs the graph of a Graph data set when one is read (FDW-5291). Without it a read of a Graph data set fails loud with
+    /// <c>GraphDataSetRunnerMissing</c>; every other kind of data set is read as before.
+    /// </param>
+    /// <param name="joinPolicy">How this server's joins in memory match text (FDW-8053); a join in memory run without it is refused.</param>
     public EtlDataGateway(
         ILoggerFactory? loggerFactory,
         IDataConnectionProvider connectionProvider,
@@ -133,8 +138,13 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         MainDataGatewayConfiguration? options = null,
         IAuthenticationContextAccessor? authenticationContextAccessor = null,
         IConnectionConfigurationProvider? connectionConfigProvider = null,
-        IConfigurationGatewayProvider? configurationGateways = null)
+        IConfigurationGatewayProvider? configurationGateways = null,
+        IGraphDataSetRunner? graphRunner = null,
+        FederationSettings? federation = null,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
     {
+        _joinPolicy = joinPolicy;
+        _federation = federation;
         var factory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = factory.CreateLogger<EtlDataGateway>();
 
@@ -150,7 +160,8 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         _authenticationContextAccessor = authenticationContextAccessor;
         _connectionConfigProvider = connectionConfigProvider;
         _configurationGateways = configurationGateways;
-        _fieldTransformations = fieldTransformations ?? throw new ArgumentNullException(nameof(fieldTransformations));
+        _fieldTransformations = fieldTransformations;
+        _graphRunner = graphRunner;
 
         // Get internal implementation details - these are not injected
         _predicatePushdown = new PredicatePushdownAnalyzer(factory.CreateLogger<PredicatePushdownAnalyzer>());
@@ -206,6 +217,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     /// </remarks>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         var hostDeclared = await IsHostDeclared(target.DataStore, cancellationToken).ConfigureAwait(false);
         if (hostDeclared.IsFailure)
             return hostDeclared.ToNewResult<T>();
@@ -226,6 +241,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     public async Task<IGenericResult<T>> Execute<T>(
         IDataCommand command, DataStoreTarget target, string? pathOverride, string? containerNameOverride, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
         if (string.IsNullOrWhiteSpace(pathOverride) && string.IsNullOrWhiteSpace(containerNameOverride))
             return await Execute<T>(command, target, cancellationToken).ConfigureAwait(false);
 
@@ -306,7 +325,8 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     {
         bool isQuery = command is IQueryCommand;
 
-        bool cacheEnabled = CacheEnabled && CachePolicy.IsEnabled(command) && isQuery;
+        // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
+        bool cacheEnabled = CacheEnabled && CachePolicy.IsEnabled(command) && isQuery && command is not IQueryCommand { ClaimsRows: true };
 
         string? cacheKey = null;
         var cacheCeiling = TimeSpan.MaxValue;
@@ -356,9 +376,12 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         TimeSpan cacheCeiling,
         CancellationToken cancellationToken)
     {
+        // The clock before a read that will be cached: a write that lands while it runs keeps its result out of the
+        // cache (FDW-4782).
+        long? readFrom = cacheKey is null ? null : _cache!.Now();
         var result = await ExecuteCore<T>(command, target, cancellationToken).ConfigureAwait(false);
 
-        ApplyCacheOutcome(command, target, result, isQuery, cacheKey, cacheCeiling);
+        ApplyCacheOutcome(command, target, result, isQuery, cacheKey, cacheCeiling, readFrom);
         return result;
     }
 
@@ -367,8 +390,6 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     /// <inheritdoc/>
     public void InvalidateCachedResults(DataStoreTarget target)
     {
-        ArgumentNullException.ThrowIfNull(target);
-
         if (!CacheEnabled)
             return;
 
@@ -383,20 +404,22 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         IGenericResult<T> result,
         bool isQuery,
         string? cacheKey,
-        TimeSpan cacheCeiling)
+        TimeSpan cacheCeiling,
+        long? readFrom)
     {
         if (!CacheEnabled || !result.IsSuccess)
             return;
 
         if (isQuery)
         {
-            if (cacheKey is not null)
+            if (cacheKey is not null && readFrom is { } from)
             {
-                _cache!.Set(
+                _ = _cache!.Set(
                     cacheKey,
                     result,
                     CacheKeyBuilder.GetInvalidationTags(command, target),
-                    CachePolicy.GetDuration(command, cacheCeiling));
+                    CachePolicy.GetDuration(command, cacheCeiling),
+                    from);
             }
 
             return;
@@ -421,7 +444,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         IGenericCommand command, DataStoreTarget target, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(target.DataStore))
-            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"), _logger);
 
         DataGatewayLogger.ExecuteContainerEntering(_logger, target.DataStore, target.Path, target.Container);
 
@@ -432,6 +455,9 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         var dataContainer = containerResult.Value;
         if (dataContainer is null)
             return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
+
+        if (PrivilegedReads.Refusal(command, target.Container, dataContainer.Schema, _authenticationContextAccessor?.Current, _options?.PrivilegedReadPermission, _logger) is { } privilegedRefusal)
+            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(privilegedRefusal);
 
         var connectionResult = await ResolveStoreConnection(target.DataStore, cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value.Connection is null)
@@ -447,21 +473,21 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     {
         // The store's row alone: ConnectionId is a field of it. Reading it whole composed every path,
         // container, field and key under it, a query per collection per row, on every command (FDW-970).
-        var storeResult = await _dataStoreConfigProvider.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundForSource (FDW-8952).
+        var storeResult = (await _dataStoreConfigProvider.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, dataStore)));
+        if (storeResult.IsFailure)
         {
-            return GenericResult<(Guid, IDataConnection)>.Failure(
-                DataGatewayLogger.DataStoreNotFoundForSource(_logger, dataStore));
+            return storeResult.ToNewResult<(Guid, IDataConnection)>();
         }
 
-        var store = storeResult.Value;
-        if (store.ConnectionId == Guid.Empty)
-        {
-            return GenericResult<(Guid, IDataConnection)>.Failure(
-                DataGatewayLogger.DataStoreHasNoConnectionId(_logger, dataStore));
-        }
+        // An abstract store (FDW-8723) has no connection, so every command on it is refused here by name, before a connection is looked up.
+        var store = storeResult.Value!;
+        var connectionId = DataStoreConnection.Of(dataStore, store.ConnectionId, store.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<(Guid, IDataConnection)>();
 
-        var connectionResult = await _connectionProvider.Get(store.ConnectionId, cancellationToken).ConfigureAwait(false);
+        var connectionResult = await _connectionProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value == null)
         {
             var reason = connectionResult.NoValueReason().Message;
@@ -469,11 +495,11 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
             return ConnectionFailures.RaisedBy<(Guid, IDataConnection)>(
                 ConnectionFailures.Caused<IDataConnection>(
                     connectionResult,
-                    DataGatewayLogger.DataStoreConnectionNotResolved(_logger, dataStore, store.ConnectionId.ToString(), reason)),
-                store.ConnectionId);
+                    DataGatewayLogger.DataStoreConnectionNotResolved(_logger, dataStore, connectionId.Value.ToString(), reason)),
+                connectionId.Value);
         }
 
-        return GenericResult<(Guid, IDataConnection)>.Success((store.ConnectionId, connectionResult.Value));
+        return GenericResult<(Guid, IDataConnection)>.Success((connectionId.Value, connectionResult.Value));
     }
 
     // Runs one command's work on the container, timed and logged the same for every command.
@@ -508,47 +534,89 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
 
         // Both rows alone: the partition needs the store's ConnectionId and the connection's
         // Implementation, and this runs before every cached command's cache is even checked (FDW-970).
-        var storeResult = await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
+        // A failed read is passed up with its own code; only a store that is not there answers CachePartitionUnavailable (FDW-8952).
+        var storeResult = (await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                DataGatewayCacheLog.CachePartitionUnavailable(_logger, target.DataStore, "the DataStore could not be resolved")));
+        if (storeResult.IsFailure)
         {
-            return GenericResult<IConnectionType>.Failure(
-                DataGatewayCacheLog.CachePartitionUnavailable(
-                    _logger, target.DataStore, "the DataStore could not be resolved"));
+            return storeResult.ToNewResult<IConnectionType>();
         }
 
-        var connectionResult = await _connectionConfigProvider
-            .Get(storeResult.Value.ConnectionId, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
+        var storeFound = storeResult.Value!;
+
+        // Before any cache is read: an abstract store (FDW-8723) is refused by name, not as a partition that could not be found.
+        var connectionId = DataStoreConnection.Of(target.DataStore, storeFound.ConnectionId, storeFound.Implementation, _logger);
+        if (connectionId.IsFailure)
+            return connectionId.ToNewResult<IConnectionType>();
+
+        var connectionResult = (await _connectionConfigProvider
+            .Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                DataGatewayCacheLog.CachePartitionUnavailable(_logger, target.DataStore, "the DataStore's connection configuration could not be resolved")));
+        if (connectionResult.IsFailure)
         {
-            return GenericResult<IConnectionType>.Failure(
-                DataGatewayCacheLog.CachePartitionUnavailable(
-                    _logger, target.DataStore, "the DataStore's connection configuration could not be resolved"));
+            return connectionResult.ToNewResult<IConnectionType>();
         }
 
-        if (string.IsNullOrWhiteSpace(connectionResult.Value.Implementation))
+        var connectionFound = connectionResult.Value!;
+
+        if (string.IsNullOrWhiteSpace(connectionFound.Implementation))
         {
             return GenericResult<IConnectionType>.Failure(
                 DataGatewayCacheLog.CachePartitionUnavailable(
                     _logger, target.DataStore, "the connection declares no Implementation"));
         }
 
-        if (ReferenceEquals(ConnectionTypes.ByName(connectionResult.Value.Implementation), ConnectionTypes.NotFound))
+        if (ReferenceEquals(ConnectionTypes.ByName(connectionFound.Implementation), ConnectionTypes.NotFound))
         {
             return GenericResult<IConnectionType>.Failure(
                 DataGatewayCacheLog.CachePartitionUnavailable(
                     _logger,
                     target.DataStore,
-                    $"connection type '{connectionResult.Value.Implementation}' is not registered"));
+                    $"connection type '{connectionFound.Implementation}' is not registered"));
         }
 
         return GenericResult<IConnectionType>.Success(
-            ConnectionTypes.ByName(connectionResult.Value.Implementation));
+            ConnectionTypes.ByName(connectionFound.Implementation));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The container and its connection are resolved as for any command; a store the host declares is read through the configuration gateway,
+    /// so it is not offered (<c>PushdownNotOffered</c>) and a planner reads it in memory as before.
+    /// </remarks>
+    public async Task<IGenericResult<PushdownContainer>> Describe(DataStoreTarget target, CancellationToken cancellationToken = default)
+    {
+        var hostDeclared = await IsHostDeclared(target.DataStore, cancellationToken).ConfigureAwait(false);
+        if (hostDeclared.IsFailure)
+            return hostDeclared.ToNewResult<PushdownContainer>();
+
+        if (hostDeclared.Value)
+            return GenericResult<PushdownContainer>.Failure(
+                DataServiceResultCodes.ByName("PushdownNotOffered"), _logger,
+                ResultDetails.Create("container", target.Container, "dataStore", target.DataStore, "reason", "the host declares this store and reads it through the configuration gateway"));
+
+        var resolved = await ResolveTargetConnection(new QueryCommand<Dictionary<string, object?>>(), target, cancellationToken).ConfigureAwait(false);
+        if (!resolved.IsSuccess)
+            return resolved.ToNewResult<PushdownContainer>();
+
+        // A failed read is passed up with its own code; only a store that is not there answers DataStoreNotFoundForSource (FDW-8952).
+        var store = (await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IDataStoreImplementationConfiguration>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, target.DataStore)));
+        return store.IsFailure
+            ? store.ToNewResult<PushdownContainer>()
+            : GenericResult<PushdownContainer>.Success(PushdownContainers.Of(store.Value!.Id, resolved.Value.Container, resolved.Value.Connection));
     }
 
     /// <inheritdoc/>
     public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
         if (cancellationToken.IsCancellationRequested)
             return GenericResult<IRecordSource<DataRecord>>.Failure(ConnectionLimitLog.OperationCancelled(_logger, Guid.Empty));
 
@@ -563,7 +631,41 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         if (!admitted.IsSuccess)
             return admitted.ToNewResult<IRecordSource<DataRecord>>();
 
-        return await OpenWithinLimits(admitted.Value!, command, target, cancellationToken).ConfigureAwait(false);
+        return await OpenWithinLimits(admitted.Value!, command, target, null, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The declared container is resolved and its connection found exactly as for any open; then the read goes to the container with its
+    /// path and/or name replaced (<see cref="ReaddressedContainer"/>), which keeps the declared fields and keys. A store the host declared
+    /// is refused, as the Execute override refuses it: it is reached through its configuration gateway, which has no address to replace.
+    /// </remarks>
+    public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+        IDataCommand command, DataStoreTarget target, string? pathOverride, string? containerNameOverride, CancellationToken cancellationToken = default)
+    {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
+        if (string.IsNullOrWhiteSpace(pathOverride) && string.IsNullOrWhiteSpace(containerNameOverride))
+            return await OpenRecordSource(command, target, cancellationToken).ConfigureAwait(false);
+
+        if (cancellationToken.IsCancellationRequested)
+            return GenericResult<IRecordSource<DataRecord>>.Failure(ConnectionLimitLog.OperationCancelled(_logger, Guid.Empty));
+
+        var hostDeclared = await IsHostDeclared(target.DataStore, cancellationToken).ConfigureAwait(false);
+        if (hostDeclared.IsFailure)
+            return hostDeclared.ToNewResult<IRecordSource<DataRecord>>();
+
+        if (hostDeclared.Value)
+            return GenericResult<IRecordSource<DataRecord>>.Failure(
+                EtlDataGatewayLogger.AddressOverrideRefused(_logger, target.DataStore, "the store is declared by the host"));
+
+        var admitted = Admit(target.DataStore, command, cancellationToken);
+        if (!admitted.IsSuccess)
+            return admitted.ToNewResult<IRecordSource<DataRecord>>();
+
+        return await OpenWithinLimits(admitted.Value!, command, target, pathOverride, containerNameOverride, cancellationToken).ConfigureAwait(false);
     }
 
     // What the limits hold has to outlive this call: the connection returns once the cursor is open and
@@ -574,6 +676,8 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         ConnectionLimitLease lease,
         IDataCommand command,
         DataStoreTarget target,
+        string? pathOverride,
+        string? containerNameOverride,
         CancellationToken cancellationToken)
     {
         var limits = lease.Limits;
@@ -583,7 +687,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
 
         try
         {
-            var opened = await OpenRecordSourceCore(command, target, effectiveCt).ConfigureAwait(false);
+            var opened = await OpenRecordSourceCore(command, target, pathOverride, containerNameOverride, effectiveCt).ConfigureAwait(false);
             if (!opened.IsSuccess)
                 return opened;
 
@@ -616,42 +720,36 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         }
     }
 
+    // The container and its connection, resolved as for any command; then StableRead chooses how the rows are read (a cursor, keyset pages,
+    // or a refusal), the same choice every gateway makes. A keyset page runs on the connection as any command does, never through the cache.
     private async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSourceCore(
-        IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken)
+        IDataCommand command, DataStoreTarget target, string? pathOverride, string? containerNameOverride, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(target.DataStore))
-            return GenericResult<IRecordSource<DataRecord>>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
-
         DataGatewayLogger.OpeningRecordSource(_logger, target.DataStore, target.Container);
 
-        var containerResult = await ResolveContainerResult(target, ContainersJoined.By(command, target.Container), cancellationToken).ConfigureAwait(false);
-        if (!containerResult.IsSuccess)
-            return containerResult.ToNewResult<IRecordSource<DataRecord>>();
+        var resolved = await ResolveTargetConnection(command, target, cancellationToken).ConfigureAwait(false);
+        if (!resolved.IsSuccess)
+            return resolved.ToNewResult<IRecordSource<DataRecord>>();
 
-        var dataContainer = containerResult.Value;
-        if (dataContainer is null)
-            return GenericResult<IRecordSource<DataRecord>>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
+        var (declared, connection, connectionId) = resolved.Value;
+        IDataContainer container = declared;
+        if (!string.IsNullOrWhiteSpace(pathOverride) || !string.IsNullOrWhiteSpace(containerNameOverride))
+        {
+            if (ReaddressedContainer.TryMake(declared, pathOverride, containerNameOverride) is not { } readdressed)
+                return GenericResult<IRecordSource<DataRecord>>.Failure(EtlDataGatewayLogger.AddressOverrideRefused(
+                    _logger, target.DataStore, $"the declared container '{declared.Name}' has {(declared.Path is null ? "no path" : $"a path of the kind '{declared.Path.GetType().Name}'")}, which cannot be read at another place"));
 
-        // The store's row alone, for its ConnectionId, as in ExecuteCore.
-        var storeResult = await _dataStoreConfigProvider.Get(target.DataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
-            return GenericResult<IRecordSource<DataRecord>>.Failure(DataGatewayLogger.DataStoreNotFoundForSource(_logger, target.DataStore));
+            container = readdressed;
+        }
 
-        var store = storeResult.Value;
-        if (store.ConnectionId == Guid.Empty)
-            return GenericResult<IRecordSource<DataRecord>>.Failure(DataGatewayLogger.DataStoreHasNoConnectionId(_logger, target.DataStore));
-
-        var connectionResult = await _connectionProvider.Get(store.ConnectionId, cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value == null)
-            return ConnectionFailures.Caused<IRecordSource<DataRecord>>(
-                connectionResult,
-                DataGatewayLogger.DataStoreConnectionNotResolved(_logger, target.DataStore, store.ConnectionId.ToString(), connectionResult.NoValueReason().Message));
-
-        if (connectionResult.Value is not IRecordSourceConnection recordSourceConnection)
-            return GenericResult<IRecordSource<DataRecord>>.Failure(
-                DataGatewayLogger.RecordSourceNotSupported(_logger, target.DataStore));
-
-        var result = await recordSourceConnection.OpenRecordSource(command, dataContainer, cancellationToken).ConfigureAwait(false);
+        var result = await StableRead.OpenContainer(
+            command,
+            container,
+            connection,
+            (page, ct) => RunOnContainer(page, target, connectionId, c => connection.Execute<IEnumerable<Dictionary<string, object?>>>(page, container, c), ct),
+            $"container '{container.Name}' of data store '{target.DataStore}'",
+            _logger,
+            cancellationToken).ConfigureAwait(false);
         if (result.IsSuccess)
             DataGatewayLogger.RecordSourceOpened(_logger, target.DataStore, target.Container);
 
@@ -661,36 +759,67 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     /// <inheritdoc/>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
     {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.DataSet, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+
+        var resolved = await ResolveDataSet(target, cancellationToken).ConfigureAwait(false);
+        if (!resolved.IsSuccess)
+            return resolved.ToNewResult<T>();
+
+        var (strategy, context) = resolved.Value;
+        return await strategy.Execute<T>(context, command, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+        IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+    {
+        // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
+        var outsideUnit = QueryClaims.OutsideUnit(command, target.DataSet, _logger);
+        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+
+        var resolved = await ResolveDataSet(target, cancellationToken).ConfigureAwait(false);
+        if (!resolved.IsSuccess)
+            return resolved.ToNewResult<IRecordSource<DataRecord>>();
+
+        var (strategy, context) = resolved.Value;
+        return await StableRead.OpenDataSet(command, strategy, context, _logger, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The data set, admitted, and the kind that runs it: what every command on a data set needs before it runs.
+    private async Task<IGenericResult<(IDataSetType Strategy, DataSetExecutionContext Context)>> ResolveDataSet(
+        DataSetTarget target, CancellationToken cancellationToken)
+    {
         var cfgResult = await _dataSetProvider.Get(target.DataSet, cancellationToken).ConfigureAwait(false);
         if (!cfgResult.IsSuccess)
-            return cfgResult.ToNewResult<T>();
+            return cfgResult.ToNewResult<(IDataSetType, DataSetExecutionContext)>();
         if (cfgResult.Value is null)
-            return GenericResult<T>.Failure(
+            return GenericResult<(IDataSetType, DataSetExecutionContext)>.Failure(
                 DataGatewayLogger.DataSetNotFound(_logger, target.DataSet, DataGatewayLogger.DataSetNotVisibleReason));
 
         var config = cfgResult.Value;
 
         if (_dataStoreProvider is null)
-            return GenericResult<T>.Failure(
+            return GenericResult<(IDataSetType, DataSetExecutionContext)>.Failure(
                 DataGatewayLogger.DataSetNotFound(_logger, target.DataSet, "IDataStoreProvider is not available; cannot execute a DataSet"));
 
         var sourcesAdmitted = await AdmitSources(config, cancellationToken).ConfigureAwait(false);
         if (sourcesAdmitted.IsFailure)
-            return sourcesAdmitted.ToNewResult<T>();
+            return sourcesAdmitted.ToNewResult<(IDataSetType, DataSetExecutionContext)>();
 
         if (string.IsNullOrWhiteSpace(config.Implementation))
-            return GenericResult<T>.Failure(
+            return GenericResult<(IDataSetType, DataSetExecutionContext)>.Failure(
                 DataGatewayLogger.DataSetNotFound(_logger, target.DataSet, "DataSet configuration has no Implementation (strategy kind)"));
 
         var strategy = DataSetTypes.ByName(config.Implementation);
         if (ReferenceEquals(strategy, DataSetTypes.NotFound))
-            return GenericResult<T>.Failure(
+            return GenericResult<(IDataSetType, DataSetExecutionContext)>.Failure(
                 DataGatewayLogger.DataSetNotFound(_logger, target.DataSet, $"DataSet strategy type '{config.Implementation}' is not a registered DataSetTypes member"));
 
         DataGatewayLogger.RoutingToDataSet(_logger, target.DataSet);
-        var context = new DataSetExecutionContext(
-            config, _connectionProvider, _dataStoreProvider, _predicatePushdown, _fieldTransformations, _logger);
-        return await strategy.Execute<T>(context, command, cancellationToken).ConfigureAwait(false);
+        return GenericResult<(IDataSetType, DataSetExecutionContext)>.Success(
+            (strategy, new DataSetExecutionContext(config, _connectionProvider, _dataStoreProvider, _predicatePushdown, _fieldTransformations, _logger, this, _graphRunner, _federation, _joinPolicy)));
     }
 
 
@@ -790,7 +919,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
             return GenericResult<IDataContainer>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
-            return GenericResult<IDataContainer>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+            return GenericResult<IDataContainer>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"), _logger);
 
         if (_dataStoreProvider is null)
             return GenericResult<IDataContainer>.Failure(DataGatewayLogger.DataStoreProviderUnavailable(_logger));
@@ -833,7 +962,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
 
         foreach (var limit in lease.Limits)
         {
-            var refusal = CheckLimit<ConnectionLimitLease>(limit, command, connectionName, lease);
+            var refusal = CheckLimit<ConnectionLimitLease>(limit, command, lease);
             if (refusal is not null)
             {
                 // Slots taken by an earlier limit, or an earlier check of this one, go back.
@@ -848,21 +977,20 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     private IGenericResult<T>? CheckLimit<T>(
         ConnectionLimitConfiguration limit,
         IGenericCommand command,
-        string connectionName,
         ConnectionLimitLease lease)
     {
         var baseCfg = limit;
 
         if (baseCfg.EnforceMaxPerSecond.HasValue)
         {
-            var rateResult = CheckRateLimit<T>(baseCfg, connectionName);
+            var rateResult = CheckRateLimit<T>(baseCfg);
             if (rateResult is not null)
                 return rateResult;
         }
 
         if (baseCfg.EnforceMaxConcurrent.HasValue)
         {
-            var concurrencyResult = CheckConcurrency<T>(baseCfg, connectionName, lease);
+            var concurrencyResult = CheckConcurrency<T>(baseCfg, lease);
             if (concurrencyResult is not null)
                 return concurrencyResult;
         }
@@ -893,17 +1021,14 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
         return maxPerSecond;
     }
 
-    private IGenericResult<T>? CheckRateLimit<T>(ConnectionLimitConfiguration limit, string connectionName)
+    private IGenericResult<T>? CheckRateLimit<T>(ConnectionLimitConfiguration limit)
     {
         int maxPerSecond = limit.EnforceMaxPerSecond!.Value;
         double burst = BurstSize(limit, maxPerSecond);
-        var bucket = _tokenBuckets.GetOrAdd(connectionName,
-            _ => new TokenBucket(maxPerSecond, burst));
-
-        if (bucket.TryConsume())
+        if (_limitGates.TryTake(limit, maxPerSecond, burst, out var tokensLeft))
             return null;
 
-        double rate = maxPerSecond - bucket.CurrentTokens;
+        double rate = maxPerSecond - tokensLeft;
         return GenericResult<T>.Failure(
             ConnectionLimitLog.RateExceeded(_logger, limit.ConnectionConfigurationId, rate, maxPerSecond));
     }
@@ -911,11 +1036,10 @@ public sealed partial class EtlDataGateway : IEtlDataGateway
     // Takes a slot and leaves it taken: the lease hands it back when the call finishes or the cursor is
     // disposed. This used to Wait(0) and Release() straight away, which never held a slot and so could
     // never refuse anything (FDW-949).
-    private IGenericResult<T>? CheckConcurrency<T>(ConnectionLimitConfiguration limit, string connectionName, ConnectionLimitLease lease)
+    private IGenericResult<T>? CheckConcurrency<T>(ConnectionLimitConfiguration limit, ConnectionLimitLease lease)
     {
         int maxConcurrent = limit.EnforceMaxConcurrent!.Value;
-        var semaphore = _concurrencyGates.GetOrAdd(connectionName,
-            _ => new SemaphoreSlim(maxConcurrent, maxConcurrent));
+        var semaphore = _limitGates.Gate(limit, maxConcurrent);
 
         if (!semaphore.Wait(0))
         {

@@ -26,7 +26,6 @@ public static class BoundSettings
     /// <returns>The component to build from (the stored one when nothing is bound, otherwise a copy), or the failure that names the parameter.</returns>
     public static IGenericResult<PipelineComponentConfiguration> Apply(PipelineComponentConfiguration component, FlowBuildContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
         return Apply(component, context.Parameters, context.Logger);
     }
 
@@ -42,9 +41,6 @@ public static class BoundSettings
     public static IGenericResult<PipelineComponentConfiguration> Apply(
         PipelineComponentConfiguration component, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(component);
-        ArgumentNullException.ThrowIfNull(parameters);
-        ArgumentNullException.ThrowIfNull(logger);
         if (component.SettingBindings.Count == 0)
         {
             return GenericResult<PipelineComponentConfiguration>.Success(component);
@@ -180,10 +176,7 @@ public static class BoundSettings
             : GenericResult<object>.Failure(GraphLog.ParameterNotConvertible(logger, owner, setting, parameter, SettingKindWords(settingKind)));
     }
 
-    private static string SettingKindWords(string settingKind) => settingKind switch
-    {
-        "Number" => "a whole number",
-        "Boolean" => "true or false",
-        _ => "text",
-    };
+    // The kind in words for a refusal; a kind that is not a single value (a list, or none) is said as text, as it was before the kinds were a collection.
+    private static string SettingKindWords(string settingKind) =>
+        GraphSettingKinds.ByName(settingKind).Words is { Length: > 0 } words ? words : "text";
 }

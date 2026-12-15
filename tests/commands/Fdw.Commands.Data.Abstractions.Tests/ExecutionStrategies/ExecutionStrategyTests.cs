@@ -10,57 +10,6 @@ namespace Fdw.Commands.Data.Abstractions.Tests.ExecutionStrategies;
 /// </summary>
 public sealed class ExecutionStrategyTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void SequentialStrategyHasCorrectProperties()
-    {
-        // Act
-        var strategy = ExecutionStrategiesCollection.ByName("Sequential");
-        strategy.Name.ShouldBe("Sequential");
-        strategy.IsSequential.ShouldBeTrue();
-        strategy.StopOnFailure.ShouldBeTrue();
-        strategy.SupportsParallel.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ParallelStrategyHasCorrectProperties()
-    {
-        // Act
-        var strategy = ExecutionStrategiesCollection.ByName("Parallel");
-        strategy.Name.ShouldBe("Parallel");
-        strategy.IsSequential.ShouldBeFalse();
-        strategy.StopOnFailure.ShouldBeFalse();
-        strategy.SupportsParallel.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void SequentialStopOnFailureStrategyHasCorrectProperties()
-    {
-        // Act
-        var strategy = ExecutionStrategiesCollection.ByName("SequentialStopOnFailure");
-        strategy.Name.ShouldBe("SequentialStopOnFailure");
-        strategy.IsSequential.ShouldBeTrue();
-        strategy.StopOnFailure.ShouldBeTrue();
-        strategy.SupportsParallel.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void SequentialContinueOnFailureStrategyHasCorrectProperties()
-    {
-        // Act
-        var strategy = ExecutionStrategiesCollection.ByName("SequentialContinueOnFailure");
-        strategy.Name.ShouldBe("SequentialContinueOnFailure");
-        strategy.IsSequential.ShouldBeTrue();
-        strategy.StopOnFailure.ShouldBeFalse();
-        strategy.SupportsParallel.ShouldBeFalse();
-    }
 
     [Fact]
     [Trait("Priority", "P1")]

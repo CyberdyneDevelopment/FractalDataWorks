@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 /// <remarks>
 /// Every message carries the ABSOLUTE request URI (base address + path) — a relative path alone
 /// hides which host/port the client actually targeted, which is exactly the detail needed when a
-/// misconfigured base address is the fault (a stale <c>localhost:5002</c> was invisible for three
+/// misconfigured base address is the fault (a stale local base address was invisible for three
 /// diagnosis cycles before this). Exception-carrying messages also inline <c>{error}</c>
 /// (<see cref="Exception.Message"/>) so the single failure line names its cause — the flattened
 /// message flows into the returned <see cref="IGenericMessage"/> and is what upstream services
@@ -175,4 +175,31 @@ public static partial class ClientLog
         string method,
         string uri,
         string error);
+
+    /// <summary>
+    /// Logged at Error level when a list endpoint answered a page that says another page follows and holds no item, so reading on would ask for the same page again (FDW-8831).
+    /// </summary>
+    [MessageLogging(
+        EventId = 71005,
+        Level = LogLevel.Error,
+        Message = "{method} response from {uri} says another page follows and holds no item, so the list cannot be read to its end")]
+    public static partial IGenericMessage PageDidNotAdvance(
+        ILogger logger,
+        string method,
+        string uri);
+
+    /// <summary>
+    /// Logged at Error level when a list endpoint answered a page that starts from another skip than the one asked, as a host that ignores <c>skip</c> does, so reading on would
+    /// read the same page again (FDW-8961).
+    /// </summary>
+    [MessageLogging(
+        EventId = 71006,
+        Level = LogLevel.Error,
+        Message = "{method} response from {uri} is the page from {answered}, not from the {asked} asked for, so the list cannot be read to its end")]
+    public static partial IGenericMessage PageNotFromTheSkipAsked(
+        ILogger logger,
+        string method,
+        string uri,
+        int answered,
+        int asked);
 }

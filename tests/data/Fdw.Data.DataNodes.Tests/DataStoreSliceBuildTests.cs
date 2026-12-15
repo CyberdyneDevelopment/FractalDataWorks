@@ -23,6 +23,7 @@ public sealed class DataStoreSliceBuildTests
     private static DataStoreImplementationConfiguration Store() => new()
     {
         Id = Guid.NewGuid(),
+        ConnectionId = Guid.NewGuid(),
         Name = "Rig",
         Paths =
         [
@@ -39,6 +40,7 @@ public sealed class DataStoreSliceBuildTests
     {
         Id = Guid.NewGuid(),
         Name = name,
+        TypeId = "Endpoint",
         Fields =
         [
             new DataContainerFieldConfiguration { Id = idField, Name = "Id", Ordinal = 0 },

@@ -3,9 +3,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Services.Users;
+using Fdw.Services.Users.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 
 namespace Fdw.Services.Users.Endpoints;
@@ -59,16 +61,18 @@ public abstract class DeleteUserEndpointBase : Endpoint<UserScopedRequest>
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         
-        var lookup = Guid.TryParse(req.IdOrName, out var requestedId)
+        // A failed read is answered with its own code; only a user that is not there answers DeleteUserUserNotFound (FDW-8952).
+        var lookup = (Guid.TryParse(req.IdOrName, out var requestedId)
             ? await _userProvider.Get(requestedId, ct).ConfigureAwait(false)
-            : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-        if (!lookup.IsSuccess || lookup.Value is null)
+            : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false)).WhenAbsent(
+                () => GenericResult<IUserImplementationConfiguration>.Failure(UserEndpointLog.DeleteUserUserNotFound(EndpointLogger, req.IdOrName)));
+        if (lookup.IsFailure)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.DeleteUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(lookup, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var userId = lookup.Value.Id;
+        var userId = lookup.Value!.Id;
 
         OnDeletingUser(userId);
 

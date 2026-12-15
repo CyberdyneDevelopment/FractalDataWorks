@@ -59,6 +59,12 @@ public class ExecutionSummaryResponse
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>
+    /// Gets or sets when the execution was due to start: a scheduled fire's time for a fire, and for a pipeline run the due time its start stated
+    /// (<c>PipelineStart.DueAt</c>); null when it was not due at a stated time.
+    /// </summary>
+    public DateTimeOffset? DueAt { get; set; }
+
+    /// <summary>
     /// Gets or sets when the execution started running; null while it has not.
     /// </summary>
     public DateTimeOffset? StartedAt { get; set; }
@@ -85,8 +91,6 @@ public class ExecutionSummaryResponse
     /// <returns>The summary.</returns>
     public static ExecutionSummaryResponse Of(IExecutionItem item)
     {
-        ArgumentNullException.ThrowIfNull(item);
-
         return new ExecutionSummaryResponse
         {
             Id = item.Id,
@@ -98,6 +102,7 @@ public class ExecutionSummaryResponse
             RootId = item.RootId,
             TriggerSource = item.TriggerSource,
             CreatedAt = item.CreatedAt,
+            DueAt = item.DueAt,
             StartedAt = item.StartedAt,
             CompletedAt = item.CompletedAt,
             ResultCode = item.ResultCode,

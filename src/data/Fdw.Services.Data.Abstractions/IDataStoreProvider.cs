@@ -54,7 +54,7 @@ public interface IDataStoreProvider
     /// <param name="dataStoreName">The store's name.</param>
     /// <param name="pathName">The path the container is in.</param>
     /// <param name="containerName">The container the command is run on.</param>
-    /// <param name="joinedContainers">The other containers the command names, by name; container names are unique within a store.</param>
+    /// <param name="joinedContainers">The other containers the command names, by name; a name two paths hold is refused where the command reaches it (the refusal lists the paths), never answered with one of them (FDW-8880).</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The container, or the structured failure of the store, path or container that is not there.</returns>
     /// <remarks>

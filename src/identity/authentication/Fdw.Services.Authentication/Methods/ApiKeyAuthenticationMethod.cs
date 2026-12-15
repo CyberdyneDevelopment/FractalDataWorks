@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// API Key authentication method.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "ApiKey", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "ApiKey")]
 public sealed class ApiKeyAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

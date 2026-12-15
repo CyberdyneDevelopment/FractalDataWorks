@@ -1,16 +1,21 @@
 using Fdw.Abstractions;
 using Fdw.Collections;
+using Fdw.Documents.Records;
 using Fdw.Configuration;
+using Fdw.Operations.Abstractions.Evaluations;
+using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Fdw.Services.Abstractions.Health;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Buffering;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Commands;
 using Fdw.Services.Connections.Logging;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.SecretManagers.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -86,18 +91,97 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
     /// </remarks>
     public static string ConfigurationConnection => PlatformConnection.Name;
 
+    /// <summary>
+    /// The shortest the connection health monitor waits between checks (FDW-970), however soon a connection falls due.
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it before <c>Register</c> runs (FDW-4904); a value that is not positive is
+    /// refused there. It is a tuning number: a shorter one checks a connection closer to when it falls due, a longer one reads the
+    /// connection catalog less often.
+    /// </remarks>
+    public static TimeSpan HealthCheckShortestWait { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The longest the connection health monitor waits between checks (FDW-970), which is also the longest a newly enabled health check
+    /// waits to be noticed.
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it before <c>Register</c> runs (FDW-4904); a value below
+    /// <see cref="HealthCheckShortestWait"/> is refused there.
+    /// </remarks>
+    public static TimeSpan HealthCheckLongestWait { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Whether the host runs the connection health monitor (FDW-970), which checks each connection with a health check and judges each check with the
+    /// evaluations attached to the connection (FDW-9498).
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it before <c>Register</c> runs. A host that runs the monitor must register the Evaluations
+    /// service type, and Initialize refuses one that does not (CONNECTIONS-60392); a host that uses connections without the monitor needs no evaluations.
+    /// </remarks>
+    public static bool HealthMonitorRuns { get; set; } = true;
+
+    // Whether the last Register added the health monitor, so Initialize asks for what the monitor needs only where it runs (FDW-9498).
+    private static volatile bool _monitorRegistered;
+
     static ConnectionTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ConnectionConfigurationProvider>();
+        AttachesAtStart<ConnectionGrantConfigurationProvider>();
+        AttachesAtStart<ConnectionAssignmentConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
+        var initializeOptions = InitializationFunc;
         // The disabled-state service asks the cross-tenant change policy before it enables a connection, and the connection provider is built on it, so a host without the policy
         // cannot resolve a connection at all (FDW-4459). The Settings service type registers it; the requirement is checked once at Initialize, after every registration.
         Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(ConnectionRegistrationLog.CrossTenantChangePolicyNotRegistered);
 
+        // The connection provider writes each connection's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
+        // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The health monitor judges each check of a connection with the evaluations attached to it (FDW-9498): a host that runs the monitor without the Evaluations
+        // service type is refused at Initialize, never left to skip the judging on every pass. The condition is what Register did (HealthMonitorRuns as Register read
+        // it), so a host that does not run the monitor is not asked. A connection with no evaluation attached is judged by none, which is not a refusal.
+        RequiresWhen<IEvaluations<ConnectionCheck>>(() => _monitorRegistered, ConnectionRegistrationLog.ConnectionCheckEvaluationsNotRegistered);
+
         var providerService = typeof(IConnectionProvider).ToString();
+
+        // The connection list searches the descriptions in its one query (FDW-8146): a store that holds connections and declares no descriptions is refused here, not at
+        // the first search.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Connection");
+            if (declared.IsFailure)
+                return declared.ToNewResult<IHost>();
+
+            // A link target kind has one source (FDW-8979): two sources claiming one are refused here, at start, not at the first link. The kinds a connection answers are
+            // compared when a store is composed, since they differ by organization.
+            var claimed = LinkTargetSources.Check(
+                host.Services.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(), [],
+                loggerFactory?.CreateLogger<ConnectionTypes>() ?? NullLogger<ConnectionTypes>.Instance);
+            return claimed.IsFailure ? claimed.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
             var log = loggerFactory?.CreateLogger<ConnectionTypes>() ?? NullLogger<ConnectionTypes>.Instance;
+
+            // The bounds are read once, here, so a change made after Register does not apply half-way; bounds the monitor cannot use are
+            // refused here, where a host sets them, and not found later as a worker that throws when it is built.
+            var shortestWait = HealthCheckShortestWait;
+            var longestWait = HealthCheckLongestWait;
+            var monitorRuns = HealthMonitorRuns;
+            if (shortestWait <= TimeSpan.Zero || longestWait < shortestWait)
+            {
+                return GenericResult<IHostApplicationBuilder>.Failure(
+                    ConnectionHealthMonitorWorkerLog.ScanBoundsInvalid(log, shortestWait, longestWait));
+            }
 
             ConnectionProviderLogger.DomainConfigurationRegistering(
                 loggerFactory?.CreateLogger<ConnectionConfigurationProvider>()
@@ -112,9 +196,19 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<ConnectionConfigurationProvider>(sp =>
                 new ConnectionConfigurationProvider(
                     sp.GetService<ILogger<ConnectionConfigurationProvider>>()!,
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, "conn", "Connection"));
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, "conn", "Connection",
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()));
 
             builder.Services.TryAddSingleton<IConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
+            // The connection domain is a cited domain (FDW-8397): an evaluation or a tag holds a connection's durable id with no foreign key, since a connection's row is versioned on write
+            // and its Id repeats across versions, so the citation check asks this provider whether it exists. One line per cited domain, written in this two-type form: TryAddEnumerable tells
+            // entries apart by their implementation type, so a factory descriptor must state it. The factory hands out the one provider instance the rest of the host reads through.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, ConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>()));
+            builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
+            // The connection list reads its page by a query on the domain table (FDW-8146).
+            builder.Services.TryAddSingleton<IDomainMemberPageProvider<IConnectionImplementationConfiguration>>(
+                sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
 
             // ConnectionGrant (FDW-1581): tenant.ConnectionGrant (domain) and tenant.ConnectionGrantConfiguration (implementation).
             builder.Services.TryAddSingleton<IConnectionGrantImplementationConfigurationProvider>(sp =>
@@ -160,8 +254,13 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConnectionAssignmentConfigurationProvider>(),
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
                     sp.GetRequiredService<IDocumentRecordConnectionProvider>(),
+                    sp.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(),
                     sp.GetService<ILoggerFactory>(),
                     sp.GetService<ILogger<DocumentRecordStores>>()));
+            // The link target kinds the owning packages declare (workspace, data set, data store, pipeline) are answered by one cited source, from each owner's own domain (FDW-8979).
+            // Another source is registered the same way by a package whose kinds are not cited domains; a kind two sources claim is refused at Initialize.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource, CitedLinkTargetSource>(sp =>
+                new CitedLinkTargetSource(sp.GetRequiredService<ICitedConfigurations>(), sp.GetService<ILogger<CitedLinkTargetSource>>())));
             builder.Services.TryAddScoped<IConnectionGrants>(sp =>
                 new ConnectionGrants(
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
@@ -181,9 +280,25 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
 
             builder.Services.TryAddScoped<IConnectionHealthService, ConnectionHealthService>();
 
+            // A connection test's record in the health history (FDW-9639): a writer of the host (BufferScopes.Host), each record written in a scope of its own after
+            // the test has answered, drained when the host stops. Why Refuse: a test's record is one probe among many and the next test writes another; under a flood of
+            // tests a record past the queue's room is refused and logged (BUFFER-89639) rather than slowing the test's answer.
+            var healthRecords = BufferedWriterDefaults.Resolve(
+                new ConnectionHealthRecordsOption(), nameof(IConnectionHealthRecords), FullQueueRules.Refuse,
+                ConnectionHealthRecordsOption.ConnectionHealthQueueCapacity, ConnectionHealthRecordsOption.ConnectionHealthDrainSeconds, log);
+            if (healthRecords.IsFailure || healthRecords.Value is not { } healthRecordOptions)
+                return healthRecords.ToNewResult<IHostApplicationBuilder>();
+            if (!builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IConnectionHealthRecords)))
+            {
+                BufferedConnectionHealthRecords.Register(builder.Services, BufferScopes.Host, healthRecordOptions, provider => new ConnectionHealthRecords(
+                    provider.GetRequiredService<IConnectionHealthService>(),
+                    provider.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>()));
+            }
+
             // The disabled state of a connection (FDW-3951): the provider below reads it before it builds any connection, and the
-            // threshold consequence DisableConnection writes it through the disabler, which takes it from here.
-            builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp =>
+            // evaluation consequence DisableConnection writes it through the disabler, which takes it from here. The same reader of a
+            // connection's row answers whose the connection is (IConnectionTenants), for the health monitor's judging of a check (FDW-9498).
+            builder.Services.TryAddSingleton<ConnectionDisabledStates>(sp =>
                 new ConnectionDisabledStates(
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     ConnectionTypes.ConfigurationConnection,
@@ -191,22 +306,29 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
                     TimeProvider.System,
                     sp.GetService<ILogger<ConnectionDisabledStates>>()));
-            builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Thresholds.IConnectionDisabler>(sp =>
+            builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
+            builder.Services.TryAddSingleton<IConnectionTenants>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
+            builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Evaluations.IConnectionDisabler>(sp =>
                 new ConnectionDisabler(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ITenantProvider>(),
                     ConnectionDisablingOption.Instance,
                     sp.GetService<ILogger<ConnectionDisabler>>()));
 
-            // The health monitor's scan bounds are stated here, where it is registered, and a host that
-            // wants others replaces this body. After each check it waits until the soonest enabled
-            // connection falls due, never less than the first and never more than the second, which is
-            // also the longest a newly enabled health check waits to be noticed (FDW-970).
-            builder.Services.AddHostedService(sp => new ConnectionHealthMonitorWorker(
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                TimeSpan.FromSeconds(15),
-                TimeSpan.FromMinutes(5),
-                sp.GetService<ILogger<ConnectionHealthMonitorWorker>>()));
+            // The health monitor's scan bounds are declared on this collection (HealthCheckShortestWait, HealthCheckLongestWait), where a
+            // host changes them before Register (FDW-4904). After each check it waits until the soonest enabled connection falls due, never
+            // less than the first and never more than the second (FDW-970).
+            // A host that does not run the monitor states so with HealthMonitorRuns (FDW-9498).
+            _monitorRegistered = monitorRuns;
+            if (monitorRuns)
+            {
+                builder.Services.AddHostedService(sp => new ConnectionHealthMonitorWorker(
+                    sp.GetRequiredService<IServiceScopeFactory>(),
+                    shortestWait,
+                    longestWait,
+                    sp.GetRequiredService<Fdw.Services.Data.Abstractions.ISlotRole>(),
+                    sp.GetService<ILogger<ConnectionHealthMonitorWorker>>()));
+            }
 
             builder.Services.TryAddSingleton<IDataConnectionProvider>(sp =>
                 (IDataConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
@@ -237,7 +359,9 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 var provider = new ConnectionProvider(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionProvider>()
-                    ?? NullLogger<ConnectionProvider>.Instance);
+                    ?? NullLogger<ConnectionProvider>.Instance,
+                    // Absent where no configuration gateway is registered; a connection that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionTypes>()
                     ?? NullLogger<ConnectionTypes>.Instance;
@@ -287,22 +411,51 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             => Fdw.Services.Connections.Abstractions.Authentication.ConnectionAuthentication<IConnectionImplementationConfiguration>.None;
 
         /// <inheritdoc />
-        protected override IGenericResult<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration)
+        protected override IGenericResult<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult<bool>.Failure(
                 Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
-        protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration)
+        /// <inheritdoc />
+        /// <remarks>A connection whose type is not registered says nothing about the addresses it calls, so they cannot be given (FDW-9221); stated here so the generator stubs nothing.</remarks>
+        protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => GenericResult<IReadOnlyList<Uri>>.Failure(
+                Results.ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
+                logger,
+                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+
+        protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult<ConnectionCredentialSlots>.Failure(
                 Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
+                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+
+        /// <inheritdoc />
+        protected override IGenericResult<bool> DecideReadsStoredSecret(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => GenericResult<bool>.Failure(
+                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         protected override IGenericResult BindCredentialReferences(
             IConnectionImplementationConfiguration configuration,
             string secretManagerName,
-            IReadOnlyDictionary<string, string> secretKeyByField)
+            IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
             => GenericResult.Failure(
                 Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+
+        /// <inheritdoc />
+        /// <remarks>A kind nobody registered builds no provider: the same refusal the public method answers first (FDW-6360), stated here so the generator stubs nothing.</remarks>
+        protected override IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+            IConnectionFactory<IGenericConnection, IConnectionImplementationConfiguration> factory,
+            ISecretManagerProvider secretManagers,
+            ILoggerFactory? loggerFactory)
+            => GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
+                Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"),
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(Name),
+                ResultDetails.Create("connectionType", Name));
     }
 }

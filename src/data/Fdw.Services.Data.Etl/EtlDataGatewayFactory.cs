@@ -7,6 +7,7 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Limits;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Transformations;
@@ -37,9 +38,12 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
     private readonly IAuthenticationContextAccessor? _authenticationContextAccessor;
     private readonly IConnectionConfigurationProvider? _connectionConfigProvider;
     private readonly IConfigurationGatewayProvider? _configurationGateways;
+    private readonly IGraphDataSetRunner? _graphRunner;
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
+    private readonly Fdw.Data.Abstractions.IInMemoryJoinPolicy _joinPolicy;
+    private readonly FederationSettings _federation;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<EtlDataGatewayFactory> _logger;
 
@@ -51,6 +55,9 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         IConnectionLimitResolver limitResolver,
         ConnectionLimitCounterStore counters,
         FieldMappingTransformationResolver fieldTransformations,
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy joinPolicy,
+        // Required: the registered settings a Federated data set that states no strategy reads under (FDW-6806, FDW-8481).
+        FederationSettings federation,
         IFrameworkAuthorizationService? authorizationService = null,
         IDataStoreProvider? dataStoreProvider = null,
         DataGatewayResultCache? cache = null,
@@ -58,7 +65,8 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         IConnectionConfigurationProvider? connectionConfigProvider = null,
         ILoggerFactory? loggerFactory = null,
         ILogger<EtlDataGatewayFactory>? logger = null,
-        IConfigurationGatewayProvider? configurationGateways = null)
+        IConfigurationGatewayProvider? configurationGateways = null,
+        IGraphDataSetRunner? graphRunner = null)
     {
         _connectionProvider = connectionProvider;
         _dataSetProvider = dataSetProvider;
@@ -66,12 +74,15 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         _limitResolver = limitResolver;
         _counters = counters;
         _fieldTransformations = fieldTransformations;
+        _joinPolicy = joinPolicy;
+        _federation = federation;
         _authorizationService = authorizationService;
         _dataStoreProvider = dataStoreProvider;
         _cache = cache;
         _authenticationContextAccessor = authenticationContextAccessor;
         _connectionConfigProvider = connectionConfigProvider;
         _configurationGateways = configurationGateways;
+        _graphRunner = graphRunner;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = logger ?? NullLogger<EtlDataGatewayFactory>.Instance;
     }
@@ -91,7 +102,10 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
             configuration,
             _authenticationContextAccessor,
             _connectionConfigProvider,
-            _configurationGateways);
+            _configurationGateways,
+            _graphRunner,
+            federation: _federation,
+            joinPolicy: _joinPolicy);
 
     /// <inheritdoc />
     public IGenericResult<IGenericService> Create(IServiceConfiguration configuration)

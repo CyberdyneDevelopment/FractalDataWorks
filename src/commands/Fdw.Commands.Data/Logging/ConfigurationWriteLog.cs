@@ -52,7 +52,7 @@ public static partial class ConfigurationWriteLog
     public static partial IGenericMessage LogicalKeyNotDeclared(ILogger logger, string container);
 
     /// <summary>Logs a save with no value for a field of its Logical key.</summary>
-    [MessageLogging(EventId = 62014, Level = LogLevel.Error,
+    [MessageLogging(EventId = 22014, Level = LogLevel.Warning,
         Message = "[ConfigurationSave] save to '{container}' has no value for field '{field}' of its Logical key '{keyName}'")]
     public static partial IGenericMessage LogicalKeyValueMissing(ILogger logger, string container, string keyName, string field);
 
@@ -77,9 +77,15 @@ public static partial class ConfigurationWriteLog
     public static partial IGenericMessage NothingToMatch(ILogger logger, string container);
 
     /// <summary>Logs a configuration write that matches on a field it has no value for.</summary>
-    [MessageLogging(EventId = 62019, Level = LogLevel.Error,
+    [MessageLogging(EventId = 22019, Level = LogLevel.Warning,
         Message = "[{commandType}] write to '{container}' has no value for field '{field}', which it matches the current row on")]
     public static partial IGenericMessage MatchValueMissing(ILogger logger, string commandType, string container, string field);
+
+    /// <summary>Logs that the version a retire expected was replaced by another change first, so it retired nothing (FDW-8366).</summary>
+    [MessageLogging(EventId = 42023, Level = LogLevel.Warning,
+        Message = "[{commandType}] the row to retire is no longer the version that was read: another change replaced it first, so this change is not made",
+        ClientMessage = "It was changed by someone else at the same time, so your change was not made. Send it again.")]
+    public static partial IGenericMessage ExpectedVersionReplaced(ILogger logger, string commandType);
 
     /// <summary>Logs a configuration write against a container that does not declare the columns a version is written with.</summary>
     [MessageLogging(EventId = 62022, Level = LogLevel.Error,

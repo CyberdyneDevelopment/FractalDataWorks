@@ -34,7 +34,13 @@ public sealed class LookupFlowComponentBuilder : FlowComponentBuilderBase
             return bring.ToNewResult<IFlowComponent>();
         }
 
+        var joinIgnoresCase = context.JoinIgnoresCase;
+        if (!joinIgnoresCase.IsSuccess)
+        {
+            return joinIgnoresCase.ToNewResult<IFlowComponent>();
+        }
+
         return GenericResult<IFlowComponent>.Success(new FlowLookup(
-            component.Name, Columns(component, "keys"), Columns(component, "referenceKeys"), bring.Value, Unmatched(component), batchSize, context.Logger));
+            component.Name, Columns(component, "keys"), Columns(component, "referenceKeys"), bring.Value, Unmatched(component), batchSize, joinIgnoresCase.Value, context.Logger));
     }
 }

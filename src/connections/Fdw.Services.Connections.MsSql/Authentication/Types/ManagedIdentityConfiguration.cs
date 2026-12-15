@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.Types;
 
@@ -22,11 +24,14 @@ public sealed class ManagedIdentityConfiguration : MsSqlAuthenticationConfigurat
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values) => GenericResult.Success();
+    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
-        => GenericResult<string>.Success("Authentication=Active Directory Default;");
+    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    {
+        builder.Authentication = SqlAuthenticationMethod.ActiveDirectoryDefault;
+        return GenericResult.Success();
+    }
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

@@ -42,8 +42,6 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
         IConfigurationGatewayProvider configurationGateways,
         ILogger<SqlUserNotificationPreferenceService>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(configurationGateways);
-
         _configurationGateways = configurationGateways;
         _logger = logger ?? NullLogger<SqlUserNotificationPreferenceService>.Instance;
     }
@@ -93,8 +91,6 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
         IReadOnlyList<NotificationPreference> preferences,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(preferences);
-
         UserNotificationPreferenceLog.SavingPreferences(_logger, preferences.Count, userId);
 
         try
@@ -124,6 +120,12 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
                         .Where(nameof(UserNotificationPreferenceConfiguration.NotificationType), row.NotificationType)
                         .Where(nameof(UserNotificationPreferenceConfiguration.Channel), row.Channel)
                         .Where(nameof(UserNotificationPreferenceConfiguration.IsCurrent), true)
+                        // Only the fields this change sets: the record below states no others, and writing it whole set the user, type, channel and the
+                        // rest of the row to their defaults (FDW-8698).
+                        .Sets(
+                            nameof(UserNotificationPreferenceConfiguration.IsEnabled),
+                            nameof(UserNotificationPreferenceConfiguration.ModifyDate),
+                            nameof(UserNotificationPreferenceConfiguration.ModifyBy))
                         .Value(new UserNotificationPreferenceConfiguration
                         {
                             IsEnabled = preference.IsEnabled,

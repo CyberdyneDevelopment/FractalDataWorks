@@ -42,10 +42,10 @@ public sealed class ListDocumentsTranslator : RoslynCommandTranslatorBase<ListDo
 
         if (project is null)
         {
-            ListDocumentsTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
             return Task.FromResult<IGenericResult<QueryResult<DocumentListResult>>>(
                 GenericResult<QueryResult<DocumentListResult>>.Failure(
                 RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 

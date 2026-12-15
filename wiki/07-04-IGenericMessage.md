@@ -52,7 +52,7 @@ public interface IGenericMessage<TSeverity> : IGenericMessage where TSeverity : 
 | `Code` | TypeCode-EventId string (e.g., `"FDW-8001"`) |
 | `Source` | Logger class name |
 
-The `Code` property uses the format `"{TypeCode}-{EventId}"` where TypeCode defaults to `"FDW"` and can be customized via the `TypeCode` property on `[MessageLogging]`. See [MessageLogging Attribute](07-02-MessageLogging-Attribute.md#typecode) for details.
+The `Code` property uses the format `"{TypeCode}-{EventId}"` where TypeCode is stated on the method (`TypeCode` on `[MessageLogging]`) or once on its class (`[MessageLoggingTypeCode]`); a method with neither does not build (FDW081). See [MessageLogging Attribute](07-02-MessageLogging-Attribute.md#typecode) for details.
 
 ## Usage
 

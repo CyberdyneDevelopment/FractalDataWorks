@@ -2,9 +2,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -12,8 +14,9 @@ namespace Fdw.WebMcp.Hosting;
 
 /// <summary>
 /// Reads what a host's WebMCP surface needs from its WebMcp configuration row: the header the client
-/// key travels in, the key itself from the secret manager the row names, and the address the host
-/// reaches its own routes on.
+/// key travels in, the key itself from the secret manager the row names, and where the address the
+/// host reaches its own routes on comes from, plus how deep a tool's request may nest, which the
+/// server setting <c>WebMcpToolSchemaMaxDepth</c> states.
 /// </summary>
 /// <remarks>
 /// Read once and kept. The row is startup configuration -- an edit to it is seen after a restart, like
@@ -24,20 +27,28 @@ public sealed class WebMcpHostSettingsReader
 {
     private readonly IWebMcpConfigurationProvider _configurations;
     private readonly ISecretManagerProvider _secretManagers;
+    private readonly IAuthenticationContextAccessor _authenticationContext;
+    private readonly IEffectiveSettingsProvider _settingsProvider;
     private readonly ILogger<WebMcpHostSettingsReader> _logger;
     private WebMcpHostSettings? _settings;
 
     /// <summary>Initializes the reader.</summary>
     /// <param name="configurations">The WebMcp domain's configuration provider.</param>
     /// <param name="secretManagers">Resolves the secret manager a row names.</param>
+    /// <param name="authenticationContext">The ambient caller, set to the platform's scope for the lookup of the manager the row names (FDW-9246).</param>
+    /// <param name="settingsProvider">Resolves the server settings, here the depth a tool's request may nest.</param>
     /// <param name="logger">The logger.</param>
     public WebMcpHostSettingsReader(
         IWebMcpConfigurationProvider configurations,
         ISecretManagerProvider secretManagers,
+        IAuthenticationContextAccessor authenticationContext,
+        IEffectiveSettingsProvider settingsProvider,
         ILogger<WebMcpHostSettingsReader>? logger = null)
     {
-        _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
-        _secretManagers = secretManagers ?? throw new ArgumentNullException(nameof(secretManagers));
+        _configurations = configurations;
+        _secretManagers = secretManagers;
+        _authenticationContext = authenticationContext;
+        _settingsProvider = settingsProvider;
         _logger = logger ?? NullLogger<WebMcpHostSettingsReader>.Instance;
     }
 
@@ -83,16 +94,45 @@ public sealed class WebMcpHostSettingsReader
             return clientKey.ToNewResult<WebMcpHostSettings>();
         }
 
-        var selfAddress = SelfAddress(name, configuration);
+        var source = SelfAddressSource(name, configuration);
+        if (source.IsFailure)
+        {
+            return source.ToNewResult<WebMcpHostSettings>();
+        }
+
+        var selfAddress = source.Value is { } chosen
+            ? chosen.Check(name, configuration.SelfBaseAddress, _logger)
+            : GenericResult<Uri?>.Success(null);
         if (selfAddress.IsFailure)
         {
             return selfAddress.ToNewResult<WebMcpHostSettings>();
         }
 
-        var settings = new WebMcpHostSettings(configuration.ApiKeyHeader, clientKey.Value, selfAddress.Value);
+        var depth = await SchemaMaxDepth(cancellationToken).ConfigureAwait(false);
+        if (depth.IsFailure)
+        {
+            return depth.ToNewResult<WebMcpHostSettings>();
+        }
+
+        var settings = new WebMcpHostSettings(configuration.ApiKeyHeader, clientKey.Value, source.Value, selfAddress.Value, depth.Value);
         WebMcpLog.SettingsRead(_logger, name, settings.ApiKeyHeader,
-            servesClientKey: settings.ClientApiKey is not null, servesMcp: settings.SelfBaseAddress is not null);
+            servesClientKey: settings.ClientApiKey is not null, selfAddressSource: settings.SelfAddressSource?.Name ?? string.Empty);
         return GenericResult<WebMcpHostSettings>.Success(settings);
+    }
+
+    /// <summary>The depth the setting states for how many lists and objects a tool's request may nest.</summary>
+    /// <remarks>
+    /// A setting that is absent or not positive is refused, naming it; one that cannot be read is answered with the read's own failure (FDW-8119).
+    /// </remarks>
+    private async Task<IGenericResult<int>> SchemaMaxDepth(CancellationToken cancellationToken)
+    {
+        var read = await _settingsProvider.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var depth) && depth > 0
+            ? GenericResult<int>.Success(depth)
+            : GenericResult<int>.Failure(WebMcpLog.SchemaMaxDepthNotSet(_logger));
     }
 
     /// <summary>The client key the row names, or <see langword="null"/> when it names none.</summary>
@@ -124,14 +164,15 @@ public sealed class WebMcpHostSettingsReader
         string keyName,
         CancellationToken cancellationToken)
     {
-        var manager = await _secretManagers.Get(managerName, cancellationToken).ConfigureAwait(false);
+        // The manager is the one the host's own configuration row names, a stored reference, so it is resolved, and the key it names read, in the platform's scope (FDW-9246).
+        var manager = await _secretManagers.Resolve(_authenticationContext, managerName, cancellationToken).ConfigureAwait(false);
         if (manager.IsFailure || manager.Value is not { } secretManager)
         {
             return manager.ToNewResult<string?>();
         }
 
         var secret = await secretManager
-            .Execute(GetSecretManagerCommand.Latest(container: null, secretKey: keyName), cancellationToken)
+            .ExecuteInPlatformScope(_authenticationContext, GetSecretManagerCommand.Latest(container: null, secretKey: keyName), cancellationToken)
             .ConfigureAwait(false);
         if (secret.IsFailure || secret.Value is not { } value)
         {
@@ -146,22 +187,28 @@ public sealed class WebMcpHostSettingsReader
         }
     }
 
-    /// <summary>The address the row names for the host's own routes, or <see langword="null"/> when it names none.</summary>
-    private IGenericResult<Uri?> SelfAddress(string name, IWebMcpImplementationConfiguration configuration)
+    /// <summary>
+    /// The source the row names for the host's own address (FDW-5721), or <see langword="null"/> when it names
+    /// none and states no address, which is a host that does not serve MCP.
+    /// </summary>
+    /// <remarks>
+    /// An address stated with no source is refused rather than read as FixedAddress: the row has to say
+    /// where the address comes from, and nothing is assumed for it.
+    /// </remarks>
+    private IGenericResult<WebMcpSelfAddressSourceBase?> SelfAddressSource(string name, IWebMcpImplementationConfiguration configuration)
     {
-        if (string.IsNullOrWhiteSpace(configuration.SelfBaseAddress))
+        if (string.IsNullOrWhiteSpace(configuration.SelfAddressSource))
         {
-            return GenericResult<Uri?>.Success(null);
+            return string.IsNullOrWhiteSpace(configuration.SelfBaseAddress)
+                ? GenericResult<WebMcpSelfAddressSourceBase?>.Success(null)
+                : GenericResult<WebMcpSelfAddressSourceBase?>.Failure(
+                    WebMcpLog.SelfAddressSourceNotStated(_logger, name, configuration.SelfBaseAddress));
         }
 
-        if (!Uri.TryCreate(configuration.SelfBaseAddress, UriKind.Absolute, out var address)
-            || !(string.Equals(address.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                 || string.Equals(address.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
-        {
-            return GenericResult<Uri?>.Failure(WebMcpLog.ConfigurationInvalid(_logger, name,
-                FormattableString.Invariant($"SelfBaseAddress '{configuration.SelfBaseAddress}' is not an absolute http or https address")));
-        }
-
-        return GenericResult<Uri?>.Success(address);
+        var source = WebMcpSelfAddressSources.ByName(configuration.SelfAddressSource.Trim());
+        return source.IsEmpty
+            ? GenericResult<WebMcpSelfAddressSourceBase?>.Failure(
+                WebMcpLog.SelfAddressSourceUnknown(_logger, name, configuration.SelfAddressSource))
+            : GenericResult<WebMcpSelfAddressSourceBase?>.Success(source);
     }
 }

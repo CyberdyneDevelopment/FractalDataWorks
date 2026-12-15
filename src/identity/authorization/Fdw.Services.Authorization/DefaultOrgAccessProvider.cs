@@ -24,7 +24,7 @@ public sealed class DefaultOrgAccessProvider : IOrgAccessProvider
         TenantOrgAccessConfigurationProvider provider,
         ILogger<DefaultOrgAccessProvider>? logger = null)
     {
-        _provider = provider ?? throw new ArgumentNullException(nameof(provider));
+        _provider = provider;
         _logger = logger ?? NullLogger<DefaultOrgAccessProvider>.Instance;
     }
 
@@ -41,8 +41,8 @@ public sealed class DefaultOrgAccessProvider : IOrgAccessProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(
-                AuthorizationLog.OrgAccessQueryFailed(_logger, userId, orgId));
+            return GenericResult.Caused(result, AuthorizationLog.OrgAccessQueryFailed(_logger, userId, orgId))
+                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
         AuthorizationLog.OrgAccessGrantsLoaded(_logger, result.Value!.Count, userId, orgId);

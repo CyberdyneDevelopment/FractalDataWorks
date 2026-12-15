@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class WorkspaceManagerAdditionalTests : IDisposable
 {
     private readonly InMemorySessionStore _sessionStore = new();

@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -18,11 +20,17 @@ namespace Fdw.Services.Data.Endpoints;
 public abstract class GetContainerEndpointBase : CrudGetEndpointBase<GetContainerRequest, DataStoreContainerDetailDto>
 {
     private readonly IDataStoreConfigurationProvider _dataStoreProvider;
+    private readonly IConnectionConfigurationProvider _connectionProvider;
 
-    /// <inheritdoc />
-    protected GetContainerEndpointBase(ILogger<GetContainerEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider) : base(logger)
+    /// <summary>Initializes a new instance of the <see cref="GetContainerEndpointBase"/> class.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="dataStoreProvider">Reads the store, its paths, containers and fields.</param>
+    /// <param name="connectionProvider">Reads the connection of the container's data store, which its paging is laid over (FDW-5562).</param>
+    protected GetContainerEndpointBase(
+        ILogger<GetContainerEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider, IConnectionConfigurationProvider connectionProvider) : base(logger)
     {
         _dataStoreProvider = dataStoreProvider;
+        _connectionProvider = connectionProvider;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -57,9 +65,29 @@ public abstract class GetContainerEndpointBase : CrudGetEndpointBase<GetContaine
             return GenericResult<DataStoreContainerDetailDto?>.Success(null);
 
         var fields = await ContainerFields.Get(_dataStoreProvider, request.Name, container.Id, ct).ConfigureAwait(false);
-        return fields.IsFailure
-            ? fields.ToNewResult<DataStoreContainerDetailDto?>()
-            : GenericResult<DataStoreContainerDetailDto?>.Success(MapToDetail(container, fields.Value!));
+        if (fields.IsFailure)
+            return fields.ToNewResult<DataStoreContainerDetailDto?>();
+
+        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
+        if (store.IsFailure || store.Value is null)
+            return store.ToNewResult<DataStoreContainerDetailDto?>();
+
+        var paging = await ContainerPagingBuilder.Detail(_dataStoreProvider, _connectionProvider, store.Value, container, Logger, ct).ConfigureAwait(false);
+        if (paging.IsFailure)
+            return paging.ToNewResult<DataStoreContainerDetailDto?>();
+
+        var detail = MapToDetail(container, fields.Value!);
+        detail.Paging = paging.Value;
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(),
+            [DataStoreItemOwnerReads.Container(store.Value.Id, request.Name, path.Id, path.Name, container.Id, container.Name, detail)], ct).ConfigureAwait(false);
+        if (shown.IsFailure) return shown.ToNewResult<DataStoreContainerDetailDto?>();
+
+        // Where it came from when it was promoted into its workspace (FDW-8984).
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataContainerResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        return promoted.IsFailure
+            ? promoted.ToNewResult<DataStoreContainerDetailDto?>()
+            : GenericResult<DataStoreContainerDetailDto?>.Success(detail);
     }
 
     /// <summary>Maps a container configuration and its fields to a detail DTO.</summary>
@@ -95,6 +123,8 @@ public abstract class GetContainerEndpointBase : CrudGetEndpointBase<GetContaine
             WriteEndpoint = container.WriteEndpoint,
             WriteMethod = container.WriteMethod,
             WriteContentType = container.WriteContentType,
+            HasPagingOverride = !string.IsNullOrWhiteSpace(container.PagingStyle),
+            PagingStyle = container.PagingStyle,
             Fields = fields
         };
     }

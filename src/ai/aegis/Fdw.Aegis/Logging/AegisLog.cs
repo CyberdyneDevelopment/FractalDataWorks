@@ -155,7 +155,7 @@ public static partial class AegisLog
 
     /// <summary>Logs that the approval policy denied the requested action.</summary>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 101000,
         Level = LogLevel.Warning,
         Message = "Action '{commandName}' was denied: {reason}")]
     public static partial IGenericMessage ActionDenied(ILogger logger, string commandName, string reason);

@@ -6,6 +6,7 @@ using FastEndpoints;
 using Fdw.Results;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Notifications.Endpoints.Logging;
+using Fdw.Services.Outbound;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.Extensions.Logging;
 
@@ -16,20 +17,23 @@ namespace Fdw.Services.Notifications.Endpoints;
 /// </summary>
 /// <remarks>
 /// 204 when saved; 404 when there is no such notification; 400 naming a setting the type does not have, a value that does not read as the
-/// setting's type, or a secret given as a value.
+/// setting's type, or a secret given as a value; 400 when the channel would call an address the platform administrator does not allow (FDW-9245).
 /// </remarks>
 public abstract class SetNotificationSettingsEndpointBase : Endpoint<SetNotificationSettingsRequest>
 {
     private readonly INotificationConfigurationProvider _provider;
+    private readonly IOutboundAddressPolicy _outboundAddresses;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetNotificationSettingsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger for the endpoint.</param>
     /// <param name="provider">The notification domain's configuration provider.</param>
-    protected SetNotificationSettingsEndpointBase(ILogger logger, INotificationConfigurationProvider provider)
+    /// <param name="outboundAddresses">The platform administrator's list of the addresses the host may call (FDW-9245).</param>
+    protected SetNotificationSettingsEndpointBase(ILogger logger, INotificationConfigurationProvider provider, IOutboundAddressPolicy outboundAddresses)
     {
         _logger = logger;
         _provider = provider;
+        _outboundAddresses = outboundAddresses;
     }
 
     /// <inheritdoc />
@@ -91,8 +95,15 @@ public abstract class SetNotificationSettingsEndpointBase : Endpoint<SetNotifica
         }
 
         var applied = NotificationSettings.Apply(type, configuration, req.Settings, creating: false, _logger);
-        return applied.IsFailure
-            ? applied
+        if (applied.IsFailure)
+        {
+            return applied;
+        }
+
+        // A channel is saved only when every address it would call is one the platform administrator allows (FDW-9245).
+        var reachable = await NotificationAddressGate.Admit(type, configuration, _outboundAddresses, _logger, ct).ConfigureAwait(false);
+        return reachable.IsFailure
+            ? reachable
             : await _provider.Update(configuration, configuration.Domain, configuration.Implementation, configuration.Name, ct).ConfigureAwait(false);
     }
 

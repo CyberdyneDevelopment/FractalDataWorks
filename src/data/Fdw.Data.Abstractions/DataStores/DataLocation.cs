@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataStores.Abstractions;
 
@@ -32,9 +33,9 @@ public sealed class DataLocation : IEquatable<DataLocation>
         IDictionary<string, object>? parameters = null,
         IDictionary<string, object>? metadata = null)
     {
-        StoreId = storeId ?? throw new ArgumentNullException(nameof(storeId));
-        PathId = pathId ?? throw new ArgumentNullException(nameof(pathId));
-        ContainerType = containerType ?? throw new ArgumentNullException(nameof(containerType));
+        StoreId = storeId;
+        PathId = pathId;
+        ContainerType = containerType;
 
         Parameters = parameters != null
             ? new Dictionary<string, object>(parameters, StringComparer.Ordinal)
@@ -214,6 +215,7 @@ public sealed class DataLocation : IEquatable<DataLocation>
     /// Parses a canonical string representation back into a DataLocation.
     /// </summary>
     /// <param name="canonicalString">The canonical string to parse.</param>
+    /// <param name="logger">The logger a malformed string's refusal is written to.</param>
     /// <returns>
     /// A success result carrying the parsed <see cref="DataLocation"/>, or a fail-loud
     /// <see cref="InvalidCanonicalLocationFormatCode"/> failure if the format is malformed.
@@ -226,7 +228,7 @@ public sealed class DataLocation : IEquatable<DataLocation>
     /// This method is the inverse of ToCanonicalString, allowing DataLocation
     /// instances to be reconstructed from string representations.
     /// </remarks>
-    public static IGenericResult<DataLocation> Parse(string canonicalString)
+    public static IGenericResult<DataLocation> Parse(string canonicalString, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(canonicalString))
             throw new ArgumentException("Canonical string cannot be null or empty", nameof(canonicalString));
@@ -241,6 +243,7 @@ public sealed class DataLocation : IEquatable<DataLocation>
         if (pathSegments.Length != 2)
             return GenericResult<DataLocation>.Failure(
                 DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
+                logger,
                 ResultDetails.Create("Input", canonicalString, "Reason", "Missing '://' separator"));
 
         var storeId = pathSegments[0];
@@ -248,6 +251,7 @@ public sealed class DataLocation : IEquatable<DataLocation>
         if (pathAndContainer.Length != 2)
             return GenericResult<DataLocation>.Failure(
                 DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
+                logger,
                 ResultDetails.Create("Input", canonicalString, "Reason", "Missing '@' separator"));
 
         var pathId = pathAndContainer[0];

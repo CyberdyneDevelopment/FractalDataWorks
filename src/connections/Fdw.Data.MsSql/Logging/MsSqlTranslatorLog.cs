@@ -42,7 +42,8 @@ public static partial class MsSqlTranslatorLog
     [MessageLogging(
         EventId = 21001,
         Level = LogLevel.Error,
-        Message = "MsSql translator cannot operate on container '{containerName}': container does not implement IDataContainer. Only structured data containers (MsSqlDataContainer) are valid for MsSql translators.")]
+        Message = "MsSql translator cannot operate on container '{containerName}': container does not implement IDataContainer. Only structured data containers (MsSqlDataContainer) are valid for MsSql translators.",
+        TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'T', 'R', 'A', 'N', 'S', 'L', 'A', 'T', 'O', 'R' })]
     public static partial IGenericMessage ContainerNotDataContainer(
         ILogger logger,
         string containerName);
@@ -84,6 +85,41 @@ public static partial class MsSqlTranslatorLog
         ILogger logger,
         string containerName,
         string pathType);
+
+    /// <summary>Logs that a query's join names an identifier that is not a plain name (FDW-4991): it is refused, never written into the statement.</summary>
+    [MessageLogging(
+        EventId = 21021,
+        Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' names '{identifier}' in a join, which is not a plain name (letters, digits and underscores, not starting with a digit)",
+        ClientMessage = "The query on '{containerName}' names '{identifier}' in a join, which is not a plain name: use letters, digits and underscores, not starting with a digit")]
+    public static partial IGenericMessage JoinIdentifierInvalid(
+        ILogger logger,
+        string containerName,
+        string identifier);
+
+    /// <summary>Logs that a query's join target is not declared exactly once among the containers of its store, and which paths hold the name (FDW-8880).</summary>
+    [MessageLogging(
+        EventId = 21030,
+        Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which data store '{store}' holds in the paths [{paths}]; a join names its target once, so the name must be held in one path",
+        ClientMessage = "The query on '{containerName}' joins '{target}', which the data store holds in the paths [{paths}]: a join names its target once, so the name must be held in one path")]
+    public static partial IGenericMessage JoinTargetNotDeclaredOnce(
+        ILogger logger,
+        string containerName,
+        string target,
+        string store,
+        string paths);
+
+    /// <summary>Logs that a query's join target is not in a database path (FDW-8880).</summary>
+    [MessageLogging(
+        EventId = 21031,
+        Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which is not in a database path",
+        ClientMessage = "The query on '{containerName}' joins '{target}', which is not in a database path")]
+    public static partial IGenericMessage JoinTargetNotDatabasePath(
+        ILogger logger,
+        string containerName,
+        string target);
 
     /// <summary>Logged when a query pages its rows with no ordering and its container declares no primary key to order by (FDW-3454).</summary>
     [MessageLogging(

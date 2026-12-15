@@ -74,10 +74,6 @@ public sealed class QueryTranslator
     public static IGenericResult<QueryTranslator> Create(
         IEnumerable<QueryableField> fields, string subject, IQueryRefusals refusals, bool allowCalculated = false)
     {
-        ArgumentNullException.ThrowIfNull(fields);
-        ArgumentNullException.ThrowIfNull(subject);
-        ArgumentNullException.ThrowIfNull(refusals);
-
         var byName = new Dictionary<string, QueryableField>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in fields)
         {
@@ -94,8 +90,6 @@ public sealed class QueryTranslator
     /// <returns>The command, or a refusal naming the first thing that did not resolve.</returns>
     public IGenericResult<QueryCommand<Dictionary<string, object?>>> Translate(QueryRequest request, int take)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         var query = Resolve(request);
         if (query.IsFailure) return query.ToNewResult<QueryCommand<Dictionary<string, object?>>>();
 
@@ -124,8 +118,6 @@ public sealed class QueryTranslator
     /// </remarks>
     public IGenericResult<QueryPlan> Plan(QueryRequest request, int take, int rowCap)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         var query = Resolve(request);
         if (query.IsFailure) return query.ToNewResult<QueryPlan>();
 
@@ -160,24 +152,11 @@ public sealed class QueryTranslator
         if (root is not FilterGroup group || !ReferenceEquals(group.Operator, LogicalOperator.And))
             return NamesCalculated(root) ? (null, root) : (root, null);
 
-        return (AllOf(group.Nodes.Where(node => !NamesCalculated(node)).ToList()), AllOf(group.Nodes.Where(NamesCalculated).ToList()));
+        return (FilterGroup.AllOf(group.Nodes.Where(node => !NamesCalculated(node)).ToList()), FilterGroup.AllOf(group.Nodes.Where(NamesCalculated).ToList()));
     }
 
-    private static IFilterNode? AllOf(List<IFilterNode> nodes)
-        => nodes.Count switch
-        {
-            0 => null,
-            1 => nodes[0],
-            _ => new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes },
-        };
-
     private bool NamesCalculated(IFilterNode node)
-        => node switch
-        {
-            FilterCondition condition => _calculatedColumns.Contains(condition.PropertyName),
-            FilterGroup group => group.Nodes.Any(NamesCalculated),
-            _ => false,
-        };
+        => FilterNodeKinds.Conditions(node).Any(condition => _calculatedColumns.Contains(condition.PropertyName));
 
     /// <summary>Builds the query a domain provider answers from its domain table.</summary>
     /// <param name="request">The request body.</param>
@@ -185,13 +164,11 @@ public sealed class QueryTranslator
     /// <returns>The query, or a refusal naming the first thing that did not resolve.</returns>
     public IGenericResult<DomainQuery> ToDomainQuery(ResourceQueryRequest request, int take)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         var query = Resolve(request);
         return query.IsFailure
             ? query.ToNewResult<DomainQuery>()
             : GenericResult<DomainQuery>.Success(
-                new DomainQuery(query.Value.Filter, query.Value.Ordering, request.Skip, take, request.IncludeTotal));
+                new DomainQuery(query.Value.Filter, query.Value.Ordering, request.Skip, take, request.IncludeTotal, null));
     }
 
     /// <summary>Refuses a filter tree that names a field a caller may not filter on.</summary>
@@ -329,6 +306,8 @@ public sealed class QueryTranslator
             || FilterCalculationReference.HoldsReference(node.EndDate))
             return _refusals.Invalid<IFilterNode>(
                 $"filter condition on '{field.Name}' still holds a calculation: calculations are resolved with ResolveCalculations before a filter is translated");
+        if (field.IsDescription)
+            return Described(node, field);
         if (Composite(node, field) is { } composite)
             return composite;
         if (node.Operator is null)
@@ -343,6 +322,21 @@ public sealed class QueryTranslator
 
         return GenericResult<IFilterNode>.Success(
             new FilterCondition { PropertyName = field.Column, Operator = op, Value = value.Value });
+    }
+
+    // A condition on the record's own description (FDW-8148): a text and how it is compared, which the domain provider answers over the description table.
+    private IGenericResult<IFilterNode> Described(QueryFilterNode node, QueryableField field)
+    {
+        if (node.Operator is null)
+            return _refusals.Invalid<IFilterNode>($"filter condition on '{field.Name}' names no operator");
+
+        var op = FilterOperators.ByName(node.Operator);
+        if (ReferenceEquals(op, FilterOperators.NotFound))
+            return _refusals.Invalid<IFilterNode>($"filter operator '{node.Operator}' is not a registered operator");
+
+        return node.Value is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: > 0 } said
+            ? GenericResult<IFilterNode>.Success(new OwnDescriptionFilter(new DomainSearch(said, op)))
+            : _refusals.Invalid<IFilterNode>($"a filter on '{field.Name}' compares it with a text, and the value is none");
     }
 
     private IGenericResult<object?> Value(IFilterOperator op, JsonElement? value, QueryableField field)
@@ -470,9 +464,7 @@ public sealed class QueryTranslator
 
     private static bool IsObject(JsonElement element)
     {
-#pragma warning disable FDW018 // External System.Text.Json JsonValueKind enum — cannot convert to TypeCollection
         return element.ValueKind == JsonValueKind.Object;
-#pragma warning restore FDW018
     }
 
     private static bool IsDateOnly(JsonElement element, string fieldName)
@@ -593,12 +585,10 @@ public sealed class QueryTranslator
     {
         public static Reading? Of(JsonElement element, string fieldName)
         {
-#pragma warning disable FDW018 // External System.Text.Json JsonValueKind enum — cannot convert to TypeCollection
             var kind = element.ValueKind;
             var isText = kind == JsonValueKind.String;
             var isNumber = kind == JsonValueKind.Number;
             var isBool = kind is JsonValueKind.True or JsonValueKind.False;
-#pragma warning restore FDW018
             if (!isText && !isNumber && !isBool)
                 return null;
 
@@ -633,25 +623,16 @@ public sealed class QueryTranslator
 
     private IGenericResult<object?> Scalar(JsonElement element, string fieldName)
     {
-#pragma warning disable FDW018 // External System.Text.Json JsonValueKind enum — cannot convert to TypeCollection
-        switch (element.ValueKind)
+        var kind = JsonFilterScalarKinds.ByValueKind(element.ValueKind);
+        if (ReferenceEquals(kind, JsonFilterScalarKinds.NotFound))
         {
-            case JsonValueKind.String:
-                return GenericResult<object?>.Success(element.GetString());
-            case JsonValueKind.True:
-                return GenericResult<object?>.Success(true);
-            case JsonValueKind.False:
-                return GenericResult<object?>.Success(false);
-            case JsonValueKind.Number when element.TryGetInt64(out var whole):
-                return GenericResult<object?>.Success(whole);
-            case JsonValueKind.Number when element.TryGetDecimal(out var fractional):
-                return GenericResult<object?>.Success(fractional);
-            case JsonValueKind.Number:
-                return _refusals.Invalid<object?>($"value for '{fieldName}' is a number outside the range a filter can carry");
-            default:
-                return _refusals.Invalid<object?>($"value for '{fieldName}' must be a string, number or boolean, not {element.ValueKind}");
+            return _refusals.Invalid<object?>($"value for '{fieldName}' must be a string, number or boolean, not {element.ValueKind}");
         }
-#pragma warning restore FDW018
+
+        var read = kind.Read(element);
+        return read is null
+            ? _refusals.Invalid<object?>($"value for '{fieldName}' is a number outside the range a filter can carry")
+            : GenericResult<object?>.Success(read);
     }
 
     private IGenericResult<IOrderingExpression?> Ordering(IReadOnlyList<QuerySort?>? sort)

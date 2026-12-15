@@ -33,7 +33,7 @@ public sealed class DataSetProviderGetAllTests
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.First().Code.ShouldBe("DATA-71019");
+        result.Messages.First().Code.ShouldBe("DATASETPROVIDER-71019");
     }
 
     [Fact]

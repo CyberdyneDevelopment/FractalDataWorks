@@ -18,6 +18,7 @@ namespace Fdw.Services.Scheduling;
 /// more and no other message would say so.
 /// </remarks>
 [ExcludeFromCodeCoverage]
+[MessageLoggingTypeCode("FDW")]
 public static partial class SchedulerLoopLog
 {
     /// <summary>The loop began.</summary>
@@ -85,4 +86,38 @@ public static partial class SchedulerLoopLog
         Level = LogLevel.Critical,
         Message = "Scheduler loop ended while the host is still running; nothing is being scheduled")]
     public static partial IGenericMessage LoopEndedUnexpectedly(ILogger logger);
+
+    /// <summary>A pass was skipped because this copy of the app is standby (FDW-5870).</summary>
+    /// <remarks>Trace, because a standby copy skips every interval for as long as it stays standby.</remarks>
+    [MessageLogging(
+        EventId = 547,
+        Level = LogLevel.Trace,
+        Message = "Scheduler pass skipped: this copy is standby, and only the live copy evaluates schedules")]
+    public static partial IGenericMessage PassSkippedStandby(ILogger logger);
+
+    /// <summary>A pass was skipped because the role of this copy could not be read (FDW-5870).</summary>
+    /// <remarks>Warning: nothing says this copy is live, so nothing is scheduled by it until the role can be read.</remarks>
+    [MessageLogging(
+        EventId = 548,
+        Level = LogLevel.Warning,
+        Message = "Scheduler pass skipped: the role of this copy (live or standby) could not be read")]
+    public static partial IGenericMessage PassSkippedRoleUnknown(ILogger logger);
+
+    /// <summary>A pass could not do what it set out to, and the loop continues (FDW-7285).</summary>
+    /// <remarks>
+    /// Error: nothing was scheduled or reconciled by this pass, and no completed line follows it. The code is the cause's own (the load that failed, for one), so the
+    /// log says why and not only that. The next pass runs after the interval as it always does.
+    /// </remarks>
+    [MessageLogging(
+        EventId = 549,
+        Level = LogLevel.Error,
+        Message = "Scheduler pass did not complete: {code}: {reason}")]
+    public static partial IGenericMessage EvaluationNotCompleted(ILogger logger, string? code, string reason);
+
+    /// <summary>A completed pass answered without a schedule it could not read (FDW-8360); said on every pass while the schedule stays unread.</summary>
+    [MessageLogging(
+        EventId = 550,
+        Level = LogLevel.Warning,
+        Message = "Scheduler pass completed without schedule '{name}' ({implementation}), which does not fire: {code}: {reason}")]
+    public static partial IGenericMessage PassLeftOutSchedule(ILogger logger, string name, string implementation, string? code, string reason);
 }

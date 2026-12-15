@@ -43,8 +43,6 @@ public static class GraphPipelineUses
     /// <returns>The uses, in the order the pipeline's components are listed.</returns>
     public static IReadOnlyList<PipelineUse> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<Guid, string> transformationNames)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(transformationNames);
         var uses = new List<PipelineUse>();
         foreach (var component in graph.Components)
         {
@@ -74,9 +72,6 @@ public static class GraphPipelineUses
     /// <returns>The uses, in the order the pipeline's components are listed, or the failure that names the parameter the run was not given.</returns>
     public static IGenericResult<IReadOnlyList<PipelineUse>> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(parameters);
-        ArgumentNullException.ThrowIfNull(logger);
         var scope = GraphScope.RenderValues(graph, parameters, logger);
         if (scope.IsFailure || scope.Value is null)
         {
@@ -111,6 +106,33 @@ public static class GraphPipelineUses
         if (!string.IsNullOrWhiteSpace(action.TargetPipeline))
         {
             Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, action.TargetPipeline, []));
+        }
+
+        // The pipeline an Ask component's answer starts (FDW-6142) is a pipeline it calls: the person's answer runs it.
+        if (DecisionTests.StatedText(action, AskComponentType.ContinuationSetting) is { } continuation)
+        {
+            Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, continuation, []));
+        }
+
+        // The pipelines a component may start through a variable (FDW-6135) are the pipelines it calls, as far as the graph can say.
+        if (DecisionTests.StatedText(action, ExecutePipelineComponentType.TargetsSetting) is { } targets)
+        {
+            foreach (var target in ExecutePipelineComponentType.TargetsOf(targets))
+            {
+                Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, target, []));
+            }
+        }
+
+        // Why a read of the options' store and not a use of the store the options are about (FDW-5347): a Read data options step selects from
+        // the store that holds the stored options, as a SQL source selects from its store, and touches nothing on the store the options are about.
+        if (string.Equals(action.ComponentType, "ReadDataOptions", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(action.OptionsDataStore))
+            {
+                Add(uses, new PipelineUse(PipelineUseRelations.Reads, DataStore, action.OptionsDataStore, []));
+            }
+
+            return;
         }
 
         if (!string.IsNullOrWhiteSpace(action.DataStoreName))

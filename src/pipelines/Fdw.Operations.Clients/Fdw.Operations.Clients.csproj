@@ -9,6 +9,8 @@
     <Title>Fdw Operations API Clients</Title>
     <Description>API clients and DTOs for operations (lineage, dataflow, configuration).</Description>
     <PackageTags>api;clients;operations</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

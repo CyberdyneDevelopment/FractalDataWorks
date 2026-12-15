@@ -92,8 +92,11 @@ public sealed class LocalHealthMonitorType
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
-            services.GetRequiredService<IHealthMonitorConfigurationProvider>()
+            var attached = services.GetRequiredService<IHealthMonitorConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<ILocalHealthMonitorConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }

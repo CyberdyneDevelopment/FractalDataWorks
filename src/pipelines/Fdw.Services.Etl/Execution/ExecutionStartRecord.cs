@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -8,6 +9,7 @@ namespace Fdw.Services.Etl.Execution;
 /// Contains only the columns the start of a run sets.
 /// </summary>
 [ExcludeFromCodeCoverage]
+[UpdateRecord]
 public sealed class ExecutionStartRecord
 {
     /// <summary>

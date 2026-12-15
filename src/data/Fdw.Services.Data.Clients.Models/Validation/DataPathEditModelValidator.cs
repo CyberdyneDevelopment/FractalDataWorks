@@ -25,11 +25,6 @@ public sealed class DataPathEditModelValidator : AbstractValidator<DataPathEditM
             .MaximumLength(512)
             .WithMessage("PhysicalPath must not exceed 512 characters");
 
-        RuleFor(x => x.Description)
-            .MaximumLength(1000)
-            .WithMessage("Description must not exceed 1000 characters")
-            .When(x => x.Description is not null);
-
         RuleForEach(x => x.Containers)
             .SetValidator(new ContainerEditModelValidator());
     }

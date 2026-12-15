@@ -48,4 +48,14 @@ public static partial class WorkspacesAnswerLog
     /// <summary>Logs that Workspace relationship was not found, or is not visible to the caller.</summary>
     [MessageLogging(EventId = 30010, Level = LogLevel.Warning, Message = "Workspace relationship was not found, or is not visible to the caller", ClientMessage = "Workspace relationship was not found")]
     public static partial IGenericMessage DetachWorkspaceRelationshipNotFound(ILogger logger);
+
+    /// <summary>Logs which of the workspaces a list request selected the caller may view, and how many had no implementation row (FDW-8294).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="selected">How many workspaces the query selected.</param>
+    /// <param name="withoutImplementation">How many of them had no implementation row (damaged, or deleted while read).</param>
+    /// <param name="viewable">How many of them the caller may view.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 10011, Level = LogLevel.Debug,
+        Message = "The workspace list selected {selected} workspaces, {withoutImplementation} with no implementation row; the caller may view {viewable}")]
+    public static partial IGenericMessage WorkspaceListSelected(ILogger logger, int selected, int withoutImplementation, int viewable);
 }

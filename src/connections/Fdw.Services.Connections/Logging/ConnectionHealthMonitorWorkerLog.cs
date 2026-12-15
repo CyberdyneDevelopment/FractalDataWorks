@@ -23,6 +23,22 @@ public static partial class ConnectionHealthMonitorWorkerLog
     [MessageLogging(EventId = 12202, Level = LogLevel.Error, Message = "Failed to load connection configurations during the health monitor pass: {reason}")]
     public static partial IGenericMessage LoadConnectionsFailed(ILogger logger, string reason);
 
+    /// <summary>Logs that a check of a connection was judged against the evaluations attached to it (FDW-9498).</summary>
+    [MessageLogging(EventId = 12242, Level = LogLevel.Trace, Message = "The check of connection '{connectionName}' was judged by {evaluations} evaluation(s); {fired} rule(s) fired")]
+    public static partial IGenericMessage CheckJudged(ILogger logger, string connectionName, int evaluations, int fired);
+
+    /// <summary>Logs that a check of a connection could not be judged; the check is recorded and the pass continues (FDW-9498).</summary>
+    [MessageLogging(EventId = 12243, Level = LogLevel.Error, Message = "The check of connection '{connectionName}' was not judged; the pass continues: {reason}")]
+    public static partial IGenericMessage CheckNotJudged(ILogger logger, string connectionName, string reason);
+
+    /// <summary>Logs that the tenant of a connection could not be read, so its check was not judged (FDW-9498).</summary>
+    [MessageLogging(EventId = 12244, Level = LogLevel.Error, Message = "The tenant of connection '{connectionName}' could not be read, so its check was not judged: {reason}")]
+    public static partial IGenericMessage CheckTenantNotRead(ILogger logger, string connectionName, string reason);
+
+    /// <summary>Logs that judging a check of a connection threw; the pass continues (FDW-9498).</summary>
+    [MessageLogging(EventId = 12246, Level = LogLevel.Error, Message = "Judging the check of connection '{connectionName}' threw; the pass continues: {reason}")]
+    public static partial IGenericMessage CheckJudgingThrew(ILogger logger, Exception exception, string connectionName, string reason);
+
     /// <summary>Logs that a specific connection is about to be probed.</summary>
     [MessageLogging(EventId = 12203, Level = LogLevel.Trace, Message = "Probing connection '{connectionName}' during the health monitor pass")]
     public static partial IGenericMessage ProbingConnection(ILogger logger, string connectionName);
@@ -67,6 +83,18 @@ public static partial class ConnectionHealthMonitorWorkerLog
     [MessageLogging(EventId = 12212, Level = LogLevel.Debug, Message = "Connection health monitor worker's scan loop cancelled during host shutdown")]
     public static partial IGenericMessage WorkerCancelledDuringShutdown(ILogger logger, Exception ex);
 
+    /// <summary>Logs that a pass probed nothing because this copy of an A/B slot app is standby (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 12217, Level = LogLevel.Trace,
+        Message = "This copy is standby, so the connection health monitor probed no connection and recorded nothing in this pass; the live copy checks the connections")]
+    public static partial IGenericMessage PassSkippedStandby(ILogger logger);
+
+    /// <summary>Logs that a pass probed nothing because the role of this copy could not be read (FDW-8432).</summary>
+    /// <param name="logger">The logger.</param>
+    [MessageLogging(EventId = 12218, Level = LogLevel.Warning,
+        Message = "The role of this copy could not be read, so the connection health monitor probed no connection in this pass; the slot role's own error says why")]
+    public static partial IGenericMessage PassSkippedRoleUnknown(ILogger logger);
+
     /// <summary>Logs that this host's configuration store registers no connection container, so the monitor is idle.</summary>
     [MessageLogging(EventId = 12214, Level = LogLevel.Information, Message = "No connection container in this host's configuration store — connection health monitoring idle")]
     public static partial IGenericMessage MonitoringIdleNoConnectionContainer(ILogger logger);
@@ -84,4 +112,9 @@ public static partial class ConnectionHealthMonitorWorkerLog
     // Why Debug: a per-scan outcome, like the count of due connections it follows; nothing an operator acts on.
     [MessageLogging(EventId = 10001, Level = LogLevel.Debug, Message = "Next connection health scan in {seconds} second(s)")]
     public static partial IGenericMessage NextScanScheduled(ILogger logger, double seconds);
+
+    /// <summary>Logs scan bounds the host set that the monitor cannot use (FDW-4904); the host does not start.</summary>
+    [MessageLogging(EventId = 61008, Level = LogLevel.Critical,
+        Message = "ConnectionTypes.HealthCheckShortestWait is {shortest} and HealthCheckLongestWait is {longest}; the shortest must be positive and the longest at least the shortest")]
+    public static partial IGenericMessage ScanBoundsInvalid(ILogger logger, TimeSpan shortest, TimeSpan longest);
 }

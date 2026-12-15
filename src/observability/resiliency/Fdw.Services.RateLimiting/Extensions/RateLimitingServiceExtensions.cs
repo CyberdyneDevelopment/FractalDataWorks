@@ -34,7 +34,6 @@ public static class RateLimitingServiceExtensions
     /// <param name="services">The service collection to add services to.</param>
     /// <param name="configure">Optional action to further configure rate limiter options.</param>
     /// <returns>The service collection for chaining.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when services is null.</exception>
     /// <remarks>
     /// <para>
     /// This method:
@@ -63,7 +62,7 @@ public static class RateLimitingServiceExtensions
     /// });
     ///
     /// // Later in the pipeline
-    /// app.UseRateLimiter();
+    /// app.UseFrameworkRateLimiter();
     ///
     /// // Apply to endpoints
     /// app.MapGet("/api/data", () => "Hello")
@@ -74,11 +73,6 @@ public static class RateLimitingServiceExtensions
         this IServiceCollection services,
         Action<RateLimiterOptions>? configure = null)
     {
-        if (services == null)
-        {
-            throw new ArgumentNullException(nameof(services));
-        }
-
         services.AddRateLimiter(options =>
         {
             // Register all policies from TypeCollection
@@ -105,7 +99,6 @@ public static class RateLimitingServiceExtensions
     /// <param name="loggerFactory">The logger factory for logging policy registration.</param>
     /// <param name="configure">Optional action to further configure rate limiter options.</param>
     /// <returns>The service collection for chaining.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when services is null.</exception>
     /// <remarks>
     /// <para>
     /// This overload provides logging during policy registration using the provided logger factory.
@@ -117,11 +110,6 @@ public static class RateLimitingServiceExtensions
         ILoggerFactory loggerFactory,
         Action<RateLimiterOptions>? configure = null)
     {
-        if (services == null)
-        {
-            throw new ArgumentNullException(nameof(services));
-        }
-
         var logger = loggerFactory?.CreateLogger(typeof(RateLimitingServiceExtensions));
 
         services.AddRateLimiter(options =>
@@ -154,6 +142,18 @@ public static class RateLimitingServiceExtensions
     }
 
     /// <summary>
+    /// Places the rate limiter in the pipeline, with the step that reads each request's allowance from the settings just before it.
+    /// Use it in place of <c>UseRateLimiter</c>, after authentication and after the caller's company is known.
+    /// </summary>
+    /// <param name="app">The application builder.</param>
+    /// <returns>The application builder for chaining.</returns>
+    public static IApplicationBuilder UseFrameworkRateLimiter(this IApplicationBuilder app)
+    {
+        app.UseMiddleware<RateLimitAllowanceMiddleware>();
+        return app.UseRateLimiter();
+    }
+
+    /// <summary>
     /// Registers a single rate limit policy with the rate limiter options.
     /// </summary>
     /// <param name="options">The rate limiter options to register the policy with.</param>
@@ -175,16 +175,15 @@ public static class RateLimitingServiceExtensions
     /// <param name="policy">The policy the request is counted under.</param>
     /// <param name="httpContext">The request.</param>
     /// <returns>The request's bucket.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when the policy or the request is null.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the policy's allowance cannot be read from its settings (a setting that is not set, or holds a value the
+    /// Thrown when the allowance was not read for the request (the pipeline lacks <see cref="UseFrameworkRateLimiter"/>), when the policy's allowance cannot be read from its settings (a setting that is not set, or holds a value the
     /// limiter cannot use; the message names it), or when the request has no identity the policy's partitioning needs. It is
     /// never given a made-up allowance or a bucket everyone shares: the limiter runs after authentication, so either is a fault
     /// to find, not a case to absorb.
     /// </exception>
     /// <remarks>
     /// <para>
-    /// The allowance is read for each request (FDW-1945), for the company the caller is acting in (FDW-1946), so a setting an
+    /// The allowance is read for each request (FDW-1945), awaited just before the limiter runs (<see cref="UseFrameworkRateLimiter"/>), for the company the caller is acting in (FDW-1946), so a setting an
     /// operator changes holds from the next request, and a company's own value for it holds for its callers. The bucket's key
     /// begins with the allowance's fingerprint, so a changed setting starts a new bucket under the new numbers and the old one
     /// is left to age out; a limiter is never edited in place. Two companies held to different numbers never share a bucket for
@@ -198,21 +197,7 @@ public static class RateLimitingServiceExtensions
     /// </remarks>
     public static RateLimitPartition<string> PartitionFor(IRateLimitPolicy policy, HttpContext httpContext)
     {
-        if (policy is null)
-        {
-            throw new ArgumentNullException(nameof(policy));
-        }
-
-        if (httpContext is null)
-        {
-            throw new ArgumentNullException(nameof(httpContext));
-        }
-
-        var allowance = RateLimitAllowances.Read(
-            httpContext.RequestServices.GetRequiredService<IEffectiveSettingsProvider>(),
-            policy,
-            RateLimitCompany.Of(httpContext.User),
-            httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RateLimitingServiceExtensions)));
+        var allowance = RateLimitAllowanceMiddleware.Of(httpContext, policy);
         if (allowance.IsFailure)
         {
             throw new InvalidOperationException(allowance.CurrentMessage);

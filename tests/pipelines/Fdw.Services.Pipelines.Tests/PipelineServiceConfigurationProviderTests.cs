@@ -13,15 +13,19 @@ using Shouldly;
 using Xunit;
 using Fdw.Services.Data;
 using Fdw.ServiceTypes;
+using Fdw.Services.Hosts;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Tests;
 
 /// <summary>
-/// Covers the registration of <see cref="PipelineServiceConfigurationProvider"/>: one singleton is
-/// published under the domain interfaces and the concrete alias, and registering succeeds when no
-/// operational connection is named.
+/// Covers the registration of <see cref="PipelineServiceConfigurationProvider"/>, which the Pipeline domain
+/// (<see cref="PipelineTypes"/>, FDW-6244) registers: one singleton is published under the domain interfaces
+/// and the concrete alias; and <see cref="PipelineServiceTypes"/> registers no second provider and succeeds when
+/// no operational connection is named.
 /// </summary>
 [Trait("Category", "Configuration")]
+[Collection(nameof(PipelineOperationalConnectionCollection))]
 public sealed class PipelineServiceConfigurationProviderTests
 {
     [Fact]
@@ -33,12 +37,13 @@ public sealed class PipelineServiceConfigurationProviderTests
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
-        // A test is a host: the operational connection has no default, so it has to be named here for
-        // the same reason a real host has to name it.
-        PipelineServiceTypes.OperationalConnection = "OpsDb";
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false));
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
 
         // Act
-        PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);
+        PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
 
         // Assert
         using var provider = builder.Services.BuildServiceProvider();
@@ -50,7 +55,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         var asDomain = provider.GetRequiredService<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>();
 
         asDomain.ShouldBeSameAs(concrete);
-        concrete.DataStoreName.ShouldBe(PipelineServiceTypes.ConfigurationConnection);
+        concrete.DataStoreName.ShouldBe(PipelineTypes.ConfigurationConnection);
         concrete.PathName.ShouldBe("pipe");
     }
 
@@ -65,10 +70,13 @@ public sealed class PipelineServiceConfigurationProviderTests
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false));
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(registered);
-        PipelineServiceTypes.OperationalConnection = "OpsDb";
 
-        PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);
+        PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
 
         using var provider = builder.Services.BuildServiceProvider();
         var concrete = provider.GetRequiredService<IPipelineConfigurationProvider>().ShouldBeOfType<PipelineServiceConfigurationProvider>();
@@ -84,9 +92,12 @@ public sealed class PipelineServiceConfigurationProviderTests
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
-        PipelineServiceTypes.OperationalConnection = "OpsDb";
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false));
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
 
-        PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);
+        PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
 
         using var provider = builder.Services.BuildServiceProvider();
         provider.GetRequiredService<IPipelineConfigurationProvider>().ShouldBeOfType<PipelineServiceConfigurationProvider>().Placement.ShouldBeOfType<UnavailablePlacement>();
@@ -103,50 +114,36 @@ public sealed class PipelineServiceConfigurationProviderTests
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddLogging();
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
-        var previous = PipelineServiceTypes.OperationalConnection;
-        try
-        {
-            PipelineServiceTypes.OperationalConnection = "OpsDb";
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReferenceApi", "OpsDb", carriesOutRuns: false, takesQueuedRuns: false));
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
-            PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
-
-            builder.Services.ShouldNotContain(d =>
-                d.ServiceType.IsGenericType
-                && d.ServiceType.GetGenericTypeDefinition() == typeof(IDomainServiceProvider<,>)
-                && d.ServiceType.GetGenericArguments()[1] == typeof(IPipelineImplementationConfiguration));
-        }
-        finally
-        {
-            PipelineServiceTypes.OperationalConnection = previous;
-        }
+        builder.Services.ShouldNotContain(d =>
+            d.ServiceType.IsGenericType
+            && d.ServiceType.GetGenericTypeDefinition() == typeof(IDomainServiceProvider<,>)
+            && d.ServiceType.GetGenericArguments()[1] == typeof(IPipelineImplementationConfiguration));
     }
 
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void RegisterSucceedsWhenNoOperationalConnectionIsNamed()
+    public void RegisterSucceedsOnAHostWithNoPipelineRunsRow()
     {
         // Every host registers this domain as part of the platform bootstrap, including hosts that never
-        // read its operational data. Refusing to register them took every reference host down at boot
-        // once already; this is the regression guard for that, not a preference.
-        var previous = PipelineServiceTypes.OperationalConnection;
-        try
-        {
-            PipelineServiceTypes.OperationalConnection = null;
-            var builder = Host.CreateApplicationBuilder();
-            builder.Services.AddLogging();
-            builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        // read its operational data and so have no PipelineRuns row. Refusing to register them took every
+        // reference host down at boot once already; this is the regression guard for that, not a preference.
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReference.Scheduler.Server", null, carriesOutRuns: false, takesQueuedRuns: false));
 
-            // Act
-            var result = PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);
+        var result = PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);
 
-            // Assert -- registration completes; an unnamed store is reported by the sites that read it.
-            result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
-        }
-        finally
-        {
-            // Static state on a collection outlives the test that set it.
-            PipelineServiceTypes.OperationalConnection = previous;
-        }
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
     }
 }

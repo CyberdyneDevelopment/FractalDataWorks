@@ -27,7 +27,10 @@ public partial class DataSetKeyFieldConfiguration : IGenericConfiguration
     /// <summary>Gets or sets the key/constraint name.</summary>
     public string KeyName { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the key type: Surrogate, Natural, or Foreign.</summary>
+    /// <summary>
+    /// Gets or sets the key type: the name of a <c>KeyTypes</c> option that a data set key may have (its <c>AllowsDataSetKey</c>), stated by
+    /// whoever creates the key.
+    /// </summary>
     public string KeyType { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the ordinal position within the key.</summary>

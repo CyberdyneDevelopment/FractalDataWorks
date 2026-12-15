@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataStores.Abstractions;
 using Fdw.Data.MsSql;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using IDataNodePath = Fdw.Data.DataStores.Abstractions.IDataPath;
 using Xunit;
@@ -116,22 +117,6 @@ public sealed class DatabasePathTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsForNullSchema()
-    {
-        Should.Throw<ArgumentNullException>(() => new DatabasePath("db", null!, "table"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsForNullObjectName()
-    {
-        Should.Throw<ArgumentNullException>(() => new DatabasePath("db", "dbo", null!));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void ContainersIsEmptyByDefault()
     {
         var sut = new DatabasePath("db", "dbo", "table");
@@ -231,7 +216,7 @@ public sealed class DatabasePathTests
     public void IDataPathValidateParametersReturnsSuccess()
     {
         var sut = new DatabasePath("db", "dbo", "table");
-        var result = ((IDataNodePath)sut).ValidateParameters(new Dictionary<string, object>());
+        var result = ((IDataNodePath)sut).ValidateParameters(new Dictionary<string, object>(), NullLogger.Instance);
         result.IsSuccess.ShouldBeTrue();
     }
 

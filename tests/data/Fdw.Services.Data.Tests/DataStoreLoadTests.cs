@@ -19,11 +19,13 @@ namespace Fdw.Services.Data.Tests;
 /// </summary>
 public sealed class DataStoreLoadTests
 {
-    private static IServiceProvider Services(Mock<IConfigurationGatewayProvider> gateways) =>
+    private static ServiceProvider Services(Mock<IConfigurationGatewayProvider> gateways) =>
         new ServiceCollection()
             .AddSingleton(new DataStoreConfigurationProvider(
                 NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStoreConfiguration", new Mock<IConfigurationPlacement>().Object,
-                Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>()))
+                Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
+                DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current)))
             .BuildServiceProvider();
 
     [Fact]

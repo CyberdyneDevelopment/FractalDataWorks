@@ -65,7 +65,7 @@ public abstract class LookupEndpointBase<TDomain> : CrudPageEndpointBase<TDomain
 
     /// <inheritdoc />
     protected override Task<IGenericResult<ConfigurationPage<TDomain>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
-        => Read(new DomainQuery(Search.Filter(nameof(DomainConfiguration.Name), nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal), ct);
+        => Read(new DomainQuery(Search.Filter(nameof(DomainConfiguration.Name), nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, null), ct);
 
     /// <inheritdoc />
     protected override ValueTask<bool> Include(TDomain item, CancellationToken ct) => ValueTask.FromResult(Includes(item));

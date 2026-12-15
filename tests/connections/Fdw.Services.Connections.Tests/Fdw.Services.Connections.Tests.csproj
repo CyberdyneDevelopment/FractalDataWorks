@@ -24,9 +24,17 @@
     <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.MsSql\Fdw.Services.Connections.MsSql.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Endpoints\Fdw.Services.Connections.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Connections.TestDouble\Fdw.Services.Connections.TestDouble.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Why: the scenarios in Features/ run in this process; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\Shared\GatewayWriteTransaction.cs" Link="TestSupport\GatewayWriteTransaction.cs" />

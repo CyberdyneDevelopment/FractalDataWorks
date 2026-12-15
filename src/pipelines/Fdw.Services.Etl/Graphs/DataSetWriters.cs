@@ -34,14 +34,14 @@ public sealed class DataSetWriters : IDataSetWriters
     /// <param name="logger">The logger the read reports through.</param>
     public DataSetWriters(IPipelineConfigurationProvider pipelines, ILogger<DataSetWriters>? logger = null)
     {
-        _pipelines = pipelines ?? throw new ArgumentNullException(nameof(pipelines));
+        _pipelines = pipelines;
         _logger = logger ?? NullLogger<DataSetWriters>.Instance;
     }
 
     /// <inheritdoc/>
     public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>> ByDataSet(CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.GetFlat(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
+        var read = await _pipelines.GetFlat(ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
             return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>();
 

@@ -6,8 +6,8 @@ namespace Fdw.Services.Settings.Logging;
 
 /// <summary>
 /// MessageLogging for settings that inherit and lock down the tenant and organization tree (FDW-1579).
-/// EventId ranges: 12900-12901 (done), 22900-22901 (invalid input, 400), 32900-32901 (not found, 404), 42900 (conflict, 409),
-/// 72900-72901 (store failures, 500).
+/// EventId ranges: 12900-12901 (done), 22900-22901 (invalid input, 400), 32900-32901 (not found, 404), 42900 and 42902 (conflict, 409),
+/// 72900-72901 (store failures, 502).
 /// </summary>
 [MessageLoggingTypeCode("SETTINGS")]
 public static partial class InheritedSettingsLog
@@ -39,6 +39,12 @@ public static partial class InheritedSettingsLog
     /// <summary>Logs that a setting is locked by a level above the one asked to set it.</summary>
     [MessageLogging(EventId = 42900, Level = LogLevel.Warning, Message = "Setting '{settingName}' was refused at the {level} level: it is locked at the {lockedAt} level")]
     public static partial IGenericMessage SettingLocked(ILogger logger, string settingName, string level, string lockedAt);
+
+    /// <summary>Logs that the platform's record of a setting is switched off, so no level's value of it can be read or changed (FDW-8356).</summary>
+    [MessageLogging(EventId = 42902, Level = LogLevel.Warning,
+        Message = "Setting '{settingName}' was refused: its platform record is switched off, so no value of it is in force",
+        ClientMessage = "Setting '{settingName}' has a platform record that is switched off, so no value of it is in force. Make it active with PATCH /settings/server/{settingName} and isActive true, acting in the global tenant.")]
+    public static partial IGenericMessage SettingSwitchedOff(ILogger logger, string settingName);
 
     /// <summary>Logs that a read from the store failed.</summary>
     [MessageLogging(EventId = 72900, Level = LogLevel.Error, Message = "{what} could not be read: {reason}")]

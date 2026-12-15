@@ -3,6 +3,7 @@ using System.Threading;
 using Fdw.Results;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
+using Fdw.Services.Settings;
 using Fdw.WebMcp.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -31,7 +32,7 @@ public class WebMcpMcpCompositionTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         builder.Services.ShouldContain(descriptor => descriptor.ServiceType == typeof(WebMcpToolInvoker));
-        builder.Services.ShouldContain(descriptor => descriptor.ServiceType == typeof(WebMcpMcpCatalogue));
+        builder.Services.ShouldContain(descriptor => descriptor.ServiceType == typeof(WebMcpMcpCatalog));
     }
 
     [Fact]
@@ -39,7 +40,7 @@ public class WebMcpMcpCompositionTests
     [Trait("Category", "Api")]
     public void ADeferredInitializeClaimsThePhaseWithoutMappingAnything()
     {
-        using var app = Composed(new McpRow { SelfBaseAddress = "http://127.0.0.1:5510" });
+        using var app = Composed(new McpRow { SelfAddressSource = "FixedAddress", SelfBaseAddress = "http://127.0.0.1:5510" });
 
         WebMcpMcpHosting.Initialize(app, defer: true).IsSuccess.ShouldBeTrue();
 
@@ -62,7 +63,7 @@ public class WebMcpMcpCompositionTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public void ARowNamingNoSelfAddressIsRefusedBeforeAnyToolCall()
+    public void ARowNamingNoSelfAddressSourceIsRefusedBeforeAnyToolCall()
     {
         // A bridge that cannot reach its own routes would accept a tool call and have nowhere to
         // send it. It is never inferred from the request's Host header, which the caller sets.
@@ -71,15 +72,30 @@ public class WebMcpMcpCompositionTests
         var result = WebMcpMcpHosting.Initialize(app);
 
         result.IsSuccess.ShouldBeFalse();
-        result.CurrentMessage.ShouldNotBeNull().ShouldContain("SelfBaseAddress");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Required configuration 'SelfAddressSource' is missing");
+        RouteCount(app).ShouldBe(0);
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public void ARowNamingASelfAddressMapsTheEndpoint()
+    public void ARowNamingTheListeningAddressMapsTheEndpointWithoutReadingAnAddressBeforeStart()
     {
-        using var app = Composed(new McpRow { SelfBaseAddress = "http://127.0.0.1:5510" });
+        // Kestrel has not bound before the host starts, so the address is not read here.
+        using var app = Composed(new McpRow { SelfAddressSource = "ListeningAddress" });
+
+        var result = WebMcpMcpHosting.Initialize(app);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        RouteCount(app).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ARowNamingAFixedSelfAddressMapsTheEndpoint()
+    {
+        using var app = Composed(new McpRow { SelfAddressSource = "FixedAddress", SelfBaseAddress = "http://127.0.0.1:5510" });
 
         var result = WebMcpMcpHosting.Initialize(app);
 
@@ -101,6 +117,11 @@ public class WebMcpMcpCompositionTests
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddSingleton(configurations.Object);
         builder.Services.AddSingleton(new Mock<ISecretManagerProvider>().Object);
+        var depth = BridgeCatalog.MaxDepth;
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
+        builder.Services.AddSingleton(settings.Object);
         WebMcpHosting.Register(builder).IsSuccess.ShouldBeTrue();
         WebMcpMcpHosting.Register(builder).IsSuccess.ShouldBeTrue();
         return builder.Build();

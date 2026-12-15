@@ -1,0 +1,43 @@
+{
+  "databases": [
+    "FDW-8724",
+    "FDW-8723",
+    "FDW-8604",
+    "FDW-8562",
+    "FDW-6261",
+    "FDW-8470",
+    "FDW-8561",
+    "FDW-8360",
+    "FDW-8463"
+  ],
+  "reference-api": [
+    "FDW-8773",
+    "FDW-7514",
+    "FDW-8562",
+    "FDW-6261",
+    "FDW-8119",
+    "FDW-3475",
+    "FDW-8561",
+    "FDW-8489",
+    "FDW-8423"
+  ],
+  "reference-etl": [
+    "FDW-8773",
+    "FDW-7514",
+    "FDW-8562",
+    "FDW-6261",
+    "FDW-3475",
+    "FDW-8561",
+    "FDW-8489"
+  ],
+  "reference-scheduler": [
+    "FDW-8773",
+    "FDW-7514",
+    "FDW-8562",
+    "FDW-8631",
+    "FDW-6261",
+    "FDW-3475",
+    "FDW-8561",
+    "FDW-8489"
+  ]
+}

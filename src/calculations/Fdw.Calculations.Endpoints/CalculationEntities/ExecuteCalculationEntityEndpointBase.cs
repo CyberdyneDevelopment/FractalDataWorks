@@ -58,7 +58,7 @@ public abstract class ExecuteCalculationEntityEndpointBase : Endpoint<ExecuteCal
         }
 
         var entity = entityResult.Value!;
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
         if (rowCap.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(

@@ -31,6 +31,7 @@ public sealed class DataStoreBackReferenceTests
 
         return new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = storeId,
             Name = StoreName,
             Paths =
@@ -43,6 +44,7 @@ public sealed class DataStoreBackReferenceTests
                     [
                         new DataContainerConfiguration
                         {
+                            TypeId = "Endpoint",
                             Id = Guid.NewGuid(),
                             Name = "Connection",
                             Fields = [],
@@ -57,6 +59,7 @@ public sealed class DataStoreBackReferenceTests
                     [
                         new DataContainerConfiguration
                         {
+                            TypeId = "Endpoint",
                             Id = Guid.NewGuid(),
                             Name = "DataStore",
                             Fields = [],

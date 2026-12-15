@@ -47,8 +47,9 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 /// // Validate trigger (always succeeds for manual triggers)
 /// var manualTrigger = TriggerTypes.Manual;
 /// var validationResult = manualTrigger.ValidateTrigger(trigger);
-/// var nextExecution = manualTrigger.CalculateNextExecution(trigger, null);
-/// // nextExecution is always null for manual triggers
+/// var nextRun = manualTrigger.GetNextRunTime(trigger, null);
+/// // nextRun is always a failure for manual triggers: they run when someone starts them, so they
+/// // cannot say a next run time (nextRun.IsSuccess is false).
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Manual", RestrictToCurrentCompilation = true)]
@@ -91,52 +92,9 @@ public sealed class Manual : TriggerTypeBase
     /// Manual triggers do not require schedule persistence since they don't auto-schedule,
     /// and they execute immediately when triggered (they are immediate execution triggers).
     /// </remarks>
-    public Manual(ILogger<Manual>? logger = null) : base("Manual", requiresSchedule: false, isImmediate: true)
+    public Manual(ILogger<Manual>? logger = null) : base("Manual", requiresSchedule: false, isImmediate: true, description: "Execution started on request by a person or a call, never by a clock")
     {
         _logger = logger ?? NullLogger<Manual>.Instance;
-    }
-
-    /// <summary>
-    /// Calculates the next execution time for manual triggers.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration (not used for manual triggers).</param>
-    /// <param name="lastExecution">The timestamp of the last execution (not used for manual triggers).</param>
-    /// <returns>
-    /// Always returns null, as manual triggers do not auto-schedule executions.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// Manual triggers never calculate automatic next execution times because they are
-    /// designed for on-demand execution only. They execute when:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item><description>A user manually triggers them through a UI or API</description></item>
-    ///   <item><description>A system component explicitly invokes them</description></item>
-    ///   <item><description>An external event handler calls them</description></item>
-    ///   <item><description>An administrative action starts them</description></item>
-    /// </list>
-    /// <para>
-    /// The scheduling system should never automatically execute manual triggers based
-    /// on time calculations - they are purely reactive to external trigger events.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // Manual triggers never auto-schedule
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, null);
-    /// // nextExecution is always null
-    /// 
-    /// var nextExecution = manualTrigger.CalculateNextExecution(trigger, DateTime.UtcNow);
-    /// // nextExecution is still always null
-    /// 
-    /// // Execution happens only when explicitly triggered:
-    /// // scheduler.ExecuteManualTrigger(triggerId, userId);
-    /// </code>
-    /// </example>
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        // Manual triggers never auto-schedule - they execute only when manually triggered
-        return null;
     }
 
     /// <summary>
@@ -232,33 +190,5 @@ public sealed class Manual : TriggerTypeBase
     /// <summary>
     /// Attempts to convert an object to a boolean.
     /// </summary>
-    /// <param name="value">The value to convert.</param>
-    /// <param name="result">The converted boolean value.</param>
-    /// <returns><c>true</c> if conversion succeeded; otherwise, <c>false</c>.</returns>
-    private static bool TryConvertToBool(object? value, out bool result)
-    {
-        result = false;
-
-        return value switch
-        {
-            bool boolValue => TryAssignBool(boolValue, out result),
-            string stringValue when string.Equals(stringValue, "true", StringComparison.OrdinalIgnoreCase) => TryAssignBool(true, out result),
-            string stringValue when string.Equals(stringValue, "false", StringComparison.OrdinalIgnoreCase) => TryAssignBool(false, out result),
-            int intValue when intValue == 0 => TryAssignBool(false, out result),
-            int intValue when intValue == 1 => TryAssignBool(true, out result),
-            _ => false
-        };
-    }
-
-    /// <summary>
-    /// Helper method to assign a boolean value to the result parameter.
-    /// </summary>
-    /// <param name="value">The value to assign.</param>
-    /// <param name="result">The result parameter to assign to.</param>
-    /// <returns>Always returns <c>true</c>.</returns>
-    private static bool TryAssignBool(bool value, out bool result)
-    {
-        result = value;
-        return true;
-    }
+    private static bool TryConvertToBool(object? value, out bool result) => TriggerValueShapes.ReadBool(value, out result);
 }

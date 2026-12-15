@@ -17,6 +17,9 @@ using Fdw.Services.Etl.Tracking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Pipelines;
+using Fdw.Services.Pipelines.Abstractions.Runs;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -28,27 +31,32 @@ namespace Fdw.Services.Etl.Execution;
 /// </summary>
 public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
 {
+    // The parameter of a restarted run's execution item that states the run it restarts; RunStream follows it back to the first run of the chain (FDW-8038).
+    internal const string ContinuesRunParameter = "ContinuesRun";
+
     private const string PathName = "etl";
     private const string ContainerName = "PipelineRunRequest";
     private const string MetricsContainerName = "PipelineExecution";
     private const int PageSize = 100;
 
     private readonly IServiceScopeFactory _scopes;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunRequestStore"/> class.</summary>
     /// <param name="scopes">Makes the scope each call works in, since the data gateways and the execution tracker are scoped.</param>
+    /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineRunRequestStore(IServiceScopeFactory scopes, ILogger<PipelineRunRequestStore>? logger = null)
+    public PipelineRunRequestStore(IServiceScopeFactory scopes, IHostPipelineRuns pipelineRuns, ILogger<PipelineRunRequestStore>? logger = null)
     {
-        _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
+        _scopes = scopes;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineRunRequestStore>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Record(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
         if (request.TenantId is not { } tenantId)
         {
             return GenericResult.Failure(PipelineRunRecoveryLog.RunHasNoTenant(_logger, request.ExecutionId, request.PipelineName));
@@ -73,14 +81,13 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
             var host = await PipelineRunHost.IdOf(scope.ServiceProvider, _logger, cancellationToken).ConfigureAwait(false);
             return host.IsFailure
                 ? host
-                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, host.Value), text.Value, 0, cancellationToken).ConfigureAwait(false);
+                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, host.Value, request.HeldUntil), text.Value, 0, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult> RecordHeld(PipelineExecutionRequest request, DateTimeOffset heldUntil, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -117,9 +124,10 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     /// <inheritdoc />
     public async Task<IGenericResult<PipelineExecutionRequest>> StartAgain(InterruptedRun run, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(run);
         var old = run.Request;
-        if (old.TenantId is not { } tenantId)
+
+        // A stored request with the empty tenant is a run with no tenant (FDW-7989): it is not started again, and no tenant is guessed for it.
+        if (old.TenantId is not { } tenantId || tenantId == Guid.Empty)
         {
             return GenericResult<PipelineExecutionRequest>.Failure(PipelineRunRecoveryLog.RunHasNoTenant(_logger, old.ExecutionId, old.PipelineName));
         }
@@ -145,13 +153,15 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 ExecutionItemTypes.Job,
                 $"{old.PipelineName}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}",
                 tenantId,
+                subjectId: old.PipelineId,
+                dueAt: null,
                 parentId: null,
                 correlationId: Guid.NewGuid().ToString("N"),
                 triggerSource: old.TriggerSource,
                 parameters: new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["PipelineName"] = old.PipelineName,
-                    ["ContinuesRun"] = old.ExecutionId,
+                    [ContinuesRunParameter] = old.ExecutionId,
                 },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (created.IsFailure || created.Value is null)
@@ -171,9 +181,22 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 RunRoles = old.RunRoles,
                 Parameters = old.Parameters,
                 TestRowsPerSource = old.TestRowsPerSource,
-                TimeoutSeconds = old.TimeoutSeconds
+                TimeoutSeconds = old.TimeoutSeconds,
+                // Why the person of the old request: a restart is the old request continued, so the run acts as the person it acted as; without it a restarted run would act as nobody (FDW-6137).
+                PersonId = old.PersonId,
+                // Why what the old run was given: the restarted run is a new execution, and its record says what it was given as the first one's did (FDW-9639).
+                GivenParameters = old.GivenParameters,
+                // Why the first run of the chain, not the run just cut off: a run that is itself a restart carries the chain's first run, so the claims of every step are found in one place (FDW-6139).
+                ContinuesRun = old.ContinuesRun is { } first ? first : old.ExecutionId
             };
-            await OpenMetrics(open.Value.Gateway, open.Value.Store, again, tenantId, created.Value.State.Name, cancellationToken).ConfigureAwait(false);
+            // The restarted run is a run of the Queued mode (this store keeps the Queued mode's requests); its row states where it came from like any other (FDW-6519).
+            var origin = scope.ServiceProvider.GetRequiredService<IPipelineRunOrigins>().Of(old.PersonId, PipelineRunModes.ByName("Queued").Name);
+            if (origin.IsFailure || origin.Value is not { } stated)
+            {
+                return origin.ToNewResult<PipelineExecutionRequest>();
+            }
+
+            await OpenMetrics(open.Value.Gateway, open.Value.Store, again, tenantId, created.Value.State.Name, stated, cancellationToken).ConfigureAwait(false);
             return await Replace(tracker, open.Value.Gateway, open.Value.Store, new Stamp(again.ExecutionId, tenantId, host.Value), run, again, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -181,7 +204,6 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<CommittedLoad>>> CommittedLoads(InterruptedRun run, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(run);
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -209,8 +231,9 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     /// <inheritdoc />
     public async Task<IGenericResult> GiveUp(InterruptedRun run, string reason, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(run);
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (string.IsNullOrWhiteSpace(reason))
+            return GenericResult.Failure(PipelineRunRecoveryLog.GiveUpReasonRequired(_logger));
+
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -231,11 +254,15 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     }
 
     // The metrics row the engine updates as the run goes (the trigger writes it when it accepts a run); a failed write is logged, not fatal, as it is there.
-    private async Task OpenMetrics(IDataGateway gateway, string store, PipelineExecutionRequest request, Guid tenantId, string state, CancellationToken cancellationToken)
+    private async Task OpenMetrics(IDataGateway gateway, string store, PipelineExecutionRequest request, Guid tenantId, string state, PipelineRunOrigin origin, CancellationToken cancellationToken)
     {
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineExecutionRecord>(MetricsContainerName).DataStore(store).Path(PathName)
-                .Value(new EtlPipelineExecutionRecord { Id = request.ExecutionId, PipelineName = request.PipelineName, TenantId = tenantId, ScheduleName = request.ScheduleName, Status = state }),
+                .Value(new EtlPipelineExecutionRecord
+                {
+                    Id = request.ExecutionId, PipelineName = request.PipelineName, TenantId = tenantId, ScheduleName = request.ScheduleName, Status = state,
+                    ActingPersonId = origin.ActingPersonId, RunMode = origin.RunMode, ExecutingHost = origin.ExecutingHost, ExecutingSlot = origin.ExecutingSlot,
+                }),
             cancellationToken).ConfigureAwait(false);
         if (inserted.IsFailure)
         {
@@ -323,7 +350,14 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 return rows.ToNewResult<PipelineRunRecovery>();
             }
 
-            var unstarted = await Classify(tracker, open.Value.Gateway, open.Value.Store, rows.Value, cancellationToken).ConfigureAwait(false);
+            var own = await OfThisSlot(
+                open.Value.Gateway, open.Value.Store, rows.Value, scope.ServiceProvider.GetRequiredService<ISlotRole>().SlotName, cancellationToken).ConfigureAwait(false);
+            if (own.IsFailure || own.Value is null)
+            {
+                return own.ToNewResult<PipelineRunRecovery>();
+            }
+
+            var unstarted = await Classify(tracker, open.Value.Gateway, open.Value.Store, own.Value, cancellationToken).ConfigureAwait(false);
             if (unstarted.IsFailure || unstarted.Value is null)
             {
                 return unstarted.ToNewResult<PipelineRunRecovery>();
@@ -337,8 +371,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         }
     }
 
-    // What a stored request is stamped with: the run it is for, the run's tenant and the host that accepted it (FDW-4084).
-    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid HostId);
+    // What a stored request is stamped with: the run it is for, the run's tenant, the host that accepted it (FDW-4084) and the time a run started due later is held until.
+    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid HostId, DateTimeOffset? HeldUntil = null);
 
     private sealed record Unstarted(
         IReadOnlyList<PipelineExecutionRequest> Waiting, IReadOnlyList<PipelineExecutionRequest> Approvals, IReadOnlyList<InterruptedRun> Interrupted);
@@ -346,7 +380,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
     // The gateway and the name of the operational store the table is in; a host that names none cannot keep or read a request.
     private IGenericResult<(IDataGateway Gateway, string Store)> Open(IServiceProvider services)
     {
-        var store = EtlPipelineTypes.OperationalConnection;
+        var store = _pipelineRuns.OperationalConnection;
         return string.IsNullOrWhiteSpace(store)
             ? GenericResult<(IDataGateway Gateway, string Store)>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger))
             : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store));
@@ -359,7 +393,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         var executionId = stamp.ExecutionId;
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineRunRequestRecord>(ContainerName).DataStore(store).Path(PathName)
-                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, Request = text, Restarts = restarts, HostId = stamp.HostId }),
+                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, Request = text, HeldUntil = stamp.HeldUntil, Restarts = restarts, HostId = stamp.HostId }),
             cancellationToken).ConfigureAwait(false);
         if (inserted.IsSuccess)
         {
@@ -393,6 +427,46 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         return read.IsFailure || read.Value is null
             ? read.ToNewResult<IReadOnlyList<EtlPipelineRunRequestRecord>>()
             : GenericResult<IReadOnlyList<EtlPipelineRunRequestRecord>>.Success([.. read.Value]);
+    }
+
+    // The rows of the runs this copy's slot accepted (FDW-8432). Both copies of an A/B slot app are one host by name, so the rows of a store the copies
+    // share, or rows carried from the other slot's store after a swap, name the other copy's runs too, and taking them up would start again, or close as
+    // interrupted, runs that copy is still running. A run's slot is the one its metrics row states (written as the run is accepted). A row whose run states
+    // another slot, or none, is left as it is and logged: nothing guesses whose it is. A host that is not on a slot takes up every row of the host, as before.
+    private async Task<IGenericResult<IReadOnlyList<EtlPipelineRunRequestRecord>>> OfThisSlot(
+        IDataGateway gateway, string store, IReadOnlyList<EtlPipelineRunRequestRecord> rows, string? slot, CancellationToken cancellationToken)
+    {
+        if (slot is null)
+        {
+            return GenericResult<IReadOnlyList<EtlPipelineRunRequestRecord>>.Success(rows);
+        }
+
+        var own = new List<EtlPipelineRunRequestRecord>();
+        foreach (var row in rows)
+        {
+            var read = await gateway.Execute<IEnumerable<EtlPipelineExecutionRecord>>(
+                Query.From<EtlPipelineExecutionRecord>(store, PathName, MetricsContainerName).Where("Id", row.ExecutionId).Build(), cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is null)
+            {
+                return read.ToNewResult<IReadOnlyList<EtlPipelineRunRequestRecord>>();
+            }
+
+            var accepted = read.Value.Select(metrics => metrics.ExecutingSlot).SingleOrDefault();
+            if (string.Equals(accepted, slot, StringComparison.Ordinal))
+            {
+                own.Add(row);
+            }
+            else if (accepted is null)
+            {
+                PipelineRunRecoveryLog.RunWithoutSlotLeft(_logger, row.ExecutionId, slot);
+            }
+            else
+            {
+                PipelineRunRecoveryLog.RunOfAnotherSlotLeft(_logger, row.ExecutionId, accepted, slot);
+            }
+        }
+
+        return GenericResult<IReadOnlyList<EtlPipelineRunRequestRecord>>.Success(own);
     }
 
     // Which run each row is for and which host accepted it, across every host: only to count the rows that name no host and to tell another host's queued run from a run with no

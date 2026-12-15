@@ -11,6 +11,7 @@ using Fdw.Services.Data;
 using Fdw.Services.Tags;
 using Fdw.Services.Workspaces.Logging;
 using Fdw.Services.Workspaces.Results;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -30,7 +31,7 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
         ILogger logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -39,13 +40,13 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
         ITagService tags)
         : base(logger, dataSets, dataStores, pipelines, variations, categories, workspaces, access, authorization)
     {
-        _tags = tags ?? throw new ArgumentNullException(nameof(tags));
+        _tags = tags;
     }
 
     public override void Configure() => ConfigureLineage(
         "/lineage/groups",
         "Get the groups of data sets and the lines between them",
-        "groupBy is required: category groups the data sets by category (the ones under none are Uncategorised), tag puts each data set in the group " +
+        "groupBy is required: category groups the data sets by category (the ones under none are Uncategorized), tag puts each data set in the group " +
         "of every tag it carries (the ones with none are Untagged), so the groups of a data set with several tags overlap. The containers pipelines read or " +
         "write directly are grouped by data store and path. A line goes from one group to another wherever a pipeline reads from the first and writes to the " +
         "second; it says how many pipelines run along it and names up to the LineageLinePipelines setting of them. A pipeline whose ends sit in one group draws no line, and ends that " +
@@ -61,7 +62,7 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
         var ask = LineageRequests.Groups(request, LineageLogger);
         if (ask.IsFailure) return ask.ToNewResult<LineageGroupsResponse>();
 
-        var limit = LinePipelines();
+        var limit = await LinePipelines(ct).ConfigureAwait(false);
         if (limit.IsFailure) return limit.ToNewResult<LineageGroupsResponse>();
 
         var query = await Query(ask.Value!, limit.Value, ct).ConfigureAwait(false);
@@ -78,11 +79,17 @@ public abstract class GetLineageGroupsEndpointBase : LineageEndpointBase<Lineage
 
     // What the grouping is made from: the category's path for a category limit, or the tag of every data set (one read) for a tag grouping.
     // The number of pipelines a line names is the LineageLinePipelines setting for the caller's tenant; none is assumed, so an absent or non-positive one is refused.
-    private IGenericResult<int> LinePipelines()
-        => Resolve<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(SettingDefinitions.LineageLinePipelines, out var limit, Resolve<ITenantContext>().TenantId) && limit > 0
+    private async Task<IGenericResult<int>> LinePipelines(CancellationToken ct)
+    {
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LineageLinePipelines, Resolve<ITenantContext>().TenantId, null, ct).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } stated)
+            return read.ToNewResult<int>();
+
+        return stated.TryGetValue(out var limit) && limit > 0
             ? GenericResult<int>.Success(limit)
             : GenericResult<int>.Failure(
                 WorkspacesResultCodes.ByName("LineageSettingMissing"), LineageLogger, ResultDetails.Create("setting", SettingDefinitions.LineageLinePipelines));
+    }
 
     private async Task<IGenericResult<LineageGroupsQuery>> Query(LineageGroupsAsk ask, int maxPipelines, CancellationToken ct)
     {

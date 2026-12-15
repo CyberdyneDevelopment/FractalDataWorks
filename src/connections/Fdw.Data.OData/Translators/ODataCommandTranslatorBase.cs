@@ -8,9 +8,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Data.OData.FilterNodes;
 using Fdw.Data.OData.Logging;
+using Fdw.Data.OData.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -48,6 +52,23 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
     }
 
     /// <summary>
+    /// The refusal of a command whose conditions or joins read another resource: one request addresses one resource, so the condition or the join would be
+    /// left out, and a read would answer rows, or a write reach rows, it was to leave alone (FDW-8143).
+    /// </summary>
+    /// <param name="filter">The command's conditions.</param>
+    /// <param name="joins">The command's joins.</param>
+    /// <param name="containerName">The resource the command is of.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>The refusal, or <see langword="null"/> when the command reads its own resource only.</returns>
+    private protected static IGenericResult<HttpRequestMessage>? RefusedOtherResource(
+        IFilterExpression? filter, IReadOnlyList<IJoinExpression> joins, string containerName,
+        ILogger logger) =>
+        OtherContainerReads.First(filter, joins) is { } other
+            ? GenericResult<HttpRequestMessage>.Failure(
+                ODataResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
+            : null;
+
+    /// <summary>
     /// Builds OData $filter query string from hierarchical filter expression.
     /// </summary>
     /// <param name="filter">The filter expression.</param>
@@ -67,23 +88,25 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
     /// </summary>
     private static string BuildODataNode(IFilterNode node)
     {
-        switch (node)
+        // The node's kind names its handler; a node that is neither a condition nor a group has no kind and is refused.
+        var kind = FilterNodeKinds.Of(node);
+        var handler = ReferenceEquals(kind, FilterNodeKinds.NotFound)
+            ? ODataFilterNodeHandlers.NotFound
+            : ODataFilterNodeHandlers.ByName(kind.Name);
+        if (ReferenceEquals(handler, ODataFilterNodeHandlers.NotFound))
         {
-            case FilterCondition condition:
-                return BuildODataCondition(condition);
-            case FilterGroup group:
-                return BuildODataGroup(group);
-            default:
-                ODataCommandTranslatorBaseLog.UnknownFilterNodeType(
-                    NullLogger<ODataCommandTranslatorBase>.Instance, node.GetType().Name);
-                throw new InvalidOperationException($"Unknown filter node type: {node.GetType().Name}");
+            ODataCommandTranslatorBaseLog.UnknownFilterNodeType(
+                NullLogger<ODataCommandTranslatorBase>.Instance, node.GetType().Name);
+            throw new InvalidOperationException($"Unknown filter node type: {node.GetType().Name}");
         }
+
+        return handler.Build(node);
     }
 
     /// <summary>
     /// Builds OData filter for a single condition.
     /// </summary>
-    private static string BuildODataCondition(FilterCondition condition)
+    internal static string BuildODataCondition(FilterCondition condition)
     {
         var odataCondition = $"{condition.PropertyName} {condition.Operator.ODataOperator}";
 
@@ -99,7 +122,7 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
     /// <summary>
     /// Builds OData filter for a group of conditions with proper parentheses for precedence.
     /// </summary>
-    private static string BuildODataGroup(FilterGroup group)
+    internal static string BuildODataGroup(FilterGroup group)
     {
         var clauses = new List<string>();
 

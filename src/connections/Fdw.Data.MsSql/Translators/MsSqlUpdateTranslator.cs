@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
@@ -48,23 +49,28 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     {
     }
 
+    /// <inheritdoc />
+    /// <remarks>Read from what this translator emits: an UPDATE.</remarks>
+    public override IReadOnlyList<string> Operations => ["Update"];
+
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
     public override Task<IGenericResult<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger, cancellationToken);
         }
 
         return Task.FromResult(
             GenericResult<SqlCommand>.Failure(
                 MsSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<MsSqlUpdateTranslator>.Instance,
+                    logger,
                     "MsSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -78,6 +84,7 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     public Task<IGenericResult<SqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
@@ -85,14 +92,14 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
             if (container == null)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             // Validate container path is a database path
             if (container.Path is not IDatabasePath dbPath)
             {
                 return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath")));
+                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // Get entity data from command
@@ -101,17 +108,29 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
             {
                 return Task.FromResult(
                     GenericResult<SqlCommand>.Failure(
-                        MsSqlDataResultCodes.ByName("MissingInputData"),
+                        MsSqlDataResultCodes.ByName("MissingInputData"), logger,
                         ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
             // A soft-deleting update also flags the matching rows deleted (FDW-1107).
-            var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: false);
+            var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: false, logger);
             if (soft.Problem is not null)
-                return Task.FromResult(MsSqlSoftDeleteSql.Refusal(soft));
+                return Task.FromResult(MsSqlSoftDeleteSql.Refusal(soft, logger));
+
+            // A value a date column cannot take is refused here, with its own code, not left for SQL Server (FDW-4726).
+            var refused = MsSqlDateValues.Refusal(container.Name, UpdatableFields.Of(container), new[] { dataObj }, logger)
+                ?? MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
+            if (refused is not null)
+                return Task.FromResult(refused.ToNewResult<SqlCommand>());
+
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
 
             // Build UPDATE statement with strongly-typed Filter property (no reflection!)
-            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container));
+            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields);
 
             return Task.FromResult(GenericResult<SqlCommand>.Success(sqlCommand));
         }
@@ -119,41 +138,24 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"),
+                    MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
                     ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"),
+                    MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
                     ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
             return Task.FromResult(
                 GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("UpdateTranslationFailed"),
+                    MsSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
-
-    /// <summary>
-    /// The DDL convention's Modify* audit columns and the expressions their column defaults use.
-    /// </summary>
-    /// <remarks>
-    /// Why: the audit block is DB-filled and never app-set (system-provided), so an INSERT leaves it to
-    /// the column defaults. An in-place UPDATE fires no default, so without a restamp ModifyDate/ModifyBy
-    /// keep their insert-time values forever. Restamping with the same expressions an INSERT would use
-    /// keeps the columns honest. The configuration translators already stamp ModifyDate this way on their
-    /// own UPDATEs. The set is the convention's closed list, matched by name.
-    /// </remarks>
-    private static readonly (string Column, string Expression)[] ModifyAuditColumns =
-    [
-        ("ModifyDate", "SYSDATETIMEOFFSET()"),
-        ("ModifyBy", "SUSER_SNAME()"),
-        ("ModifyOnBehalfOf", "SUSER_SNAME()"),
-    ];
 
     /// <summary>
     /// Builds a complete T-SQL UPDATE statement.
@@ -165,23 +167,10 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         object data,
         IFilterExpression? filter,
         MsSqlSoftDeleteFragments soft,
-        IReadOnlyList<string> returned)
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields)
     {
         var dialect = dbPath.Dialect;
-
-        var pkFieldName = container.GetPrimaryKeyFieldName();
-        // Get columns from schema (exclude PK, identity, computed, and system-provided
-        // columns). System-provided columns (e.g. RowId via newsequentialid(), audit
-        // CreateDate/ModifyDate, IsCurrent/IsDeleted version flags) must not appear in
-        // SET — including RowId there violates child FK constraints (FK_*_RowId) on
-        // version-on-write parents.
-        var updateFields = container.Schema.Fields
-            .Where(f =>
-                !string.Equals(f.Name, pkFieldName, StringComparison.OrdinalIgnoreCase)
-                && !f.IsIdentity
-                && !f.IsComputed
-                && !f.IsSystemProvided)
-            .ToList();
 
         if (updateFields.Count == 0)
         {
@@ -199,8 +188,7 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
 
         // Build SET clause
         var prefix = dialect.ParameterPrefix;
-        var auditStamps = ModifyAuditColumns
-            .Where(a => container.Schema.Fields.Any(f => string.Equals(f.Name, a.Column, StringComparison.OrdinalIgnoreCase)))
+        var auditStamps = MsSqlModifyAuditColumns.Declared(container)
             .Select(a => $"{dialect.QuoteIdentifier(a.Column)} = {a.Expression}");
         var setClause = string.Join(", ", fieldNames.Select(f => $"{dialect.QuoteIdentifier(f)} = {prefix}set_{f}").Concat(auditStamps).Concat(soft.SetClauses(null, onlyWhenMarked: true)));
 
@@ -225,32 +213,46 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         if (filter?.Root != null)
         {
             // Use provided filter
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddParameter(command, n, v), null, $"{prefix}where_");
+            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), null, $"{prefix}where_");
             command.CommandText += $" WHERE {whereClause}";
         }
         else
         {
-            // Fall back to primary key if available
-            var pkName = container.GetPrimaryKeyFieldName();
-            var pkField = pkName != null ? container.Schema?.Fields?.FirstOrDefault(f => string.Equals(f.Name, pkName, StringComparison.OrdinalIgnoreCase)) : null;
-            if (pkField == null)
+            // The statement states no rows, so the container's primary key does: every column of it, never the first alone, or an UPDATE
+            // writes every row that shares one column's value (FDW-6309). The key columns are the WHERE and so are not in SET.
+            var keyNames = container.PrimaryKeyFieldNames();
+            if (keyNames.Count == 0)
             {
                 throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
             }
 
-            // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
-            if (!RowValues.TryRead(data, pkField.Name, out var pkValue, out _))
+            var conditions = new List<string>(keyNames.Count);
+            for (var i = 0; i < keyNames.Count; i++)
             {
-                throw new MissingPrimaryKeyException(container.Name, pkField.Name);
+                var keyName = keyNames[i];
+                var keyField = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, keyName, StringComparison.OrdinalIgnoreCase));
+                if (keyField == null)
+                {
+                    throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
+                }
+
+                // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
+                if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
+                {
+                    throw new MissingPrimaryKeyException(container.Name, keyField.Name);
+                }
+
+                if (keyValue == null)
+                {
+                    throw new NullPrimaryKeyException(keyField.Name);
+                }
+
+                var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";
+                AddFilterParameter(command, parameterName, keyValue);
+                conditions.Add($"{dialect.QuoteIdentifier(keyField.Name)} = {prefix}{parameterName}");
             }
 
-            if (pkValue == null)
-            {
-                throw new NullPrimaryKeyException(pkField.Name);
-            }
-
-            AddParameter(command, "where_pk", pkValue);
-            command.CommandText += $" WHERE {dialect.QuoteIdentifier(pkField.Name)} = {prefix}where_pk";
+            command.CommandText += $" WHERE {string.Join(" AND ", conditions)}";
         }
 
         return command;
@@ -263,7 +265,7 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         var settable = new List<(string Name, object? Value, Type? Type)>();
         foreach (var field in updateFields)
         {
-            if (ModifyAuditColumns.Any(a => string.Equals(a.Column, field.Name, StringComparison.OrdinalIgnoreCase))
+            if (MsSqlModifyAuditColumns.Is(field.Name)
                 || !RowValues.TryReadForBinding(data, field.Name, field.FieldType.ClrType, out var value, out var bindingType))
             {
                 continue;

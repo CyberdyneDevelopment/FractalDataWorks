@@ -6,6 +6,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Results;
 using Fdw.Services.Connections.Sql;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -16,12 +17,13 @@ public sealed partial class PostgreSqlInsertTranslator
     /// </summary>
     /// <param name="command">The insert command.</param>
     /// <param name="container">The container the rows go into.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The copy plan, or the coded failure that says why the rows cannot be copied.</returns>
-    public static IGenericResult<PostgreSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container)
+    public static IGenericResult<PostgreSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         try
         {
-            var source = Source(command, container);
+            var source = Source(command, container, logger);
             if (source.IsFailure)
                 return source.ToNewResult<PostgreSqlBulkCopyPlan>();
 
@@ -48,7 +50,7 @@ public sealed partial class PostgreSqlInsertTranslator
         catch (Exception ex)
         {
             return GenericResult<PostgreSqlBulkCopyPlan>.Failure(
-                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"),
+                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
                 ResultDetails.Create("ErrorMessage", ex.Message));
         }
     }

@@ -42,7 +42,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     /// <param name="logger">The logger.</param>
     protected CrudPageEndpointBase(ILogger logger)
     {
-        Logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        Logger = logger;
     }
 
     /// <summary>Gets the plural resource name used for routing and policy generation (e.g., "datastores").</summary>
@@ -101,6 +101,13 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     /// </remarks>
     protected IReadOnlyList<string> TaggedWith { get; set; } = [];
 
+    /// <summary>Gets the names of the members left out of each item of this request's page; none stated when none was (FDW-6124).</summary>
+    /// <remarks>
+    /// A list that can leave a member out sets this while it loads the page, from what the request asked or what the caller may read; the page is written with
+    /// it, so a client can tell a member left out from one that has none. Null is a page that left nothing out, and the page then says nothing.
+    /// </remarks>
+    protected IReadOnlyList<string>? LeftOut { get; set; }
+
     /// <inheritdoc/>
     public override void Configure()
     {
@@ -138,7 +145,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     {
         try
         {
-            var paging = PaginationQuery.Parse(HttpContext, Logger);
+            var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
             if (paging.IsFailure)
             {
                 await SendErrorResponse(paging, ct).ConfigureAwait(false);
@@ -176,7 +183,8 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
                 loaded.HasMore,
                 Summaries(loaded, failure => ended = failure, ct),
                 () => Error(ended.IsFailure ? ended : loaded.Outcome),
-                loaded.Total);
+                loaded.Total,
+                LeftOut);
 
             await Send.ResultAsync(TypedResults.Json(response)).ConfigureAwait(false);
         }

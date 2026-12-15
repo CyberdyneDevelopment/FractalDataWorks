@@ -31,7 +31,6 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
     /// Initializes a new instance of the <see cref="TranslatorRegistry"/> class.
     /// </summary>
     /// <param name="loggerFactory">The factory each registered translator's logger is created from.</param>
-    /// <exception cref="ArgumentNullException">The factory is null.</exception>
     /// <remarks>
     /// Required, with no NullLoggerFactory default. A silent fallback here would reintroduce exactly the
     /// defect this class exists to close — a registry that looks wired and hands out silent translators.
@@ -39,7 +38,7 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
     /// </remarks>
     public TranslatorRegistry(ILoggerFactory loggerFactory)
     {
-        _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+        _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<TranslatorRegistry>();
     }
 
@@ -53,14 +52,14 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         if (!_translators.TryGetValue(commandType, out var translator))
         {
             return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 
         if (translator is not IRoslynCommandTranslator<TCommand, TResult> typedTranslator)
         {
             return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"Translator for '{commandType.Name}' does not support result type '{typeof(TResult).Name}'"));
         }
 
@@ -73,13 +72,13 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         if (commandType is null)
         {
             return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("CommandTypeCannotBeNull"));
+                RoslynResultCodes.ByName("CommandTypeCannotBeNull"), _logger);
         }
 
         if (!_translators.TryGetValue(commandType, out var translator))
         {
             return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
+                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
                 ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 
@@ -89,11 +88,6 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
     /// <inheritdoc/>
     public void Register(IRoslynCommandTranslator translator)
     {
-        if (translator is null)
-        {
-            throw new ArgumentNullException(nameof(translator));
-        }
-
         Admit(translator, translator.CommandType);
     }
 
@@ -102,11 +96,6 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         where TCommand : IRoslynCommand
         where TResult : IRoslynCommandResult
     {
-        if (translator is null)
-        {
-            throw new ArgumentNullException(nameof(translator));
-        }
-
         Admit(translator, typeof(TCommand));
     }
 

@@ -48,7 +48,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
             Grants.Setup(g => g.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) => Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
                     ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                    : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(Fail("not found"))));
+                    : GenericResult<IConnectionGrantImplementationConfiguration>.Success(null!)));
             Grants.Setup(g => g.Save(It.IsAny<ConnectionGrantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback((ConnectionGrantImplementationConfiguration saved, string _, string _, string _, CancellationToken _) =>
                 {

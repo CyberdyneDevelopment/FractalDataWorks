@@ -1,8 +1,10 @@
 using System.Linq;
 using Fdw.Collections;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
+using Fdw.Services.Settings;
 using Fdw.WebMcp.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -71,11 +73,12 @@ public sealed class WebMcpHosting
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        System.ArgumentNullException.ThrowIfNull(builder);
         var registry = new WebMcpToolRegistry();
         builder.Services.TryAddSingleton<IWebMcpToolRegistry>(registry);
         builder.Services.TryAddSingleton(registry);
         builder.Services.TryAddSingleton<WebMcpJsGenerator>();
+        // The reader looks up the secret manager its row names in the platform's scope, which is set on this accessor (FDW-9246).
+        builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         builder.Services.TryAddSingleton<WebMcpHostSettingsReader>();
         WebMcpLog.Registered(loggerFactory?.CreateLogger<WebMcpHosting>() ?? (ILogger)NullLogger.Instance);
         return GenericResult<IHostApplicationBuilder>.Success(builder);
@@ -99,7 +102,6 @@ public sealed class WebMcpHosting
             return GenericResult<IHost>.Success(host);
         }
 
-        System.ArgumentNullException.ThrowIfNull(host);
         ILogger logger = loggerFactory?.CreateLogger<WebMcpHosting>() ?? (ILogger)NullLogger.Instance;
         if (host is not IEndpointRouteBuilder endpoints)
         {
@@ -107,7 +109,7 @@ public sealed class WebMcpHosting
         }
 
         var settings = ReadSettings(host.Services, logger);
-        if (settings.IsFailure)
+        if (settings.IsFailure || settings.Value is not { } resolved)
         {
             return settings.ToNewResult<IHost>();
         }
@@ -120,10 +122,10 @@ public sealed class WebMcpHosting
         registry.Resolve(
             DeclaredWebMcpTools.Declarations,
             endpoints.DataSources.SelectMany(static source => source.Endpoints).ToList(),
+            resolved.SchemaMaxDepth,
             logger);
 
         var generator = host.Services.GetRequiredService<WebMcpJsGenerator>();
-        var resolved = settings.Value!;
         endpoints.MapGet(ScriptPath, (HttpContext httpContext) => Script(httpContext, generator.Generate(resolved)))
             .ExcludeFromDescription();
 
@@ -162,7 +164,6 @@ public sealed class WebMcpHosting
     /// </remarks>
     public static IGenericResult<WebMcpHostSettings> ReadSettings(System.IServiceProvider services, ILogger logger)
     {
-        System.ArgumentNullException.ThrowIfNull(services);
         if (services.GetService<IWebMcpConfigurationProvider>() is null)
         {
             return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(IWebMcpConfigurationProvider)));
@@ -171,6 +172,11 @@ public sealed class WebMcpHosting
         if (services.GetService<ISecretManagerProvider>() is null)
         {
             return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(ISecretManagerProvider)));
+        }
+
+        if (services.GetService<IEffectiveSettingsProvider>() is null)
+        {
+            return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(IEffectiveSettingsProvider)));
         }
 
         // Why blocking: Initialize is synchronous and runs once, before the host takes a request.

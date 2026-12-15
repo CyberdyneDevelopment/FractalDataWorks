@@ -8,6 +8,8 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Logging;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -45,10 +47,10 @@ public sealed class OrganizationRoles : IOrganizationRoles
         IGrantRule grantRule,
         ILogger<OrganizationRoles>? logger)
     {
-        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _access = access ?? throw new ArgumentNullException(nameof(access));
-        _grantRule = grantRule ?? throw new ArgumentNullException(nameof(grantRule));
+        _scope = scope;
+        _roles = roles;
+        _access = access;
+        _grantRule = grantRule;
         _logger = logger ?? NullLogger<OrganizationRoles>.Instance;
     }
 
@@ -147,7 +149,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
         var removed = await _roles.Delete(NameOf(organizationId, roleName), cancellationToken).ConfigureAwait(false);
         if (removed.IsFailure)
         {
-            return GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", removed.CurrentMessage));
+            return GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", removed.CurrentMessage));
         }
 
         OrganizationAccessLog.RoleDeleted(_logger, roleName, organizationId);
@@ -175,7 +177,9 @@ public sealed class OrganizationRoles : IOrganizationRoles
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, CancellationToken cancellationToken = default)
+    /// <remarks>The search is in the one query that reads the roles, with each role's own description (FDW-8147); the organization is kept after the read, as
+    /// it is a field of the role's own row.</remarks>
+    public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> List(Guid organizationId, DomainSearch? search, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Read, organizationId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure)
@@ -183,11 +187,11 @@ public sealed class OrganizationRoles : IOrganizationRoles
             return tenant.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
         }
 
-        var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
+        var all = await _roles.ReadEvery([], search, ConfigurationLevels.Children, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
         {
-            return GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage));
+            return UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .ToNewResult<IReadOnlyList<OrganizationRoleView>>();
         }
 
         return GenericResult<IReadOnlyList<OrganizationRoleView>>.Success(
@@ -237,8 +241,8 @@ public sealed class OrganizationRoles : IOrganizationRoles
         var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
         {
-            return GenericResult<IOrganizationRoleImplementationConfiguration?>.Failure(
-                OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage));
+            return UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .ToNewResult<IOrganizationRoleImplementationConfiguration?>();
         }
 
         return GenericResult<IOrganizationRoleImplementationConfiguration?>.Success(
@@ -271,7 +275,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
             : await _roles.Update(role, RoleDomain, RoleDomain, name, cancellationToken).ConfigureAwait(false);
         return saved.IsSuccess
             ? saved
-            : GenericResult.Failure(OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", saved.CurrentMessage));
+            : GenericResult.Caused(saved, OrganizationAccessLog.WriteFailed(_logger, $"Role '{roleName}' of organization '{organizationId}'", saved.CurrentMessage));
     }
 
     // The people who hold a role: those with an access row naming it.
@@ -299,7 +303,7 @@ public sealed class OrganizationRoles : IOrganizationRoles
             var replaced = await _access.Replace(userId, tenantId, organizationId, roleName, permissions, cancellationToken).ConfigureAwait(false);
             if (replaced.IsFailure)
             {
-                return GenericResult.Failure(OrganizationAccessLog.HolderNotRefreshed(_logger, roleName, organizationId, userId, replaced.CurrentMessage));
+                return GenericResult.Caused(replaced, OrganizationAccessLog.HolderNotRefreshed(_logger, roleName, organizationId, userId, replaced.CurrentMessage));
             }
         }
 

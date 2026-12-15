@@ -12,6 +12,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\notifications\Fdw.Services.Notifications.Abstractions\Fdw.Services.Notifications.Abstractions.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Why: the scenarios in Features/ run in this process; reqnroll.json asks for the Cucumber Messages file, as in Fdw.Data.Options.Tests. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
   <PropertyGroup>
     <!-- Only include Fdw.Services.Notifications.Abstractions in coverage -->
     <Include>[Fdw.Services.Notifications.Abstractions]*</Include>

@@ -44,18 +44,17 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GenerateTestsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GenerateTestsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -64,9 +63,8 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GenerateTestsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -79,17 +77,15 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
 
         if (typeDecl is null)
         {
-            GenerateTestsTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var symbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            GenerateTestsTranslatorLog.FailedToGetTypeSymbol(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"));
+                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
@@ -105,9 +101,8 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
 
         if (publicMethods.Count == 0)
         {
-            GenerateTestsTranslatorLog.NoPublicMethodsFoundToGenerateTests(Logger, typeName);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoPublicMethodsFoundToGenerateTests"));
+                RoslynResultCodes.ByName("NoPublicMethodsFoundToGenerateTests"), Logger);
         }
 
         GenerateTestsTranslatorLog.Generating(Logger, command.FilePath, command.Line, command.Column, command.TestFramework);
@@ -177,9 +172,9 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
             targetProject = solution.Projects.FirstOrDefault(p => string.Equals(p.Name, command.TestProjectName, StringComparison.Ordinal));
             if (targetProject is null)
             {
-                GenerateTestsTranslatorLog.TestProjectNotFound(Logger, command.TestProjectName);
                 return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("TestProjectNotFound"),
+                Logger,
                 ResultDetails.Create().With("TestProjectName", command.TestProjectName));
             }
         }
@@ -191,9 +186,8 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
 
             if (targetProject is null)
             {
-                GenerateTestsTranslatorLog.NoProjectsFoundInSolution(Logger);
                 return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("ProjectNameRequired"));
+                RoslynResultCodes.ByName("ProjectNameRequired"), Logger);
             }
         }
 
@@ -209,9 +203,8 @@ public sealed class GenerateTestsTranslator : RoslynCommandTranslatorBase<Genera
             var existingDoc = targetProject.GetDocument(existingDocId);
             if (existingDoc is null)
             {
-                GenerateTestsTranslatorLog.FailedToLoadExistingDocument(Logger, fileName);
                 return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadExistingDocument"));
+                RoslynResultCodes.ByName("FailedToLoadExistingDocument"), Logger);
             }
 
             newDocument = existingDoc.WithSyntaxRoot(compilationUnit);

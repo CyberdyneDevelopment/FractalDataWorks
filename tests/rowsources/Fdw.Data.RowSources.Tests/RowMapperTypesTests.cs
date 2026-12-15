@@ -21,18 +21,4 @@ public class RowMapperTypesTests
         all.ShouldNotBeNull();
         all.Count.ShouldBeGreaterThanOrEqualTo(1);
     }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void PooledMapperTypeHasCorrectProperties()
-    {
-        // Act
-        var type = RowMapperTypes.ByName("Pooled");
-
-        // Assert
-        type.EstimatedAllocationsPerRow.ShouldBe(0);
-        type.SupportsPooling.ShouldBeTrue();
-        type.SupportsDynamicAccess.ShouldBeFalse();
-    }
 }

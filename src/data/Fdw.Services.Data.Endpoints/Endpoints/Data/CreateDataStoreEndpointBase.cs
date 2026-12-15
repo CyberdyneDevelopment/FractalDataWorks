@@ -9,12 +9,15 @@ using Fdw.Services.Connections.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Http;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -39,7 +42,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
     {
         _dataStoreProvider = dataStoreProvider;
         _connectionProvider = connectionProvider;
-        _schema = schema ?? throw new ArgumentNullException(nameof(schema));
+        _schema = schema;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -52,7 +55,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
     protected override async Task<IGenericResult<bool>> CheckExists(CreateDataStoreRequest request, CancellationToken ct)
     {
         var existResult = await _dataStoreProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existResult.IsSuccess && existResult.Value != null);
+        return existResult.IsFailure ? existResult.ToNewResult<bool>() : GenericResult<bool>.Success(existResult.Value is not null);
     }
 
     /// <summary>Creates the data store configuration and persists it via IConfigurationWriter.</summary>
@@ -74,22 +77,26 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
                 request.Paths.SelectMany(p => p.Containers).SelectMany(c => c.Fields).Select(f => f.FrameworkDataType), Logger);
         if (dataTyped.IsFailure) return dataTyped.ToNewResult<DataStoreDetailResponse>();
 
-        var connectionResult = await _connectionProvider.Get(request.ConnectionName, ct).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-        {
-            return GenericResult<DataStoreDetailResponse>.Failure(
-                DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name));
-        }
+        var reached = await Reached(request, ct).ConfigureAwait(false);
+        if (reached.IsFailure) return reached.ToNewResult<DataStoreDetailResponse>();
 
-        var connection = connectionResult.Value;
-        var storeType = DataStoreTypeSelection.Select(request, connection.Implementation, Logger);
-        if (storeType.IsFailure) return storeType.ToNewResult<DataStoreDetailResponse>();
+        var (storeTypeName, connection) = reached.Value;
 
-        var config = CreateConfiguration(request, connection.Id);
+        // An absolute address in a path, container name or write endpoint would replace the connection's own address (FDW-9244).
+        var addressed = await StatedAddressGate.Admit(
+            _connectionProvider, connection?.Id, request.Name, StatedBy(request), Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
+        if (addressed.IsFailure) return addressed.ToNewResult<DataStoreDetailResponse>();
+
+        var config = CreateConfiguration(request, connection?.Id);
         config.ClassificationId = request.ClassificationId;
         config.CreatedAt = DateTimeOffset.UtcNow;
 
-        var tree = ApplyTree(config, request.Paths, storeType.Value!);
+        // Stated before the tree and discovery: both ask the store type, and discovery refuses an abstract store by name (FDW-8723).
+        config.Implementation = storeTypeName;
+
+        DataStoreWorkingPaths.Apply(config, request.WorkingPaths);
+
+        var tree = ApplyTree(config, request.Paths, storeTypeName, connection);
         if (tree.IsFailure)
         {
             return tree.ToNewResult<DataStoreDetailResponse>();
@@ -101,9 +108,9 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             return discovered.ToNewResult<DataStoreDetailResponse>();
         }
 
-        config.Implementation = storeType.Value!;
-
-        var saveResult = await _dataStoreProvider.Save(config, "DataStore", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        // A workspace the request states owns the store instead of the default one, in the unit that makes it (FDW-9475).
+        using var stated = StatedPlacement.State(request.OwningWorkspace, "DataStore");
+        var saveResult = await _dataStoreProvider.Create(config, "DataStore", config.Implementation, config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<DataStoreDetailResponse>();
@@ -119,23 +126,62 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             DataStoreEndpointLog.CacheReloadFailed(Logger, config.Name);
         }
 
-        return GenericResult<DataStoreDetailResponse>.Success(MapToDetail(config, request));
+        var detail = MapToDetail(config, request);
+        detail.WorkingPaths = DataStoreWorkingPaths.Of(config);
+        return GenericResult<DataStoreDetailResponse>.Success(detail);
     }
 
+    // Every path, container name and write endpoint the request states, which a caller may state as an address.
+    private static IEnumerable<string?> StatedBy(CreateDataStoreRequest request)
+        => (request.Paths ?? []).SelectMany(path => path.Containers.SelectMany(container => new[] { container.Name, container.WriteEndpoint }).Prepend(path.PhysicalPath));
+
     /// <summary>Builds a concrete data store configuration from the create request. Override for type-specific fields.</summary>
-    protected abstract TConfig CreateConfiguration(CreateDataStoreRequest request, Guid connectionId);
+    /// <param name="request">The create request.</param>
+    /// <param name="connectionId">The connection the store is reached through; null for an abstract data store, which has none yet (FDW-8723).</param>
+    protected abstract TConfig CreateConfiguration(CreateDataStoreRequest request, Guid? connectionId);
+
+    // The store type the store is created as, and the connection it is reached through. A store type that declares itself abstract (FDW-8723) is
+    // planned with no connection, so a connection stated with it is refused; every other store is reached through the connection the request states,
+    // and its type is one that connection offers.
+    private async Task<IGenericResult<(string StoreType, IConnectionImplementationConfiguration? Connection)>> Reached(CreateDataStoreRequest request, CancellationToken ct)
+    {
+        if (request.StoreType is { } named && DataStoreTypes.ByName(named) is { IsAbstract: true } planned)
+        {
+            return string.IsNullOrWhiteSpace(request.ConnectionName)
+                ? GenericResult<(string, IConnectionImplementationConfiguration?)>.Success((planned.Name, null))
+                : GenericResult<(string, IConnectionImplementationConfiguration?)>.Failure(
+                    DataStoreEndpointLog.AbstractStoreGivenConnection(Logger, request.Name, request.ConnectionName));
+        }
+
+        // A failed read is passed up with its own code; only a connection that is not there answers ConnectionNotFound (FDW-8952).
+        var connectionResult = (await _connectionProvider.Get(request.ConnectionName, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IConnectionImplementationConfiguration>.Failure(
+                DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name)));
+        if (connectionResult.IsFailure)
+        {
+            return connectionResult.ToNewResult<(string, IConnectionImplementationConfiguration?)>();
+        }
+
+        var connection = connectionResult.Value!;
+        var storeType = DataStoreTypeSelection.Select(request.Name, request.StoreType, connection.Implementation, Logger);
+        return storeType.IsFailure
+            ? storeType.ToNewResult<(string, IConnectionImplementationConfiguration?)>()
+            : GenericResult<(string, IConnectionImplementationConfiguration?)>.Success((storeType.Value!, connection));
+    }
 
     /// <summary>Puts the requested tree - paths, their containers, and each container's fields and keys - on the configuration before it is saved.</summary>
     /// <param name="target">The configuration about to be saved.</param>
     /// <param name="paths">The paths the caller asked for, if any.</param>
     /// <param name="storeTypeName">The data store type the store is being created as, for the rules of how its containers are addressed.</param>
+    /// <param name="connection">The connection the store is created over, which a container's own paging is checked against (FDW-5562); null for an abstract store.</param>
     /// <returns>Success, or the first container the store cannot take or key that could not be resolved.</returns>
     /// <remarks>
     /// Keys are resolved in two passes over every container in the request - the other keys first, then
     /// the Foreign ones - so a Foreign key may reference a key of any container in the same request,
     /// wherever it sits in the tree (FDW-920).
     /// </remarks>
-    protected IGenericResult ApplyTree(TConfig target, IList<CreateDataStorePathRequest>? paths, string storeTypeName)
+    protected IGenericResult ApplyTree(
+        TConfig target, IList<CreateDataStorePathRequest>? paths, string storeTypeName, IConnectionImplementationConfiguration? connection)
     {
         ArgumentNullException.ThrowIfNull(target);
 
@@ -144,13 +190,13 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             return GenericResult.Success();
         }
 
-        if (ContainerRefusal(paths, DataStoreTypes.ByName(storeTypeName).AddressesContainersAsFiles) is { } refusal)
+        if (ContainerRefusal(paths, DataStoreTypes.ByName(storeTypeName), connection) is { } refusal)
         {
             return refusal;
         }
 
         var containers = BuildPaths(target, paths);
-        var all = containers.Select(c => c.Container).ToList();
+        var all = target.Paths.SelectMany(path => path.Containers.Select(container => new ReferenceableContainer(path.Name, container))).ToList();
 
         foreach (var foreignPass in new[] { false, true })
         {
@@ -172,7 +218,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         }
 
         DataStoreEndpointLog.TreeBuiltFromRequest(
-            Logger, target.Name, target.Paths.Count, all.Count, all.Sum(c => c.Fields.Count));
+            Logger, target.Name, target.Paths.Count, all.Count, all.Sum(c => c.Container.Fields.Count));
         return GenericResult.Success();
     }
 
@@ -217,7 +263,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
         return await _schema.DiscoverInto(config, options.Value!, refresh: false, ct).ConfigureAwait(false);
     }
 
-    private IGenericResult? ContainerRefusal(IList<CreateDataStorePathRequest> paths, bool storeAddressesContainersAsFiles)
+    private IGenericResult? ContainerRefusal(IList<CreateDataStorePathRequest> paths, IDataStoreType storeType, IConnectionImplementationConfiguration? connection)
     {
         foreach (var container in paths.SelectMany(p => p.Containers))
         {
@@ -256,10 +302,17 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
                 return target;
             }
 
-            var named = DataStoreContainerBuilder.NameRefusal(container.Name, container.Format, storeAddressesContainersAsFiles, Logger);
+            var named = DataStoreContainerBuilder.NameRefusal(container.Name, container.Format, storeType.AddressesContainersAsFiles, Logger);
             if (named is not null)
             {
                 return named;
+            }
+
+            var paging = ContainerPagingBuilder.Refusal(
+                storeType, connection, container.Name, ContainerPagingBuilder.StyleOf(container.PagingStyle), ContainerPagingBuilder.Stated(container.PagingSettings), Logger);
+            if (paging is not null)
+            {
+                return paging;
             }
         }
 
@@ -314,6 +367,8 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
                     ClassificationId = containerRequest.ClassificationId,
                     Fields = DataStoreContainerBuilder.Fields(containerRequest.Fields),
                 };
+                ContainerPagingBuilder.Apply(
+                    container, ContainerPagingBuilder.StyleOf(containerRequest.PagingStyle), ContainerPagingBuilder.Stated(containerRequest.PagingSettings));
                 path.Containers.Add(container);
                 containers.Add((containerRequest, container));
             }

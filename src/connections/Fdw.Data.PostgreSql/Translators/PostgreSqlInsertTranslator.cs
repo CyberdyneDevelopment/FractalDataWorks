@@ -11,6 +11,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Npgsql;
 using Fdw.Services.Connections.Sql;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -34,11 +35,12 @@ public sealed partial class PostgreSqlInsertTranslator : PostgreSqlDataCommandTr
     public override Task<IGenericResult<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var source = Source(command, container);
+            var source = Source(command, container, logger);
             if (source.IsFailure)
                 return Task.FromResult(source.ToNewResult<NpgsqlCommand>());
 
@@ -50,31 +52,31 @@ public sealed partial class PostgreSqlInsertTranslator : PostgreSqlDataCommandTr
         {
             return Task.FromResult(
                 GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"),
+                    PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<InsertSource> Source(IDataCommand command, IStorageContainer? container)
+    private static IGenericResult<InsertSource> Source(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container == null)
-            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"));
+            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
 
         if (container.Path is not IDatabasePath dbPath)
-            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
 
         var dataObj = GetCommandData(command);
         if (dataObj == null)
         {
             return GenericResult<InsertSource>.Failure(
-                PostgreSqlDataResultCodes.ByName("MissingInputData"),
+                PostgreSqlDataResultCodes.ByName("MissingInputData"), logger,
                 ResultDetails.Create("CommandType", "InsertCommand"));
         }
 
         return dataObj is IEnumerable rows
             ? GenericResult<InsertSource>.Success(new InsertSource(dbPath, rows))
             : GenericResult<InsertSource>.Failure(
-                PostgreSqlDataResultCodes.ByName("InvalidDataType"),
+                PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger,
                 ResultDetails.Create("TranslatorName", "PostgreSqlInsertTranslator", "ActualType", dataObj.GetType().Name));
     }
 

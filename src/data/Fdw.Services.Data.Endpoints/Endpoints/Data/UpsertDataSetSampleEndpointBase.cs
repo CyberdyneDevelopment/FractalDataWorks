@@ -19,7 +19,7 @@ public abstract class UpsertDataSetSampleEndpointBase : Endpoint<DataSetSampleRe
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<UpsertDataSetSampleEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="UpsertDataSetSampleEndpointBase"/> class.</summary>
     /// <remarks>
     /// The rows are configuration rows in the data set store the host declared, so they go through that store's
     /// configuration gateway: the main gateway refuses a request over a host-declared store.
@@ -60,13 +60,16 @@ public abstract class UpsertDataSetSampleEndpointBase : Endpoint<DataSetSampleRe
         if (dataSet.IsFailure) { await SendError(dataSet, ct).ConfigureAwait(false); return; }
         if (dataSet.Value is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetSampleEndpointLog.UpsertDataSetSampleNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
 
+        var allowed = DataSetFieldAccess.AllowStandIns(dataSet.Value, _logger);
+        if (allowed.IsFailure) { await SendError(allowed, ct).ConfigureAwait(false); return; }
+
         var fieldIdsByName = dataSet.Value.Fields.ToDictionary(f => f.Name, f => f.Id, System.StringComparer.OrdinalIgnoreCase);
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
         if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
 
         var upserted = await DataSetSampleWriter.Upsert(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, dataSet.Value.Id, fieldIdsByName, req, _logger, ct)
+            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, _dataSets, dataSet.Value.Id, fieldIdsByName, req, _logger, ct)
             .ConfigureAwait(false);
         if (upserted.IsFailure)
         {

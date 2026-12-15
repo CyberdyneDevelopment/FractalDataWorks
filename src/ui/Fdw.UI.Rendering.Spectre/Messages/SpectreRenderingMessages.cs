@@ -126,4 +126,15 @@ public static partial class SpectreRenderingMessages
         ILogger logger,
         string themeName,
         string paletteName);
+
+    /// <summary>
+    /// Logs when a render call is given a context that is not a Spectre render context.
+    /// </summary>
+    [MessageLogging(
+        EventId = 91001,
+        Level = LogLevel.Error,
+        Message = "Invalid render context '{contextType}': expected SpectreRenderContext")]
+    public static partial IGenericMessage InvalidRenderContext(
+        ILogger logger,
+        string contextType);
 }

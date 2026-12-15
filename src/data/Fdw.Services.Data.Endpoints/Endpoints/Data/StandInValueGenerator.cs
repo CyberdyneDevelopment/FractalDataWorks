@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
-using System.Linq;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -20,10 +20,15 @@ internal static class StandInValueGenerator
     /// The source field's known values, for DrawFromDataSet only — resolved by the caller from that
     /// field's own samples, since this class does not read data itself.
     /// </param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    public static IReadOnlyList<string?> Generate(
-        SetDataSetFieldStandInRequest request, int count, IReadOnlyList<string>? drawFromDataSetCandidates = null)
+    public static IGenericResult<IReadOnlyList<string?>> Generate(
+        SetDataSetFieldStandInRequest request, int count, ILogger logger, IReadOnlyList<string>? drawFromDataSetCandidates = null)
     {
+        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
+        if (handler.IsFailure)
+            return handler.ToNewResult<IReadOnlyList<string?>>();
+
         var random = CreateRandom(request.Seed);
         var values = new List<string?>(count);
 
@@ -35,61 +40,12 @@ internal static class StandInValueGenerator
                 continue;
             }
 
-            values.Add(GenerateOne(request, random, i, drawFromDataSetCandidates));
+            values.Add(handler.Value!.Generate(request, random, i, drawFromDataSetCandidates));
         }
 
-        return values;
+        return GenericResult<IReadOnlyList<string?>>.Success(values);
     }
 
     private static Random CreateRandom(string? seed) =>
         seed is null ? new Random() : new Random(seed.GetHashCode(StringComparison.Ordinal));
-
-    private static string? GenerateOne(
-        SetDataSetFieldStandInRequest request, Random random, int ordinal, IReadOnlyList<string>? drawFromDataSetCandidates) =>
-        request.Strategy switch
-        {
-            "FixedValue" => request.FixedValue,
-            "Sequence" => (request.StartValue!.Value + (ordinal * request.Increment!.Value)).ToString(CultureInfo.InvariantCulture),
-            "NumericRange" => GenerateNumericRange(request, random),
-            "DateRange" => GenerateDateRange(request, random),
-            "RegexPattern" => RegexPatternGenerator.Generate(request.Pattern!, random),
-            "WeightedPick" => GenerateWeightedPick(request.Values!, random),
-            "DrawFromDataSet" => GenerateDrawFromDataSet(drawFromDataSetCandidates, random),
-            _ => null,
-        };
-
-    [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    private static string GenerateNumericRange(SetDataSetFieldStandInRequest request, Random random)
-    {
-        var value = request.MinValue!.Value + ((decimal)random.NextDouble() * (request.MaxValue!.Value - request.MinValue!.Value));
-        var rounded = request.Decimals is { } decimals ? Math.Round(value, decimals) : Math.Round(value, 0);
-        return rounded.ToString(CultureInfo.InvariantCulture);
-    }
-
-    [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    private static string GenerateDateRange(SetDataSetFieldStandInRequest request, Random random)
-    {
-        var span = (request.ToDate!.Value - request.FromDate!.Value).Days;
-        var offset = span <= 0 ? 0 : random.Next(0, span + 1);
-        return request.FromDate!.Value.AddDays(offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    }
-
-    [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    private static string GenerateWeightedPick(List<WeightedPickValueRequest> options, Random random)
-    {
-        var totalWeight = options.Sum(o => o.Weight);
-        var roll = random.Next(0, Math.Max(totalWeight, 1));
-        var cumulative = 0;
-        foreach (var option in options.OrderBy(o => o.Ordinal))
-        {
-            cumulative += option.Weight;
-            if (roll < cumulative) return option.Value;
-        }
-
-        return options[^1].Value;
-    }
-
-    [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    private static string? GenerateDrawFromDataSet(IReadOnlyList<string>? candidates, Random random) =>
-        candidates is { Count: > 0 } ? candidates[random.Next(candidates.Count)] : null;
 }

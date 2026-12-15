@@ -40,8 +40,9 @@ namespace Fdw.Services.Scheduling.Abstractions.OptionTypes.TriggerTypeImplementa
 /// // Validate trigger (fails when EventName is absent or blank)
 /// var eventTrigger = TriggerTypes.Event;
 /// var validationResult = eventTrigger.ValidateTrigger(trigger);
-/// var nextExecution = eventTrigger.CalculateNextExecution(trigger, null);
-/// // nextExecution is always null for event triggers
+/// var nextRun = eventTrigger.GetNextRunTime(trigger, null);
+/// // nextRun is always a failure for event triggers: they run when their event is raised, so they
+/// // cannot say a next run time (nextRun.IsSuccess is false).
 /// </code>
 /// </example>
 [TypeOption(typeof(TriggerTypes), "Event", RestrictToCurrentCompilation = true)]
@@ -64,16 +65,9 @@ public sealed class Event : TriggerTypeBase
     /// Initializes a new instance of the <see cref="Event"/> class.
     /// </summary>
     /// <param name="logger">Logger instance.</param>
-    public Event(ILogger<Event>? logger = null) : base("Event", requiresSchedule: false, isImmediate: true)
+    public Event(ILogger<Event>? logger = null) : base("Event", requiresSchedule: false, isImmediate: true, description: "Execution triggered by a named application event")
     {
         _logger = logger ?? NullLogger<Event>.Instance;
-    }
-
-    /// <inheritdoc />
-    public override DateTime? CalculateNextExecution(IGenericTrigger trigger, DateTime? lastExecution)
-    {
-        // Event triggers never auto-schedule - they execute only when their named event is raised
-        return null;
     }
 
     /// <inheritdoc />

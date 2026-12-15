@@ -8,6 +8,7 @@ using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authentication.SignIns;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,6 +63,11 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
                "API Key",
                "Validates agent keys and personal access tokens this host minted", defaultContainerName: "ApiKeyAuthenticationServiceConfiguration")
     {
+        // Every key's owner is read for its audience (FDW-8366), so a host that takes keys without what that read needs is refused at start
+        // with a coded message. It is never a host that starts and then refuses every key. The users domain registers both services.
+        Requires<IUserConfigurationProvider>(AuthenticationValidationLog.UsersProviderNotRegistered);
+        Requires<IAuthenticationContextAccessor>(AuthenticationValidationLog.ContextAccessorNotRegistered);
+
         Registration((builder, loggerFactory) =>
         {
             // Transient for the same reason the other handlers are: the handler holds the scheme and
@@ -69,7 +75,9 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
             builder.Services.TryAddTransient<ApiKeyAuthenticationHandler>();
 
             // The handler records a sign-in for every key request, so the host that takes this type holds the log it records in.
-            builder.Services.TryAddSingleton<ISignInLog, DatabaseSignInLog>();
+            var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ApiKeyAuthenticationType>());
+            if (signIns.IsFailure)
+                return signIns.ToNewResult<IHostApplicationBuilder>();
             builder.Services.AddHttpContextAccessor();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
 
@@ -85,8 +93,11 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         // never did, so a row naming "ApiKey" could never be read.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IApiKeyAuthenticationConfigurationProvider>());
+            if (attached.IsFailure)
+                return attached.ToNewResult<IHost>();
+
             return GenericResult<IHost>.Success(host);
         });
     }
@@ -147,9 +158,6 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         IServiceProvider services,
         ILoggerFactory? loggerFactory)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(schemes);
-
         var log = loggerFactory?.CreateLogger<ApiKeyAuthenticationType>()
             ?? NullLogger<ApiKeyAuthenticationType>.Instance;
 

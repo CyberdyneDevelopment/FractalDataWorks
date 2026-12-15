@@ -25,9 +25,6 @@ public static class InMemoryQuery
     /// <returns>The page: <see cref="QueryPlan.Skip"/> rows skipped and at most one past <see cref="QueryPlan.Take"/> kept, so a following page can be reported.</returns>
     public static List<Dictionary<string, object?>> Apply(IEnumerable<Dictionary<string, object?>> rows, QueryPlan plan)
     {
-        ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(plan);
-
         var named = rows.Select(row => new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase));
         var kept = plan.InMemoryFilter is { } filter ? named.Where(row => Matches(row, filter)) : named;
         var ordered = plan.InMemoryOrdering is { } ordering ? Sort(kept, ordering) : kept;
@@ -39,16 +36,9 @@ public static class InMemoryQuery
     /// <param name="node">The filter node.</param>
     /// <returns>True when the row satisfies it.</returns>
     public static bool Matches(IReadOnlyDictionary<string, object?> row, IFilterNode node)
-        => node switch
-        {
-            FilterGroup group => ReferenceEquals(group.Operator, LogicalOperator.Or)
-                ? group.Nodes.Any(child => Matches(row, child))
-                : group.Nodes.All(child => Matches(row, child)),
-            FilterCondition condition => Satisfies(row, condition),
-            _ => throw new InvalidOperationException($"A filter node of type '{node.GetType().Name}' reached the in-memory reader; the query translator builds only groups and conditions."),
-        };
+        => FilterNodeKinds.Matches(node, condition => Satisfies(row, condition));
 
-    private static bool Satisfies(IReadOnlyDictionary<string, object?> row, FilterCondition condition)
+    private static bool Satisfies(IReadOnlyDictionary<string, object?> row, IFilterCondition condition)
     {
         if (condition.Operator is not FilterOperatorBase op)
             throw new InvalidOperationException($"Operator '{condition.Operator.Name}' cannot be applied in memory; only registered filter operators can.");
@@ -57,7 +47,7 @@ public static class InMemoryQuery
         return (actual is not null || !op.RequiresValue) && op.Matches(actual, condition.Value);
     }
 
-    private static IEnumerable<Dictionary<string, object?>> Sort(IEnumerable<Dictionary<string, object?>> rows, IOrderingExpression ordering)
+    internal static IEnumerable<Dictionary<string, object?>> Sort(IEnumerable<Dictionary<string, object?>> rows, IOrderingExpression ordering)
     {
         IOrderedEnumerable<Dictionary<string, object?>>? ordered = null;
         foreach (var field in ordering.OrderedFields)

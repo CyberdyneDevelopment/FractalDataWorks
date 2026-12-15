@@ -4,9 +4,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Notifications.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -17,17 +21,56 @@ namespace Fdw.Services.Notifications.Tests.Services;
 
 /// <summary>
 /// FDW-2931: the notification lists are what the store holds, with the number of enabled members of each. A store that holds none answers
-/// none, and a store that cannot be read answers its failure, not an empty list.
+/// none, and a store that cannot be read answers its failure, not an empty list. A list's description is not a column (FDW-7203): it is read from the descriptions
+/// table, once for the lists the read made, and a description that cannot be read fails the read.
 /// </summary>
 public sealed class NotificationListsTests
 {
     private static readonly Guid Oncall = new("11111111-0000-0000-0000-000000000001");
     private static readonly Guid Finance = new("11111111-0000-0000-0000-000000000002");
 
+    // A reader that holds no description: every fill succeeds and leaves each list as it is.
+    private static IDescriptionReader NoDescriptions()
+    {
+        var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
+        reader
+            .Setup(r => r.Fill("NotificationList", "Text", It.IsAny<IReadOnlyList<NotificationListConfiguration>>(),
+                It.IsAny<Func<NotificationListConfiguration, Guid>>(), It.IsAny<Action<NotificationListConfiguration, string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        return reader.Object;
+    }
+
+    // A reader that holds the texts given, put on each list through the reader's own Id and fill delegates.
+    private static IDescriptionReader Descriptions(Dictionary<Guid, string> texts)
+    {
+        var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
+        reader
+            .Setup(r => r.Fill("NotificationList", "Text", It.IsAny<IReadOnlyList<NotificationListConfiguration>>(),
+                It.IsAny<Func<NotificationListConfiguration, Guid>>(), It.IsAny<Action<NotificationListConfiguration, string>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, IReadOnlyList<NotificationListConfiguration>, Func<NotificationListConfiguration, Guid>, Action<NotificationListConfiguration, string>, CancellationToken>(
+                (_, _, things, idOf, fill, _) =>
+                {
+                    foreach (var thing in things)
+                    {
+                        if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
+                    }
+                })
+            .ReturnsAsync(GenericResult.Success());
+        return reader.Object;
+    }
+
     private static NotificationLists Create(
         IReadOnlyList<NotificationListConfiguration> lists, IReadOnlyList<NotificationListMemberConfiguration> members, bool membersFail = false)
+        => Create(lists, members, NoDescriptions(), membersFail);
+
+    private static NotificationLists Create(
+        IReadOnlyList<NotificationListConfiguration> lists, IReadOnlyList<NotificationListMemberConfiguration> members, IDescriptionReader reader, bool membersFail = false)
+        => Create(lists, members, reader, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new Mock<IConfigurationGateway>(), membersFail);
+
+    private static NotificationLists Create(
+        IReadOnlyList<NotificationListConfiguration> lists, IReadOnlyList<NotificationListMemberConfiguration> members, IDescriptionReader reader,
+        IDescriptionQueries queries, Mock<IConfigurationGateway> gateway, bool membersFail = false)
     {
-        var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<NotificationListConfiguration>>.Success(lists));
         gateway.Setup(g => g.Execute<IEnumerable<NotificationListMemberConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -36,7 +79,7 @@ public sealed class NotificationListsTests
                 : GenericResult<IEnumerable<NotificationListMemberConfiguration>>.Success(members));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
-        return new NotificationLists(gateways.Object, "PlatformConfiguration", NullLogger<NotificationLists>.Instance);
+        return new NotificationLists(gateways.Object, "PlatformConfiguration", reader, queries, NullLogger<NotificationLists>.Instance);
     }
 
     private static NotificationListMemberConfiguration Member(Guid list, bool enabled)
@@ -49,7 +92,7 @@ public sealed class NotificationListsTests
     {
         var lists = Create([], []);
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
         listed.Value!.ShouldBeEmpty();
@@ -61,11 +104,12 @@ public sealed class NotificationListsTests
     public async Task TheListsAreInNameOrderEachWithItsEnabledMembers()
     {
         var lists = Create(
-            [new NotificationListConfiguration { Id = Oncall, Name = "on-call", Description = "pages", IsEnabled = true },
+            [new NotificationListConfiguration { Id = Oncall, Name = "on-call", IsEnabled = true },
              new NotificationListConfiguration { Id = Finance, Name = "finance", IsEnabled = false }],
-            [Member(Oncall, true), Member(Oncall, true), Member(Oncall, false), Member(Finance, true)]);
+            [Member(Oncall, true), Member(Oncall, true), Member(Oncall, false), Member(Finance, true)],
+            Descriptions(new Dictionary<Guid, string> { [Oncall] = "pages" }));
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
         listed.Value!.Select(list => list.Name).ShouldBe(["finance", "on-call"]);
@@ -73,6 +117,44 @@ public sealed class NotificationListsTests
         listed.Value![0].IsEnabled.ShouldBeFalse();
         listed.Value![1].MemberCount.ShouldBe(2);
         listed.Value![1].Description.ShouldBe("pages");
+        listed.Value![0].Description.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ADescriptionThatCannotBeReadFailsTheReadAndNamesTheReason()
+    {
+        var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
+        reader
+            .Setup(r => r.Fill("NotificationList", "Text", It.IsAny<IReadOnlyList<NotificationListConfiguration>>(),
+                It.IsAny<Func<NotificationListConfiguration, Guid>>(), It.IsAny<Action<NotificationListConfiguration, string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new GenericMessage("language not stated")));
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], reader.Object);
+
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task TheCallersTokenReachesTheDescriptionFill()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
+        reader
+            .Setup(r => r.Fill("NotificationList", "Text", It.IsAny<IReadOnlyList<NotificationListConfiguration>>(),
+                It.IsAny<Func<NotificationListConfiguration, Guid>>(), It.IsAny<Action<NotificationListConfiguration, string>>(), cancelled.Token))
+            .ReturnsAsync(GenericResult.Success());
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], reader.Object);
+
+        await lists.List([], null, cancelled.Token);
+
+        reader.VerifyAll();
     }
 
     [Fact]
@@ -82,8 +164,54 @@ public sealed class NotificationListsTests
     {
         var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], membersFail: true);
 
-        var listed = await lists.List(TestContext.Current.CancellationToken);
+        var listed = await lists.List([], null, TestContext.Current.CancellationToken);
 
         listed.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ASearchIsInTheOneQueryThatReadsTheListsByTheNameAndByTheDescription()
+    {
+        var search = new DomainSearch("pager", Mock.Of<IFilterOperator>());
+        var described = Mock.Of<IFilterNode>();
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.Matching("Id", "NotificationList", It.Is<IReadOnlyList<string>>(types => types.Count == 0), search, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Success([described]));
+        var gateway = new Mock<IConfigurationGateway>();
+        IDataCommand? asked = null;
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], NoDescriptions(), queries.Object, gateway);
+        gateway.Setup(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => asked = command)
+            .ReturnsAsync(GenericResult<IEnumerable<NotificationListConfiguration>>.Success([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }]));
+
+        var listed = await lists.List([Oncall], search, TestContext.Current.CancellationToken);
+
+        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
+        var root = asked.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        root.Nodes.OfType<FilterCondition>().Select(condition => condition.PropertyName).ShouldBe(["IsCurrent", "IsDeleted", "Id"]);
+        var any = root.Nodes.OfType<FilterGroup>().ShouldHaveSingleItem();
+        any.Nodes.OfType<FilterCondition>().ShouldHaveSingleItem().PropertyName.ShouldBe("Name");
+        any.Nodes.ShouldContain(described);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ASearchWhoseDescriptionConditionCannotBeMadeFailsTheListAndReadsNoList()
+    {
+        var search = new DomainSearch("pager", Mock.Of<IFilterOperator>());
+        var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
+        queries.Setup(q => q.Matching("Id", "NotificationList", It.IsAny<IReadOnlyList<string>>(), search, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Failure(new GenericMessage("language not stated")));
+        var gateway = new Mock<IConfigurationGateway>();
+        var lists = Create([new NotificationListConfiguration { Id = Oncall, Name = "on-call" }], [], NoDescriptions(), queries.Object, gateway);
+
+        var listed = await lists.List([], search, TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+        gateway.Verify(g => g.Execute<IEnumerable<NotificationListConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

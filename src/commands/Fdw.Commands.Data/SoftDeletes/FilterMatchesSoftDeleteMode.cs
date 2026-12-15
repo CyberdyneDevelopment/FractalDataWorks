@@ -13,7 +13,7 @@ public sealed class FilterMatchesSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="FilterMatchesSoftDeleteMode"/> class.
     /// </summary>
     public FilterMatchesSoftDeleteMode()
-        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false)
+        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false, seeksRows: false)
     {
     }
 
@@ -22,6 +22,6 @@ public sealed class FilterMatchesSoftDeleteMode : SoftDeleteModeBase
     {
         if (options.Marker is not null)
             return Problem("a filter-matches soft delete takes no marker");
-        return options.AbsentFromSource is not null ? Problem("a filter-matches soft delete takes no source set") : null;
+        return options.AbsentFromSource is not null || options.AbsentFromStage is not null ? Problem("a filter-matches soft delete takes no source set") : null;
     }
 }

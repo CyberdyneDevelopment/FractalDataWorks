@@ -77,6 +77,12 @@ internal sealed class MsSqlSoftDeleteFragments
             ? $"{column} = CASE WHEN {prefix}{_markerQuoted} = @fdw_sd_marker THEN {value} ELSE {column} END"
             : $"{column} = {value}";
 
+    /// <summary>
+    /// Gets the table hint of the UPDATE's target: <c>WITH (FORCESEEK)</c> when the mode finds its rows by a seek (<c>KeyMatches</c>, every configuration write,
+    /// FDW-9487), so the UPDATE never scans and locks only the rows its key selects; empty otherwise. A key with no index to seek on fails the write (Msg 8622, answered 500 MSSQL-61007 by IndexHintUnsatisfiableHandler).
+    /// </summary>
+    internal string TargetHint => Options is { Mode.SeeksRows: true } ? " WITH (FORCESEEK)" : string.Empty;
+
     /// <summary>Returns the predicate that skips rows already flagged, using <paramref name="alias"/> as the row's alias.</summary>
     internal string NotYetFlagged(string alias) =>
         $"({alias}.{_flagColumnQuoted} IS NULL OR {alias}.{_flagColumnQuoted} <> @fdw_sd_flag)";

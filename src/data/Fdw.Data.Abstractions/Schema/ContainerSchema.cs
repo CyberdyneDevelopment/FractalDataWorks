@@ -102,15 +102,27 @@ public sealed class ContainerSchema : IContainerSchema
     /// <param name="includeMetadata">Whether the command includes Metadata columns.</param>
     /// <param name="includeDescriptions">Whether the command includes Descriptive columns.</param>
     /// <param name="includeKeys">Whether the command includes DbKey columns (server-side reads only).</param>
+    /// <param name="includePrivileged">Whether the command includes Privileged columns (the tenant; admitted by the data gateway for a permitted caller only).</param>
     /// <returns>The fields whose datum type says they are returned.</returns>
     /// <remarks>
     /// Every command that builds a column list from the container reads this rather than Fields.
     /// Fields is the container as declared, which is what an admin or analyst authoring it needs to
     /// see, including the physical key. Each field's datum type decides whether it is returned: detail
-    /// always, Metadata and Description when asked for, DbKey only when a server-side read asks.
+    /// always, Metadata and Description when asked for, DbKey only when a server-side read asks, Privileged only when a permitted read asks.
     /// </remarks>
+    public IReadOnlyList<IField> GetReturnedFields(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) =>
+        Fields.Where(f => f.Role.IsReturned(includeMetadata, includeDescriptions, includeKeys, includePrivileged)).ToList();
+
+    /// <summary>
+    /// Get the fields a command returns when it names no columns of its own, as 1.8.0 read them: no Privileged column (FDW-8718).
+    /// </summary>
+    /// <param name="includeMetadata">Whether the command includes Metadata columns.</param>
+    /// <param name="includeDescriptions">Whether the command includes Descriptive columns.</param>
+    /// <param name="includeKeys">Whether the command includes DbKey columns (server-side reads only).</param>
+    /// <returns>The fields whose datum type says they are returned, with no Privileged field: 1.8.0 had no such field, so it never returned one.</returns>
+    /// <remarks>Kept beside the four-argument form so a caller built against 1.8.0 still binds. It is on the class only: <see cref="IContainerSchema"/> has the four-argument member alone.</remarks>
     public IReadOnlyList<IField> GetReturnedFields(bool includeMetadata, bool includeDescriptions, bool includeKeys) =>
-        Fields.Where(f => f.Role.IsReturned(includeMetadata, includeDescriptions, includeKeys)).ToList();
+        GetReturnedFields(includeMetadata, includeDescriptions, includeKeys, includePrivileged: false);
 
     /// <summary>
     /// Get fields with Attribute role (descriptive, dimensional).

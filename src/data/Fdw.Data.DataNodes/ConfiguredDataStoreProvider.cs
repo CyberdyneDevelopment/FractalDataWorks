@@ -49,8 +49,6 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         IDataStoreBuilderSelector builderSelector)
     {
         _logger = logger ?? NullLogger<ConfiguredDataStoreProvider>.Instance;
-        ArgumentNullException.ThrowIfNull(configurationProvider);
-        ArgumentNullException.ThrowIfNull(builderSelector);
         _configurationProvider = configurationProvider;
         _builderSelector = builderSelector;
     }
@@ -102,15 +100,48 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         return buildResult;
     }
 
+    /// <summary>Resolves the name of the store whose row has the given Id.</summary>
+    /// <remarks>
+    /// The one place the lookup by Id decides what a read that did not give a name means, for this provider and for the host's provider that
+    /// resolves a store by Id through it (FDW-5875). A read that failed for a reason other than the row being absent is passed up as it is, as
+    /// <see cref="Get(string, CancellationToken)"/> does (FDW-4281): a dependency that is down, a transient failure, a denial or a timeout is
+    /// not "no such store". Only a row that is not there is StoreByIdNotFound, and a row that is there with no name is its own configuration
+    /// fault, StoreRowHasNoName.
+    /// </remarks>
+    /// <param name="configurationProvider">The provider the store's row is read through.</param>
+    /// <param name="id">The store's durable Id.</param>
+    /// <param name="logger">The logger the failures are written to.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The store's name, or the failure of the read, the missing row or the unusable row.</returns>
+    public static async Task<IGenericResult<string>> NameOf(
+        IDomainConfigurationProvider<IDataStoreImplementationConfiguration> configurationProvider,
+        Guid id,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        ConfiguredDataStoreProviderLog.TraceGetByIdEntry(logger, id);
+        var cfgResult = await configurationProvider.Get(id, cancellationToken).ConfigureAwait(false);
+
+        if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
+            return cfgResult.ToNewResult<string>();
+
+        if (!cfgResult.IsSuccess || cfgResult.Value is null)
+            return GenericResult<string>.Failure(ConfiguredDataStoreProviderLog.StoreByIdNotFound(logger, id));
+
+        if (string.IsNullOrWhiteSpace(cfgResult.Value.Name))
+            return GenericResult<string>.Failure(ConfiguredDataStoreProviderLog.StoreRowHasNoName(logger, id));
+
+        return GenericResult<string>.Success(cfgResult.Value.Name);
+    }
+
     /// <inheritdoc/>
     public async Task<IGenericResult<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetByIdEntry(_logger, id);
-        var cfgResult = await _configurationProvider.Get(id, cancellationToken).ConfigureAwait(false);
-        if (!cfgResult.IsSuccess || cfgResult.Value is null || string.IsNullOrWhiteSpace(cfgResult.Value.Name))
-            return GenericResult<IDataStore>.Failure(ConfiguredDataStoreProviderLog.StoreByIdNotFound(_logger, id));
+        var name = await NameOf(_configurationProvider, id, _logger, cancellationToken).ConfigureAwait(false);
+        if (name.IsFailure || name.Value is not { } storeName)
+            return name.ToNewResult<IDataStore>();
 
-        return await Get(cfgResult.Value.Name, cancellationToken).ConfigureAwait(false);
+        return await Get(storeName, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -164,13 +195,12 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the named containers, then the containers their keys refer to, each with its fields, keys and key fields in a statement per table (FDW-4254), and builds
-    /// those only. Container names are unique within a store, so a name finds its container whatever path it is in.
+    /// those only. A container name is unique within its path, not within the store (FDW-8880): the containers of the name are read from every path and built each under its own path, and the container returned is the one of the path stated.
     /// </remarks>
     public async Task<IGenericResult<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default)
     {
         ConfiguredDataStoreProviderLog.TraceGetContainerEntry(_logger, dataStoreName, pathName, containerName);
-        ArgumentNullException.ThrowIfNull(joinedContainers);
         if (string.IsNullOrWhiteSpace(dataStoreName))
             return GenericResult<IDataContainer>.Failure(ConfiguredDataStoreProviderLog.StoreNameRequired(_logger));
 
@@ -180,6 +210,29 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
             return slice.ToNewResult<IDataContainer>();
 
         var built = await BuildSlice(slice.Value!, named, cancellationToken).ConfigureAwait(false);
+        if (built.IsFailure || built.Value is null)
+            return built.ToNewResult<IDataContainer>();
+
+        var path = built.Value.Path(pathName);
+        if (path.IsFailure || path.Value is null)
+            return path.ToNewResult<IDataContainer>();
+
+        return path.Value.Container(containerName);
+    }
+
+    /// <summary>
+    /// Builds one container from a store configuration the caller holds (FDW-7988): a table a pipeline run looked up because it is not recorded, added to the
+    /// store's own read for that run only. It is built by the store's own builder, as a recorded container is, so its types, keys and commands are the same.
+    /// </summary>
+    /// <param name="slice">The store, read for the caller, with the container added to its path; nothing in it is written anywhere.</param>
+    /// <param name="pathName">The path, by name.</param>
+    /// <param name="containerName">The container.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The container, or the builder's failure.</returns>
+    public async Task<IGenericResult<IDataContainer>> BuildContainer(
+        IDataStoreImplementationConfiguration slice, string pathName, string containerName, CancellationToken cancellationToken = default)
+    {
+        var built = await BuildSlice(slice, [containerName], cancellationToken).ConfigureAwait(false);
         if (built.IsFailure || built.Value is null)
             return built.ToNewResult<IDataContainer>();
 

@@ -86,6 +86,11 @@ public static partial class AgentActionLog
         Message = "User identity claim not found for agent action request")]
     public static partial IGenericMessage UserClaimNotFound(ILogger logger);
 
+    /// <summary>Logs that the caller has no signed-in person or no tenant, so there is no tenant's agent actions to answer. An authentication failure (category 5).</summary>
+    [MessageLogging(EventId = 51001, Level = LogLevel.Warning,
+        Message = "Agent action {operation} needs a signed-in caller and a tenant to act in")]
+    public static partial IGenericMessage AgentActionCallerRequired(ILogger logger, string operation);
+
     /// <summary>Logs that an agent action could not be found during a review operation.</summary>
     [MessageLogging(EventId = 31001, Level = LogLevel.Error,
         Message = "Agent action {actionId} not found during review")]

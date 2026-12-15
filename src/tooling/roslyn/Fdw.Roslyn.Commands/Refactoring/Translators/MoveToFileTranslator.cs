@@ -43,18 +43,17 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            MoveToFileTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            MoveToFileTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +62,8 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            MoveToFileTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -78,17 +76,15 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (typeDecl is null)
         {
-            MoveToFileTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var typeSymbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (typeSymbol is null)
         {
-            MoveToFileTranslatorLog.FailedToGetTypeSymbol(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"));
+                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
@@ -97,7 +93,7 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
         // Why required: a file name made up from the type name is a computed fallback (FDW-3580); the caller names the file.
         if (string.IsNullOrWhiteSpace(command.TargetFileName))
         {
-            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("TargetFileNameRequired"));
+            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("TargetFileNameRequired"), Logger);
         }
 
         var newFileName = command.TargetFileName;
@@ -110,9 +106,8 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (allTypes.Count == 1)
         {
-            MoveToFileTranslatorLog.TypeAlreadyOnlyTypeInFile(Logger, command.FilePath, typeName);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("TypeAlreadyOnlyTypeInFile"));
+                RoslynResultCodes.ByName("TypeAlreadyOnlyTypeInFile"), Logger);
         }
 
         // Get namespace and using directives

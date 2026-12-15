@@ -27,7 +27,7 @@ public abstract class DeleteConnectionEndpointBase : CrudDeleteEndpointBase<Conn
     private readonly IConnectionProvider _connectionLookupProvider;
     private readonly ILogger<DeleteConnectionEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DeleteConnectionEndpointBase"/> class.</summary>
     protected DeleteConnectionEndpointBase(
         IConnectionConfigurationProvider connectionProvider,
         IConnectionProvider connectionLookupProvider,
@@ -49,7 +49,7 @@ public abstract class DeleteConnectionEndpointBase : CrudDeleteEndpointBase<Conn
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(ConnectionNameRequest request, CancellationToken ct)
     {
         var existingResult = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existingResult.IsSuccess && existingResult.Value != null);
+        return existingResult.IsFailure ? existingResult.ToNewResult<bool>() : GenericResult<bool>.Success(existingResult.Value is not null);
     }
 
     /// <summary>Soft-deletes the connection aggregate, then deletes the secrets it owned.</summary>

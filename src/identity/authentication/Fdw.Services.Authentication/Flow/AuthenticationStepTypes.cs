@@ -12,7 +12,9 @@ using Fdw.ServiceTypes;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Execution;
+using Fdw.Services.Authentication.Recheck;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Sessions;
@@ -20,6 +22,9 @@ using Fdw.Services.Authentication.SignIns;
 using Fdw.Services.Authentication.Steps;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
+using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Security.Encryption;
 using Fdw.Services.SecretManagers.Abstractions;
@@ -28,6 +33,7 @@ using Fdw.Services.Users.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Linq;
 using Fdw.Services.Authorization;
@@ -72,7 +78,28 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static AuthenticationStepTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<AuthenticationFlowConfigurationProvider>();
+        AttachesAtStart<ExternalIdentityConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
+
+        // The flow provider writes each flow's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
+        // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
+        Requires<IDescriptionWriter>(AuthenticationFlowDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+
+        // The authentication flow list is searched by the descriptions in its one query (FDW-8147): a store that holds the authentication flow table and declares no descriptions is
+        // refused here, not at the first list. The collection's own initialization runs first.
+        var initializeOptions = InitializationFunc;
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (initialized.IsFailure)
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "AuthenticationFlow");
+            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -108,9 +135,10 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             // What an administration console changes flows through. Scoped for the same reason: it
             // resolves the flow a change is made to through the collection, and reloads the singleton
             // flow provider so the change is enforced on this host without a restart (FDW-912).
-            builder.Services.TryAddScoped<IAuthenticationFlowAdministration>(sp => new AuthenticationFlowAdministration(
+            builder.Services.TryAddScoped<AuthenticationFlowAdministration>(sp => new AuthenticationFlowAdministration(
                 sp.GetRequiredService<IAuthenticationFlowConfigurationProvider>(),
                 sp.GetRequiredService<IAuthenticationFlowProvider>(),
+                sp.GetRequiredService<IDescriptionReader>(),
                 sp.GetRequiredService<IPermissionConfigurationProvider>(),
                 sp.GetRequiredService<IRolePermissionConfigurationProvider>(),
                 sp.GetRequiredService<ITenantResolver>(),
@@ -119,6 +147,9 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 name => AuthenticationStepTypes.ByName(name) as IAuthenticationStep,
                 () => AuthenticationStepTypes.All().Values.OfType<IAuthenticationStep>(),
                 sp.GetService<ILogger<AuthenticationFlowAdministration>>()));
+            builder.Services.TryAddScoped<IAuthenticationFlowAdministration>(sp => sp.GetRequiredService<AuthenticationFlowAdministration>());
+            // The flow list searches through the same administration (FDW-8147).
+            builder.Services.TryAddScoped<IAuthenticationFlowSearch>(sp => sp.GetRequiredService<AuthenticationFlowAdministration>());
 
             // Why a cache lifetime rather than a key held for the process lifetime: a secret manager is not
             // always a cheap local read (Azure Key Vault is a network round trip), so the key is reused
@@ -126,13 +157,19 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IEncryptionCommandExecutor>(sp =>
                 new AesGcmEncryptionCommandExecutor(
                     sp.GetRequiredService<ISecretManagerProvider>(),
+                    sp.GetRequiredService<IAuthenticationContextAccessor>(),
                     EncryptionKeyCacheLifetime,
                     sp.GetService<ILogger<AesGcmEncryptionCommandExecutor>>()));
 
             builder.Services.TryAddSingleton<IAuthenticationExecutionStore, DatabaseExecutionStore>();
-            builder.Services.TryAddSingleton<ISignInLog, DatabaseSignInLog>();
+            var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<AuthenticationStepTypes>());
+            if (signIns.IsFailure)
+                return signIns.ToNewResult<IHostApplicationBuilder>();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
             builder.Services.TryAddSingleton<IAuthorizationCodeStore, DatabaseAuthorizationCodeStore>();
+            // The authorization details an API key was created with (FDW-9649), in AuthDb beside the other authentication state: the key routes
+            // store and list them, and a key's token carries them.
+            builder.Services.TryAddSingleton<Fdw.Services.Authentication.Abstractions.Methods.IApiKeyAuthorizationDetailStore, Fdw.Services.Authentication.ApiKeys.ApiKeyAuthorizationDetailStore>();
             // How far a session's stored idle expiry may fall behind its last request before it is written
             // again (FDW-983): stated here, where the store is registered. The same value is stated where the
             // Session authentication type registers it; TryAdd keeps whichever body runs first.
@@ -144,6 +181,9 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddScoped<ISessionAuthenticator, SessionAuthenticator>();
             builder.Services.TryAddSingleton<ISessionCookieDelivery, SessionCookieDelivery>();
             builder.Services.TryAddScoped<ISessionActing, SessionActing>();
+            // Compares what a flow, a session or a delegation issued with the user's ended sign-ins (FDW-8503). Scoped like the revocation
+            // store it asks; the Session authentication type states the same registration.
+            builder.Services.TryAddScoped<IAccessRecheck, AccessRecheck>();
 
             builder.Services.TryAddSingleton<IAuthorizationRequestStore>(sp =>
                 new InMemoryAuthorizationRequestStore(
@@ -158,7 +198,9 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             {
                 var domain = new AuthenticationFlowConfigurationProvider(
                     sp.GetRequiredService<ILogger<AuthenticationFlowConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthenticationStepTypes.ConfigurationConnection, "auth", "AuthenticationFlow");
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthenticationStepTypes.ConfigurationConnection, "auth", "AuthenticationFlow",
+                    sp.GetRequiredService<IDescriptionWriter>(),
+                    sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("AuthenticationFlow", sp.GetRequiredService<IAuthenticationFlowImplementationConfigurationProvider>());
                 return domain;
             });
@@ -191,6 +233,10 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
             // reading them off the query string is the same for every OIDC provider - only the
             // authority a flow sends the caller to is vendor-specific.
             builder.Services.TryAddSingleton<IOidcCallbackAccessor, HttpOidcCallbackAccessor>();
+
+            // The callback address an OIDC sign-in sends is read the same way: from the source the authority row
+            // names, with the request in hand when the row names RequestHost (FDW-5730).
+            builder.Services.TryAddSingleton<IOidcRedirectAddressResolver, HttpOidcRedirectAddressResolver>();
 
             // Singleton because it caches the authority's keys across requests and refreshes them
             // on its own schedule; a scoped one would re-fetch per request and lose the point.
@@ -227,6 +273,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 name => RequestBoundSteps.ForRequest(AuthenticationStepTypes.ByName(name) as IAuthenticationStep, type => sp.GetRequiredService(type)),
                 sp.GetRequiredService<ITenantProvider>(),
                 sp.GetRequiredService<ISignInLog>(),
+                sp.GetRequiredService<IAccessRecheck>(),
                 sp.GetService<ILogger<AuthenticationRunner>>()));
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);

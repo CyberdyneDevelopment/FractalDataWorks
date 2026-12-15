@@ -29,6 +29,9 @@ internal static class SessionPrincipal
     // RFC 9068 names it; JwtRegisteredClaimNames does not carry it.
     private const string ScopeClaim = "scope";
 
+    // Round-trips the stored moment to its last digit: an ending is compared with it, and a rounded one could read as after an ending.
+    private const string MomentFormat = "O";
+
     // What the principal carries about itself rather than what the assertion asserts. Each is either
     // set by the issuer from the request's own fields or names this session, never a caller's claim.
     private static readonly HashSet<string> Bookkeeping = new(StringComparer.Ordinal)
@@ -36,19 +39,24 @@ internal static class SessionPrincipal
         ClaimDefinitions.sub.Name,
         ClaimTypes.NameIdentifier,
         ClaimDefinitions.sid.Name,
+        ClaimDefinitions.sessionStarted.Name,
         ClaimDefinitions.tenantId.Name,
         ScopeClaim,
         JwtRegisteredClaimNames.Amr,
         JwtRegisteredClaimNames.Acr,
         JwtRegisteredClaimNames.Aud,
         JwtRegisteredClaimNames.Exp,
+        ClaimDefinitions.authorization_details.Name,
     };
 
     /// <summary>The claims a session's principal carries.</summary>
     /// <param name="session">The live session.</param>
-    /// <returns>The same claims JwtTokenIssuer puts in a token minted from the same assertion, plus <c>sid</c>.</returns>
+    /// <returns>
+    /// The same claims JwtTokenIssuer puts in a token minted from the same assertion, plus <c>sid</c> and <c>sessionStarted</c>. The
+    /// <c>authorization_details</c> array is one claim per detail, as a bearer token's principal carries it.
+    /// </returns>
     /// <remarks>
-    /// A principal cannot tell which way it arrived except by <c>sid</c>. A claim the assertion repeats
+    /// A principal cannot tell which way it arrived except by the session's own two claims. A claim the assertion repeats
     /// under a name the issuer already set (<c>sub</c>, <c>tenantId</c>) is not added twice, as the
     /// issuer's TryAdd does not. <c>aud</c> and <c>exp</c> are what a bearer principal carries from its
     /// token: the audience the sign-in flow was configured for, and when the session ends however active
@@ -56,14 +64,13 @@ internal static class SessionPrincipal
     /// </remarks>
     public static IReadOnlyList<Claim> Claims(SessionRecord session)
     {
-        ArgumentNullException.ThrowIfNull(session);
-
         var assertion = session.Assertion;
         var claims = new List<Claim>
         {
             new(ClaimDefinitions.sub.Name, assertion.PrincipalId.ToString()),
             new(ClaimTypes.NameIdentifier, assertion.PrincipalId.ToString()),
             new(ClaimDefinitions.sid.Name, session.Id.ToString()),
+            new(ClaimDefinitions.sessionStarted.Name, session.CreatedAt.ToString(MomentFormat, CultureInfo.InvariantCulture), ClaimValueTypes.DateTime),
             new(ClaimDefinitions.tenantId.Name, assertion.TenantId.ToString()),
             new(ScopeClaim, string.Join(' ', assertion.Scopes)),
             new(JwtRegisteredClaimNames.Aud, assertion.Audience),
@@ -75,6 +82,10 @@ internal static class SessionPrincipal
 
         if (!string.IsNullOrWhiteSpace(assertion.Acr))
             claims.Add(new Claim(JwtRegisteredClaimNames.Acr, assertion.Acr));
+
+        // One claim per detail, its JSON object, as a bearer token's principal carries the array (FDW-9648).
+        claims.AddRange(assertion.AuthorizationDetails.Select(detail =>
+            new Claim(ClaimDefinitions.authorization_details.Name, detail, JsonClaimValueTypes.Json)));
 
         var set = claims.Select(c => c.Type).ToHashSet(StringComparer.Ordinal);
         foreach (var (type, values) in assertion.Claims)
@@ -93,13 +104,22 @@ internal static class SessionPrincipal
     /// <returns>The authenticated session identity, or null.</returns>
     public static ClaimsIdentity? Identity(ClaimsPrincipal principal)
     {
-        ArgumentNullException.ThrowIfNull(principal);
-
         return principal.Identities.FirstOrDefault(identity =>
             identity.IsAuthenticated
             && identity.AuthenticationType is { } scheme
             && scheme.StartsWith(SessionAuthenticationType.SchemePrefix, StringComparison.Ordinal));
     }
+
+    /// <summary>The moment the session of a session identity began.</summary>
+    /// <param name="identity">An identity <see cref="Identity"/> returned.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The moment, or a failure when the identity is not one <see cref="Claims"/> built.</returns>
+    public static IGenericResult<DateTimeOffset> Started(ClaimsIdentity identity, ILogger logger)
+        => DateTimeOffset.TryParseExact(identity.FindFirst(ClaimDefinitions.sessionStarted.Name)?.Value, MomentFormat,
+                CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var started)
+            ? GenericResult<DateTimeOffset>.Success(started)
+            : GenericResult<DateTimeOffset>.Failure(
+                SessionLog.SessionPrincipalUnreadable(logger, $"'{ClaimDefinitions.sessionStarted.Name}' is not a moment"));
 
     /// <summary>Reads back what a session identity asserts, to mint a token for the same caller.</summary>
     /// <param name="identity">An identity <see cref="Identity"/> returned.</param>
@@ -112,8 +132,6 @@ internal static class SessionPrincipal
     /// </remarks>
     public static IGenericResult<IssuanceRequest> Assertion(ClaimsIdentity identity, DateTimeOffset notAfter, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(identity);
-
         if (!Guid.TryParse(identity.FindFirst(ClaimDefinitions.sub.Name)?.Value, out var principalId))
             return Unreadable(logger, $"'{ClaimDefinitions.sub.Name}' is not a principal id");
 
@@ -140,6 +158,7 @@ internal static class SessionPrincipal
             AuthenticationMethods = [.. identity.FindAll(JwtRegisteredClaimNames.Amr).Select(c => c.Value)],
             Acr = identity.FindFirst(JwtRegisteredClaimNames.Acr)?.Value,
             ValidUntil = sessionEnds < notAfter ? sessionEnds : notAfter,
+            AuthorizationDetails = [.. identity.FindAll(ClaimDefinitions.authorization_details.Name).Select(c => c.Value)],
             Claims = identity.Claims
                 .Where(c => !Bookkeeping.Contains(c.Type))
                 .GroupBy(c => c.Type, StringComparer.Ordinal)

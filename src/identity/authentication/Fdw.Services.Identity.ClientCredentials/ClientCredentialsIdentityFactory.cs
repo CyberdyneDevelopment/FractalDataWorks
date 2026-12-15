@@ -4,6 +4,7 @@ using Fdw.Abstractions;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.ServiceTypes;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Identity.Abstractions;
 using Fdw.Services.Identity.Logging;
 using Fdw.Services.SecretManagers;
@@ -34,21 +35,24 @@ internal sealed class ClientCredentialsIdentityFactory
     private readonly ILogger<ClientCredentialsIdentityFactory> _logger;
     private readonly HttpClient _http;
     private readonly ISecretManagerProvider _secretManagers;
+    private readonly IAuthenticationContextAccessor _authenticationContext;
 
     /// <summary>Initializes a new instance of the <see cref="ClientCredentialsIdentityFactory"/> class.</summary>
     /// <param name="loggerFactory">The logger factory for created services.</param>
     /// <param name="http">The HTTP client used to reach the authorization server's token endpoint.</param>
     /// <param name="secretManagers">Provider resolving the named secret manager holding the client secret.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="http"/> or <paramref name="secretManagers"/> is null.</exception>
+    /// <param name="authenticationContext">The ambient caller the services it creates set to the platform's scope for the lookup of that manager.</param>
     public ClientCredentialsIdentityFactory(
         ILoggerFactory? loggerFactory,
         HttpClient http,
-        ISecretManagerProvider secretManagers)
+        ISecretManagerProvider secretManagers,
+        IAuthenticationContextAccessor authenticationContext)
     {
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = _loggerFactory.CreateLogger<ClientCredentialsIdentityFactory>();
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _secretManagers = secretManagers ?? throw new ArgumentNullException(nameof(secretManagers));
+        _http = http;
+        _secretManagers = secretManagers;
+        _authenticationContext = authenticationContext;
     }
 
     /// <inheritdoc />
@@ -66,7 +70,8 @@ internal sealed class ClientCredentialsIdentityFactory
                 _loggerFactory.CreateLogger<ClientCredentialsIdentityService>(),
                 typed,
                 new OAuth2TokenEndpointClient(_http, _loggerFactory.CreateLogger<OAuth2TokenEndpointClient>()),
-                _secretManagers));
+                _secretManagers,
+                _authenticationContext));
     }
 
     /// <inheritdoc />

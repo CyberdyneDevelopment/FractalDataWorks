@@ -24,6 +24,7 @@ Client models carry the `Payload` suffix: the body shape, minus transport concer
 | `DataSetFieldMappingPayload` | class | Represents a field mapping between DataSet and source. |
 | `DataSetFieldPayload` | class | Represents a field in a DataSet. |
 | `DataSetFilterConditionPayload` | class | A filter condition applied to a DataSet query or data preview. |
+| `DataSetJoinColumnPayload` | class | One pair of fields a join matches: a field of the join's left source and a field of its right source. |
 | `DataSetJoinEditorPayload` | class | Editor-state payload for a join between two DataSet sources during in-place workbench composition. |
 | `DataSetJoinPayload` | class | Represents a join between two sources in a DataSet. |
 

@@ -15,7 +15,7 @@ namespace Fdw.Data.Abstractions;
 /// <item><description>Join: Cross-source join key (no FK constraint, used for dataset joins)</description></item>
 /// </list>
 /// </remarks>
-public interface IKeyType : ITypeOption<int, KeyTypeBase>
+public interface IKeyType : ITypeOption<int, KeyTypeBase>, IDataSetKeyShape
 {
     /// <summary>
     /// Whether this key type represents a primary key (Surrogate or Natural).

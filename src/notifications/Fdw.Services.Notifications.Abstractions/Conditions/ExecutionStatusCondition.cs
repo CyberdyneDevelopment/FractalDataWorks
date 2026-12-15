@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -21,11 +22,22 @@ public sealed class ExecutionStatusCondition : NotificationConditionTypeBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Evaluate(NotificationContext context)
+    public override IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger)
     {
-        if (string.IsNullOrEmpty(context.Value) || string.IsNullOrEmpty(context.ExecutionStatus))
+        if (string.IsNullOrEmpty(context.Value))
         {
-            return GenericResult<bool>.Success(false);
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger,
+                ResultDetails.Create("Rule", Name, "Setting", "expected status"));
+        }
+
+        if (string.IsNullOrEmpty(context.ExecutionStatus))
+        {
+            return GenericResult<bool>.Failure(
+                NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                logger,
+                ResultDetails.Create("Rule", Name, "Value", "execution status"));
         }
 
         var result = string.Equals(context.ExecutionStatus, context.Value, StringComparison.OrdinalIgnoreCase);

@@ -125,10 +125,24 @@ public static partial class SessionLog
     public static partial IGenericMessage SessionUserRevoked(ILogger logger, Guid sessionId, string serviceName, Guid userId);
 
     /// <summary>A cookie-authenticated write failed its CSRF protection.</summary>
-    [MessageLogging(EventId = 51504, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101504, Level = LogLevel.Warning,
         Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': {reason}")]
     public static partial IGenericMessage CsrfRefused(
         ILogger logger, string protection, string method, string path, string serviceName, string reason);
+
+    /// <summary>A cookie-authenticated write sends an Origin the Session service's AllowedOrigins does not list.</summary>
+    [MessageLogging(EventId = 101505, Level = LogLevel.Warning,
+        Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': Origin '{origin}' is not listed in its AllowedOrigins",
+        ClientMessage = "Origin '{origin}' is not listed in the AllowedOrigins of Session service '{serviceName}'. Add it to AllowedOrigins to allow {method} requests from it.")]
+    public static partial IGenericMessage OriginNotListed(
+        ILogger logger, string protection, string method, string path, string serviceName, string origin);
+
+    /// <summary>A cookie-authenticated write sends no Origin, which the Session service's OriginCheck refuses.</summary>
+    [MessageLogging(EventId = 101506, Level = LogLevel.Warning,
+        Message = "CSRF protection '{protection}' refused a {method} to '{path}' in service '{serviceName}': the request sends no Origin",
+        ClientMessage = "A {method} request must send an Origin header for Session service '{serviceName}', and this one sends none.")]
+    public static partial IGenericMessage OriginMissing(
+        ILogger logger, string protection, string method, string path, string serviceName);
 
     /// <summary>A server setting a session needs is missing, inactive, or not a positive whole number.</summary>
     [MessageLogging(EventId = 61501, Level = LogLevel.Error,
@@ -227,4 +241,9 @@ public static partial class SessionLog
         Message = "Acting was refused: the chain of acting sessions is already {limit} long",
         ClientMessage = "You cannot act again: {limit} sessions in a row is the most. Return to an earlier step first")]
     public static partial IGenericMessage ActingTooDeep(ILogger logger, int limit);
+
+    /// <summary>Error: acting as a role needs the role's name; an empty name is refused.</summary>
+    [MessageLogging(EventId = 21800, Level = LogLevel.Error,
+        Message = "Acting as a role needs the role's name, and the name given is empty")]
+    public static partial IGenericMessage ActingRoleNameRequired(ILogger logger);
 }

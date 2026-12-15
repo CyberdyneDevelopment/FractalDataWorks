@@ -8,6 +8,8 @@
     <LangVersion>latest</LangVersion>
     <!-- Roslyn code builder methods are inherently branchy - raise conventions thresholds -->
     <FDW_MaxCyclomaticComplexity>15</FDW_MaxCyclomaticComplexity>
+    <!-- FDW083 (FDW-8839, FDW-9013): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

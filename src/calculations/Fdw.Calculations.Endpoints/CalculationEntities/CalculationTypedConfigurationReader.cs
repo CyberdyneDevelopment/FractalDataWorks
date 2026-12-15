@@ -84,7 +84,7 @@ public static class CalculationTypedConfigurationReader
                 CalculationEndpointLog.TypedConfigurationUnreadable(
                     logger, calculationEntityType, option.ConfigurationType.Name, "configuration did not deserialize"));
 
-        var valid = option.ValidateConfiguration(typed);
+        var valid = option.ValidateConfiguration(typed, logger);
         if (valid.IsFailure)
             return valid.ToNewResult<IGenericConfiguration>();
 
@@ -106,8 +106,6 @@ public static class CalculationTypedConfigurationReader
     public static IGenericResult<IGenericConfiguration> ReadOver(
         string calculationEntityType, IGenericConfiguration stored, JsonElement sent, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(stored);
-
         var option = CalculationEntityTypes.ByName(calculationEntityType);
         if (option == CalculationEntityTypes.NotFound
             || sent.ValueKind != JsonValueKind.Object

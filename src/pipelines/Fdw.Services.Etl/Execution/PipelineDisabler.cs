@@ -4,11 +4,13 @@ using System.Globalization;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Operations.Abstractions.Thresholds;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Operations.Abstractions.Policies;
+using Fdw.Services.Etl.Evaluations.PipelineRuns;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -34,9 +36,8 @@ public sealed class PipelineDisabler : IPipelineDisabler
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Disable(EscalationFiring firing, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Disable(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(firing);
         var pipeline = firing.Subject.Name;
         if (firing.Subject.RunId is not { } runId)
         {
@@ -73,8 +74,8 @@ public sealed class PipelineDisabler : IPipelineDisabler
         return written;
     }
 
-    private static List<PipelineRunOutcome>? FailuresOf(EscalationFiring firing) =>
-        firing.Values.TryGetValue(PipelineRunThresholdType.Failures, out var carried) && carried is string json
+    private static List<PipelineRunOutcome>? FailuresOf(PolicyFiring<IEvaluationSubject> firing) =>
+        firing.Values.TryGetValue(PipelineRunEvaluator.Failures, out var carried) && carried is string json
             ? JsonSerializer.Deserialize<List<PipelineRunOutcome>>(json)
             : null;
 }

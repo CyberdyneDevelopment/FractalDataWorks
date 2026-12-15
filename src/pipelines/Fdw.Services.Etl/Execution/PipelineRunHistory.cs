@@ -7,6 +7,8 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Pipelines;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -15,19 +17,21 @@ public sealed class PipelineRunHistory : IPipelineRunHistory
 {
     private readonly IDataGatewayProvider _dataGateways;
     private readonly IExecutionTracker _tracker;
+    private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunHistory"/> class.</summary>
-    public PipelineRunHistory(IDataGatewayProvider dataGateways, IExecutionTracker tracker, ILogger<PipelineRunHistory>? logger = null)
+    public PipelineRunHistory(IDataGatewayProvider dataGateways, IExecutionTracker tracker, IHostPipelineRuns pipelineRuns, ILogger<PipelineRunHistory>? logger = null)
     {
         _dataGateways = dataGateways;
         _tracker = tracker;
+        _pipelineRuns = pipelineRuns;
         _logger = logger ?? NullLogger<PipelineRunHistory>.Instance;
     }
 
     /// <inheritdoc />
     public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
-        EtlPipelineTypes.OperationalConnection is { } connection
+        _pipelineRuns.OperationalConnection is { } connection
             ? PipelineRunOutcomeReader.Page(_dataGateways.ByName(DataGatewayNames.Main), _tracker, _logger, connection, pipelineName, skip, take, cancellationToken)
             : Task.FromResult(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Failure(PipelineFailureRuleLog.OperationalConnectionNotNamed(_logger, pipelineName)));
 }

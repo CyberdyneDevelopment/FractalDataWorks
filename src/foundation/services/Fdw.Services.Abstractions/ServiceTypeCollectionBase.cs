@@ -118,9 +118,6 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="option">The option to register.</param>
     public static void RegisterMember(IServiceTypeRegistration option)
     {
-        if (option is null)
-            throw new ArgumentNullException(nameof(option));
-
         lock (_gate)
         {
             if (!_registeredTypes.Add(option.GetType()))
@@ -287,22 +284,78 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// </remarks>
     protected static void Requires<TRequired>(Func<ILogger, IGenericMessage> message)
     {
-        if (message is null)
-            throw new ArgumentNullException(nameof(message));
-
         lock (_gate)
             _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
     }
 
-    // The body Initialize runs: the declared requirements first, then the current Initialize func.
+    // The services this collection needs registered only while a condition holds (FDW-9498), set from the concrete collection's static constructor.
+    private static readonly List<(Func<bool> Applies, ServiceRequirement Requirement)> _conditionalRequirements = new();
+
+    /// <summary>
+    /// Declares a service this collection needs registered only while <paramref name="applies"/> holds, such as a part of the collection a host can leave out (FDW-9498). Its Initialize
+    /// fails, with <paramref name="message"/>, when the condition holds and the built host has no registration for the service; when the condition does not hold the service is not asked for.
+    /// </summary>
+    /// <typeparam name="TRequired">The service that must be registered while the condition holds.</typeparam>
+    /// <param name="applies">Whether the requirement applies, asked when Initialize runs: read from what the collection's Register did or from the options it declares.</param>
+    /// <param name="message">The coded message for the service being absent: the collection's own <c>[MessageLogging]</c> method, passed as a method group.</param>
+    /// <remarks>It is checked with the requirements <see cref="Requires{TRequired}"/> declares, around whatever Initialize body is current, so a host that replaces a body is still checked.</remarks>
+    protected static void RequiresWhen<TRequired>(Func<bool> applies, Func<ILogger, IGenericMessage> message)
+    {
+        lock (_gate)
+            _conditionalRequirements.Add((applies, new ServiceRequirement(typeof(TRequired), message)));
+    }
+
+    // The body Initialize runs: the declared requirements first, then the current Initialize func, then the declared domain providers built and their attaches asked for (FDW-8314,
+    // FDW-8391). The providers are asked after the func because a provider's factory may need what the func sets up, and only of the options whose Register ran.
     private static IGenericResult<IHost> CheckRequirementsThenInitialize(IHost host, ILoggerFactory? loggerFactory)
     {
         ServiceRequirement[] own;
+        (Func<bool> Applies, ServiceRequirement Requirement)[] conditional;
         lock (_gate)
+        {
             own = _requirements.ToArray();
+            conditional = _conditionalRequirements.ToArray();
+        }
 
-        var checkedHost = ServiceRequirements.Check(host, loggerFactory, own.Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)), CollectionName);
-        return checkedHost.IsFailure ? checkedHost : _initializationFunc(host, loggerFactory);
+        var checkedHost = ServiceRequirements.Check(
+            host,
+            loggerFactory,
+            own.Concat(conditional.Where(declared => declared.Applies()).Select(declared => declared.Requirement))
+                .Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)),
+            CollectionName);
+        if (checkedHost.IsFailure)
+            return checkedHost;
+
+        var initialized = _initializationFunc(host, loggerFactory);
+        if (initialized.IsFailure)
+            return initialized;
+
+        Type[] ownDomains;
+        lock (_gate)
+            ownDomains = _attachedAtStart.ToArray();
+
+        var attached = DomainAttachments.Check(host, loggerFactory, ownDomains.Concat(Options.OfType<IAttachesAtStart>().Where(option => option.Registered).SelectMany(option => option.AttachedAtStart)), CollectionName);
+        return attached.IsFailure ? attached : initialized;
+    }
+
+    // The domain configuration providers this collection itself builds (FDW-8314), set from the concrete collection's static constructor beside its phase bodies.
+    private static readonly List<Type> _attachedAtStart = new();
+
+    /// <summary>
+    /// Declares a domain configuration provider this collection builds in its own phase bodies. Initialize builds it from the host, after the
+    /// requirements and after the Initialize body, and fails with its first refusal when it cannot attach an implementation or cannot be built (FDW-8314, FDW-8391).
+    /// </summary>
+    /// <typeparam name="TDomainProvider">The service the provider is registered as.</typeparam>
+    /// <remarks>
+    /// The options this collection holds declare their own the same way (<c>ServiceTypeBase.AttachesAtStart</c>), and an option that was never
+    /// attached, or whose Register did not run, is not asked. Analyzer FDW077 asks for the declaration wherever a collection builds a domain provider.
+    /// A provider registered only on a condition is declared inside the Registration body, where it is registered, so it is asked for only when it was built.
+    /// </remarks>
+    protected static void AttachesAtStart<TDomainProvider>()
+        where TDomainProvider : class
+    {
+        lock (_gate)
+            _attachedAtStart.Add(typeof(TDomainProvider));
     }
 
     /// <summary>Gets this collection's Initialize body.</summary>
@@ -351,7 +404,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="method">The replacement delegate.</param>
     public static void Configuration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
     {
-        _configurationFunc = method ?? throw new ArgumentNullException(nameof(method));
+        _configurationFunc = method;
         ConfigurationIsCustom = true;
     }
 
@@ -398,7 +451,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="method">The replacement delegate.</param>
     public static void Registration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
     {
-        _registerFunc = method ?? throw new ArgumentNullException(nameof(method));
+        _registerFunc = method;
         RegistrationIsCustom = true;
     }
 
@@ -445,7 +498,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="method">The replacement delegate.</param>
     public static void Initialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
     {
-        _initializationFunc = method ?? throw new ArgumentNullException(nameof(method));
+        _initializationFunc = method;
         InitializationIsCustom = true;
     }
 
@@ -464,7 +517,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _configure.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _configure.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -475,7 +528,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        var phaseResult = RunPhase(builder, loggerFactory, "Configure", ConfigurationIsCustom,
+        var phaseResult = RunPhase(builder, loggerFactory, "Configure", force, ConfigurationIsCustom,
             ServiceTypePhaseSequence.Configure, _configurationFunc);
         if (phaseResult.IsFailure)
         {
@@ -500,7 +553,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _register.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _register.HasRun)
         {
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
@@ -511,7 +564,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        var phaseResult = RunPhase(builder, loggerFactory, "Register", RegistrationIsCustom,
+        var phaseResult = RunPhase(builder, loggerFactory, "Register", force, RegistrationIsCustom,
             ServiceTypePhaseSequence.Register, _registerFunc);
         if (phaseResult.IsFailure)
         {
@@ -534,7 +587,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && _initialize.HasRun)
+        if (!force && !ServiceTypePhaseForce.IsForced && _initialize.HasRun)
         {
             return GenericResult<IHost>.Success(host);
         }
@@ -545,7 +598,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             return GenericResult<IHost>.Success(host);
         }
 
-        var phaseResult = RunPhase(host, loggerFactory, "Initialize", InitializationIsCustom,
+        var phaseResult = RunPhase(host, loggerFactory, "Initialize", force, InitializationIsCustom,
             ServiceTypePhaseSequence.Initialize, CheckRequirementsThenInitialize);
         if (phaseResult.IsFailure)
         {
@@ -560,13 +613,14 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         T subject,
         ILoggerFactory? loggerFactory,
         string phase,
+        bool force,
         bool isCustom,
         ServiceTypePhaseSequence sequence,
         Func<T, ILoggerFactory?, IGenericResult<T>> body)
     {
         var logger = loggerFactory?.CreateLogger(typeof(TInterface))
             ?? (ILogger)NullLogger.Instance;
-        var position = sequence.BeginCollection(CollectionName);
+        using var pass = sequence.BeginCollection(CollectionName, out var position);
         var implementation = isCustom ? "custom" : "default";
 
         if (isCustom)
@@ -576,6 +630,9 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
 
         try
         {
+            // The forced state is carried beside the body for its length (FDW-9201): the defaults hand it to the options, and a replaced or wrapped body reads it from the same place.
+            // A phase run inside a forced one stays forced, as the endpoint collection base and ServiceTypeBase read it: a forced phase exists so a second builder gets every service again.
+            using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
             var result = body(subject, loggerFactory);
 
             if (result.IsSuccess)
@@ -598,6 +655,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
             ServiceTypeLog.CollectionPhaseFailed(logger, ex, CollectionName, phase, position, implementation);
             return GenericResult<T>.Failure(
                 ServiceTypeResultCodes.ByName("CollectionPhaseFailed"),
+                logger,
                 ResultDetails.Create("CollectionName", CollectionName)
                     .With("Phase", phase)
                     .With("Sequence", position)

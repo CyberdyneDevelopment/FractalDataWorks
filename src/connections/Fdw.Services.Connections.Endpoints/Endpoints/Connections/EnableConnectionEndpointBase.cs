@@ -14,7 +14,7 @@ using Fdw.Results;
 namespace Fdw.Services.Connections.Endpoints;
 
 /// <summary>
-/// Enables a disabled connection again and records why (FDW-3951). A person does this: a threshold disables a connection,
+/// Enables a disabled connection again and records why (FDW-3951). A person does this: an evaluation disables a connection,
 /// and only a person clears it.
 /// </summary>
 /// <remarks>

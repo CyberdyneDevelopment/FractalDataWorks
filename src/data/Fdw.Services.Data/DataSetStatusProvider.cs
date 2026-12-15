@@ -50,18 +50,24 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
         TimeProvider time,
         ILogger<DataSetStatusProvider>? logger = null)
     {
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
-        _writerRuns = writerRuns ?? throw new ArgumentNullException(nameof(writerRuns));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _tenant = tenant ?? throw new ArgumentNullException(nameof(tenant));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _dataSets = dataSets;
+        _writerRuns = writerRuns;
+        _settings = settings;
+        _tenant = tenant;
+        _time = time;
         _logger = logger ?? NullLogger<DataSetStatusProvider>.Instance;
     }
 
     /// <inheritdoc/>
     public async Task<IGenericResult<IDataSetStatusView>> Read(CancellationToken cancellationToken = default)
     {
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.DataSetStatusWindowHours, out var hours, _tenant.TenantId) || hours <= 0)
+        var window = await _settings.Read<int>(SettingDefinitions.DataSetStatusWindowHours, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
+        if (window.IsFailure || window.Value is not { } windowRead)
+        {
+            return window.ToNewResult<IDataSetStatusView>();
+        }
+
+        if (!windowRead.TryGetValue(out var hours) || hours <= 0)
         {
             return GenericResult<IDataSetStatusView>.Failure(
                 DataSetsResultCodes.ByName("DataSetStatusWindowNotStated"), _logger, ResultDetails.Create("setting", SettingDefinitions.DataSetStatusWindowHours));
@@ -70,7 +76,7 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
         var runs = await _writerRuns.ByDataSet(cancellationToken).ConfigureAwait(false);
         return runs.IsFailure || runs.Value is null
             ? runs.ToNewResult<IDataSetStatusView>()
-            : GenericResult<IDataSetStatusView>.Success(new DataSetStatusView(runs.Value, TimeSpan.FromHours(hours), _time.GetUtcNow(), _logger));
+            : GenericResult<IDataSetStatusView>.Success(new DataSetStatusView(runs.Value, TimeSpan.FromHours(hours), _time.GetUtcNow(), _dataSets, _logger));
     }
 
     /// <inheritdoc/>
@@ -91,7 +97,7 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
         var counts = statuses.ToDictionary(status => status.Name, _ => 0, StringComparer.Ordinal);
         foreach (var dataSet in dataSets.Value)
         {
-            var status = view.Value.StatusOf(dataSet);
+            var status = await view.Value.StatusOfNested(dataSet, cancellationToken).ConfigureAwait(false);
             if (status.IsFailure)
                 return status.ToNewResult<IReadOnlyList<DataSetStatusCount>>();
 
@@ -99,6 +105,8 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
                 counts[counted.Name]++;
         }
 
-        return GenericResult<IReadOnlyList<DataSetStatusCount>>.Success([.. statuses.Select(status => new DataSetStatusCount(status, counts[status.Name]))]);
+        // A status the kind states (FDW-5296) is listed only when a data set has it: a host with no such data set returns the rows it always did.
+        return GenericResult<IReadOnlyList<DataSetStatusCount>>.Success(
+            [.. statuses.Where(status => !status.IsStatedByKind || counts[status.Name] > 0).Select(status => new DataSetStatusCount(status, counts[status.Name]))]);
     }
 }

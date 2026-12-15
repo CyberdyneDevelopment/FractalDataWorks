@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Authentication.Execution;
 
@@ -10,6 +11,7 @@ namespace Fdw.Services.Authentication.Execution;
 /// nothing else on the row is at risk of being overwritten with stale values.
 /// </summary>
 [ExcludeFromCodeCoverage]
+[UpdateRecord]
 public sealed class AuthenticationExecutionConsumeUpdate
 {
     /// <summary>Gets or sets when this execution was consumed.</summary>

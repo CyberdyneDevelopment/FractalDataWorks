@@ -18,7 +18,7 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
 {
     private readonly IServerSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="CreateServerSettingEndpointBase"/> class.</summary>
     protected CreateServerSettingEndpointBase(ILogger<CreateServerSettingEndpointBase> logger, IServerSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -56,7 +56,7 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "ServerSetting", "ServerSetting", config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "ServerSetting", "ServerSetting", config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<ServerSettingDetailDto>();

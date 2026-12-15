@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Configuration.Logging;
+using Fdw.Services.Connections;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace Fdw.Services.Data.Tests.UnrecordedContainers;
+
+/// <summary>
+/// The data stores a test of the judgment or the lookup reads (FDW-7988): what the caller sees, and what the system sees, of each store. A read hands out a fresh
+/// copy each time, as the configuration provider does.
+/// </summary>
+internal sealed class UnrecordedStores
+{
+    private readonly Dictionary<string, Func<DataStoreImplementationConfiguration>> _caller = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<DataStoreImplementationConfiguration>> _system = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Guid> _gone = new(StringComparer.Ordinal);
+
+    public UnrecordedStores(TestAccessor accessor)
+    {
+        Accessor = accessor;
+        Provider = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
+        Provider
+            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, int _, ChildNarrowing narrowing, CancellationToken _) => Read(name, narrowing));
+        Provider
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => AllForTheSystem());
+    }
+
+    public TestAccessor Accessor { get; }
+
+    public Mock<IDataStoreConfigurationProvider> Provider { get; }
+
+    /// <summary>Gets whether a read the system made saw the system's own context.</summary>
+    public bool SystemReadAsSystem { get; private set; } = true;
+
+    /// <summary>Gets the number of reads made as the system.</summary>
+    public int SystemReads { get; private set; }
+
+    public IGenericResult<IDataStoreImplementationConfiguration>? CallerAnswer { get; set; }
+
+    public IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>? ListAnswer { get; set; }
+
+    public void CallerSees(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths)
+        => _caller[name] = () => Store(name, connectionId, paths);
+
+    public void SystemSees(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths)
+        => _system[name] = () => Store(name, connectionId, paths);
+
+    /// <summary>A store the system's list holds but that is gone when the system reads it: the read answers the provider's not-found, in the Missing category.</summary>
+    public void SystemFindsGone(string name, Guid connectionId) => _gone[name] = connectionId;
+
+    public static DataStoreImplementationConfiguration Store(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths) => new()
+    {
+        Name = name,
+        ConnectionId = connectionId,
+        Paths = [.. paths.Select(path => new DataPathConfiguration
+        {
+            Name = path.Path,
+            PathValue = path.PathValue,
+            Containers = [.. path.Containers.Select(container => new DataContainerConfiguration { Name = container })],
+        })],
+    };
+
+    private IGenericResult<IDataStoreImplementationConfiguration> Read(string name, ChildNarrowing narrowing)
+    {
+        var system = Accessor.Current is { IsSystemContext: true };
+        if (system)
+        {
+            SystemReads++;
+            return _gone.ContainsKey(name)
+                ? GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                    DefaultConfigurationProviderLog.ConfigurationNotFound(NullLogger.Instance, nameof(DataStoreImplementationConfiguration), name))
+                : Narrowed(_system, name, narrowing);
+        }
+
+        return CallerAnswer ?? Narrowed(_caller, name, narrowing);
+    }
+
+    private IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>> AllForTheSystem()
+    {
+        SystemReadAsSystem &= Accessor.Current is { IsSystemContext: true };
+        return ListAnswer ?? GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
+            [.. _system.Values.Select(store => (IDataStoreImplementationConfiguration)store()),
+             .. _gone.Select(gone => (IDataStoreImplementationConfiguration)Store(gone.Key, gone.Value))]);
+    }
+
+    // A read narrowed on container names keeps the paths and only the containers of those names, compared as the database's usual collation does.
+    private static IGenericResult<IDataStoreImplementationConfiguration> Narrowed(
+        Dictionary<string, Func<DataStoreImplementationConfiguration>> stores, string name, ChildNarrowing narrowing)
+    {
+        if (!stores.TryGetValue(name, out var make))
+            return GenericResult<IDataStoreImplementationConfiguration>.Success(default!);
+
+        var store = make();
+        foreach (var path in store.Paths)
+            path.Containers = [.. path.Containers.Where(container => narrowing.Values.Contains(container.Name, StringComparer.OrdinalIgnoreCase))];
+
+        return GenericResult<IDataStoreImplementationConfiguration>.Success(store);
+    }
+}

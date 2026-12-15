@@ -5,27 +5,34 @@ namespace Fdw.Operations.Tests.Escalation;
 
 /// <summary>
 /// Tests for the timing rules of an escalation policy (FDW-3863): a level is due when the previous level's time plus its own delay has passed, levels go in order and stop at
-/// the policy's maximum, a policy that is not enabled has none due, and a cooldown keeps a resolved threshold from alerting again at once.
+/// the policy's maximum, a policy that is not enabled has none due, and a cooldown keeps a resolved evaluation from alerting again at once.
 /// </summary>
 public sealed class EscalationTimelineTests
 {
     private static readonly DateTimeOffset Fired = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
 
+    private sealed class TestRecipient(string recipient, string recipientType) : IEscalationRecipient
+    {
+        public string Recipient { get; } = recipient;
+
+        public string RecipientType { get; } = recipientType;
+    }
+
     private sealed class TestLevel(int level, int delayMinutes) : IEscalationLevel
     {
         public int Level { get; } = level;
+
+        public string Name => "Level";
 
         public int DelayMinutes { get; } = delayMinutes;
 
         public string NotificationChannel => "Email";
 
-        public IReadOnlyList<string> Recipients => ["ops"];
+        public IReadOnlyList<IEscalationRecipient> Recipients => [new TestRecipient("ops", "Email")];
 
         public string? MessageTemplate => null;
 
         public string Severity => "Warning";
-
-        public string RecipientType => "Email";
     }
 
     private sealed class TestPolicy(int max, int cooldownMinutes, bool enabled, params IEscalationLevel[] levels) : IEscalationPolicy
@@ -37,6 +44,7 @@ public sealed class EscalationTimelineTests
         public bool IsEnabled { get; } = enabled;
 
         public Guid? WorkflowId => null;
+        public Guid? ScheduleId => null;
 
         public int MaxEscalationLevel { get; } = max;
 
@@ -106,7 +114,7 @@ public sealed class EscalationTimelineTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void ACooldownKeepsAResolvedThresholdFromAlertingAgainUntilItHasPassed()
+    public void ACooldownKeepsAResolvedEvaluationFromAlertingAgainUntilItHasPassed()
     {
         var policy = TwoLevels(cooldown: 30);
 

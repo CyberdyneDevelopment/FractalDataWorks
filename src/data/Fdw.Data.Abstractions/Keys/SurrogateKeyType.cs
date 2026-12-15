@@ -24,7 +24,8 @@ public sealed class SurrogateKeyType : KeyTypeBase
             isPrimaryKey: true,
             hasConstraint: true,
             isReference: false,
-            isSystemGenerated: true)
+            isSystemGenerated: true,
+            allowsDataSetKey: true)
     {
     }
 

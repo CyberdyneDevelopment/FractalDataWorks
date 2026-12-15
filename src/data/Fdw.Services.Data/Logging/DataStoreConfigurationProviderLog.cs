@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -224,4 +225,40 @@ public static partial class DataStoreConfigurationProviderLog
     [MessageLogging(EventId = 91057, Level = LogLevel.Error,
         Message = "Failed to compose DataStore '{dataStoreName}' aggregate during list read — no fallback, failing the whole list")]
     public static partial IGenericMessage DataStoreListComposeFailed(ILogger logger, string dataStoreName);
+
+    /// <summary>
+    /// Logs that a data store was refused because the connection it names is not a connection (FDW-8397): the foreign key that refused it from every caller is gone, so the
+    /// provider asks the connection domain whether the Id is there.
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="dataStoreName">The name of the data store that was refused.</param>
+    /// <param name="connectionId">The connection Id the data store names.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 31770, Level = LogLevel.Error,
+        Message = "Data store '{dataStoreName}' names connection {connectionId}, which is not a connection, so it was not saved",
+        ClientMessage = "The data store names a connection that does not exist")]
+    public static partial IGenericMessage ConnectionNotFound(ILogger logger, string dataStoreName, Guid connectionId);
+
+    /// <summary>
+    /// Logs that a data store's write left it without items of a kind a workspace can hold inside a store, and that their workspace links are being retired (FDW-8740).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="kindName">The workspace resource kind of the removed items.</param>
+    /// <param name="count">How many items the write removed.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11273, Level = LogLevel.Trace,
+        Message = "A data store write removed {count} item(s) of kind {kindName}; retiring their workspace links")]
+    public static partial IGenericMessage HeldItemsUnplacing(ILogger logger, string kindName, int count);
+
+    /// <summary>
+    /// Logs that a data store's write removed children of a type no registered workspace resource kind declares as held by a data store, so their links cannot be found (FDW-8740).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="childType">The configuration type of the removed children.</param>
+    /// <param name="matches">How many registered kinds declare it; the write needs exactly one.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 91994, Level = LogLevel.Error,
+        Message = "A data store write removed children of type {childType}, and {matches} registered workspace resource kind(s) declare it as held by a data store; exactly one must, so the write was refused",
+        ClientMessage = "The data store could not be saved")]
+    public static partial IGenericMessage HeldKindNotDeclared(ILogger logger, string childType, int matches);
 }

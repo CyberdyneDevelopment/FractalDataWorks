@@ -161,7 +161,7 @@ public sealed class DataSetRowReaderTests
         var result = await ReaderResolving(view).Read(gateway.Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages[^1].Code.ShouldBe("DATAENDPOINTS-21001");
+        result.Messages[^1].Code.ShouldBe("DATAVIEWQUERY-21001");
         received.ShouldBeEmpty();
     }
 

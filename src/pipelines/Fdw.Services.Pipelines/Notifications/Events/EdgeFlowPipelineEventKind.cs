@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -14,11 +15,11 @@ public sealed class EdgeFlowPipelineEventKind : PipelineEventKindBase
     }
 
     /// <inheritdoc />
-    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request)
+    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         if (request.EdgeFlow is { } update)
         {
-            await broadcaster.BroadcastEdgeFlow(update.ExecutionId, update.SourceTaskId, update.TargetTaskId, update.RecordsFlowed).ConfigureAwait(false);
+            await broadcaster.BroadcastEdgeFlow(update.ExecutionId, update.SourceTaskId, update.TargetTaskId, update.RecordsFlowed, cancellationToken).ConfigureAwait(false);
             return true;
         }
 

@@ -19,7 +19,8 @@ public static partial class DataContainerDetailLoaderLog
     /// <param name="typeId">The type identifier of the container.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11021, Level = LogLevel.Trace,
-        Message = "[DataContainerDetailLoader] Starting field load for container {containerRowId} (typeId='{typeId}')")]
+        Message = "[DataContainerDetailLoader] Starting field load for container {containerRowId} (typeId='{typeId}')",
+        TypeCode = new[] { 'C', 'O', 'N', 'T', 'A', 'I', 'N', 'E', 'R', 'D', 'E', 'T', 'A', 'I', 'L' })]
     public static partial IGenericMessage LoadFieldsStarted(ILogger logger, string containerRowId, string typeId);
 
     /// <summary>
@@ -42,7 +43,8 @@ public static partial class DataContainerDetailLoaderLog
     /// <param name="error">The error describing why the field load failed.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71004, Level = LogLevel.Error,
-        Message = "[DataContainerDetailLoader] Field load failed for container {containerRowId}: {error}")]
+        Message = "[DataContainerDetailLoader] Field load failed for container {containerRowId}: {error}",
+        TypeCode = new[] { 'C', 'O', 'N', 'T', 'A', 'I', 'N', 'E', 'R', 'D', 'E', 'T', 'A', 'I', 'L' })]
     public static partial IGenericMessage LoadFieldsFailed(ILogger logger, Exception exception, string containerRowId, string error);
 
     /// <summary>

@@ -79,22 +79,29 @@ internal sealed class CalculationStore
             .Returns(GenericResult<IConfigurationGateway>.Success(Gateway.Object));
 
         Implementations = new Mock<IConfigurationSupersedeParticipant<ICalculationEntityImplementationConfiguration>>();
+        // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
+        Implementations.SetupGet(p => p.ConfigurationType).Returns(typeof(WindowedCalculationConfiguration));
         Implementations
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
         Provider = new CalculationConfigurationProvider(
-            NullLogger<CalculationConfigurationProvider>.Instance, gateways.Object, StoreName, "calc", "CalculationEntity", Placing());
+            NullLogger<CalculationConfigurationProvider>.Instance, gateways.Object, StoreName, "calc", "CalculationEntity", Placing(),
+            DescriptionDoubles.Writer(), DescriptionDoubles.Reader(), DescriptionDoubles.Queries());
         Provider.Register(OneImplementation, Implementations.Object);
 
         Holds();
     }
 
-    // A placement that places every new calculation without writing anything, so the calculation tests stay about calculations.
+    // A placement that places every new calculation and retires the links of a deleted one (FDW-8470) without writing anything, so the calculation
+    // tests stay about calculations.
     private static Fdw.Services.Configuration.IConfigurationPlacement Placing()
     {
         var placement = new Mock<Fdw.Services.Configuration.IConfigurationPlacement>();
         placement
             .Setup(p => p.Place(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        placement
+            .Setup(p => p.Unplace(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
         return placement.Object;
     }

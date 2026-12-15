@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
-using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -37,11 +36,19 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected ClassifyDataStoreItemsEndpointBase(
         ILogger<ClassifyDataStoreItemsEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider) : base(logger)
     {
-        _dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException(nameof(dataStoreProvider));
+        _dataStoreProvider = dataStoreProvider;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
     protected override string ResourceName => "datastores";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="IDataStoreWrites"/> decides (FDW-6968): a path or container a workspace owns at its owner's scope (or by the platform
+    /// administrator's recorded override), so a member of the owner who
+    /// holds no store permission may change it; everything else by the store's rule, the <c>datastores:write</c> permission it asks as before.
+    /// </remarks>
+    protected override bool ResourceDecidesAccess => true;
 
     /// <inheritdoc />
     protected override string Route => $"/{ResourceName}/{{Name}}/classifications";
@@ -53,7 +60,7 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected override async Task<IGenericResult<List<ClassifiedItemResponse>?>> FindForUpdate(
         ClassifyDataStoreItemsRequest request, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>?>();
         if (store.Value is null) return GenericResult<List<ClassifiedItemResponse>?>.Success(null);
 
@@ -77,7 +84,7 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected override async Task<IGenericResult<List<ClassifiedItemResponse>>> Update(
         ClassifyDataStoreItemsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
     {
-        var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
+        var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
         if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>>();
         if (store.Value is not { } current)
             return GenericResult<List<ClassifiedItemResponse>>.Failure(
@@ -90,7 +97,7 @@ public abstract class ClassifyDataStoreItemsEndpointBase
         foreach (var item in items.Value!)
             item.SetClassificationId(request.ClassificationId);
 
-        var saved = await _dataStoreProvider.UpdateStore(current, ct).ConfigureAwait(false);
+        var saved = await Resolve<IDataStoreWrites>().UpdateStore(current, ct).ConfigureAwait(false);
         if (saved.IsFailure)
         {
             foreach (var (item, classificationId) in previous)

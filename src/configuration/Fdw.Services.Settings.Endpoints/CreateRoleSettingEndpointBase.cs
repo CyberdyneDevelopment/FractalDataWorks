@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +18,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
 {
     private readonly IRoleSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="CreateRoleSettingEndpointBase"/> class.</summary>
     protected CreateRoleSettingEndpointBase(ILogger<CreateRoleSettingEndpointBase> logger, IRoleSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -38,8 +37,12 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
     protected override async Task<IGenericResult<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
     {
         var roleSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var roleSettings = roleSettingsResult.IsSuccess ? roleSettingsResult.Value! : (IReadOnlyList<RoleSettingImplementationConfiguration>)[];
-        var existing = roleSettings
+
+        // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a list that could not be read (FDW-7144).
+        if (roleSettingsResult.IsFailure)
+            return roleSettingsResult.ToNewResult<bool>();
+
+        var existing = roleSettingsResult.Value!
             .FirstOrDefault(s => s.TenantId == request.TenantId
                                  && string.Equals(s.RoleName, request.RoleName, StringComparison.OrdinalIgnoreCase)
                                  && string.Equals(s.SettingName, request.SettingName, StringComparison.OrdinalIgnoreCase));
@@ -65,7 +68,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
+        var saveResult = await _provider.Create(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {
             return saveResult.ToNewResult<RoleSettingSummaryDto>();

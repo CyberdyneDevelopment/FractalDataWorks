@@ -60,7 +60,7 @@ public abstract class CreateCategoryEndpointBase : CrudCreateEndpointBase<Catego
             return tree.ToNewResult<CategoryPayload>();
         }
 
-        var parent = CategoryRules.Parent(request, tree.Value);
+        var parent = CategoryRules.Parent(request, tree.Value, Logger);
         if (parent.IsFailure)
         {
             return parent.ToNewResult<CategoryPayload>();
@@ -68,11 +68,11 @@ public abstract class CreateCategoryEndpointBase : CrudCreateEndpointBase<Catego
 
         if (_tenant.TenantId is not { } tenantId)
         {
-            return CategoryRefusal.Of<CategoryPayload>("a category is created in a tenant and this request has none");
+            return CategoryRefusal.Of<CategoryPayload>("a category is created in a tenant and this request has none", Logger);
         }
 
         // A category is created for its whole tenant, so its parent must be readable by the whole tenant.
-        var scope = CategoryRules.Scope(tree.Value, parent.Value, tenantId, null);
+        var scope = CategoryRules.Scope(tree.Value, parent.Value, tenantId, null, Logger);
         if (scope.IsFailure)
         {
             return scope.ToNewResult<CategoryPayload>();

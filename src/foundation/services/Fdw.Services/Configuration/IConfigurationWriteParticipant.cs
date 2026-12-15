@@ -27,6 +27,10 @@ namespace Fdw.Services.Configuration;
 internal interface IConfigurationWriteParticipant<TContract> : IImplementationConfigurationProvider<TContract>
     where TContract : IImplementationConfiguration
 {
+    /// <summary>Gets the configuration type this provider saves and reads, whose child lists its save and read cascade through (FDW-8308).</summary>
+    /// <remarks>Null only for a stand-in that states none; the domain then refuses it with SERVICES-60006 rather than walking nothing.</remarks>
+    System.Type? ConfigurationType { get; }
+
     /// <summary>Tells this provider which container its domain rows live in, when the domain provider registers it.</summary>
     /// <param name="domainContainerName">The domain provider's container.</param>
     void AttachDomain(string domainContainerName);

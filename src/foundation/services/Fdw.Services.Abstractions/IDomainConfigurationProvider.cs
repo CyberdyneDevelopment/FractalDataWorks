@@ -13,16 +13,45 @@ namespace Fdw.Services.Abstractions;
 /// </summary>
 public interface IDomainConfigurationProvider
 {
+    /// <summary>Gets the container this provider reads its domain rows from, <c>path.table</c> (for the data set domain, <c>data.DataSet</c>): the key a citation of this domain names.</summary>
+    string Container { get; }
+
+    /// <summary>Says whether every implementation attached to this domain was accepted (FDW-8314).</summary>
+    /// <returns>
+    /// Success when every attach was accepted, or when none was made. Otherwise the refusal <c>Register</c> answered for the first refused attach,
+    /// by implementation name, passed on whole. A host checks this at start (<c>AttachesAtStart</c>), so a domain that cannot save or read an
+    /// implementation stops the host before its first use.
+    /// </returns>
+    IGenericResult AttachedImplementations();
+
+    /// <summary>Says where the member with a durable id stands in this domain, from its domain row alone.</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// Success with <see cref="CurrentCitedState"/> when a current member has the id; <see cref="RetiredCitedState"/> when only a version that is not current
+    /// does; <see cref="AbsentCitedState"/> when no version does. A failure when a read failed.
+    /// </returns>
+    Task<IGenericResult<ICitedState>> StateOf(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>States the tenant of a current member, read from the tenant column of its domain row (FDW-8979).</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// Success with the tenant of the current row the reader can see. A failure when a read failed, when no current row has the id, or when the row states no tenant:
+    /// none is made up.
+    /// </returns>
+    Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Gets a configured member's implementation configuration by name.</summary>
     /// <param name="name">The member's name.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configuration, or a structured failure.</returns>
+    /// <returns>The implementation configuration; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<IImplementationConfiguration>> Get(string name, CancellationToken ct = default);
 
     /// <summary>Gets a configured member's implementation configuration by durable id.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configuration, or a structured failure.</returns>
+    /// <returns>The implementation configuration; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<IImplementationConfiguration>> Get(Guid id, CancellationToken ct = default);
 
     /// <summary>Writes a configured member: its domain row if there is not one, then its implementation.</summary>
@@ -88,13 +117,13 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// <summary>Gets a configured member by name.</summary>
     /// <param name="name">The member's name.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configured for that member, or a structured failure.</returns>
+    /// <returns>The implementation configured for that member; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<TImplementationConfiguration>> Get(string name, CancellationToken ct = default);
 
     /// <summary>Gets a configured member by the domain row's durable id.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>The implementation configured for that member, or a structured failure.</returns>
+    /// <returns>The implementation configured for that member; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, CancellationToken ct = default);
 
     /// <summary>Gets a configured member as it stood at an instant.</summary>
@@ -181,6 +210,84 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// </returns>
     Task<IGenericResult<ConfigurationPage<TImplementationConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default);
 
+    /// <summary>Gets one page of this domain's members as <see cref="Get(int, int, int, CancellationToken)"/> does, with what the caller states about the read (FDW-6124).</summary>
+    /// <param name="skip">How many members precede the page.</param>
+    /// <param name="take">How many members the page holds at most.</param>
+    /// <param name="levels">How many levels of child collections to read under each member.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The page, or a structured failure when the page's rows could not be chosen.</returns>
+    Task<IGenericResult<ConfigurationPage<TImplementationConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default);
+
+    /// <summary>Gets a configured member by name, composed to a depth, with what the caller states about the read (FDW-7326).</summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="levels">How many levels of child collections to read; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them and runs no fill observer.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    /// <remarks>
+    /// What the caller states is what is read: a read that states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> runs no fill of any kind, so a member another domain supplies
+    /// (a description kept in the descriptions table) comes back empty, and empty there means not read, not has none. A record read this way is for reading: saving it, with
+    /// <c>Save</c> or <c>Update</c>, is refused with a message that says to read the record whole first, because its empty member would otherwise remove the stored text. A reader
+    /// that never shows the text and never saves what it read states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/>; the overload without options reads whole.
+    /// </remarks>
+    Task<IGenericResult<TImplementationConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default);
+
+    /// <summary>Gets a configured member by name, composed to a depth and narrowed, with what the caller states about the read (FDW-7326).</summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="levels">How many levels of child collections to read; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="narrowing">Which rows of one kind of child collection to read.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them and runs no fill observer.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    /// <remarks>
+    /// What the caller states is what is read: a read that states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> runs no fill of any kind, so a member another domain supplies
+    /// (a description kept in the descriptions table) comes back empty, and empty there means not read, not has none. A record read this way is for reading: saving it, with
+    /// <c>Save</c> or <c>Update</c>, is refused with a message that says to read the record whole first, because its empty member would otherwise remove the stored text. A reader
+    /// that never shows the text and never saves what it read states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/>; the overload without options reads whole.
+    /// </remarks>
+    Task<IGenericResult<TImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default);
+
+    /// <summary>Gets a configured member by the domain row's durable id, composed to a depth, with what the caller states about the read (FDW-7326).</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="levels">How many levels of child collections to read; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them and runs no fill observer.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    /// <remarks>
+    /// What the caller states is what is read: a read that states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> runs no fill of any kind, so a member another domain supplies
+    /// (a description kept in the descriptions table) comes back empty, and empty there means not read, not has none. A record read this way is for reading: saving it, with
+    /// <c>Save</c> or <c>Update</c>, is refused with a message that says to read the record whole first, because its empty member would otherwise remove the stored text. A reader
+    /// that never shows the text and never saves what it read states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/>; the overload without options reads whole.
+    /// </remarks>
+    Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default);
+
+    /// <summary>Gets every configured member of this domain, composed to a depth, with what the caller states about the read (FDW-7326).</summary>
+    /// <param name="levels">How many levels of child collections to read under each member; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them and runs no fill observer.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    /// <remarks>
+    /// What the caller states is what is read: a read that states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> runs no fill of any kind, so a member another domain supplies
+    /// (a description kept in the descriptions table) comes back empty, and empty there means not read, not has none. A record read this way is for reading: saving it, with
+    /// <c>Save</c> or <c>Update</c>, is refused with a message that says to read the record whole first, because its empty member would otherwise remove the stored text. A reader
+    /// that never shows the text and never saves what it read states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/>; the overload without options reads whole.
+    /// </remarks>
+    Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default);
+
+    /// <summary>Gets every configured member of this domain flat, not hung into trees, with what the caller states about the read (FDW-7326).</summary>
+    /// <param name="levels">How many levels of child collections to read under each member; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="options">What the read does beyond its rows: <see cref="ConfigurationReadOptions.Whole"/> fills the members another domain supplies, <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> leaves them as their own rows hold them and runs no fill observer.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    /// <remarks>
+    /// What the caller states is what is read: a read that states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/> runs no fill of any kind, so a member another domain supplies
+    /// (a description kept in the descriptions table) comes back empty, and empty there means not read, not has none. A record read this way is for reading: saving it, with
+    /// <c>Save</c> or <c>Update</c>, is refused with a message that says to read the record whole first, because its empty member would otherwise remove the stored text. A reader
+    /// that never shows the text and never saves what it read states <see cref="ConfigurationReadOptions.WithoutFilledMembers"/>; the overload without options reads whole.
+    /// </remarks>
+    Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default);
+
     /// <summary>Gets one child collection of a member, without reading the rest of it.</summary>
     /// <typeparam name="TChild">The type of the collection's items, as the member's implementation declares it.</typeparam>
     /// <param name="name">The member's name.</param>
@@ -264,8 +371,9 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// <returns>Success; an already-exists failure when a member carries the name, or the record's Id names a member (nothing is written); or another structured failure.</returns>
     /// <remarks>
     /// The counterpart of <c>Update</c> for a caller that makes a member: <c>Save</c> is an upsert by name, so a create that used it wrote over
-    /// the member already carrying the name. The check sits inside the write's unit of work, with the insert, so two creates of one name cannot
-    /// both pass it.
+    /// the member already carrying the name. The check sits inside the write's unit of work, with the insert. Its read takes no lock under
+    /// READ_COMMITTED_SNAPSHOT, so two creates of one name can both read none; the table's unique index on the current name then refuses the second
+    /// insert, and that create answers already-exists as the check does (FDW-9487). A create route calls this, never <c>Save</c>.
     /// </remarks>
     Task<IGenericResult> Create<T>(
         T implementationConfiguration,

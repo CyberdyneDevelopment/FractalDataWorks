@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Security.Encryption;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.SecretManagers.Abstractions;
 using Moq;
@@ -18,6 +19,7 @@ public sealed class AesGcmEncryptionCommandExecutorTests
     private const string KeyName = "auth-enc";
 
     private readonly Mock<ISecretManagerProvider> _provider = new();
+    private readonly AuthenticationContextAccessor _accessor = new();
     private readonly Mock<ISecretManager> _manager = new();
 
     private AesGcmEncryptionCommandExecutor CreateExecutor(string keyBase64)
@@ -26,7 +28,7 @@ public sealed class AesGcmEncryptionCommandExecutorTests
             .ReturnsAsync(() => GenericResult<SecretValue>.Success(new SecretValue(KeyName, keyBase64)));
         _provider.Setup(p => p.Get(ManagerName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ISecretManager>.Success(_manager.Object));
-        return new AesGcmEncryptionCommandExecutor(_provider.Object, TimeSpan.FromMinutes(5));
+        return new AesGcmEncryptionCommandExecutor(_provider.Object, _accessor, TimeSpan.FromMinutes(5));
     }
 
     private static string NewKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -50,6 +52,31 @@ public sealed class AesGcmEncryptionCommandExecutorTests
         var back = await executor.Execute(Decrypt(blob.Value), TestContext.Current.CancellationToken);
         back.IsSuccess.ShouldBeTrue(back.CurrentMessage);
         back.Value.ShouldBe(plaintext);
+    }
+
+    [Fact]
+    public async Task TheConfiguredManagerIsResolvedInThePlatformsScope()
+    {
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.IsSystemContext).Returns(false);
+        _accessor.Current = caller.Object;
+        var sawSystem = false;
+        var sawSystemOnRead = false;
+        var key = NewKey();
+        using var executor = CreateExecutor(key);
+        _provider.Setup(p => p.Get(ManagerName, It.IsAny<CancellationToken>()))
+            .Callback(() => sawSystem = _accessor.Current?.IsSystemContext ?? false)
+            .ReturnsAsync(GenericResult<ISecretManager>.Success(_manager.Object));
+        _manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sawSystemOnRead = _accessor.Current?.IsSystemContext ?? false)
+            .ReturnsAsync(() => GenericResult<SecretValue>.Success(new SecretValue(KeyName, key)));
+
+        var blob = await executor.Execute(Encrypt([1, 2, 3]), TestContext.Current.CancellationToken);
+
+        blob.IsSuccess.ShouldBeTrue(blob.CurrentMessage);
+        sawSystem.ShouldBeTrue("the lookup of the configured manager runs in the platform's scope");
+        sawSystemOnRead.ShouldBeTrue("the read of the key the platform stated runs in the platform's scope, since the platform's secrets belong to the system tenant");
+        _accessor.Current.ShouldBeSameAs(caller.Object);
     }
 
     [Fact]
@@ -142,7 +169,7 @@ public sealed class AesGcmEncryptionCommandExecutorTests
     {
         _provider.Setup(p => p.Get(ManagerName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ISecretManager>.Failure(new Fdw.Messages.GenericMessage("no manager")));
-        using var executor = new AesGcmEncryptionCommandExecutor(_provider.Object, TimeSpan.FromMinutes(5));
+        using var executor = new AesGcmEncryptionCommandExecutor(_provider.Object, _accessor, TimeSpan.FromMinutes(5));
 
         var result = await executor.Execute(Encrypt([1]), TestContext.Current.CancellationToken);
 
@@ -157,7 +184,7 @@ public sealed class AesGcmEncryptionCommandExecutorTests
             .ReturnsAsync(GenericResult<SecretValue>.Failure(new Fdw.Messages.GenericMessage("no secret")));
         _provider.Setup(p => p.Get(ManagerName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ISecretManager>.Success(_manager.Object));
-        using var executor = new AesGcmEncryptionCommandExecutor(_provider.Object, TimeSpan.FromMinutes(5));
+        using var executor = new AesGcmEncryptionCommandExecutor(_provider.Object, _accessor, TimeSpan.FromMinutes(5));
 
         var result = await executor.Execute(Encrypt([1]), TestContext.Current.CancellationToken);
 
@@ -257,5 +284,5 @@ public sealed class AesGcmEncryptionCommandExecutorTests
     [InlineData(-1)]
     public void ANonPositiveCacheLifetimeIsRefused(int seconds)
         => Should.Throw<ArgumentOutOfRangeException>(
-            () => new AesGcmEncryptionCommandExecutor(_provider.Object, TimeSpan.FromSeconds(seconds)));
+            () => new AesGcmEncryptionCommandExecutor(_provider.Object, _accessor, TimeSpan.FromSeconds(seconds)));
 }

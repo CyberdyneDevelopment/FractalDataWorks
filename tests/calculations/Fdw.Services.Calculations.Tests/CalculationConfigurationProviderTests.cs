@@ -38,7 +38,8 @@ public class CalculationConfigurationProviderTests
         var domain = new CalculationConfigurationProvider(
             NullLogger<CalculationConfigurationProvider>.Instance,
             GatewayProviderFor(gateway),
-            "PlatformConfiguration", "calc", "CalculationEntity", new Fdw.Services.Configuration.UnavailablePlacement());
+            "PlatformConfiguration", "calc", "CalculationEntity", new Fdw.Services.Configuration.UnavailablePlacement(),
+            TestSupport.DescriptionDoubles.Writer(), TestSupport.DescriptionDoubles.Reader(), TestSupport.DescriptionDoubles.Queries());
 
         // Registered exactly as DefaultCalculationServiceType registers it.
         domain.Register("Windowed", new WindowedCalculationConfigurationProvider(
@@ -200,6 +201,10 @@ public class CalculationConfigurationProviderTests
             => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not used in this test")));
 
         public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => throw new System.NotImplementedException();
+
+
+        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
         public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)

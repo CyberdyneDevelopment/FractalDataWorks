@@ -26,6 +26,9 @@ namespace Fdw.Data.DataStores.Rest.Tests;
 /// </remarks>
 public sealed class ODataSchemaImporterTests
 {
+    // The importer reads no option on these paths: the caller states options, and these state no filter (FDW-5184).
+    private static readonly SchemaImporterOptions NoFilters = new() { IncludeExtendedProperties = true };
+
     private static ODataSchemaImporter CreateImporter() => new(Mock.Of<ILogger<ODataSchemaImporter>>());
 
     [Fact]
@@ -80,7 +83,7 @@ public sealed class ODataSchemaImporterTests
         var importer = CreateImporter();
 
         // Act
-        var result = await importer.Import(source!, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(source!, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -315,7 +318,7 @@ public sealed class ODataSchemaImporterTests
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
-        result.Messages[0].Code.ShouldBe("REST-91000");
+        result.Messages[0].Code.ShouldBe("RESTIMPORTER-91000");
     }
 
     [Fact]
@@ -475,7 +478,7 @@ public sealed class ODataSchemaImporterTests
     {
         var method = typeof(ODataSchemaImporter).GetMethod("DetectEdmNamespace", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("DetectEdmNamespace not found");
-        return (Fdw.Results.IGenericResult<XNamespace>)method.Invoke(null, [edmx])!;
+        return (Fdw.Results.IGenericResult<XNamespace>)method.Invoke(null, [edmx, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance])!;
     }
 
     private static bool InvokeShouldExclude(string containerName, SchemaImporterOptions? options)

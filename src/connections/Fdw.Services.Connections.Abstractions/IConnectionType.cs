@@ -2,12 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Fdw.Schema.Ddl;
 using Fdw.ServiceTypes;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Fdw.Services.SecretManagers.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Abstractions;
 
@@ -63,6 +68,40 @@ public interface IConnectionType : IServiceType
     IReadOnlyList<ISchemaDiscoveryType> SupportedDiscoveryTypes { get; }
 
     /// <summary>
+    /// Gets the generator of the DDL text of this kind's engine (FDW-5959): the dialect of a connection of this type, so that
+    /// whoever writes DDL for a connection asks its type and names no engine itself.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Why a member of the type and not a lookup by the type's name: the connection type is where a connection's
+    /// capabilities are declared (<see cref="SupportedCommands"/>, <see cref="SupportedDiscoveryTypes"/>), so its DDL dialect is
+    /// declared beside them, and the engine's text stays in the connection implementation.
+    /// </para>
+    /// <para>
+    /// A kind that has no generator answers the coded refusal <c>DdlDialectNotOffered</c>, naming its type: there is no default
+    /// dialect, and never another engine's text. <c>ConnectionTypeBase</c> answers it unless a kind overrides it.
+    /// </para>
+    /// </remarks>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The generator, or the <c>DdlDialectNotOffered</c> failure.</returns>
+    IGenericResult<IDdlGenerator> DdlGenerator(ILogger logger);
+
+    /// <summary>
+    /// Builds the provider of this kind that turns a connection's configuration into a connection, from the kind's factory and the secret
+    /// managers it may read secrets from (FDW-6360).
+    /// </summary>
+    /// <param name="factory">The kind's factory, as it was resolved from the container.</param>
+    /// <param name="secretManagers">The provider the kind's provider reads a connection's secret from. At start-up this is the one built from the schema's declared managers, never the container's.</param>
+    /// <param name="loggerFactory">Where the provider's refusals are logged; nothing is logged when it is absent.</param>
+    /// <returns>The provider, or the coded failure: <c>ConnectionKindNotRegistered</c> for the empty kind the collection answers for an unknown name, <c>ConnectionFactoryOfAnotherKind</c> for a factory that is not this kind's.</returns>
+    /// <remarks>
+    /// One path for every host: the gateways a host opens before any configuration store exists and the connections it reads from that store are built by the same
+    /// provider of the same kind. No kind has a default; each states how its provider is built.
+    /// </remarks>
+    IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
+        IConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory);
+
+    /// <summary>
     /// Gets the names of the data store types a data store over this kind of connection may have, limited to
     /// the data store types this deployment registered. The first is the default when a create request names
     /// none. Empty when none of the kind's data store types is registered.
@@ -96,6 +135,7 @@ public interface IConnectionType : IServiceType
     /// host's own identity rather than a credential the connection carries.
     /// </summary>
     /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
     /// <returns>
     /// The answer, or a <c>HostIdentityUndetermined</c> failure when the configuration does not say enough to
     /// decide -- an authentication method this kind does not know, or a configuration of another kind.
@@ -106,13 +146,30 @@ public interface IConnectionType : IServiceType
     /// every connection it makes. A connection that acts as the host reaches whatever the host's identity reaches,
     /// so the connection endpoints let only a platform administrator create or change one (FDW-1068).
     /// </remarks>
-    IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration);
+    IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger);
+
+    /// <summary>
+    /// Reads the addresses a connection of this kind, configured as <paramref name="configuration"/>, would call: the http or https addresses a
+    /// caller stated, which the host calls from its own network position (FDW-9221).
+    /// </summary>
+    /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
+    /// <returns>
+    /// The addresses, none for a kind that calls no address of that kind, or a <c>CalledAddressesUndetermined</c> failure when the configuration
+    /// does not say enough to decide -- an address that is not an absolute http or https address, or a configuration of another kind.
+    /// </returns>
+    /// <remarks>
+    /// The connection endpoints ask the platform administrator's list of allowed addresses about each one before they save or test a connection,
+    /// and the client the connection makes asks again where it connects. Each kind states its answer; there is none it inherits by saying nothing.
+    /// </remarks>
+    IGenericResult<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Reads which stored credentials a connection of this kind, configured as <paramref name="configuration"/>,
     /// uses and which of them it has.
     /// </summary>
     /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
     /// <returns>
     /// The credential slots, or a <c>CredentialsUndetermined</c> failure when the configuration does not say which
     /// authentication method it uses, or is of another kind.
@@ -120,7 +177,24 @@ public interface IConnectionType : IServiceType
     /// <remarks>
     /// Names only, never values: a credential is written through the connection and never read back (FDW-1086).
     /// </remarks>
-    IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration);
+    IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger);
+
+    /// <summary>
+    /// Says whether a connection of this kind, configured as <paramref name="configuration"/>, reads a stored secret (FDW-6387, FDW-6331).
+    /// </summary>
+    /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
+    /// <returns>
+    /// <see langword="true"/> when the authentication method the connection names has a secret credential; <see langword="false"/> when
+    /// the connection names no authentication method, or one that reads none; a <c>CredentialsUndetermined</c> failure when it names a
+    /// method this kind does not know, or the configuration is of another kind.
+    /// </returns>
+    /// <remarks>
+    /// A connection that names no method reads no secret, so a start-up check that proves a secret is readable does not ask it for its
+    /// credential slots. This is the question that check asks; <see cref="CredentialSlots"/> still refuses a connection that names no
+    /// method, for the callers that save and read stored connections. No kind answers a missing method as a method named <c>None</c>.
+    /// </remarks>
+    IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Points a connection's credential fields at the secrets the server stored for it.
@@ -128,6 +202,7 @@ public interface IConnectionType : IServiceType
     /// <param name="configuration">The connection's configuration, changed in place.</param>
     /// <param name="secretManagerName">The secret manager the credentials were stored in.</param>
     /// <param name="secretKeyByField">The secret stored for each credential field the method uses.</param>
+    /// <param name="logger">The logger a failure writes its line to.</param>
     /// <returns>Success, or a <c>CredentialsUndetermined</c> failure when the configuration cannot take them.</returns>
     /// <remarks>
     /// Only the server calls this, after writing the values: a caller never chooses the secret manager or the
@@ -136,7 +211,8 @@ public interface IConnectionType : IServiceType
     IGenericResult BindCredentials(
         IConnectionImplementationConfiguration configuration,
         string secretManagerName,
-        IReadOnlyDictionary<string, string> secretKeyByField);
+        IReadOnlyDictionary<string, string> secretKeyByField,
+        ILogger logger);
 
     /// <summary>
     /// Gets the session contexts this connection kind supports — the ways it can describe the

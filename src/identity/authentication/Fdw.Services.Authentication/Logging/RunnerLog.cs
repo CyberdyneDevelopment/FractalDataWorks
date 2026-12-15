@@ -10,7 +10,7 @@ namespace Fdw.Services.Authentication.Logging;
 /// MessageLogging for the flow runner.
 /// </summary>
 /// <remarks>
-/// EventId range: 91100–91125. Nothing here ever carries a resume token or a credential — an
+/// EventId range: 91100–91126. Nothing here ever carries a resume token or a credential — an
 /// execution is identified by its own id, which is safe to correlate on, and a flow by its name.
 /// <para>
 /// Levels are argued, not assumed. Error is a defect — a flow that cannot work as configured, or a
@@ -98,7 +98,7 @@ internal static partial class RunnerLog
     /// <param name="logger">The logger.</param>
     /// <param name="flowName">The flow.</param>
     /// <param name="reason">Why not.</param>
-    [MessageLogging(EventId = 91108, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 101108, Level = LogLevel.Warning,
         Message = "Flow '{flowName}' will not issue: {reason}")]
     internal static partial IGenericMessage NotPermitted(ILogger<AuthenticationRunner> logger, string flowName, string reason);
 
@@ -186,7 +186,7 @@ internal static partial class RunnerLog
     /// <param name="flowName">The flow.</param>
     /// <param name="achieved">The level reached.</param>
     /// <param name="required">The level demanded.</param>
-    [MessageLogging(EventId = 91109, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 51109, Level = LogLevel.Warning,
         Message = "Flow '{flowName}' reached assurance '{achieved}' but requires '{required}'")]
     internal static partial IGenericMessage InsufficientAssurance(
         ILogger<AuthenticationRunner> logger, string flowName, string achieved, string required);
@@ -212,12 +212,14 @@ internal static partial class RunnerLog
     internal static partial IGenericMessage IssuanceFailed(
         ILogger<AuthenticationRunner> logger, string flowName, string product);
 
-    /// <summary>A person's sign-in was accepted and issued, and recording that they signed in failed.</summary>
+    /// <summary>A step contributed authorization details that cannot be read, so what the caller is granted is unknown (FDW-9648).</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="flowName">The flow.</param>
-    /// <param name="principalId">The person's id.</param>
-    [MessageLogging(EventId = 91125, Level = LogLevel.Error,
-        Message = "Flow '{flowName}' signed in principal '{principalId}', and recording the sign-in failed; the sign-in stands")]
-    internal static partial IGenericMessage SignInNotRecorded(
-        ILogger<AuthenticationRunner> logger, string flowName, string principalId);
+    /// <param name="reason">Why they cannot be read.</param>
+    // Error: a step breaking its contract. The caller asked for nothing wrong, so it is not refused as if it had; nothing is issued, since
+    // the token would carry a grant nobody could check.
+    [MessageLogging(EventId = 91126, Level = LogLevel.Error,
+        Message = "Flow '{flowName}': a step contributed authorization_details that cannot be read, so nothing is issued: {reason}")]
+    internal static partial IGenericMessage GrantedDetailsUnreadable(
+        ILogger<AuthenticationRunner> logger, string flowName, string reason);
 }

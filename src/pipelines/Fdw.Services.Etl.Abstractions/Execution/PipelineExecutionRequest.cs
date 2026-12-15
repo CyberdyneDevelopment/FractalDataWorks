@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Services.Pipelines.Abstractions.Runs;
+using Fdw.Conventions;
 
 namespace Fdw.Services.Etl.Abstractions.Execution;
 
@@ -47,7 +49,7 @@ public sealed class PipelineExecutionRequest
     public string? ScheduleName { get; init; }
 
     /// <summary>
-    /// Gets the Id of the schedule that triggered this execution (FDW-3975): the schedule's domain Id, which the thresholds attached to the schedule are found by.
+    /// Gets the Id of the schedule that triggered this execution (FDW-3975): the schedule's domain Id, which the evaluations attached to the schedule are found by.
     /// Null for manual/ad-hoc executions. A scheduled execution carries both the name and the Id.
     /// </summary>
     public Guid? ScheduleId { get; init; }
@@ -95,15 +97,47 @@ public sealed class PipelineExecutionRequest
     /// </summary>
     public int? TimeoutSeconds { get; init; }
 
+    /// <summary>Gets how many steps the run may take (FDW-6141); null for a run whose pipeline states no step limit.</summary>
+    public int? MaxSteps { get; init; }
+
+    /// <summary>
+    /// Gets the time and step limits object the run takes its steps from (FDW-6701), or null when the run builds them from <see cref="TimeoutSeconds"/> and <see cref="MaxSteps"/>.
+    /// An at-once run states it, so a pipeline that run starts takes its steps from the same count. It is not part of the stored request: a run found again after a restart has
+    /// no parent run left to count against.
+    /// </summary>
+    public PipelineRunTimeAndStepLimits? Limits { get; init; }
+
     /// <summary>
     /// The longest timeout a request may state, in seconds, about 49 days: the longest delay the timer that stops the run can be given. A longer time is refused where
     /// the request is accepted, naming this limit, and never cut short.
     /// </summary>
+    [FormatLimit("A .NET timer takes a due time of at most 4,294,967,294 milliseconds, about 49.7 days, and the timer stops the run")]
     public const int MaxTimeoutSeconds = 4_294_967;
 
     /// <summary>
-    /// Gets when a run that was held back (DelayedStart) is due, for a run the host takes up again after a restart (FDW-3216); none for a run that is
-    /// not recovered, whose hold the scheduler works out itself.
+    /// Gets when a held run is due: a run whose start states a due time later than when it was raised (<c>PipelineStart.DueAt</c>), which the Queued run mode holds
+    /// until then, and a run held back (DelayedStart) that the host takes up again after a restart (FDW-3216). The run's stored request keeps it, so a restart
+    /// holds the run again until then. None for a run that is due when it arrives, whose DelayedStart hold the scheduler works out itself.
     /// </summary>
     public DateTimeOffset? HeldUntil { get; init; }
+
+    /// <summary>
+    /// Gets the person the run acts as (FDW-6137), or null for a run that acts as no person. The pipeline layer fills it from the run's authenticated
+    /// caller (<c>IPipelineRuns.Start</c>); nothing a caller sends names it. The executor runs the work as this person, narrowed to <see cref="RunRoles"/>.
+    /// </summary>
+    /// <remarks>Why on the request: the executor runs on a separate flow from the caller, so the person rides here, as the tenant and the roles do.</remarks>
+    public Guid? PersonId { get; init; }
+
+    /// <summary>
+    /// Gets the first run of the chain of restarts this run belongs to (FDW-6139), or null for a run that is not a restart. A run that starts again after a host went down carries the run it
+    /// continues, so the claims of the steps with an outside effect are found under that one run and no step acts twice.
+    /// </summary>
+    public Guid? ContinuesRun { get; init; }
+
+    /// <summary>
+    /// Gets what the run was given (FDW-1756, FDW-9639): the data of its <c>parameters.given</c> event, one entry per declared parameter it was given, or null when it was given
+    /// none, or when the caller that opened its execution keeps that record itself. The run's own records writer writes it first, ahead of the run's move to Running.
+    /// </summary>
+    /// <remarks>Why on the request: the start's scope ends before the run's, and only the run's scope drains a writer of the run, so the record rides here to the run.</remarks>
+    public IReadOnlyDictionary<string, object?>? GivenParameters { get; init; }
 }

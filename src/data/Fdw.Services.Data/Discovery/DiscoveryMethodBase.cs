@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Results;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Discovery;
 
@@ -86,5 +87,5 @@ public abstract class DiscoveryMethodBase
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate();
+    public abstract IGenericResult Validate(ILogger logger);
 }

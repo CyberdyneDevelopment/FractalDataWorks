@@ -1,0 +1,21 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Fdw.Documents.Records.Abstractions.Definitions;
+
+namespace Fdw.Documents.Records.Endpoints;
+
+/// <summary>A link kind on the wire.</summary>
+public sealed record LinkKindDefinitionPayload : ScopedDefinitionPayload, ILinkKindDefinition
+{
+    /// <inheritdoc />
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Copies a definition.</summary>
+    /// <param name="d">The definition.</param>
+    /// <returns>The copy.</returns>
+    public static LinkKindDefinitionPayload From(ILinkKindDefinition d) => new()
+    {
+        Id = d.Id, Code = d.Code, TenantId = d.TenantId, OrganizationId = d.OrganizationId, Locked = d.Locked, Name = d.Name,
+    };
+}

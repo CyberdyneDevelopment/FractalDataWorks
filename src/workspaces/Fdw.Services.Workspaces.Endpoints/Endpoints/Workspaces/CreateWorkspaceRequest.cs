@@ -5,7 +5,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 
 /// <summary>Creates a workspace.</summary>
 /// <remarks>
-/// Status, Visibility and JoinPolicy are required rather than defaulted. A project silently
+/// Kind, Status, Visibility and JoinPolicy are required rather than defaulted. A project silently
 /// created Private and Closed, or silently Open, is a decision the caller did not make — so a
 /// missing value is a validation failure, not a substituted one.
 /// </remarks>
@@ -28,6 +28,12 @@ public class CreateWorkspaceRequest
 
     /// <summary>Gets or sets the question this project exists to answer.</summary>
     public string? Purpose { get; set; }
+
+    /// <summary>
+    /// Gets or sets the type of workspace this is: the name of an option of <c>WorkspaceTypes</c> (DataWorkspace or DataDevelopmentWorkspace). Required, never defaulted,
+    /// and never changed once the workspace is made (FDW-9443).
+    /// </summary>
+    public string Implementation { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the lifecycle status: Draft, Active, Paused or Archived.</summary>
     public string Status { get; set; } = string.Empty;

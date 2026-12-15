@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.WebMcp.Hosting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,10 +31,12 @@ namespace Fdw.WebMcp.Mcp;
 /// <see cref="WebMcpHosting"/> fills, which is what <c>webmcp.js</c> is rendered from.
 /// </para>
 /// <para>
-/// A tool call goes to the tool's own route at the host's <c>SelfBaseAddress</c>, carrying the
-/// calling agent's <c>Authorization</c> header, so authentication and authorization are whatever that
-/// route already does. The address is read from the host's WebMcp configuration row; a host without
-/// one is refused at Initialize rather than failing on its first tool call.
+/// A tool call goes to the tool's own route at the host's own address, carrying the calling agent's
+/// <c>Authorization</c> header, so authentication and authorization are whatever that route already
+/// does. Where the address comes from is the source the host's WebMcp row names (FDW-5721): the
+/// address the process listens on, or a fixed one. A host whose row names none is refused at
+/// Initialize, and one whose source gives no address is stopped once it has started, rather than
+/// failing on its first tool call. It is never the request's Host header.
 /// </para>
 /// <para>
 /// ORDERING: deferred and run last, after <see cref="WebMcpHosting"/> -- see the remarks there.
@@ -68,10 +72,10 @@ public sealed class WebMcpMcpHosting
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         }
 
-        ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
-        services.TryAddSingleton<WebMcpMcpCatalogue>();
+        services.TryAddSingleton<WebMcpMcpCatalog>();
         services.TryAddSingleton<WebMcpToolInvoker>();
+        services.TryAddSingleton<WebMcpSelfAddressResolver>();
         // Needed to forward the calling agent's identity to the tool's own route.
         services.AddHttpContextAccessor();
         services.AddHttpClient(WebMcpToolInvoker.ClientName);
@@ -80,11 +84,13 @@ public sealed class WebMcpMcpHosting
             // Handlers rather than pre-built tools: the registry is resolved against the route table
             // at WebMcpHosting's Initialize, which is after registration, so a tool list captured here
             // would always be empty.
-            .WithListToolsHandler((context, _) =>
-                ValueTask.FromResult(new ListToolsResult
-                {
-                    Tools = context.Services!.GetRequiredService<WebMcpMcpCatalogue>().Tools(),
-                }))
+            // The list follows the caller: each tool is offered only to a caller its route admits.
+            .WithListToolsHandler(async (context, cancellationToken) => new ListToolsResult
+            {
+                Tools = await context.Services!.GetRequiredService<WebMcpMcpCatalog>()
+                    .ToolsFor(context.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext, cancellationToken)
+                    .ConfigureAwait(false),
+            })
             .WithCallToolHandler(async (context, cancellationToken) =>
                 await context.Services!.GetRequiredService<WebMcpToolInvoker>()
                     .Invoke(context.Params!.Name, (IReadOnlyDictionary<string, JsonElement>?)context.Params.Arguments, cancellationToken)
@@ -112,7 +118,6 @@ public sealed class WebMcpMcpHosting
             return GenericResult<IHost>.Success(host);
         }
 
-        ArgumentNullException.ThrowIfNull(host);
         ILogger logger = loggerFactory?.CreateLogger<WebMcpMcpHosting>() ?? (ILogger)NullLogger.Instance;
         if (host is not IEndpointRouteBuilder endpoints)
         {
@@ -127,13 +132,47 @@ public sealed class WebMcpMcpHosting
 
         // Refused here rather than on the first tool call: a bridge that cannot reach its own routes
         // would accept the call and have nowhere to send it.
-        if (settings.Value!.SelfBaseAddress is not { } self)
+        var resolved = settings.Value!;
+        if (resolved.SelfAddressSource is not { } source)
         {
-            return GenericResult<IHost>.Failure(McpBridgeLog.SelfBaseAddressMissing(logger));
+            return GenericResult<IHost>.Failure(McpBridgeLog.SelfAddressSourceMissing(logger));
         }
 
+        // The address itself is not read here: the ListeningAddress source reads what Kestrel bound, and
+        // Kestrel binds when the host starts. It is read once the host has started.
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        lifetime.ApplicationStarted.Register(RefuseWithoutSelfAddress(
+            host.Services.GetRequiredService<WebMcpSelfAddressResolver>(), resolved, lifetime, logger));
+
         endpoints.MapMcp(McpPath);
-        McpBridgeLog.Mapped(logger, McpPath, self.ToString());
+        McpBridgeLog.Mapped(logger, McpPath, source.Name);
         return GenericResult<IHost>.Success(host);
     }
+
+    /// <summary>
+    /// Once the host has started, works out its own address and stops the host when there is none, as a
+    /// host whose row names no source is refused at Initialize.
+    /// </summary>
+    /// <param name="selfAddress">The resolver the tool calls use, which keeps the address.</param>
+    /// <param name="settings">The host's WebMCP settings.</param>
+    /// <param name="lifetime">Stops the host.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The check, run when the host has started.</returns>
+    private static Action RefuseWithoutSelfAddress(
+        WebMcpSelfAddressResolver selfAddress,
+        WebMcpHostSettings settings,
+        IHostApplicationLifetime lifetime,
+        ILogger logger)
+        => () =>
+        {
+            var resolved = selfAddress.Resolve(settings);
+            if (resolved.IsSuccess)
+            {
+                return;
+            }
+
+            McpBridgeLog.StoppingWithoutSelfAddress(logger, settings.SelfAddressSource?.Name ?? string.Empty,
+                string.Join("; ", resolved.Messages.Select(static message => message.Message)));
+            lifetime.StopApplication();
+        };
 }

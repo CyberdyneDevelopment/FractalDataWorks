@@ -7,6 +7,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Endpoints.Logging;
+using Fdw.Services.Workspaces;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -34,7 +35,7 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
         IAuthorizationService authorization)
         : base(logger)
     {
-        _dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException(nameof(dataStoreProvider));
+        _dataStoreProvider = dataStoreProvider;
         _connectionNames = new ConnectionNames(connectionProvider, authorization, logger);
     }
 
@@ -70,7 +71,7 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
         // connections and the row is visible to them. A connection that could not be READ is a fault to
         // report, not an absence, so it still fails.
         var connectionNames = await _connectionNames.Read(
-            [configResult.Value.ConnectionId], HttpContext.User, ct).ConfigureAwait(false);
+            configResult.Value.ConnectionId is { } connectionId ? [connectionId] : [], HttpContext.User, ct).ConfigureAwait(false);
         if (connectionNames.IsFailure)
         {
             return GenericResult<DataStoreDetailResponse?>.Failure(
@@ -79,32 +80,19 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
 
         var detail = MapToDetail(configResult.Value);
         detail.ConnectionName = connectionNames.Value!.Of(configResult.Value.ConnectionId, configResult.Value.Name);
-        return GenericResult<DataStoreDetailResponse?>.Success(detail);
+        var shown = await DataStoreItemOwnerReads.Show(
+            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(configResult.Value.Id, configResult.Value.Name, detail.Paths), ct).ConfigureAwait(false);
+        if (shown.IsFailure) return shown.ToNewResult<DataStoreDetailResponse?>();
+
+        // Where it came from when it was promoted into its workspace (FDW-8984).
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataStoreResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        return promoted.IsFailure
+            ? promoted.ToNewResult<DataStoreDetailResponse?>()
+            : GenericResult<DataStoreDetailResponse?>.Success(detail);
     }
 
     /// <summary>Maps a data store configuration to a detail DTO. Override for type-specific fields.</summary>
-    protected virtual DataStoreDetailResponse MapToDetail(IDataStoreImplementationConfiguration config)
-    {
-        return new DataStoreDetailResponse
-        {
-            Id = config.Id,
-            Name = config.Name,
-            IsActive = config.IsActive,
-            StoreType = config.Implementation,
-            ConnectionId = config.ConnectionId,
-            Description = config.Description,
-            ClassificationId = config.ClassificationId,
-            WriteMode = config.WriteMode,
-            Paths = (config.Paths ?? []).Select(MapPath).ToList(),
-            LastDiscoveredAt = config.LastDiscoveredAt,
-            CreatedAt = config.CreatedAt,
-            ModifiedAt = config.ModifyDate,
-            CreatedBy = config.CreateBy,
-            ModifiedBy = config.ModifyBy,
-            CreatedOnBehalfOf = config.CreateOnBehalfOf,
-            ModifiedOnBehalfOf = config.ModifyOnBehalfOf
-        };
-    }
+    protected virtual DataStoreDetailResponse MapToDetail(IDataStoreImplementationConfiguration config) => DataStoreDetailMapping.Of(config, MapPath);
 
     /// <summary>
     /// Maps a path configuration to a path DTO -- shallow: no nested containers or fields. A
@@ -113,18 +101,5 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
     /// store's Containers view is actually opened, and a container's fields only when that
     /// container is (RUI perf fix: lazy-load hierarchies, not everything in one response).
     /// </summary>
-    protected virtual DataStorePathResponse MapPath(DataPathConfiguration path)
-    {
-        return new DataStorePathResponse
-        {
-            Id = path.Id,
-            Name = path.Name,
-            PathType = path.PathType ?? string.Empty,
-            PathValue = path.PathValue,
-            Description = path.Description,
-            ClassificationId = path.ClassificationId,
-            SourceDescription = path.SourceDescription,
-            Containers = []
-        };
-    }
+    protected virtual DataStorePathResponse MapPath(DataPathConfiguration path) => DataStoreDetailMapping.Path(path);
 }

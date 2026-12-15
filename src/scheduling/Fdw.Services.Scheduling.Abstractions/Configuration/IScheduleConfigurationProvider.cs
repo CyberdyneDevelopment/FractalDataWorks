@@ -1,4 +1,5 @@
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 
 namespace Fdw.Services.Scheduling.Abstractions.Configuration;
 
@@ -13,6 +14,7 @@ namespace Fdw.Services.Scheduling.Abstractions.Configuration;
 /// implementation provider instead and found nothing registered under it.
 /// </remarks>
 public interface IScheduleConfigurationProvider
-    : IDomainConfigurationProvider<IScheduleImplementationConfiguration>
+    : IDomainConfigurationProvider<IScheduleImplementationConfiguration>,
+      IDomainMemberPageProvider<IScheduleImplementationConfiguration>
 {
 }

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authentication.Sessions;
@@ -48,16 +49,16 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         ISessionAuthenticator sessions,
         ILogger<SessionAuthenticationHandler>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _configuration = configuration;
+        _sessions = sessions;
         _log = logger ?? NullLogger<SessionAuthenticationHandler>.Instance;
     }
 
     /// <inheritdoc />
     public Task InitializeAsync(AuthenticationScheme scheme, HttpContext context)
     {
-        _scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _scheme = scheme;
+        _context = context;
         return Task.CompletedTask;
     }
 
@@ -122,9 +123,13 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
             return AuthenticateResult.Fail("Session service is not usable.");
 
         var verified = await protection.Value!.Verify(request, session, service, _log, cancellationToken).ConfigureAwait(false);
-        return verified.IsFailure
-            ? AuthenticateResult.Fail("Request failed CSRF protection.")
-            : null;
+        if (verified.IsSuccess)
+            return null;
+
+        // The request is signed in and was refused for what it sent, not for who it is: the refusal goes on the request so the host answers 403 with its
+        // message, where the failed authenticate alone would be challenged as a missing sign-in (FDW-8861).
+        AuthenticationRefusals.Record(_context!.Items, verified);
+        return AuthenticateResult.Fail("Request failed CSRF protection.");
     }
 
     private static bool IsWrite(string method)

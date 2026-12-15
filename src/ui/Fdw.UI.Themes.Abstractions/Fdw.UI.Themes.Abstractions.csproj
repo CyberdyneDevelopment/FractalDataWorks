@@ -9,6 +9,8 @@
     <Title>Fdw UI Themes Abstractions</Title>
     <Description>Interfaces and base classes for Fdw UI theming (color palettes, border styles, icon sets, menu themes)</Description>
     <PackageTags>themes;ui;abstractions</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

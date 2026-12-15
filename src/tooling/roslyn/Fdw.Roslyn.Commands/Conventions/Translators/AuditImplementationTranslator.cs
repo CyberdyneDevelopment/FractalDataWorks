@@ -37,16 +37,14 @@ public sealed class AuditImplementationTranslator
     {
         if (string.IsNullOrEmpty(command.GuidesPath))
         {
-            AuditImplementationTranslatorLog.GuidesPathRequired(Logger);
             return GenericResult<QueryResult<AuditImplementationData>>.Failure(
-                RoslynResultCodes.ByName("GuidesPathRequired"));
+                RoslynResultCodes.ByName("GuidesPathRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.ProjectName))
         {
-            AuditImplementationTranslatorLog.ProjectNameRequired(Logger);
             return GenericResult<QueryResult<AuditImplementationData>>.Failure(
-                RoslynResultCodes.ByName("ProjectNameRequired"));
+                RoslynResultCodes.ByName("ProjectNameRequired"), Logger);
         }
 
         AuditImplementationTranslatorLog.Auditing(Logger, command.ProjectName, command.GuidesPath);
@@ -81,9 +79,9 @@ public sealed class AuditImplementationTranslator
 
         if (applied == 0)
         {
-            AuditImplementationTranslatorLog.NoImplementationGuide(Logger, command.ProjectName);
             return GenericResult<QueryResult<AuditImplementationData>>.Failure(
                 RoslynResultCodes.ByName("NoImplementationGuide"),
+                Logger,
                 ResultDetails.Create().With("Target", target.Value.Label));
         }
 
@@ -113,7 +111,7 @@ public sealed class AuditImplementationTranslator
         return GuideRequiredMembers.Unimplemented(target.Type, abstractions).Select(member => new AuditFindingInfo
         {
             Guide = guideId,
-            Kind = AuditFindingKind.UnimplementedMember,
+            Kind = AuditFindingKinds.UnimplementedMember,
             Subject = member,
             Message = $"Type '{target.Type.Name}' leaves '{member}' unimplemented.",
             Cite = null

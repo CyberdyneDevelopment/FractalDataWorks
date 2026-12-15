@@ -51,8 +51,8 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
         ISchemaInformationService schema,
         ILogger logger)
     {
-        _dataStores = dataStores ?? throw new ArgumentNullException(nameof(dataStores));
-        _schema = schema ?? throw new ArgumentNullException(nameof(schema));
+        _dataStores = dataStores;
+        _schema = schema;
         _logger = logger ?? NullLogger.Instance;
     }
 
@@ -97,8 +97,11 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
 
     private async Task<IGenericResult<DiscoveryResultPayload>> Discover(DiscoverDataStoreRequest request, CancellationToken ct)
     {
-        var store = await _dataStores.Get(request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is not { } found)
+        // The caller's tenant is asked as the store is found: before anything is said about it and before the source is opened. The save below asks again, after the
+        // work is done (FDW-4459).
+        var store = await PermittedDataStore.Find(_dataStores, request.Name, ct).ConfigureAwait(false);
+        if (store.IsFailure) return store.ToNewResult<DiscoveryResultPayload>();
+        if (store.Value is not { } found)
         {
             return GenericResult<DiscoveryResultPayload>.Failure(DataStoreEndpointLog.DataStoreNotFound(_logger, request.Name));
         }
@@ -112,13 +115,6 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
             return options.ToNewResult<DiscoveryResultPayload>();
         }
 
-        // Refused before the source is opened: the save below asks the same question, after the work is done (FDW-4459).
-        var permitted = await _dataStores.PermitWrite(found.Id, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
-        {
-            return permitted.ToNewResult<DiscoveryResultPayload>();
-        }
-
         var imported = await _schema.DiscoverInto(found, options.Value!, request.Refresh, ct).ConfigureAwait(false);
         if (imported.IsFailure || imported.Value is not { } result)
         {
@@ -126,7 +122,7 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
         }
 
         // Saved even when nothing was added: the discovery itself is recorded (LastDiscoveredAt).
-        var saved = await _dataStores.UpdateStore(found, ct).ConfigureAwait(false);
+        var saved = await Resolve<IDataStoreWrites>().UpdateStore(found, ct).ConfigureAwait(false);
         if (saved.IsFailure)
         {
             return saved.ToNewResult<DiscoveryResultPayload>();

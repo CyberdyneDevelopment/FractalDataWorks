@@ -17,7 +17,7 @@ public static partial class StandInEndpointLog
     public static partial IGenericMessage StandInSet(ILogger logger, string dataSetName, string fieldName, string strategy);
 
     /// <summary>Logs that a named field was not found on a data set.</summary>
-    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Field '{fieldName}' not found in data set '{dataSetName}'")]
+    [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Field '{fieldName}' not found in data set '{dataSetName}'", TypeCode = new[] { 'S', 'T', 'A', 'N', 'D', 'I', 'N', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage FieldNotFound(ILogger logger, string dataSetName, string fieldName);
 
     /// <summary>Logs the start of reading a field's active stand-in.</summary>
@@ -61,7 +61,7 @@ public static partial class StandInEndpointLog
     public static partial IGenericMessage DataSetNotFoundForStandIns(ILogger logger, string dataSetName);
 
     /// <summary>Logs a stand-in row for which none of the strategy tables has a current row.</summary>
-    [MessageLogging(EventId = 71013, Level = LogLevel.Error, Message = "The stand-in of field '{fieldName}' ({standInId}) has no current row in any strategy table")]
+    [MessageLogging(EventId = 91013, Level = LogLevel.Error, Message = "The stand-in of field '{fieldName}' ({standInId}) has no current row in any strategy table")]
     public static partial IGenericMessage StandInHasNoStrategy(ILogger logger, string fieldName, System.Guid standInId);
 
     /// <summary>Logs that Data set stand ins was not found, or is not visible to the caller.</summary>

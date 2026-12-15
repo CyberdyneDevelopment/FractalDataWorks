@@ -39,14 +39,14 @@ public sealed class PipelineProjectMemberships : IPipelineProjectMemberships
     /// <param name="logger">The logger the read reports through.</param>
     public PipelineProjectMemberships(IOrchestrationNodeConfigurationProvider nodes, ILogger<PipelineProjectMemberships>? logger = null)
     {
-        _nodes = nodes ?? throw new ArgumentNullException(nameof(nodes));
+        _nodes = nodes;
         _logger = logger ?? NullLogger<PipelineProjectMemberships>.Instance;
     }
 
     /// <inheritdoc/>
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> ByPipeline(CancellationToken cancellationToken = default)
     {
-        var read = await _nodes.GetFlat(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
+        var read = await _nodes.GetFlat(ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
             return read.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
 

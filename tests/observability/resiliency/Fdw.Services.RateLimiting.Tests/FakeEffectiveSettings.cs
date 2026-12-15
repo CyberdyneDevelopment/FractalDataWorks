@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Settings;
 
 namespace Fdw.Services.RateLimiting.Tests;
@@ -65,9 +68,14 @@ internal sealed class FakeEffectiveSettings : IEffectiveSettingsProvider
         return this;
     }
 
-    /// <inheritdoc />
-    public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-        => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName) ? value : default!;
+
+    public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
+        => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+
+    public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+            ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
+            : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
 
     /// <inheritdoc />
     public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)

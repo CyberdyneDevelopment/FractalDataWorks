@@ -67,6 +67,42 @@ public class PasswordLifecycleEndpointTests
         credentials.Verify(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // FDW-4851: the endpoint answered its own Validation code for every failed store, so an outage answered 400. The inner
+    // failure's code now decides the status, and the endpoint's code stands only when the inner failure carries none.
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task SetPasswordLoginAnswersTheStoreFailuresOwnStatus()
+    {
+        var credentials = new Mock<IUserCredentialService>();
+        credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<bool>.Success(false));
+        credentials.Setup(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "vault unreachable", "TEST-71000", "Test")));
+        var endpoint = Factory.Create<SetPasswordLogin>(
+            Context(admits: GenericResult<bool>.Success(true)), Store().Provider, credentials.Object);
+
+        await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(502);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task SetPasswordLoginAnswersServerErrorWhenTheStoreFailureCarriesNoCode()
+    {
+        var credentials = new Mock<IUserCredentialService>();
+        credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<bool>.Success(false));
+        credentials.Setup(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new GenericMessage("store failed")));
+        var endpoint = Factory.Create<SetPasswordLogin>(
+            Context(admits: GenericResult<bool>.Success(true)), Store().Provider, credentials.Object);
+
+        await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(500);
+    }
+
     [Fact]
     public async Task SetPasswordLoginIssuesNothingWhenAdmissionCannotBeDecided()
     {
@@ -280,10 +316,11 @@ public class PasswordLifecycleEndpointTests
         users,
         new UserTenantConfigurationProvider(NullLogger<UserTenantConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "tenant", "UserTenants"),
         new Fdw.Services.Authorization.UserRoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.UserRoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "UserRole"),
-        new Fdw.Services.Authorization.RoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.RoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "Role"),
+        new Fdw.Services.Authorization.RoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.RoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "Role",
+            Mock.Of<Fdw.Services.Authorization.IUserRoleConfigurationProvider>(), Mock.Of<Fdw.Services.Authorization.IRolePermissionConfigurationProvider>(),
+            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
         credentials,
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IPersonalAccessTokenService>(),
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IAgentKeyService>(),
         Mock.Of<Fdw.Services.ExternalIdentityProviders.Binding.IExternalIdentityConfigurationProvider>())
     {
         protected override void ConfigureEndpoint()

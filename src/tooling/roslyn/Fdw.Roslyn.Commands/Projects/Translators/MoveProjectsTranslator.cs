@@ -122,9 +122,8 @@ public sealed class MoveProjectsTranslator
     {
         if (command.Moves.Count == 0)
         {
-            MoveProjectsTranslatorLog.NoMovesSpecified(logger);
             return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
-                RoslynResultCodes.ByName("NoMovesSpecified"));
+                RoslynResultCodes.ByName("NoMovesSpecified"), logger);
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -132,9 +131,9 @@ public sealed class MoveProjectsTranslator
         {
             if (!seen.Add(move.ProjectName))
             {
-                MoveProjectsTranslatorLog.DuplicateProjectInBatch(logger, move.ProjectName);
                 return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
                     RoslynResultCodes.ByName("DuplicateProjectInBatch"),
+                    logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
         }
@@ -147,18 +146,18 @@ public sealed class MoveProjectsTranslator
         {
             if (!projectsByName.TryGetValue(move.ProjectName, out var project))
             {
-                MoveProjectsTranslatorLog.ProjectNotFound(logger, move.ProjectName);
                 return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
                     RoslynResultCodes.ByName("ProjectNotFound"),
+                    logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
 
             var currentSubfolder = ProjectPathComputer.GetCurrentSubfolder(project.FilePath!, sourceRoot);
             if (string.Equals(currentSubfolder, move.TargetFolder, StringComparison.OrdinalIgnoreCase))
             {
-                MoveProjectsTranslatorLog.TargetSameAsCurrent(logger, move.ProjectName);
                 return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
                     RoslynResultCodes.ByName("TargetSameAsCurrent"),
+                    logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
         }

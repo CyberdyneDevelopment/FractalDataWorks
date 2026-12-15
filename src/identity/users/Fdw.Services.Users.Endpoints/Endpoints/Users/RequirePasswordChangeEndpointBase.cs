@@ -110,7 +110,7 @@ public abstract class RequirePasswordChangeEndpointBase : Endpoint<UserScopedReq
         var result = await _credentialService.ForcePasswordChange(user.Id, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RequirePasswordChangeTheAccountCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(result, UserEndpointLog.RequirePasswordChangeTheAccountCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 

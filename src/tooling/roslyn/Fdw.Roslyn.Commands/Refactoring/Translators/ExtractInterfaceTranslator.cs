@@ -42,18 +42,17 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            ExtractInterfaceTranslatorLog.DocumentNotFound(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
                 RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            ExtractInterfaceTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +61,8 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            ExtractInterfaceTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -77,24 +75,22 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
 
         if (typeDecl is null)
         {
-            ExtractInterfaceTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var symbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            ExtractInterfaceTranslatorLog.FailedToGetTypeSymbol(Logger, command.FilePath, command.Line, command.Column);
             return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"));
+                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
         // Why required: an interface name made up from the type name is a computed fallback (FDW-3580); the caller names it.
         if (string.IsNullOrWhiteSpace(command.InterfaceName))
         {
-            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("InterfaceNameRequired"));
+            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("InterfaceNameRequired"), Logger);
         }
 
         var interfaceName = command.InterfaceName;

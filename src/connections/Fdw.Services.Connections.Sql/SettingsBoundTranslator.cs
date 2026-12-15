@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -16,7 +18,7 @@ namespace Fdw.Services.Connections.Sql;
 /// translator that does not filter by key lists is run as it is.
 /// </remarks>
 /// <typeparam name="TCommand">The provider's command type.</typeparam>
-public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<TCommand>
+public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<TCommand>, IStatesOperations
 {
     private readonly IDataCommandTranslator<TCommand> _inner;
     private readonly TranslationSettings _settings;
@@ -26,8 +28,8 @@ public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<T
     /// <param name="settings">The connection's setting.</param>
     public SettingsBoundTranslator(IDataCommandTranslator<TCommand> inner, TranslationSettings settings)
     {
-        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _inner = inner;
+        _settings = settings;
     }
 
     /// <summary>Binds a connection's setting to a shared translator.</summary>
@@ -36,6 +38,10 @@ public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<T
     /// <returns>The translator, bound to the setting.</returns>
     public static IDataCommandTranslator<TCommand> Bind(IDataCommandTranslator<TCommand> translator, TranslationSettings settings)
         => new SettingsBoundTranslator<TCommand>(translator, settings);
+
+    /// <inheritdoc />
+    /// <remarks>What the inner translator states; the wrapper adds settings, not operations, so the operation rule sees through it (FDW-6682).</remarks>
+    public IReadOnlyList<string> Operations => _inner is IStatesOperations states ? states.Operations : [];
 
     /// <inheritdoc />
     public int Id => _inner.Id;
@@ -50,8 +56,8 @@ public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<T
     public string DomainName => _inner.DomainName;
 
     /// <inheritdoc />
-    public Task<IGenericResult<TCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken = default)
+    public Task<IGenericResult<TCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
         => _inner is SqlDataCommandTranslatorBase<TCommand> sql
-            ? sql.Translate(command, container, _settings, cancellationToken)
-            : _inner.Translate(command, container, cancellationToken);
+            ? sql.Translate(command, container, _settings, logger, cancellationToken)
+            : _inner.Translate(command, container, logger, cancellationToken);
 }

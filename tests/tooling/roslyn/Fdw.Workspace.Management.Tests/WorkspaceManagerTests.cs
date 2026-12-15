@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class WorkspaceManagerTests : IDisposable
 {
     private readonly InMemorySessionStore _sessionStore = new();
@@ -23,14 +22,6 @@ public class WorkspaceManagerTests : IDisposable
     public void Dispose()
     {
         _sut.Dispose();
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "CoreFramework")]
-    public void ConstructorWithNullSessionStoreThrows()
-    {
-        Should.Throw<ArgumentNullException>(() => new WorkspaceManager(null!));
     }
 
     [Fact]

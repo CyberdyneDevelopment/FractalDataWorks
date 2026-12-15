@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
-using Fdw.Commands.Data;
-using Fdw.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Extensions;
@@ -15,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -61,36 +58,17 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <inheritdoc/>
     public override async Task HandleAsync(GetPipelineExecutionRequest req, CancellationToken ct)
     {
-        
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
+        OnFetchingExecutionRecord(req.ExecutionId);
+
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (reach.IsFailure || reach.Value is not { } scope)
         {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OnFetchingExecutionRecord(req.ExecutionId);
-
-        var command = new QueryCommand<PipelineExecutionDbRecord>
-        {
-            Filter = new FilterExpression
-            {
-                Root = new FilterCondition
-                {
-                    PropertyName = "Id",
-                    Operator = FilterOperators.ByName("Equal"),
-                    Value = req.ExecutionId
-                }
-            }
-        };
-
-        var result = await DataGateway.Execute<IEnumerable<PipelineExecutionDbRecord>>(
-            command, new DataStoreTarget(PipelineServiceTypes.OperationalConnection, "etl", "PipelineExecution"), ct).ConfigureAwait(false);
+        // A run of a tenant the caller does not reach answers as a run that does not exist.
+        var result = await PipelineExecutionHistory.ById(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
@@ -99,7 +77,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
             return;
         }
 
-        var dbRecord = result.Value?.FirstOrDefault();
+        var dbRecord = result.Value;
         if (dbRecord == null)
         {
             OnExecutionRecordNotFound(req.ExecutionId);
@@ -115,22 +93,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <summary>
     /// Maps a database record to an execution record DTO.
     /// </summary>
-    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => new()
-    {
-        ExecutionId = dbRecord.Id,
-        PipelineName = dbRecord.PipelineName,
-        StartedAt = dbRecord.StartedAt?.UtcDateTime,
-        CompletedAt = dbRecord.CompletedAt?.UtcDateTime,
-        Status = dbRecord.Status,
-        Success = string.Equals(dbRecord.Status, "Succeeded", StringComparison.OrdinalIgnoreCase),
-        ErrorMessage = dbRecord.ErrorMessage,
-        RecordsExtracted = dbRecord.RecordsExtracted,
-        RecordsTransformed = dbRecord.RecordsTransformed,
-        RecordsLoaded = dbRecord.RecordsLoaded,
-        RecordsFailed = dbRecord.RecordsFailed,
-        TotalDurationMs = dbRecord.DurationMs,
-        ExecutedBy = dbRecord.ExecutedBy
-    };
+    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => PipelineExecutionRecordMapping.From(dbRecord);
 
     /// <summary>Called when fetching execution record. Override for custom logging.</summary>
     protected virtual void OnFetchingExecutionRecord(Guid executionId) { }

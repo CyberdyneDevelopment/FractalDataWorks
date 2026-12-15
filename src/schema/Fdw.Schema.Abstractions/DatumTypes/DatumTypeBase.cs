@@ -142,9 +142,9 @@ public abstract class DatumTypeBase : TypeOptionBase<DatumTypeBase>, IDatumType
 
     /// <inheritdoc />
     /// <remarks>What <see cref="IsReturned"/> answers when the command includes nothing extra.</remarks>
-    public bool IsDefaultResult => IsReturned(includeMetadata: false, includeDescriptions: false, includeKeys: false);
+    public bool IsDefaultResult => IsReturned(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false);
 
     /// <inheritdoc />
     /// <remarks>A detail column is returned whether or not anything extra was asked for.</remarks>
-    public virtual bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys) => true;
+    public virtual bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => true;
 }

@@ -52,7 +52,7 @@ public sealed class ConnectionHealthIsolationTests
         // checks by Id (the worker) or by name (the health check), which reads them whole (FDW-970).
         var configurations = new Mock<IConnectionConfigurationProvider>();
         configurations
-            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(
                 new[] { broken.Object, working.Object }));
 
@@ -110,7 +110,7 @@ public sealed class ConnectionHealthIsolationTests
     {
         var (services, broken, working, health) = TwoConnections();
         var worker = new ConnectionHealthMonitorWorker(
-            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5),
+            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), ScriptedSlotRole.AlwaysLive(),
             NullLogger<ConnectionHealthMonitorWorker>.Instance);
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
@@ -136,7 +136,7 @@ public sealed class ConnectionHealthIsolationTests
                 It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("history store unavailable"));
         var worker = new ConnectionHealthMonitorWorker(
-            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5),
+            services.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(5), ScriptedSlotRole.AlwaysLive(),
             NullLogger<ConnectionHealthMonitorWorker>.Instance);
 
         await worker.StartAsync(TestContext.Current.CancellationToken);

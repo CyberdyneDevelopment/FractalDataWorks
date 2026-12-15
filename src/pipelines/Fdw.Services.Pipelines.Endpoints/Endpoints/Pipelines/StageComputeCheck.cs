@@ -62,11 +62,14 @@ public sealed class StageComputeCheck
         var found = name is not null
             ? await _transformations.Get(name, cancellationToken).ConfigureAwait(false)
             : await _transformations.Get(compute.TransformationId!.Value, cancellationToken).ConfigureAwait(false);
+        // A read that failed is a problem of its own, with the read's message: a store that cannot be read is not a transformation that does not exist (FDW-8952).
         if (found.IsFailure || found.Value is null)
         {
-            var missing = name is not null
-                ? ComputeStageLog.TransformationNotFound(_logger, name).Message
-                : ComputeStageLog.TransformationIdNotFound(_logger, compute.TransformationId!.Value).Message;
+            var missing = found.IsFailure
+                ? ComputeStageLog.TransformationNotRead(_logger, found.FailureReason().Message).Message
+                : name is not null
+                    ? ComputeStageLog.TransformationNotFound(_logger, name).Message
+                    : ComputeStageLog.TransformationIdNotFound(_logger, compute.TransformationId!.Value).Message;
             problems.Add(Problem(stageNames, stagePositions, "Compute.Transformation", missing));
             return;
         }

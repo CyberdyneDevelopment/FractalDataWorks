@@ -23,6 +23,11 @@ namespace Fdw.Services.Authorization.Endpoints;
 /// Generic base endpoint for revoking a role from a user.
 /// The role revocation executes in a transaction for atomicity.
 /// </summary>
+/// <remarks>
+/// The revoke also ends the user's sign-ins, also when the user does not hold the role: a revoke whose sign-ins could not be ended has
+/// removed the assignment already, and the same request sent again must still end them (FDW-8504). A failure after the assignment is
+/// removed answers what failed, saying that the removal is stored and whether sending the request again helps.
+/// </remarks>
 public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, UserRolesResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="RevokeUserRoleEndpointBase"/> class.</summary>
@@ -178,7 +183,7 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
 
         if (existing is null)
         {
-            await Send.NoContentAsync(ct).ConfigureAwait(false);
+            await EndAbsent(role.Name, userId, ct).ConfigureAwait(false);
             return;
         }
 
@@ -190,6 +195,36 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         }
 
         await Remove(existing.Id, roleName, role.Name, userId, ct).ConfigureAwait(false);
+    }
+
+    // A revoke of a role the user does not hold ends the user's sessions, so that a revoke sent again does what the first could not. No role
+    // changed, so the entry is the sign-out itself.
+    private async Task EndAbsent(string roleName, Guid userId, CancellationToken ct)
+    {
+        var userIdString = userId.ToString();
+        AuthorizationEndpointLog.AbsentRoleEndingSessions(EndpointLogger, roleName, userIdString);
+
+        var ended = await _revocations.RevokeAll(userId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+        if (ended.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(ended, AuthorizationEndpointLog.AbsentRoleSessionsNotEnded(EndpointLogger, roleName, userIdString)),
+                HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        // The sign-ins were ended for a person, by a caller, with no role change to say so: recorded as what it is (FDW-8504).
+        var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "UserSignInsEnded", userId,
+            roleName, null, null, ct).ConfigureAwait(false);
+        if (audited.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(audited, AuthorizationEndpointLog.AbsentRoleSessionsEndedNotAudited(EndpointLogger, roleName, userIdString, audited.CurrentMessage)),
+                HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
     // Deletes the assignment, ends the user's live sessions, and records the revocation in the audit trail.
@@ -213,20 +248,23 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         // any sign-in from here on reads the assignments without the role, so no token can be
         // issued in between that still carries it.
         var ended = await _revocations.RevokeAll(userId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+
+        // Recorded even when they are not ended: the assignment is gone, and the request sent again finds nothing to record.
+        var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "RoleRevoked", userId,
+            roleName, roleName, null, ct).ConfigureAwait(false);
         if (ended.IsFailure)
         {
-            AuthorizationEndpointLog.RoleRevokedSessionsNotEnded(EndpointLogger, requestedRoleName, userIdString);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(ended, audited.IsFailure
+                ? AuthorizationEndpointLog.RoleRevokedSessionsNotEndedNorAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage)
+                : AuthorizationEndpointLog.RoleRevokedSessionsNotEnded(EndpointLogger, requestedRoleName, userIdString)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "RoleRevoked", userId,
-            roleName, roleName, null, ct).ConfigureAwait(false);
         if (audited.IsFailure)
         {
-            AuthorizationEndpointLog.RoleChangeNotAudited(EndpointLogger, "revocation", roleName, userIdString,
-                audited.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(audited, AuthorizationEndpointLog.RoleRevokedNotAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage)),
+                HttpContext)).ConfigureAwait(false);
             return;
         }
 

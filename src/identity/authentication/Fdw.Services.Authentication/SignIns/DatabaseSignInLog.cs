@@ -48,19 +48,25 @@ public sealed class DatabaseSignInLog : ISignInLog
         ISignInCaller caller,
         ILogger<DatabaseSignInLog>? logger = null)
     {
-        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
-        _caller = caller ?? throw new ArgumentNullException(nameof(caller));
+        _gateways = gateways;
+        _authContextAccessor = authContextAccessor;
+        _caller = caller;
         _logger = logger ?? NullLogger<DatabaseSignInLog>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(
-        Guid userId, string? serviceName, string flowName, DateTimeOffset at, CancellationToken cancellationToken = default)
+    public SignInCaller Caller() => _caller.Current();
+
+    /// <inheritdoc />
+    /// <remarks>Written as the system, in the scope the host's writer opened for it; the caller is the one read when the sign-in was made (FDW-9639).</remarks>
+    public async Task Record(SignInEntry entry, CancellationToken cancellationToken = default)
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
-        var caller = _caller.Current();
+        var caller = entry.Caller;
+        var userId = entry.UserId;
+        var at = entry.At;
+        var flowName = entry.FlowName;
 
         var call = Insert.Into<UserSignInEntity>(SignInContainer)
             .DataStore(AuthenticationStepTypes.StateConnection)
@@ -70,7 +76,7 @@ public sealed class DatabaseSignInLog : ISignInLog
                 Id = Guid.CreateVersion7(),
                 UserId = userId,
                 SignedInAt = at,
-                ServiceName = serviceName,
+                ServiceName = entry.ServiceName,
                 FlowName = flowName,
                 IpAddress = caller.IpAddress,
                 UserAgent = caller.UserAgent,
@@ -80,10 +86,12 @@ public sealed class DatabaseSignInLog : ISignInLog
 
         var written = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, call, cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
-            return GenericResult.Failure(SignInRecordLog.Failed(_logger, userId.ToString("D"), written.CurrentMessage));
+        {
+            SignInRecordLog.Failed(_logger, userId.ToString("D"), written.CurrentMessage);
+            return;
+        }
 
         SignInRecordLog.Recorded(_logger, userId.ToString("D"), flowName, at.ToString("O"), caller.IpAddress is not null, caller.UserAgent is not null);
-        return GenericResult.Success();
     }
 
     /// <inheritdoc />

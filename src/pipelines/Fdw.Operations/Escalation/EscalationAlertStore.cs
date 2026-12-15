@@ -34,7 +34,7 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
 
     public EscalationAlertStore(IDataGatewayProvider dataGateways, string? dataStoreName, ILogger? logger = null)
     {
-        _dataGateways = dataGateways ?? throw new ArgumentNullException(nameof(dataGateways));
+        _dataGateways = dataGateways;
         _dataStoreName = dataStoreName;
         _logger = logger ?? NullLogger.Instance;
     }
@@ -48,7 +48,6 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
 
     public async Task<IGenericResult> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(alert);
         if (!StoreIsNamed)
         {
             return GenericResult.Failure(EscalationAlertLog.StoreNotNamed(_logger));
@@ -58,15 +57,14 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
         return inserted.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, inserted.CurrentMessage));
     }
 
-    public async Task<IGenericResult> Update(EscalationAlertRow alert, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(alert);
         if (!StoreIsNamed)
         {
             return GenericResult.Failure(EscalationAlertLog.StoreNotNamed(_logger));
         }
 
-        var updated = await Gateway.Execute<int>(new UpdateCommand<EscalationAlertRow>(alert) { Filter = IdIs(alert.Id) }, Target, cancellationToken).ConfigureAwait(false);
+        var updated = await Gateway.Execute<int>(new UpdateCommand<EscalationAlertRow>(alert) { Filter = IdIs(alert.Id), Sets = sets }, Target, cancellationToken).ConfigureAwait(false);
         return updated.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, updated.CurrentMessage));
     }
 
@@ -78,10 +76,10 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
             : GenericResult<EscalationAlertRow?>.Success(found.Value.Count > 0 ? found.Value[0] : null);
     }
 
-    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfThreshold(
-        Guid tenantId, string subjectKind, string subjectName, string thresholdName, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+        Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default)
     {
-        var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = Equal("ThresholdName", thresholdName) }, cancellationToken).ConfigureAwait(false);
+        var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = Equal("EvaluationName", evaluationName) }, cancellationToken).ConfigureAwait(false);
         return found.IsFailure || found.Value is null
             ? found
             : GenericResult<IReadOnlyList<EscalationAlertRow>>.Success(

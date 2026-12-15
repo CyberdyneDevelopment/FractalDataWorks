@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Fdw.AnalyzersProbe</RootNamespace>
+    <!-- Why: a build check run by probe.sh (FDW-9054), not a shipped project and not in the solution. It plays a consumer outside FDW that
+         adds the Fdw.Analyzers package and states the property a project states when its sweep is merged. Its build must fail with FDW083 on
+         the planted failure under Planted/, which the rule reports only when the package's props made the property visible to it; with the
+         property stated false the same project must build clean (nothing is on by default). -->
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Fdw.Analyzers" Version="$(FdwAnalyzersVersion)" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="FdwAnalyzersVersionMustBeStated" BeforeTargets="CollectPackageReferences;Restore" Condition="'$(FdwAnalyzersVersion)' == ''">
+    <Error Code="FDWPROBE" Text="FdwAnalyzersVersion is not set: pass the Fdw.Analyzers version to restore, for example -p:FdwAnalyzersVersion=1.8.1-internal.20261206.7126 (probe.sh does). None is assumed." />
+  </Target>
+
+</Project>

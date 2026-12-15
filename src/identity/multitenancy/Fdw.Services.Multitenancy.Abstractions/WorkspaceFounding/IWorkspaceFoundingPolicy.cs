@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 
 namespace Fdw.Services.Multitenancy.Abstractions;
@@ -8,6 +10,8 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 public interface IWorkspaceFoundingPolicy
 {
     /// <summary>Reads the setting <see cref="WorkspaceFoundingOption.FoundingMakesDefaultWorkspace"/>.</summary>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a coded failure when no settings row, host or option states it.</returns>
-    IGenericResult<bool> FoundingMakesDefaultWorkspace();
+    /// <remarks>Awaited since FDW-9091: the answer is read from the settings, a read of the configuration store.</remarks>
+    Task<IGenericResult<bool>> FoundingMakesDefaultWorkspace(CancellationToken cancellationToken = default);
 }
