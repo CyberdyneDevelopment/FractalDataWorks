@@ -5,6 +5,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Data;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
@@ -89,6 +90,7 @@ public abstract class GetMapEndpointBase : MapEndpointBase<MapRequest>
         return workspaces.IsFailure
             ? workspaces.ToNewResult<MapStream>()
             : GenericResult<MapStream>.Success(
-                new OverviewMapStream(selection.Value!, _sources, editing.Value!, MapLogger, dataSetWorkspaces: workspaces.Value, runs: _runs, projects: _projects));
+                new OverviewMapStream(
+                    selection.Value!, _sources.KeptBy(Resolve<IConfigurationGatewayProvider>()), editing.Value!, MapLogger, dataSetWorkspaces: workspaces.Value, runs: _runs, projects: _projects));
     }
 }

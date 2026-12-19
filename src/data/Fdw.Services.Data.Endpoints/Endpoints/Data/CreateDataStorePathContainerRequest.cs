@@ -10,10 +10,15 @@ namespace Fdw.Services.Data.Endpoints;
 /// <remarks>
 /// The same shape as adding a container to an existing path (<see cref="AddDataStoreContainerRequest"/>),
 /// less the store and path names the enclosing request already carries. A Foreign key may reference
-/// any container in the same request, by name, wherever it appears in the tree.
+/// a key of any container in the same request, by the key's id, wherever it appears in the tree (FDW-9984).
 /// </remarks>
 public class CreateDataStorePathContainerRequest
 {
+    /// <summary>
+    /// Gets or sets the container's id, chosen by the caller, so a Foreign key can cite a key of the container by id. A container without one is refused (FDW-9984).
+    /// </summary>
+    public Guid Id { get; set; }
+
     /// <summary>Gets or sets the container's name.</summary>
     public string Name { get; set; } = string.Empty;
 

@@ -289,7 +289,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     }
 
     // The services this collection needs registered only while a condition holds (FDW-9498), set from the concrete collection's static constructor.
-    private static readonly List<(Func<bool> Applies, ServiceRequirement Requirement)> _conditionalRequirements = new();
+    private static readonly List<(Func<IHost, bool> Applies, ServiceRequirement Requirement)> _conditionalRequirements = new();
 
     /// <summary>
     /// Declares a service this collection needs registered only while <paramref name="applies"/> holds, such as a part of the collection a host can leave out (FDW-9498). Its Initialize
@@ -302,6 +302,20 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     protected static void RequiresWhen<TRequired>(Func<bool> applies, Func<ILogger, IGenericMessage> message)
     {
         lock (_gate)
+            _conditionalRequirements.Add((_ => applies(), new ServiceRequirement(typeof(TRequired), message)));
+    }
+
+    /// <summary>
+    /// Declares a service this collection needs registered only while <paramref name="applies"/> holds for the host being initialized (FDW-9929). Its Initialize fails, with
+    /// <paramref name="message"/>, when the condition holds for that host and it has no registration for the service; when the condition does not hold the service is not asked for.
+    /// </summary>
+    /// <typeparam name="TRequired">The service that must be registered while the condition holds.</typeparam>
+    /// <param name="applies">Whether the requirement applies to this host, asked when Initialize runs: read from what this host's own Register put in its services, never from a flag the last Register left in the process, which another host built in the same process can change.</param>
+    /// <param name="message">The coded message for the service being absent: the collection's own <c>[MessageLogging]</c> method, passed as a method group.</param>
+    /// <remarks>It is checked with the requirements <see cref="Requires{TRequired}"/> declares, around whatever Initialize body is current, so a host that replaces a body is still checked.</remarks>
+    protected static void RequiresWhen<TRequired>(Func<IHost, bool> applies, Func<ILogger, IGenericMessage> message)
+    {
+        lock (_gate)
             _conditionalRequirements.Add((applies, new ServiceRequirement(typeof(TRequired), message)));
     }
 
@@ -310,7 +324,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
     private static IGenericResult<IHost> CheckRequirementsThenInitialize(IHost host, ILoggerFactory? loggerFactory)
     {
         ServiceRequirement[] own;
-        (Func<bool> Applies, ServiceRequirement Requirement)[] conditional;
+        (Func<IHost, bool> Applies, ServiceRequirement Requirement)[] conditional;
         lock (_gate)
         {
             own = _requirements.ToArray();
@@ -320,7 +334,7 @@ public abstract class ServiceTypeCollectionBase<TBase, TInterface>
         var checkedHost = ServiceRequirements.Check(
             host,
             loggerFactory,
-            own.Concat(conditional.Where(declared => declared.Applies()).Select(declared => declared.Requirement))
+            own.Concat(conditional.Where(declared => declared.Applies(host)).Select(declared => declared.Requirement))
                 .Concat(Options.OfType<IServiceRequirements>().SelectMany(option => option.Requirements)),
             CollectionName);
         if (checkedHost.IsFailure)

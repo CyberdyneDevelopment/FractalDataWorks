@@ -42,6 +42,18 @@ public sealed class NoSessionContextCachePartitionTests
     }
 
     [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Caching")]
+    public void AnEmptyAnswerIsKeptForEveryCaller()
+    {
+        foreach (var option in NoSessionContextTypes.All())
+        {
+            option.KeepsEmptyReads(ActingIn(TenantA)).ShouldBeTrue();
+            option.KeepsEmptyReads(null).ShouldBeTrue();
+        }
+    }
+
+    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
     public void ACallerInNoTenantHasAPartitionOfItsOwn()

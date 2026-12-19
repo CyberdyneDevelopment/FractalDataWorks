@@ -387,7 +387,7 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     }
 
     // A store built while the caller could see none of its configuration has no containers and describes
-    // nothing; kept, that would last as long as the cache does. The same reason an empty read is not kept.
+    // nothing; kept, that would last as long as the cache does.
     private static bool HasContainers(IDataStore store) => store.Paths.Any(path => path.Containers.Count > 0);
 
     /// <inheritdoc/>

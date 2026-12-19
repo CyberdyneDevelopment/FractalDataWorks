@@ -63,4 +63,11 @@ public abstract class NoSessionContextBase : TypeOptionBase<ISessionContext>, IS
     /// </remarks>
     public TimeSpan MaxCacheDuration(IAuthenticationContext? authenticationContext)
         => TimeSpan.MaxValue;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Non-virtual and <see langword="true"/>: the kind never tells its store who is calling, so the store answers every caller of a
+    /// tenant alike, and an empty answer is as true for the next caller as for this one.
+    /// </remarks>
+    public bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Connections;
 using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Graphs;
@@ -50,6 +52,17 @@ internal sealed class MapSources
         Variations = variations;
         Categories = categories;
     }
+
+    /// <summary>
+    /// Gets where the configuration gateway is found, whose kept values hold every member of a domain between requests, or null for sources that keep nothing.
+    /// </summary>
+    public IConfigurationGatewayProvider? Gateways { get; private init; }
+
+    /// <summary>The same sources, keeping what they read of a whole domain in the configuration gateway.</summary>
+    /// <param name="gateways">Where the configuration gateway is found.</param>
+    /// <returns>Sources that read through the same providers.</returns>
+    public MapSources KeptBy(IConfigurationGatewayProvider gateways)
+        => new(DataSets, DataStores, Pipelines, PipelineRecords, Variations, Categories) { Gateways = gateways };
 
     /// <summary>Gets the data set domain.</summary>
     public IDataSetConfigurationProvider DataSets { get; }
@@ -108,6 +121,85 @@ internal sealed class MapSources
         state.NoteUnresolved();
         WorkspaceMapLog.ReferenceUnresolved(logger, kind, reference, namedBy);
         return null;
+    }
+
+    /// <summary>Streams every member of a domain, from the members the gateway keeps for the caller when it keeps them.</summary>
+    /// <remarks>
+    /// The map and the lineage of everything each walk the whole estate, and a page that draws both asks for them together: the members are read once for the two
+    /// and kept, under the caller's own partition, until something they were read from is written. Members that are not kept are streamed a page at a time.
+    /// </remarks>
+    /// <typeparam name="T">The domain's member.</typeparam>
+    /// <param name="kind">The kind of member, which names what is kept.</param>
+    /// <param name="read">Reads one page.</param>
+    /// <param name="state">Receives a failure.</param>
+    /// <param name="ct">The cancellation token.</param>
+    public async IAsyncEnumerable<T> Every<T>(
+        string kind,
+        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> read,
+        MapState state,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (Keeper() is not { } keeper)
+        {
+            await foreach (var member in Pages(read, state, ct).WithCancellation(ct).ConfigureAwait(false))
+                yield return member;
+            yield break;
+        }
+
+        // No member is not kept: a caller who could see nothing for a moment would go on seeing nothing.
+        var members = await keeper.Derive(string.Concat("map|", kind), () => ReadAll(read, ct), found => found.Count > 0, ct).ConfigureAwait(false);
+        if (members.IsFailure)
+        {
+            state.Fail(members);
+            yield break;
+        }
+
+        foreach (var member in members.Value!)
+            yield return member;
+    }
+
+    /// <summary>Reads a data store by name, to a depth, from the one the gateway keeps for the caller when it keeps it.</summary>
+    /// <param name="name">The data store's name.</param>
+    /// <param name="levels">How many levels of children to read.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The data store, a success with none when there is none of that name, or the failure of the read.</returns>
+    public async Task<IGenericResult<IDataStoreImplementationConfiguration>> Store(string name, int levels, CancellationToken ct)
+    {
+        if (Keeper() is not { } keeper)
+            return await DataStores.Get(name, levels, ct).ConfigureAwait(false);
+
+        // Kept as a list of at most one, so that a store that is not there is an answer of its own and not a value that is missing.
+        var held = await keeper.Derive(
+            string.Create(CultureInfo.InvariantCulture, $"map|{MapKinds.DataStore}|{levels}|{name}"), () => ReadStore(name, levels, ct), found => found.Count > 0, ct).ConfigureAwait(false);
+        return held.IsFailure
+            ? held.ToNewResult<IDataStoreImplementationConfiguration>()
+            : GenericResult<IDataStoreImplementationConfiguration>.Success(held.Value!.Count == 0 ? null! : held.Value[0]);
+    }
+
+    // The platform connection's gateway, when these sources keep and that gateway offers to. A domain a host puts on another connection is read through another
+    // gateway, so this one records no read of it and keeps nothing.
+    private IDerivedConfigurationCache? Keeper()
+        => Gateways?.Get(PlatformConnection.Name) is { IsSuccess: true, Value: IDerivedConfigurationCache keeper } ? keeper : null;
+
+    private static async Task<IGenericResult<IReadOnlyList<T>>> ReadAll<T>(
+        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> read, CancellationToken ct)
+    {
+        var state = new MapState();
+        var members = new List<T>();
+        await foreach (var member in Pages(read, state, ct).WithCancellation(ct).ConfigureAwait(false))
+            members.Add(member);
+
+        return state.Outcome.IsFailure
+            ? state.Outcome.ToNewResult<IReadOnlyList<T>>()
+            : GenericResult<IReadOnlyList<T>>.Success(members);
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> ReadStore(string name, int levels, CancellationToken ct)
+    {
+        var read = await DataStores.Get(name, levels, ct).ConfigureAwait(false);
+        return read.IsFailure
+            ? read.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>()
+            : GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(read.Value is { } store ? [store] : []);
     }
 
     /// <summary>Reads a graph pipeline whole, because the data sets it reads and writes are named in its components; any other pipeline is returned as it is.</summary>

@@ -131,14 +131,16 @@ public class UsersDatabaseFixture : IAsyncLifetime
         await OnServer($"ALTER DATABASE [{Database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE", $"DROP DATABASE [{Database}]");
     }
 
+    // A key's id is the same every time for one name, so a foreign key can cite the key of the table it hangs from by id (FDW-9984).
+    private static Guid KeyId(string keyName) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(keyName)));
+
     private static DataContainerKeyConfiguration Key(string name, string type, string field)
-        => new() { Name = name, TypeId = type, KeyFields = [new DataContainerKeyFieldConfiguration { Name = field, Ordinal = 0 }] };
+        => new() { Id = KeyId(name), Name = name, TypeId = type, KeyFields = [new DataContainerKeyFieldConfiguration { Name = field, Ordinal = 0 }] };
 
     private static DataContainerKeyConfiguration OwnerKey()
     {
         var key = Key("FK_UsersConfiguration_Users", "Foreign", "UsersRowId");
-        key.ReferencedContainerName = "Users";
-        key.ReferencedKeyName = "PK_Users";
+        key.ReferencedKeyId = KeyId("PK_Users");
         return key;
     }
 

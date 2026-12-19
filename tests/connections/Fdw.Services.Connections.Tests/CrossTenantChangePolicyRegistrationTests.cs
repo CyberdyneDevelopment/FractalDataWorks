@@ -17,6 +17,7 @@ namespace Fdw.Services.Connections.Tests;
 /// FDW-4459: the connection and data store domains ask the cross-tenant change policy, which only the Settings service type registers. A host that registered the domain without it
 /// is refused at initialization with the domain's own coded message, not with a bare container exception from whichever option resolves the provider first.
 /// </summary>
+[Collection(nameof(ConnectionTypesStaticStateCollection))]
 public sealed class CrossTenantChangePolicyRegistrationTests
 {
     private const bool Force = true;

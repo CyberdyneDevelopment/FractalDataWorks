@@ -375,7 +375,7 @@ public sealed class InheritedSettings : IInheritedSettings
         row.SettingValue = value;
         row.IsLocked = locked;
         var saved = await _server.Save(row, "ServerSetting", "ServerSetting", row.Name, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? InheritedSettingsLog.WriteFailed(_logger, $"The platform value of '{settingName}'", saved.CurrentMessage) : null;
+        return saved.IsFailure ? WriteRefusal($"The platform value of '{settingName}'", saved) : null;
     }
 
     private async Task<IGenericMessage?> WriteTenant(Layers layers, string settingName, string value, bool locked, CancellationToken cancellationToken)
@@ -400,7 +400,7 @@ public sealed class InheritedSettings : IInheritedSettings
         row.IsActive = true;
         row.IsLocked = locked;
         var saved = await _tenants.Save(row, "TenantSetting", "TenantSetting", row.Name, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? InheritedSettingsLog.WriteFailed(_logger, $"The tenant value of '{settingName}'", saved.CurrentMessage) : null;
+        return saved.IsFailure ? WriteRefusal($"The tenant value of '{settingName}'", saved) : null;
     }
 
     private async Task<IGenericMessage?> WriteOrganization(Layers layers, string settingName, string value, CancellationToken cancellationToken)
@@ -425,8 +425,14 @@ public sealed class InheritedSettings : IInheritedSettings
         row.SettingValue = value;
         row.IsActive = true;
         var saved = await _organizations.Save(row, "OrganizationSetting", "OrganizationSetting", row.Name, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? InheritedSettingsLog.WriteFailed(_logger, $"The organization value of '{settingName}'", saved.CurrentMessage) : null;
+        return saved.IsFailure ? WriteRefusal($"The organization value of '{settingName}'", saved) : null;
     }
+
+    // The refusal of a write that failed: a value or a name the caller sent that validation refused is the caller's to fix (400); any other failure is the store's (502).
+    private IGenericMessage WriteRefusal(string what, IGenericResult saved)
+        => ReferenceEquals(FailureCategory.Of(saved), ResultCategories.Validation)
+            ? InheritedSettingsLog.WriteRefused(_logger, what, saved.CurrentMessage)
+            : InheritedSettingsLog.WriteFailed(_logger, what, saved.CurrentMessage);
 
     // Clears the lock a platform or tenant level holds; the refusal if there was none to clear, or null.
     private async Task<IGenericMessage?> Unlock(SettingScope scope, Layers layers, string settingName, CancellationToken cancellationToken)
@@ -446,7 +452,7 @@ public sealed class InheritedSettings : IInheritedSettings
 
             server.IsLocked = false;
             var savedServer = await _server.Update(server, "ServerSetting", "ServerSetting", server.Name, cancellationToken).ConfigureAwait(false);
-            return savedServer.IsFailure ? InheritedSettingsLog.WriteFailed(_logger, $"The platform value of '{settingName}'", savedServer.CurrentMessage) : null;
+            return savedServer.IsFailure ? WriteRefusal($"The platform value of '{settingName}'", savedServer) : null;
         }
 
         var tenant = string.Equals(scope.Level, SettingScope.TenantLevel, StringComparison.Ordinal)
@@ -459,6 +465,6 @@ public sealed class InheritedSettings : IInheritedSettings
 
         tenant.IsLocked = false;
         var savedTenant = await _tenants.Update(tenant, "TenantSetting", "TenantSetting", tenant.Name, cancellationToken).ConfigureAwait(false);
-        return savedTenant.IsFailure ? InheritedSettingsLog.WriteFailed(_logger, $"The tenant value of '{settingName}'", savedTenant.CurrentMessage) : null;
+        return savedTenant.IsFailure ? WriteRefusal($"The tenant value of '{settingName}'", savedTenant) : null;
     }
 }

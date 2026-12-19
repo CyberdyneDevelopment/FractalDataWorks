@@ -526,6 +526,17 @@ public static class SettingDefinitions
     public const string CacheChangePollIntervalSeconds = "CacheChangePollIntervalSeconds";
 
     /// <summary>
+    /// Whether a configuration read that found nothing is kept in a host's result cache (FDW-9956).
+    /// DataType: Boolean.
+    /// </summary>
+    /// <remarks>
+    /// Optional: when it is not set, what the host declares at registration applies (the data gateway domain's
+    /// <c>ConfigurationGatewayTypes.KeepEmptyReads</c>). It is read once, at host start, for the host; a change takes effect at the
+    /// next start. A caller whose session context keeps no empty answer keeps none either way.
+    /// </remarks>
+    public const string KeepEmptyConfigurationReads = "KeepEmptyConfigurationReads";
+
+    /// <summary>
     /// Maximum number of rows returned by data preview endpoints.
     /// DataType: Int32. Default: 1000. Min: 1. Max: 100000.
     /// </summary>
@@ -783,6 +794,7 @@ public static class SettingDefinitions
             [PipelineCommittedReportSeconds] = new("Int32", "How often, in seconds, a pipeline destination writes the rows it has committed to the run's record; 0 writes after every commit. The first commit, a target emptied and the final figure are always written at once. Not set: the default the graph pipeline type declares applies. Read at the start of each run."),
             [ResetWatchIntervalSeconds] = new("Int32", "How often, in seconds, a host looks at its configuration databases to see whether one was reset; the host then empties its result cache. Read at host start."),
             [CacheChangePollIntervalSeconds] = new("Int32", "How often, in seconds, a host with a result cache looks at the configuration changes the other hosts published, and drops them from its cache. Not set: the interval the host declares applies. Not positive: a host with a cache does not start. Read at host start."),
+            [KeepEmptyConfigurationReads] = new("Boolean", "Whether a host keeps a configuration read that found nothing in its result cache. Not set: what the host declares applies (kept). Read at host start."),
             [WebMcpToolSchemaMaxDepth] = new("Int32", "How many lists and objects the request of a WebMCP tool may nest. A tool whose request nests deeper, or reaches itself, is not offered to agents. Required: a host that serves WebMCP does not start without it. Read at host start."),
             [MaxPreviewRows] = new("Int32", "Maximum number of rows returned by data preview endpoints."),
             [DefaultTimeoutMs] = new("Int32", "Default timeout in milliseconds for data operations."),

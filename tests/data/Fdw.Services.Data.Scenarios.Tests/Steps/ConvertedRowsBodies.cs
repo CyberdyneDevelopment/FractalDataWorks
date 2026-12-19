@@ -129,6 +129,7 @@ internal static class ConvertedRowsBodies
 
         var right = new
         {
+            id = Guid.NewGuid(),
             name = Right,
             containerType = "Table",
             fields = new object[]
@@ -138,7 +139,7 @@ internal static class ConvertedRowsBodies
                 new { name = "K2", dataType = "varchar", frameworkDataType = "String", isNullable = true, ordinal = 3 },
                 new { name = "RV", dataType = "varchar", frameworkDataType = "String", isNullable = true, ordinal = 4 },
             },
-            keys = new[] { new { name = "PK_Scenario_" + Right, typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
+            keys = new[] { new { id = Guid.NewGuid(), name = "PK_Scenario_" + Right, typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
         };
 
         return new

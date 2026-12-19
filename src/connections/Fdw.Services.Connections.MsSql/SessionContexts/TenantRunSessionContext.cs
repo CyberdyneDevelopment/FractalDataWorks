@@ -56,6 +56,10 @@ public sealed class TenantRunSessionContext() : MsSqlSessionContextBase("TenantR
         => TimeSpan.MaxValue;
 
     /// <inheritdoc />
+    /// <remarks>The caller is a run principal in its tenant, so an empty answer is that run's until a write to what it read drops it.</remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var userId = string.Concat(parameterPrefix, "userId");

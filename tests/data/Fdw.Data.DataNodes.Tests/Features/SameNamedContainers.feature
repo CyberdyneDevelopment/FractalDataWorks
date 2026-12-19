@@ -1,8 +1,8 @@
 @FDW-8880 @P0 @DataIntegrity
 Feature: Two containers of one name in different paths of one store
   A data store holds a container by its path and its name. Two paths may each hold a container of one name (the data makes a name unique within a path, not
-  within a store), each with fields and keys of its own, and each is built from its own. A lookup that gives only a name and could mean either is refused,
-  listing the paths; it is never answered with the first or the last.
+  within a store), each with fields and keys of its own, and each is built from its own. A foreign key states the key it references by id and by nothing else
+  (FDW-9984), so it never means either of two tables of one name: a foreign key with no key id, or with an id no container holds, is refused.
 
   Background:
     Given a data store whose paths hold these containers:
@@ -34,17 +34,17 @@ Feature: Two containers of one name in different paths of one store
       | spglobal,tmp,sales |
       | sales,tmp,spglobal |
 
-  Scenario: A foreign key that names only a container two paths hold is refused with the paths
-    Given the container "Orders" in the path "sales" has a foreign key that names only the container "Reference"
+  Scenario: A foreign key that states no key id is refused
+    Given the container "Orders" in the path "sales" has a foreign key that states no key id
     When the store is built with the paths in the order "spglobal,tmp,sales"
     Then the build is refused
-    And the refusal lists the paths "spglobal, tmp"
+    And the refusal gives the key "FK_Orders_Reference"
 
-  Scenario: A foreign key that names only a container one path holds still references it
-    Given the container "Orders" in the path "sales" has a foreign key that names only the container "Customer" held in the path "sales"
+  Scenario: A foreign key whose key id no container holds is refused
+    Given the container "Orders" in the path "sales" has a foreign key to a key no container holds
     When the store is built with the paths in the order "spglobal,tmp,sales"
-    Then the build is accepted
-    And the foreign key of "Orders" references the container "Customer" in the path "sales" by its field "Id"
+    Then the build is refused
+    And the refusal gives the key "FK_Orders_Reference"
 
   Scenario: A slice that names the container reads each of the two with its own fields
     When the store is built as a slice of "Reference" with the paths in the order "tmp,spglobal"

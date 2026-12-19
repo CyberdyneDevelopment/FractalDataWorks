@@ -59,6 +59,10 @@ public sealed class SystemSessionContext() : MsSqlSessionContextBase("SystemCont
         => TimeSpan.MaxValue;
 
     /// <inheritdoc />
+    /// <remarks>The system sees every row, so an empty answer is the store's own until a write to what it read drops it.</remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var sql = "EXEC sp_set_session_context @key = N'System', @value = N'1', @read_only = 1;";

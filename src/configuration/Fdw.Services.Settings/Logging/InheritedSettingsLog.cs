@@ -6,7 +6,7 @@ namespace Fdw.Services.Settings.Logging;
 
 /// <summary>
 /// MessageLogging for settings that inherit and lock down the tenant and organization tree (FDW-1579).
-/// EventId ranges: 12900-12901 (done), 22900-22901 (invalid input, 400), 32900-32901 (not found, 404), 42900 and 42902 (conflict, 409),
+/// EventId ranges: 12900-12901 (done), 22900-22902 (invalid input, 400), 32900-32901 (not found, 404), 42900 and 42902 (conflict, 409),
 /// 72900-72901 (store failures, 502).
 /// </summary>
 [MessageLoggingTypeCode("SETTINGS")]
@@ -27,6 +27,12 @@ public static partial class InheritedSettingsLog
     /// <summary>Logs that a scope does not name what its level needs.</summary>
     [MessageLogging(EventId = 22901, Level = LogLevel.Warning, Message = "A {level} scope was refused: it does not name its {what}")]
     public static partial IGenericMessage ScopeIncomplete(ILogger logger, string level, string what);
+
+    /// <summary>Logs that a value or a name the caller sent was refused by the setting's validation, so nothing was written.</summary>
+    [MessageLogging(EventId = 22902, Level = LogLevel.Warning,
+        Message = "{what} was refused: {reason}",
+        ClientMessage = "{what} was refused: {reason}")]
+    public static partial IGenericMessage WriteRefused(ILogger logger, string what, string? reason);
 
     /// <summary>Logs that the platform defines no such setting.</summary>
     [MessageLogging(EventId = 32900, Level = LogLevel.Warning, Message = "The platform defines no setting '{settingName}'")]

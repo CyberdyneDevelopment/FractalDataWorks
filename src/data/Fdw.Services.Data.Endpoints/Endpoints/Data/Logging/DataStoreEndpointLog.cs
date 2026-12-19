@@ -81,25 +81,25 @@ public static partial class DataStoreEndpointLog
     [MessageLogging(EventId = 21001, Level = LogLevel.Warning, Message = "Key '{keyName}' declares unknown KeyType '{typeId}'")]
     public static partial IGenericMessage InvalidKeyType(ILogger logger, string keyName, string typeId);
 
-    /// <summary>Logs when a Foreign key does not name the container and key it references.</summary>
-    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' must declare both ReferencedContainerName and ReferencedKeyName", TypeCode = new[] { 'S', 'T', 'O', 'R', 'E', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
+    /// <summary>Logs when a Foreign key states no ReferencedKeyId (FDW-9984).</summary>
+    [MessageLogging(EventId = 21002, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' must state ReferencedKeyId, the id of the key it references", TypeCode = new[] { 'S', 'T', 'O', 'R', 'E', 'E', 'N', 'D', 'P', 'O', 'I', 'N', 'T' })]
     public static partial IGenericMessage ForeignKeyReferenceMissing(ILogger logger, string keyName);
+
+    /// <summary>Logs when a container in a create or add request states no Id: a container is written with the id its keys are cited by (FDW-9984).</summary>
+    [MessageLogging(EventId = 21473, Level = LogLevel.Warning, Message = "Container '{containerName}' states no Id; a container is written with its id")]
+    public static partial IGenericMessage ContainerIdMissing(ILogger logger, string containerName);
+
+    /// <summary>Logs when a key in a create request states no Id: a key is written with the id it will be cited by (FDW-9984).</summary>
+    [MessageLogging(EventId = 21472, Level = LogLevel.Warning, Message = "Key '{keyName}' of container '{containerName}' states no Id; a key is written with its id")]
+    public static partial IGenericMessage KeyIdMissing(ILogger logger, string keyName, string containerName);
 
     /// <summary>Logs when a key field names a field the same create request does not define.</summary>
     [MessageLogging(EventId = 31005, Level = LogLevel.Warning, Message = "Key '{keyName}' names field '{fieldName}', which is not among the container's own fields")]
     public static partial IGenericMessage KeyFieldNotFoundInContainer(ILogger logger, string keyName, string fieldName);
 
-    /// <summary>Logs when a Foreign key's referenced container does not exist in the same DataStore.</summary>
-    [MessageLogging(EventId = 31006, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references container '{containerName}', which was not found in DataStore '{dataStoreName}'")]
-    public static partial IGenericMessage ReferencedContainerNotFound(ILogger logger, string keyName, string containerName, string dataStoreName);
-
-    /// <summary>Logs when a Foreign key's referenced container name is held by two or more paths of the DataStore and the request states no path (FDW-8880).</summary>
-    [MessageLogging(EventId = 21471, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references container '{containerName}', which DataStore '{dataStoreName}' holds in the paths [{paths}]; state the ReferencedPath")]
-    public static partial IGenericMessage ReferencedContainerInSeveralPaths(ILogger logger, string keyName, string containerName, string dataStoreName, string paths);
-
-    /// <summary>Logs when a Foreign key's referenced key does not exist on the referenced container.</summary>
-    [MessageLogging(EventId = 31007, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references key '{referencedKeyName}' on container '{containerName}', which was not found")]
-    public static partial IGenericMessage ReferencedKeyNotFound(ILogger logger, string keyName, string referencedKeyName, string containerName);
+    /// <summary>Logs when no key of the DataStore carries the id a Foreign key references (FDW-9984).</summary>
+    [MessageLogging(EventId = 31007, Level = LogLevel.Warning, Message = "Foreign key '{keyName}' references key {referencedKeyId}, which no container of DataStore '{dataStoreName}' holds")]
+    public static partial IGenericMessage ReferencedKeyNotFound(ILogger logger, string keyName, Guid referencedKeyId, string dataStoreName);
 
     /// <summary>Logs the tree a data store is being created with.</summary>
     [MessageLogging(EventId = 11015, Level = LogLevel.Debug, Message = "DataStore '{dataStoreName}' created with {paths} path(s), {containers} container(s) and {fields} field(s) from the request")]

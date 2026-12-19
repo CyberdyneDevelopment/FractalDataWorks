@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Schema;
 using Fdw.Services.Connections;
@@ -32,8 +33,7 @@ namespace Fdw.Services.Data.Builders;
 /// fields are child nodes set at construction (no async <c>GetFields</c>, no materialization).
 /// </para>
 /// <para>
-/// FK-direct key resolution: a foreign key states the key it references by <c>ReferencedKeyId</c>, or a host's schema states it by <c>ReferencedContainerName</c> +
-/// <c>ReferencedKeyName</c>. The builder follows the id (or the name) to the referenced container's key → that key's first key field → its local field, and uses that as
+/// FK-direct key resolution: a foreign key states the key it references by <c>ReferencedKeyId</c> and by nothing else (FDW-9984). The builder follows the id to the referenced container's key → that key's first key field → its local field, and uses that as
 /// the FK's <c>ReferencedField</c>. A container is addressed by its path and its name (<see cref="ContainerAddress"/>), because two paths may each hold one of the same
 /// name; a name that two paths hold, with no key id, refuses the build. No hardcoded <c>"Id"</c>, no tree-walking guesser, every step
 /// returns <see cref="IGenericResult{T}"/> (never a <c>Try*</c>/bool/nullable).
@@ -53,6 +53,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
     private IDataStoreImplementationConfiguration? _config;
     private bool _declaredByHost;
     private HashSet<string>? _slice;
+    private IReadOnlyList<IDataStoreImplementationConfiguration> _siblings = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DataStoreBuilderBase"/> class.
@@ -74,6 +75,13 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
     {
         _slice = new HashSet<string>(containerNames, StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// Gives the build the other data stores of the store's connection (FDW-9967), as configuration: a foreign key that references no container of the store being built is
+    /// resolved among theirs, a whole build lists their keys that reference its containers, and the built store gives them as its <see cref="ISiblingDataStores.Siblings"/>.
+    /// </summary>
+    /// <param name="siblings">The stores, each with the paths and containers read for this build. One that does not state the same connection as the store being built is not used.</param>
+    public void DeclareSiblings(IReadOnlyList<IDataStoreImplementationConfiguration> siblings) => _siblings = siblings;
 
     /// <inheritdoc />
     public IGenericResult Configure(IGenericConfiguration storeConfig)
@@ -114,8 +122,6 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
                 built[new ContainerAddress(pathCfg.Name, containerCfg.Name)] = new BuiltContainer(containerCfg, pathCfg, BuildFields(containerCfg));
         }
 
-        var references = new ReferenceIndex(built);
-
         // An abstract store has a builder of its own that refuses (FDW-8723). A store a host declares in its schema states only its name and implementation and is linked
         // to its connection by that implementation, so it is built with no connection id (FDW-8771); a store configured at run time of a real type that states none is a
         // broken row and is refused. No empty id stands in for the missing one.
@@ -140,9 +146,16 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
             }
         }
 
+        var siblings = BuildSiblings(cfg);
+        if (!siblings.IsSuccess)
+            return Task.FromResult(siblings.ToNewResult<IDataStore>());
+
+        var connection = new ConnectionReferences(new StoreInBuild(store, built, bareNodes), siblings.Value!);
+        store.SetSiblings([.. connection.Siblings.Select(sibling => sibling.Store)]);
+
         // Pass 2: resolve keys FK-direct against the wave-A nodes (ReferencedContainer = the bare node).
         // A slice resolves the keys of the containers it names and no others (FDW-4328).
-        var keysResult = ResolveAllKeys(built, references, bareNodes);
+        var keysResult = ResolveAllKeys(connection);
         if (!keysResult.IsSuccess)
             return Task.FromResult(keysResult.ToNewResult<IDataStore>());
 
@@ -151,7 +164,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         // Pass 3: inbound referencing-key index (which keys point AT each container). A slice does not hold the keys of the other containers, so it cannot
         // say which point at the ones it names; it says so, and does not guess.
         var referencingByContainer = _slice is null
-            ? BuildReferencingIndex(built, bareNodes, keysByContainer)
+            ? BuildReferencingIndex(connection, keysByContainer)
             : built.Keys.Where(address => _slice.Contains(address.Name)).ToDictionary(
                 address => address,
                 address => (IGenericResult<IReadOnlyList<ReferencingKeyBinding>>)GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Failure(DataStoreLoaderLog.ReferencingKeysNotResolved(_logger, address.Name)));
@@ -186,6 +199,46 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         DataStoreLoaderLog.BuildExit(_logger, cfg.Name, builtPaths.Count, containerCount);
 
         return Task.FromResult(GenericResult<IDataStore>.Success(store));
+    }
+
+    // The other stores of the connection as nodes with bare containers, in name order: what a foreign key can reference there and what a statement can read there (FDW-9967).
+    private IGenericResult<List<StoreInBuild>> BuildSiblings(IDataStoreImplementationConfiguration cfg)
+    {
+        var result = new List<StoreInBuild>();
+        foreach (var sibling in _siblings
+            .Where(other => cfg.ConnectionId is not null && other.ConnectionId == cfg.ConnectionId && !string.Equals(other.Name, cfg.Name, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(other => other.Name, StringComparer.Ordinal))
+        {
+            var validation = ValidateConfiguration(sibling);
+            if (!validation.IsSuccess)
+                return validation.ToNewResult<List<StoreInBuild>>();
+
+            var store = new DataStore(sibling.Name, sibling.ConnectionId, [], false, sibling.Description, _logger);
+            var built = new Dictionary<ContainerAddress, BuiltContainer>();
+            var bare = new Dictionary<ContainerAddress, IDataContainer>();
+            var paths = new List<IDataNodePath>(sibling.Paths.Count);
+            foreach (var pathCfg in sibling.Paths)
+            {
+                var path = new DataPath(pathCfg.Name, store, [], pathCfg.Description, _logger);
+                var containers = new List<IDataContainer>(pathCfg.Containers.Count);
+                foreach (var containerCfg in pathCfg.Containers)
+                {
+                    var address = new ContainerAddress(pathCfg.Name, containerCfg.Name);
+                    built[address] = new BuiltContainer(containerCfg, pathCfg, BuildFields(containerCfg));
+                    bare[address] = BuildContainer(
+                        containerCfg, path, built[address].Fields, [], GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+                    containers.Add(bare[address]);
+                }
+
+                path.SetContainers(containers);
+                paths.Add(path);
+            }
+
+            store.SetPaths(paths);
+            result.Add(new StoreInBuild(store, built, bare));
+        }
+
+        return GenericResult<List<StoreInBuild>>.Success(result);
     }
 
     // -------------------------------------------------------------------------
@@ -254,15 +307,12 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
 
     // The keys of every container the build resolves keys for: all of them, or those a slice names (FDW-4328). A key whose referenced container two paths share
     // by name and that states no key id is refused for the whole build, with the paths (FDW-8880).
-    private IGenericResult<Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>>> ResolveAllKeys(
-        Dictionary<ContainerAddress, BuiltContainer> built,
-        ReferenceIndex references,
-        Dictionary<ContainerAddress, IDataContainer> bareNodes)
+    private IGenericResult<Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>>> ResolveAllKeys(ConnectionReferences connection)
     {
         var keysByContainer = new Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>>();
-        foreach (var (address, bc) in built.Where(entry => _slice is null || _slice.Contains(entry.Key.Name)))
+        foreach (var (address, bc) in connection.Own.Built.Where(entry => _slice is null || _slice.Contains(entry.Key.Name)))
         {
-            var keys = ResolveKeys(address, bc, built, references, bareNodes);
+            var keys = ResolveKeys(address, bc, connection);
             if (!keys.IsSuccess)
                 return keys.ToNewResult<Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>>>();
 
@@ -272,77 +322,74 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         return GenericResult<Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>>>.Success(keysByContainer);
     }
 
-    private IGenericResult<IReadOnlyList<IContainerKey>> ResolveKeys(
-        ContainerAddress address,
-        BuiltContainer owner,
-        Dictionary<ContainerAddress, BuiltContainer> built,
-        ReferenceIndex references,
-        Dictionary<ContainerAddress, IDataContainer> bareNodes)
+    private IGenericResult<IReadOnlyList<IContainerKey>> ResolveKeys(ContainerAddress address, BuiltContainer owner, ConnectionReferences connection)
     {
-        var keyCfgs = owner.Config.Keys;
-        if (keyCfgs.Count == 0)
+        if (owner.Config.Keys.Count == 0)
             return GenericResult<IReadOnlyList<IContainerKey>>.Success([]);
 
         var localFieldsByName = IndexFields(owner.Fields);
-        var result = new List<IContainerKey>(keyCfgs.Count);
+        var result = new List<IContainerKey>(owner.Config.Keys.Count);
 
-        foreach (var keyCfg in keyCfgs)
+        foreach (var keyCfg in owner.Config.Keys)
         {
-            var keyType = string.IsNullOrEmpty(keyCfg.TypeId)
-                ? KeyTypes.NotFound
-                : KeyTypes.ByName(keyCfg.TypeId);
-
-            if (ReferenceEquals(keyType, KeyTypes.NotFound))
-            {
-                DataStoreLoaderLog.KeyTypeUnresolved(_logger, keyCfg.TypeId ?? string.Empty, keyCfg.Name, owner.Config.Name);
+            if (!KeyTypeResolved(keyCfg, owner))
                 continue;
-            }
 
-            var referenced = ReferencedContainer(address, keyCfg, built, references, bareNodes);
+            var referenced = ReferencedContainer(address, keyCfg, connection);
             if (!referenced.IsSuccess)
                 return referenced.ToNewResult<IReadOnlyList<IContainerKey>>();
 
-            var keyFields = BuildKeyFields(keyCfg, owner, localFieldsByName, referenced.Value!.Built);
-
-            var isPhysical = string.Equals(keyCfg.TypeId, "Physical", StringComparison.Ordinal)
-                          || string.Equals(keyCfg.TypeId, "PrimaryKey", StringComparison.Ordinal);
-
-            result.Add(new ContainerKey(
-                keyName: keyCfg.Name,
-                description: keyCfg.Description,
-                keyType: (KeyTypeBase)keyType,
-                isPhysical: isPhysical,
-                isOwner: keyCfg.IsOwner,
-                referencedContainer: referenced.Value.Node,
-                keyFields: keyFields));
+            result.Add(Key(keyCfg, owner, localFieldsByName, referenced.Value!));
         }
 
         return GenericResult<IReadOnlyList<IContainerKey>>.Success(result);
     }
 
-    // The container a foreign key references. The id of the referenced key finds the container that holds it; a name finds the container that carries it, and when two
-    // paths carry it and the key states no key id, the key does not say which and the build is refused with the paths, never answered with one of them (FDW-8880).
+    // Whether the key's stated type is one that is known; one that is not is logged and the key is left out.
+    private bool KeyTypeResolved(DataContainerKeyConfiguration keyCfg, BuiltContainer owner)
+    {
+        if (!string.IsNullOrEmpty(keyCfg.TypeId) && !ReferenceEquals(KeyTypes.ByName(keyCfg.TypeId), KeyTypes.NotFound))
+            return true;
+
+        DataStoreLoaderLog.KeyTypeUnresolved(_logger, keyCfg.TypeId ?? string.Empty, keyCfg.Name, owner.Config.Name);
+        return false;
+    }
+
+    // One key node of a container, for a key whose type KeyTypeResolved accepted.
+    private ContainerKey Key(
+        DataContainerKeyConfiguration keyCfg,
+        BuiltContainer owner,
+        Dictionary<string, IDataField> localFieldsByName,
+        ResolvedReference referenced)
+        => new(
+            keyName: keyCfg.Name,
+            description: keyCfg.Description,
+            keyType: (KeyTypeBase)KeyTypes.ByName(keyCfg.TypeId!),
+            isPhysical: string.Equals(keyCfg.TypeId, "Physical", StringComparison.Ordinal) || string.Equals(keyCfg.TypeId, "PrimaryKey", StringComparison.Ordinal),
+            isOwner: keyCfg.IsOwner,
+            referencedContainer: referenced.Node,
+            keyFields: BuildKeyFields(keyCfg, owner, localFieldsByName, referenced.Built));
+
+    // The container a foreign key references, in the store being built or in another store of its connection (FDW-9967). The id of the referenced key finds the container
+    // that holds it, and nothing else does (FDW-9984): a foreign key that states no id, or an id no store holds, refuses the build. A table the store being built holds
+    // too is answered by its own container.
     private IGenericResult<ResolvedReference> ReferencedContainer(
         ContainerAddress owner,
         DataContainerKeyConfiguration keyCfg,
-        Dictionary<ContainerAddress, BuiltContainer> built,
-        ReferenceIndex references,
-        Dictionary<ContainerAddress, IDataContainer> bareNodes)
+        ConnectionReferences connection)
     {
-        var matches = references.Matches(keyCfg);
-        if (matches.Count > 1)
-        {
-            return GenericResult<ResolvedReference>.Failure(DataStoreLoaderLog.BuilderReferencedContainerAmbiguous(
-                _logger, keyCfg.Name, owner.Name, keyCfg.ReferencedContainerName ?? string.Empty, string.Join(", ", matches.Select(match => match.Path))));
-        }
+        if (!((KeyTypeBase)KeyTypes.ByName(keyCfg.TypeId!)).IsReference)
+            return GenericResult<ResolvedReference>.Success(ResolvedReference.None);
 
-        if (matches.Count == 1)
-            return GenericResult<ResolvedReference>.Success(new ResolvedReference(built[matches[0]], bareNodes[matches[0]]));
+        if (keyCfg.ReferencedKeyId is not { } referencedKeyId || referencedKeyId == Guid.Empty)
+            return GenericResult<ResolvedReference>.Failure(DataStoreLoaderLog.BuilderForeignKeyStatesNoKeyId(_logger, keyCfg.Name, owner.Name));
 
-        if (!string.IsNullOrEmpty(keyCfg.ReferencedContainerName))
-            DataStoreLoaderLog.BuilderReferencedContainerNotFound(_logger, keyCfg.Name, owner.Name, keyCfg.ReferencedContainerName!);
+        if (connection.Match(keyCfg, connection.Own) is not { } match)
+            return GenericResult<ResolvedReference>.Failure(DataStoreLoaderLog.BuilderReferencedKeyNotHeld(_logger, keyCfg.Name, owner.Name, referencedKeyId));
 
-        return GenericResult<ResolvedReference>.Success(ResolvedReference.None);
+        return GenericResult<ResolvedReference>.Success(new ResolvedReference(
+            match.Built,
+            connection.Own.Holds(match) is { } held ? connection.Own.Bare[held] : match.Store.Bare[match.Address]));
     }
 
     private List<IContainerKeyField> BuildKeyFields(
@@ -388,11 +435,9 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
     private static string KeyFieldReference(DataContainerKeyFieldConfiguration keyField)
         => keyField.DataContainerFieldId != Guid.Empty ? keyField.DataContainerFieldId.ToString() : keyField.Name;
 
-    // The key a foreign key references in its referenced container: the one whose id the key states (ReferencedKeyId), else the one of the name it states.
+    // The key a foreign key references in its referenced container: the one whose id the key states (ReferencedKeyId).
     private static DataContainerKeyConfiguration? ReferencedKey(DataContainerKeyConfiguration keyCfg, DataContainerConfiguration container)
-        => keyCfg.ReferencedKeyId is { } referencedKeyId && container.Keys.FirstOrDefault(candidate => candidate.Id == referencedKeyId) is { } byId
-            ? byId
-            : container.Keys.FirstOrDefault(candidate => !string.IsNullOrEmpty(keyCfg.ReferencedKeyName) && string.Equals(candidate.Name, keyCfg.ReferencedKeyName, StringComparison.Ordinal));
+        => keyCfg.ReferencedKeyId is { } referencedKeyId ? container.Keys.FirstOrDefault(candidate => candidate.Id == referencedKeyId) : null;
 
     // The fields of the referenced key, in key order, each resolved to the referenced container's field of that name; a position the
     // referenced container has no field for stays null. Empty when the key references no container, or no key of it can be found.
@@ -404,7 +449,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         if (referencedBuilt is null)
             return []; // none stated, or already logged in ReferencedContainer
 
-        if (keyCfg.ReferencedKeyId is null && string.IsNullOrEmpty(keyCfg.ReferencedKeyName))
+        if (keyCfg.ReferencedKeyId is null)
             return [];
 
         var referencedKeyCfg = ReferencedKey(keyCfg, referencedBuilt.Config);
@@ -412,7 +457,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         if (referencedKeyCfg is null)
         {
             DataStoreLoaderLog.BuilderReferencedKeyNotFound(
-                _logger, keyCfg.Name, ownerContainerName, keyCfg.ReferencedKeyName ?? string.Empty, referencedBuilt.Config.Name);
+                _logger, keyCfg.Name, ownerContainerName, keyCfg.ReferencedKeyId.Value, referencedBuilt.Config.Name);
             return [];
         }
 
@@ -451,23 +496,23 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
     // Referencing-key index (inbound FKs per container)
     // -------------------------------------------------------------------------
 
-    // Keyed by the referenced container's path and name: the node a key references is that container's, so its path says which of two same-named containers it is (FDW-8880).
-    private static Dictionary<ContainerAddress, IGenericResult<IReadOnlyList<ReferencingKeyBinding>>> BuildReferencingIndex(
-        Dictionary<ContainerAddress, BuiltContainer> built,
-        Dictionary<ContainerAddress, IDataContainer> bareNodes,
+    // Keyed by the referenced container's path and name: the node a key references is that container's (FDW-8880).
+    // The keys of the other stores of the connection that reference a container of this one are listed with this store's own (FDW-9967).
+    private Dictionary<ContainerAddress, IGenericResult<IReadOnlyList<ReferencingKeyBinding>>> BuildReferencingIndex(
+        ConnectionReferences connection,
         Dictionary<ContainerAddress, IReadOnlyList<IContainerKey>> keysByContainer)
     {
         var inbound = new Dictionary<ContainerAddress, List<ReferencingKeyBinding>>();
-        foreach (var address in built.Keys)
+        foreach (var address in connection.Own.Built.Keys)
             inbound[address] = [];
 
         foreach (var (childAddress, keys) in keysByContainer)
         {
-            var childNode = bareNodes[childAddress];
+            var childNode = connection.Own.Bare[childAddress];
             foreach (var key in keys)
             {
                 var referenced = key.ReferencedContainer;
-                if (referenced is null)
+                if (referenced is null || !ReferenceEquals(referenced.Parent.Store, connection.Own.Store))
                     continue;
 
                 if (inbound.TryGetValue(new ContainerAddress(referenced.Parent.Name, referenced.Name), out var bindings))
@@ -475,10 +520,42 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
             }
         }
 
+        AddSiblingReferences(connection, inbound);
+
         var result = new Dictionary<ContainerAddress, IGenericResult<IReadOnlyList<ReferencingKeyBinding>>>();
         foreach (var (address, bindings) in inbound)
             result[address] = GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(bindings);
+
         return result;
+    }
+
+    // Adds the foreign keys of the other stores' containers that reference a container of the store being built, once for each table and key however many stores hold the
+    // child. A key is found by the id of the key it references (FDW-9984), so it points at one container or at none.
+    private void AddSiblingReferences(ConnectionReferences connection, Dictionary<ContainerAddress, List<ReferencingKeyBinding>> inbound)
+    {
+        var added = new List<(BuiltContainer Child, string Key)>();
+        foreach (var sibling in connection.Siblings)
+        {
+            foreach (var (childAddress, child) in sibling.Built)
+            {
+                if (connection.Own.Holds(new ReferenceMatch(sibling, childAddress)) is not null)
+                    continue;
+
+                foreach (var keyCfg in child.Config.Keys.Where(key => key.ReferencedKeyId is not null))
+                {
+                    if (connection.Match(keyCfg, sibling) is not { } match || connection.Own.Holds(match) is not { } target)
+                        continue;
+
+                    if (!KeyTypeResolved(keyCfg, child) || added.Exists(kept => StoreInBuild.SameTable(kept.Child, child) && string.Equals(kept.Key, keyCfg.Name, StringComparison.Ordinal)))
+                        continue;
+
+                    added.Add((child, keyCfg.Name));
+                    inbound[target].Add(new ReferencingKeyBinding(
+                        Key(keyCfg, child, IndexFields(child.Fields), new ResolvedReference(match.Built, connection.Own.Bare[target])),
+                        sibling.Bare[childAddress]));
+                }
+            }
+        }
     }
 
     private static Dictionary<string, IDataField> IndexFields(IReadOnlyList<IDataField> fields)

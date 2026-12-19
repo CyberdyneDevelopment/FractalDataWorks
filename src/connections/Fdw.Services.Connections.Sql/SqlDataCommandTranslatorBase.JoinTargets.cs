@@ -14,20 +14,22 @@ namespace Fdw.Services.Connections.Sql;
 public abstract partial class SqlDataCommandTranslatorBase<TCommand>
 {
     /// <summary>
-    /// Finds the database path of a join's target when the join states the path it is in (FDW-8945), for a translator that otherwise places the target in the queried
-    /// container's own path.
+    /// Finds the database path of a join's target when the join states the path it is in (FDW-8945), or when only another data store of the connection holds the target
+    /// (FDW-9967), for a translator that otherwise places the target in the queried container's own path.
     /// </summary>
     /// <param name="primary">The queried container.</param>
     /// <param name="join">A join <see cref="JoinRefusal"/> accepted.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>
-    /// The path and no refusal for a join that states a path that holds the container; neither for a join that states none, which the translator places as it always did;
-    /// and a refusal when the stated path holds no such container (<c>JoinTargetNotInPath</c>), the container is not one of a data store, or its path is not a database path.
+    /// The path and no refusal for a join that states a path that holds the container, and for one that states none whose target only another data store of the connection
+    /// holds; neither for a join that states none and whose target the queried container's store holds, or that no store of the connection holds, which the translator
+    /// places as it always did; and a refusal when the stated path holds no such container (<c>JoinTargetNotInPath</c>), when the name is more than one table
+    /// (<c>JoinTargetNotOneTable</c>), the container is not one of a data store, or its path is not a database path.
     /// </returns>
     protected static (IGenericMessage? Refusal, IDatabasePath? Path) StatedJoinTarget(IStorageContainer primary, IJoinExpression join, ILogger logger)
     {
         if (join.TargetPathName is not { } pathName)
-            return (null, null);
+            return primary is IDataContainer { Parent.Store: ISiblingDataStores { Siblings.Count: > 0 } } anchor ? SiblingJoinTarget(anchor, join.TargetContainerName, logger) : (null, null);
 
         if (primary is not IDataContainer queried)
             return (QueryCommandLog.JoinTargetPathNeedsStore(logger, primary.Name, join.TargetContainerName, pathName), null);
@@ -36,9 +38,26 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
         if (held.Count == 0)
             return (QueryCommandLog.JoinTargetNotInPath(logger, primary.Name, join.TargetContainerName, pathName, StoreContainers.PathsHolding(queried, join.TargetContainerName)), null);
 
-        return held[0].Path is IDatabasePath target
-            ? (null, target)
-            : (QueryCommandLog.JoinTargetNotDatabasePath(logger, primary.Name, join.TargetContainerName), null);
+        return OneTable(queried, join.TargetContainerName, held, logger);
+    }
+
+    // Where a join that states no path reads its target, when the queried container's own store does not hold it: the one table another store of the connection holds under the name (FDW-9967).
+    private static (IGenericMessage? Refusal, IDatabasePath? Path) SiblingJoinTarget(IDataContainer anchor, string target, ILogger logger)
+    {
+        var held = StoreContainers.Held(anchor, target, null);
+        return held.Count == 0 || held.Any(container => ReferenceEquals(container.Parent.Store, anchor.Parent.Store))
+            ? (null, null)
+            : OneTable(anchor, target, held, logger);
+    }
+
+    private static (IGenericMessage? Refusal, IDatabasePath? Path) OneTable(IDataContainer anchor, string target, IReadOnlyList<IDataContainer> held, ILogger logger)
+    {
+        if (held.Count > 1)
+            return (QueryCommandLog.JoinTargetNotOneTable(logger, anchor.Name, target, StoreContainers.Listed(anchor, held)), null);
+
+        return held[0].Path is IDatabasePath path
+            ? (null, path)
+            : (QueryCommandLog.JoinTargetNotDatabasePath(logger, anchor.Name, target), null);
     }
 
     // The first join whose target carries the name the statement already writes for another of its containers: the queried container or an earlier join's target.

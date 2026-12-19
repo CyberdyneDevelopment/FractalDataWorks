@@ -64,22 +64,24 @@ internal static class ListSearchCalls
     /// <summary>A container of one Int32 column with a key on it; the descriptions given are the column's and the key's.</summary>
     internal static object Container(string name, string? fieldDescription, string? keyDescription) => new
     {
+        id = Guid.NewGuid(),
         name,
         containerType = "Table",
         fields = new[] { new { name = "Id", dataType = "int", frameworkDataType = "Int32", isNullable = false, ordinal = 1, description = fieldDescription } },
         keys = new[]
         {
-            new { name = $"PK_{name}", typeId = "Surrogate", description = keyDescription, keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } },
+            new { id = Guid.NewGuid(), name = $"PK_{name}", typeId = "Surrogate", description = keyDescription, keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } },
         },
     };
 
     /// <summary>A container of one Int32 column of the name given, with a key on it; the description given is the column's (FDW-8149).</summary>
     internal static object NamedField(string name, string fieldName, string? fieldDescription) => new
     {
+        id = Guid.NewGuid(),
         name,
         containerType = "Table",
         fields = new[] { new { name = fieldName, dataType = "int", frameworkDataType = "Int32", isNullable = false, ordinal = 1, description = fieldDescription } },
-        keys = new[] { new { name = $"PK_{name}", typeId = "Surrogate", keyFields = new[] { new { fieldName, ordinal = 0 } } } },
+        keys = new[] { new { id = Guid.NewGuid(), name = $"PK_{name}", typeId = "Surrogate", keyFields = new[] { new { fieldName, ordinal = 0 } } } },
     };
 
     internal static async Task DescribeStore(ScenarioState state, string name, string description, CancellationToken cancellationToken)

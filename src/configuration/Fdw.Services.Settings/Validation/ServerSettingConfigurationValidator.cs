@@ -18,7 +18,7 @@ public sealed class ServerSettingConfigurationValidator : FdwConfigurationValida
     public ServerSettingConfigurationValidator()
     {
         RuleFor(x => x.Name)
-            .IsValidName(256);
+            .IsValidSettingName(256);
 
         RuleFor(x => x.SettingValue)
             .NotEmpty()

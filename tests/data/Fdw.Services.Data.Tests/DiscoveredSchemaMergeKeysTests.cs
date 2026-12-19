@@ -102,8 +102,6 @@ public sealed class DiscoveredSchemaMergeKeysTests
         var foreign = Container(store, "Order").Keys.Single(key => key.TypeId == "Foreign");
         foreign.Name.ShouldBe("FK_Order_Customer");
         foreign.ReferencedKeyId.ShouldBe(customerKey.Id);
-        foreign.ReferencedContainerName.ShouldBe("Customer");
-        foreign.ReferencedKeyName.ShouldBe("PK_Customer");
         var customerIdField = Container(store, "Order").Fields.Single(field => field.Name == "CustomerId");
         foreign.KeyFields.Single().DataContainerFieldId.ShouldBe(customerIdField.Id);
     }
@@ -111,7 +109,7 @@ public sealed class DiscoveredSchemaMergeKeysTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void AForeignKeyToAContainerOutsideTheDiscoveryIsStoredWithNoReferencedKey()
+    public void AForeignKeyToAContainerOutsideTheDiscoveryIsNotStored()
     {
         var store = new DataStoreImplementationConfiguration();
 
@@ -120,15 +118,13 @@ public sealed class DiscoveredSchemaMergeKeysTests
             Discover(Table("Order", ["Id", "CustomerId"], ["Id"], Foreign("FK_Order_Customer", "Customer", ("CustomerId", "Id")))),
             refresh: false);
 
-        var foreign = Container(store, "Order").Keys.Single(key => key.TypeId == "Foreign");
-        foreign.ReferencedKeyId.ShouldBeNull();
-        foreign.KeyFields.Single().DataContainerFieldId.ShouldNotBe(Guid.Empty);
+        Container(store, "Order").Keys.ShouldNotContain(key => key.TypeId == "Foreign");
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void AForeignKeyThatNamesOtherColumnsThanTheTargetsPrimaryKeyIsStoredWithNoReferencedKey()
+    public void AForeignKeyOnOtherColumnsThanTheTargetsPrimaryKeyIsNotStored()
     {
         var store = new DataStoreImplementationConfiguration();
 
@@ -139,7 +135,7 @@ public sealed class DiscoveredSchemaMergeKeysTests
                 Table("Order", ["Id", "CustomerCode"], ["Id"], Foreign("FK_Order_Customer", "Customer", ("CustomerCode", "Code")))),
             refresh: false);
 
-        Container(store, "Order").Keys.Single(key => key.TypeId == "Foreign").ReferencedKeyId.ShouldBeNull();
+        Container(store, "Order").Keys.ShouldNotContain(key => key.TypeId == "Foreign");
     }
 
     [Fact]

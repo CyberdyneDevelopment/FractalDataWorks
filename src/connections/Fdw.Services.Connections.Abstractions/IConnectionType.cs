@@ -281,4 +281,18 @@ public interface IConnectionType : IServiceType
     /// none has been established.
     /// </param>
     TimeSpan MaxCacheDuration(IAuthenticationContext? authenticationContext);
+
+    /// <summary>
+    /// Gets whether a read through this connection kind that found nothing may be kept by a result cache for a caller with
+    /// <paramref name="authenticationContext"/>.
+    /// </summary>
+    /// <remarks>
+    /// The companion to <see cref="CachePartition"/> for an empty answer: the governing session context says whether the caller it
+    /// stands for is someone, whose empty answer holds until a write drops it, or no usable caller, whose empty answer is not kept.
+    /// </remarks>
+    /// <param name="authenticationContext">
+    /// The authentication context of the current logical call flow, or <see langword="null"/> when
+    /// none has been established.
+    /// </param>
+    bool KeepsEmptyReads(IAuthenticationContext? authenticationContext);
 }

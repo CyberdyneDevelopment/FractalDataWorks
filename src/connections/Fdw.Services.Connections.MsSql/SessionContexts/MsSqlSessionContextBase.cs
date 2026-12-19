@@ -88,6 +88,13 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
 
     /// <inheritdoc />
     /// <remarks>
+    /// Abstract so each option states it. The system, user and tenant-run options stand for a caller and keep an empty answer; the
+    /// deny option stands for no usable principal, so what it saw is not kept.
+    /// </remarks>
+    public abstract bool KeepsEmptyReads(IAuthenticationContext? authenticationContext);
+
+    /// <inheritdoc />
+    /// <remarks>
     /// <para>
     /// <b>Derived from <see cref="Plan"/>, and deliberately not overridable.</b> The plan already is
     /// the complete description of what this scheme tells the store about the caller — every

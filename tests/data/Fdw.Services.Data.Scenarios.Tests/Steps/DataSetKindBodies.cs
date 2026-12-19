@@ -49,10 +49,11 @@ internal static class DataSetKindBodies
 
         var regions = new
         {
+            id = Guid.NewGuid(),
             name = "KindRegions",
             containerType = "Table",
             fields = new[] { new { name = "Id", dataType = "int", frameworkDataType = "Int32", isNullable = false, ordinal = 1 } },
-            keys = new[] { new { name = "PK_Scenario_KindRegions", typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
+            keys = new[] { new { id = Guid.NewGuid(), name = "PK_Scenario_KindRegions", typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
         };
 
         return new

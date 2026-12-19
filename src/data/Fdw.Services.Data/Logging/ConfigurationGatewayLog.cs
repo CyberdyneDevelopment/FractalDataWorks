@@ -51,29 +51,6 @@ public static partial class ConfigurationGatewayLog
         Message = "ConfigurationGateway: ConfigurationSchema is bound but contains no DataStores — tree will be empty and container resolution will fail")]
     public static partial IGenericMessage SchemaEmpty(ILogger logger);
 
-    /// <summary>
-    /// Logged when a DataContainerKey declares a ReferencedContainerName that cannot be resolved
-    /// to any container in the same DataStore.
-    /// </summary>
-    /// <remarks>
-    /// Why: a null ReferencedContainer on an FK key means cascade will never fire for this
-    /// key. The fix is to ensure the referenced container's name exactly matches what is
-    /// declared in the JSON. No fallback — fail loud per NO FALLBACKS rule.
-    /// </remarks>
-    [MessageLogging(EventId = 61002, Level = LogLevel.Error,
-        Message = "ConfigurationGateway tree-build: key '{keyName}' on container '{childContainer}' references container '{referencedContainerName}' which was not found in the same DataStore — tree build aborted")]
-    public static partial IGenericMessage KeyReferencedContainerUnresolved(
-        ILogger logger, string keyName, string childContainer, string referencedContainerName);
-
-    /// <summary>
-    /// Logged when a DataContainerKey declares a ReferencedKeyName that cannot be resolved
-    /// to any key on the already-resolved referenced container.
-    /// </summary>
-    [MessageLogging(EventId = 61003, Level = LogLevel.Error,
-        Message = "ConfigurationGateway tree-build: key '{keyName}' on container '{childContainer}' references key '{referencedKeyName}' which was not found on the referenced container — tree build aborted")]
-    public static partial IGenericMessage KeyReferencedKeyUnresolved(
-        ILogger logger, string keyName, string childContainer, string referencedKeyName);
-
     /// <summary>Logged after the IDataStore tree is successfully built from the bound ConfigurationSchema.</summary>
     [MessageLogging(EventId = 11014, Level = LogLevel.Information,
         Message = "ConfigurationGateway: IDataStore tree built from ConfigurationSchema — {storeCount} store(s), {containerCount} container(s)")]

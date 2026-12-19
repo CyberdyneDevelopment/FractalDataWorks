@@ -91,6 +91,13 @@ public sealed class DenySessionContext() : MsSqlSessionContextBase("Deny")
         => TimeSpan.MaxValue;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <see langword="false"/>. This option governs a call that has no usable principal, which is how a request reads before its own
+    /// context is set; an empty answer seen then says nothing about what the request's caller will see, so it is not kept.
+    /// </remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => false;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var userId = string.Concat(parameterPrefix, "userId");

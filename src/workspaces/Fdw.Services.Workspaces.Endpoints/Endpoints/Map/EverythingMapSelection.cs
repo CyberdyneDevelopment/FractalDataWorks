@@ -17,23 +17,26 @@ internal sealed class EverythingMapSelection : MapSelection
     public override MapScopeDto Describe() => new() { Kind = MapScopeKinds.Everything };
 
     /// <inheritdoc />
+    public override bool PipelinesAreWhole => true;
+
+    /// <inheritdoc />
     /// <remarks>
     /// Read whole, a page at a time: the data sets a graph pipeline reads and writes are named in its steps, and a page is read as a set, a statement
     /// for each table, where a read of each pipeline on its own cost several (FDW-3906).
     /// </remarks>
     public override IAsyncEnumerable<IPipelineImplementationConfiguration> Pipelines(MapSources sources, MapState state, CancellationToken ct)
-        => MapSources.Pages(
-            (skip, take, token) => sources.Pipelines.Get(skip, take, ConfigurationLevels.WholeAggregate, token), state, ct);
+        => sources.Every(
+            MapKinds.Pipeline, (skip, take, token) => sources.Pipelines.Get(skip, take, ConfigurationLevels.WholeAggregate, token), state, ct);
 
     /// <inheritdoc />
     public override IAsyncEnumerable<IDataSetImplementationConfiguration> DataSets(MapSources sources, MapState state, CancellationToken ct)
-        => MapSources.Pages(
-            (skip, take, token) => sources.DataSets.Get(skip, take, ConfigurationLevels.Children, token), state, ct);
+        => sources.Every(
+            MapKinds.DataSet, (skip, take, token) => sources.DataSets.Get(skip, take, ConfigurationLevels.Children, token), state, ct);
 
     /// <inheritdoc />
     public override IAsyncEnumerable<IDataStoreImplementationConfiguration> DataStores(MapSources sources, MapState state, CancellationToken ct)
-        => MapSources.Pages(
-            (skip, take, token) => sources.DataStores.Get(skip, take, ConfigurationLevels.RecordOnly, token), state, ct);
+        => sources.Every(
+            MapKinds.DataStore, (skip, take, token) => sources.DataStores.Get(skip, take, ConfigurationLevels.RecordOnly, token), state, ct);
 
     /// <inheritdoc />
     public override async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(

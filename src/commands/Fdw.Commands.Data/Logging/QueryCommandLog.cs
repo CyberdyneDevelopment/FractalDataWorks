@@ -102,6 +102,12 @@ public static partial class QueryCommandLog
         ClientMessage = "The query on '{containerName}' joins container '{target}' in the path '{pathName}', which does not hold it; the paths that hold it are [{paths}]")]
     public static partial IGenericMessage JoinTargetNotInPath(ILogger logger, string containerName, string target, string pathName, string paths);
 
+    /// <summary>Logs that a join's target name is more than one table among the data stores of the queried container's connection (FDW-9967).</summary>
+    [MessageLogging(EventId = 22045, Level = LogLevel.Error,
+        Message = "Query on container '{containerName}' joins container '{target}', which is more than one table on its connection, in the paths [{paths}]; a join names its target once",
+        ClientMessage = "The query on '{containerName}' joins container '{target}', which is more than one table on its connection, in the paths [{paths}]; a join names its target once")]
+    public static partial IGenericMessage JoinTargetNotOneTable(ILogger logger, string containerName, string target, string paths);
+
     /// <summary>Logs that a join states a path though the queried container is not one of a data store, so there is no store to find the path in (FDW-8945).</summary>
     [MessageLogging(EventId = 22043, Level = LogLevel.Error,
         Message = "Query on container '{containerName}' joins container '{target}' in the path '{pathName}', but the queried container is not one of a data store and holds no paths to find it in",

@@ -93,4 +93,29 @@ public sealed class TenantSettingConfigurationValidatorTests
         // Assert
         result.ShouldHaveValidationErrorFor(x => x.SettingValue);
     }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    [InlineData("MaxRows")]
+    [InlineData("Documents.PreviewMaxRows")]
+    [InlineData("Model.X.ContextTokens")]
+    [InlineData("Model.gpt-4o.Context_Tokens")]
+    public void ADottedSettingNamePassesValidation(string name)
+        => _validator.TestValidate(Row(name)).ShouldNotHaveValidationErrorFor(x => x.SettingName);
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    [InlineData(".Documents")]
+    [InlineData("Documents.")]
+    [InlineData("Documents..PreviewMaxRows")]
+    [InlineData("1Documents.PreviewMaxRows")]
+    [InlineData("Documents.Preview Max")]
+    [InlineData("Documents/PreviewMaxRows")]
+    public void ASettingNameOutsideTheRuleFailsValidation(string name)
+        => _validator.TestValidate(Row(name)).ShouldHaveValidationErrorFor(x => x.SettingName);
+
+    private static TenantSettingImplementationConfiguration Row(string name)
+        => new() { IsActive = true, TenantId = Guid.NewGuid(), SettingName = name, SettingValue = "1" };
 }

@@ -20,7 +20,7 @@ public sealed class TenantSettingConfigurationValidator : FdwConfigurationValida
             .WithMessage("TenantId is required");
 
         RuleFor(x => x.SettingName)
-            .IsValidName(256);
+            .IsValidSettingName(256);
 
         RuleFor(x => x.SettingValue)
             .NotEmpty()

@@ -5,6 +5,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,11 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
     where TRequest : notnull
     where TResponse : notnull
 {
+    private readonly MapSources _sources;
+    private readonly MapScopeSelector _scopes;
+    private readonly IFrameworkAuthorizationService _authorization;
+    private LineageReader? _reader;
+
     private protected LineageEndpointBase(
         ILogger logger,
         IDataSetConfigurationProvider dataSets,
@@ -32,16 +38,16 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
         IFrameworkAuthorizationService authorization)
     {
         LineageLogger = logger ?? NullLogger.Instance;
-        Reader = new LineageReader(
-            new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories),
-            new MapScopeSelector(workspaces, access, LineageLogger),
-            authorization,
-            LineageLogger);
+        _sources = new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories);
+        _scopes = new MapScopeSelector(workspaces, access, LineageLogger);
+        _authorization = authorization;
     }
 
     private protected ILogger LineageLogger { get; }
 
-    private protected LineageReader Reader { get; }
+    // Made on first use, inside the request: the gateway that keeps the members is resolved from it.
+    private protected LineageReader Reader
+        => _reader ??= new LineageReader(_sources.KeptBy(Resolve<IConfigurationGatewayProvider>()), _scopes, _authorization, LineageLogger);
 
     private protected void ConfigureLineage(string route, string summary, string description)
     {

@@ -225,42 +225,40 @@ public static partial class DataStoreLoaderLog
     public static partial IGenericMessage StoreStatesNoConnection(ILogger logger, string dataStoreName, string storeType);
 
     /// <summary>
-    /// Logs that an FK key names a referenced container that was not found in the store, so the FK reference will be null.
+    /// Logs that a foreign key references a key that no container of the store or of the other stores of its connection holds, so the store is not built (FDW-9984).
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="keyName">The name of the FK key.</param>
     /// <param name="containerName">The name of the container that owns the FK key.</param>
-    /// <param name="referencedContainer">The name of the referenced container that was not found.</param>
-    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 31025, Level = LogLevel.Warning,
-        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced container '{referencedContainer}' which was not found in the store — FK reference will be null")]
-    public static partial IGenericMessage BuilderReferencedContainerNotFound(ILogger logger, string keyName, string containerName, string referencedContainer);
+    /// <param name="referencedKeyId">The id of the referenced key that no store holds.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
+    [MessageLogging(EventId = 31025, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' references key {referencedKeyId}, which no container of the store or of the other stores of its connection holds: the store is not built")]
+    public static partial IGenericMessage BuilderReferencedKeyNotHeld(ILogger logger, string keyName, string containerName, Guid referencedKeyId);
 
     /// <summary>
-    /// Logs that a foreign key names a referenced container that two or more paths of the store hold, and states no key id that says which (FDW-8880).
+    /// Logs that a foreign key states no referenced key id, so the store is not built (FDW-9984): the id of the key it references is the only way a foreign key says its target.
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="keyName">The foreign key's name.</param>
     /// <param name="containerName">The name of the container that holds the key.</param>
-    /// <param name="referencedContainer">The referenced container's name.</param>
-    /// <param name="paths">The paths that hold a container of that name, comma separated.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
     [MessageLogging(EventId = 41063, Level = LogLevel.Error,
-        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced container '{referencedContainer}', which the store holds in the paths [{paths}], and states no referenced key id that says which: the store is not built; state the referenced key's id")]
-    public static partial IGenericMessage BuilderReferencedContainerAmbiguous(ILogger logger, string keyName, string containerName, string referencedContainer, string paths);
+        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' states no referenced key id: the store is not built; state the id of the key it references")]
+    public static partial IGenericMessage BuilderForeignKeyStatesNoKeyId(ILogger logger, string keyName, string containerName);
 
     /// <summary>
-    /// Logs that an FK key names a referenced key on a referenced container that was not found, so the referenced field is unresolved.
+    /// Logs that an FK key's referenced key id is not a key of the referenced container, so the referenced field is unresolved.
     /// </summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="keyName">The name of the FK key.</param>
     /// <param name="containerName">The name of the container that owns the FK key.</param>
-    /// <param name="referencedKey">The name of the referenced key that was not found.</param>
+    /// <param name="referencedKey">The id of the referenced key that was not found.</param>
     /// <param name="referencedContainer">The name of the referenced container that owns the referenced key.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31026, Level = LogLevel.Warning,
-        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' names referenced key '{referencedKey}' on container '{referencedContainer}' which was not found — referenced field unresolved")]
-    public static partial IGenericMessage BuilderReferencedKeyNotFound(ILogger logger, string keyName, string containerName, string referencedKey, string referencedContainer);
+        Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' references key {referencedKey}, which container '{referencedContainer}' does not hold — referenced field unresolved")]
+    public static partial IGenericMessage BuilderReferencedKeyNotFound(ILogger logger, string keyName, string containerName, Guid referencedKey, string referencedContainer);
 
     /// <summary>
     /// Logs that an FK key's referenced key has no key field to bind to, so the referenced field is unresolved.

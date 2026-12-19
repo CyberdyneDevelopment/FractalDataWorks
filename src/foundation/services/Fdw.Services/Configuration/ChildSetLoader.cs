@@ -71,6 +71,14 @@ internal sealed class ChildSetLoader
 
     private sealed record KeyedOwner(object Value, ConfigurationSetOwner Owner);
 
+    // What a narrowing asks of a read of one collection: a condition to add to the read, none, or a narrowing no row can satisfy (so nothing is read).
+    private sealed record NarrowingRead(FilterCondition? Condition, bool HoldsNothing)
+    {
+        public static NarrowingRead Unnarrowed { get; } = new(null, false);
+
+        public static NarrowingRead Nothing { get; } = new(null, true);
+    }
+
     /// <summary>Loads every child collection of every owner, to the given levels.</summary>
     /// <param name="owners">The owners; all are records of one type, in one container.</param>
     /// <param name="ownerMapper">The owners' mapper, which lists their child collections.</param>
@@ -150,7 +158,11 @@ internal sealed class ChildSetLoader
         if (keyed.IsFailure)
             return keyed;
 
-        var rows = await Read(plan.Value!, keyed.Value!, NarrowingFor(descriptor, narrowing), cancellationToken).ConfigureAwait(false);
+        var narrowed = await NarrowingCondition(descriptor, plan.Value!, NarrowingFor(descriptor, narrowing), cancellationToken).ConfigureAwait(false);
+        if (narrowed.IsFailure)
+            return narrowed;
+
+        var rows = await Read(plan.Value!, keyed.Value!, narrowed.Value!, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure)
             return rows;
 
@@ -162,6 +174,47 @@ internal sealed class ChildSetLoader
     // The narrowing that applies to this collection: the caller's, when it names the kind of row this collection holds, and none otherwise (FDW-4328).
     private static ChildNarrowing? NarrowingFor(IChildCascadeDescriptor descriptor, ChildNarrowing? narrowing)
         => narrowing is not null && !descriptor.IsPropertyCollection && descriptor.ChildType == narrowing.ChildType ? narrowing : null;
+
+    // The condition a narrowing puts on the rows of this collection: none without one; on a column of the rows themselves, or, when the narrowing is on a collection the rows
+    // hold, on the key those held rows hang from (FDW-9984). The held rows are read first, by their own column, and the rows of this collection are those they hang from.
+    private async Task<IGenericResult<NarrowingRead>> NarrowingCondition(
+        IChildCascadeDescriptor descriptor, ChildPlan plan, ChildNarrowing? narrowing, CancellationToken cancellationToken)
+    {
+        if (narrowing is null)
+            return GenericResult<NarrowingRead>.Success(NarrowingRead.Unnarrowed);
+
+        var values = narrowing.Values.Cast<object>().ToList();
+        if (narrowing.HeldType is null)
+            return GenericResult<NarrowingRead>.Success(new NarrowingRead(
+                new FilterCondition { PropertyName = narrowing.Property, Operator = FilterOperators.ByName("In"), Value = values }, false));
+
+        var childMapper = PocoMapperCollection.ByName(descriptor.ChildTypeName);
+        if (childMapper == PocoMapperCollection.NotFound)
+            return GenericResult<NarrowingRead>.Failure(DefaultConfigurationProviderLog.ChildMapperMissing(_logger, descriptor.ChildTypeName, descriptor.ChildTypeName));
+
+        var held = childMapper.CascadeChildren.FirstOrDefault(candidate => !candidate.IsPropertyCollection && candidate.ChildType == narrowing.HeldType);
+        if (held is null)
+            return GenericResult<NarrowingRead>.Failure(DefaultConfigurationProviderLog.NarrowingHeldTypeNotHeld(_logger, descriptor.ChildTypeName, narrowing.HeldType.Name));
+
+        var heldPlan = Plan(descriptor.ChildTypeName, plan.ChildName, held, null);
+        if (heldPlan.IsFailure)
+            return heldPlan.ToNewResult<NarrowingRead>();
+
+        var reader = new ConfigurationRowReader(_gateways, _dataStoreName(), heldPlan.Value!.Child.Parent.Name, heldPlan.Value.Child.Name, _logger);
+        var heldRows = await reader.All(
+            new FilterCondition { PropertyName = narrowing.Property, Operator = FilterOperators.ByName("In"), Value = values }, cancellationToken).ConfigureAwait(false);
+        if (heldRows.IsFailure)
+            return heldRows.ToNewResult<NarrowingRead>();
+
+        var owners = heldRows.Value!
+            .Select(row => row.Columns.TryGetValue(heldPlan.Value.ChildColumn, out var owner) && owner is not null and not DBNull ? owner : null)
+            .OfType<object>()
+            .Distinct()
+            .ToList();
+        return GenericResult<NarrowingRead>.Success(owners.Count == 0
+            ? NarrowingRead.Nothing
+            : new NarrowingRead(new FilterCondition { PropertyName = heldPlan.Value.OwnerColumn, Operator = FilterOperators.ByName("In"), Value = owners }, false));
+    }
 
     // Where a child collection lives and how it hangs from its owner: its container, the Foreign key it declares to the owner's container, and
     // the owner's physical key field (the one the Foreign key holds when it holds the row's own key and not its durable Id). A collection of an
@@ -232,8 +285,11 @@ internal sealed class ChildSetLoader
 
     // The current rows whose Foreign key holds one of the owners' keys, a chunk of keys to a statement.
     private async Task<IGenericResult<List<ConfigurationRow>>> Read(
-        ChildPlan plan, Dictionary<string, KeyedOwner> keyed, ChildNarrowing? narrowing, CancellationToken cancellationToken)
+        ChildPlan plan, Dictionary<string, KeyedOwner> keyed, NarrowingRead narrowing, CancellationToken cancellationToken)
     {
+        if (narrowing.HoldsNothing)
+            return GenericResult<List<ConfigurationRow>>.Success([]);
+
         if (_gateways.KeyChunkSize < 1)
             return GenericResult<List<ConfigurationRow>>.Failure(
                 DefaultConfigurationProviderLog.KeyChunkSizeNotStated(_logger, plan.ChildName, _gateways.KeyChunkSize));
@@ -244,13 +300,9 @@ internal sealed class ChildSetLoader
         {
             var owned = new FilterCondition { PropertyName = plan.ChildColumn, Operator = FilterOperators.ByName("In"), Value = chunk.ToList() };
             var read = await reader.All(
-                narrowing is null
+                narrowing.Condition is null
                     ? owned
-                    : new FilterGroup
-                    {
-                        Operator = LogicalOperator.And,
-                        Nodes = [owned, new FilterCondition { PropertyName = narrowing.Property, Operator = FilterOperators.ByName("In"), Value = narrowing.Values.Cast<object>().ToList() }],
-                    },
+                    : new FilterGroup { Operator = LogicalOperator.And, Nodes = [owned, narrowing.Condition] },
                 cancellationToken).ConfigureAwait(false);
             if (read.IsFailure)
                 return read.ToNewResult<List<ConfigurationRow>>();

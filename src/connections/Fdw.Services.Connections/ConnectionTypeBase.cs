@@ -495,5 +495,15 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
             .Single(sessionContext => sessionContext.Governs(authenticationContext))
             .MaxCacheDuration(authenticationContext);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Selects the same way <see cref="CachePartition"/> does: the governing option says whether the caller it stands for is someone
+    /// whose empty answer may be kept.
+    /// </remarks>
+    public virtual bool KeepsEmptyReads(IAuthenticationContext? authenticationContext)
+        => SessionContextTypes
+            .Single(sessionContext => sessionContext.Governs(authenticationContext))
+            .KeepsEmptyReads(authenticationContext);
+
     // which registers configuration loader using IOptions<List<TConfiguration>> lookup by Name
 }

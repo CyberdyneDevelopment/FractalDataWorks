@@ -12,6 +12,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
+using Fdw.Validation.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -468,4 +469,50 @@ public sealed class InheritedSettingsTests
     // The 1.8.0 call shapes of the synchronous Read<T> with a tenant and no role, made in methods that are not tests: xUnit1051 asks a test to pass its token to any
     // member that has an overload taking one, and these calls exist to prove that a call with no token still binds the synchronous member (FDW-9091, r839 CS0121).
     private static IGenericResult<StatedSetting<int>> ReadForTenant(DefaultEffectiveSettingsProvider provider, string name, Guid tenantId) => provider.Read<int>(name, tenantId);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AValueTheSettingsValidationRefusesAnswersBadRequestAndNotAStoreFailure()
+    {
+        Platform("Documents..PreviewMaxRows", "50");
+        _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => ConfigurationValidatorRunner.Validate(row, NullLogger.Instance));
+
+        var set = await Create().Set(SettingScope.ForPlatform(), "Documents..PreviewMaxRows", "60", locked: false, TestContext.Current.CancellationToken);
+
+        set.IsFailure.ShouldBeTrue();
+        set.FailureReason().Code.ShouldBe("SETTINGS-22902");
+        FailureCategory.Of(set).ShouldNotBeNull().HttpStatus.ShouldBe(400);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AWriteTheStoreFailsStillAnswersAStoreFailure()
+    {
+        Platform("MaxRows", "500");
+        _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new GenericMessage("The store is away")));
+
+        var set = await Create().Set(SettingScope.ForPlatform(), "MaxRows", "600", locked: false, TestContext.Current.CancellationToken);
+
+        set.IsFailure.ShouldBeTrue();
+        set.FailureReason().Code.ShouldBe("SETTINGS-72901");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ATenantValueOfADottedSettingNameIsWritten()
+    {
+        Platform("Documents.PreviewMaxRows", "50");
+        _tenantProvider.Setup(p => p.Save(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback((ITenantSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(_tenants, row))
+            .ReturnsAsync((ITenantSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => ConfigurationValidatorRunner.Validate(row, NullLogger.Instance));
+
+        var set = await Create().Set(SettingScope.ForTenant(Tenant), "Documents.PreviewMaxRows", "20", locked: false, TestContext.Current.CancellationToken);
+
+        set.IsSuccess.ShouldBeTrue(set.CurrentMessage);
+        set.Value!.Value.ShouldBe("20");
+        set.Value.SetAt.ShouldBe(SettingScope.TenantLevel);
+    }
+
 }
