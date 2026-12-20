@@ -44,6 +44,12 @@ CREATE INDEX IX_AnthropicLanguageModelConfiguration_TenantId
     ON agent.AnthropicLanguageModelConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by LanguageModelRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_AnthropicLanguageModelConfiguration_LanguageModelRowId
+    ON agent.AnthropicLanguageModelConfiguration(LanguageModelRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description',
     @value = N'Implementation row of the Anthropic language model: the model id, the secret manager and the secret name the API key is read by. What the model carries (its capabilities and the reasoning efforts it takes) is the child rows of the two tables that name this one. Joins its domain row in agent.LanguageModel.',

@@ -44,6 +44,12 @@ CREATE INDEX IX_PipelineOffer_TenantId
     ON pipe.PipelineOffer(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_PipelineOffer_Id
+    ON pipe.PipelineOffer(Id);
+GO
+
 EXEC sys.sp_addextendedproperty @name=N'MS_Description', @value=N'FDW-6135: a pipeline offered to the whole tenant (no person and no role), to one person, or to the holders of one role. A start whose pipeline a variable named is allowed only when an offer stands. One row offers one pipeline once; a row states at most one of the person and the role. Written and retired through the configuration save and retire path; no offer, no start.',
     @level0type = N'SCHEMA', @level0name = N'pipe', @level1type = N'TABLE', @level1name = N'PipelineOffer';
 GO

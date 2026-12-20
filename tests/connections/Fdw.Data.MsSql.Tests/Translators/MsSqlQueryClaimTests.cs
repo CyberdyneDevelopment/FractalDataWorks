@@ -16,7 +16,7 @@ namespace Fdw.Data.MsSql.Tests.Translators;
 
 /// <summary>
 /// A query that claims its rows (FDW-9487) is read under an update lock that its unit holds until it ends, row locks only, found by an index
-/// seek; a claim that also pages is refused before anything is built, and a query that claims nothing takes no hint.
+/// seek on its key and never on a flag column (FDW-10108); a claim that also pages is refused before anything is built, and a query that claims nothing takes no hint.
 /// </summary>
 [Collection(nameof(DataMsSqlTestCollection))]
 public sealed class MsSqlQueryClaimTests
@@ -32,6 +32,44 @@ public sealed class MsSqlQueryClaimTests
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
         translated.Value!.CommandText.ShouldContain(" WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE ");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task AClaimLeavesOnlyItsKeyOpenToTheSeek()
+    {
+        var translated = await _sut.Translate(Query(claims: true, CurrentMember()), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        translated.Value!.CommandText.ShouldEndWith(
+            " WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE [Id] = @p0 AND CASE WHEN [IsCurrent] = 1 AND [IsDeleted] = 0 THEN 1 ELSE 0 END = 1");
+        translated.Value.Parameters["@p0"].Value.ShouldBe(5);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task AClaimOfFlagsInsideAGroupLeavesNoneOfThemOpenToTheSeek()
+    {
+        var nested = new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = [CurrentMember().Root!, Equal("IsEnabled", true)] } };
+
+        var translated = await _sut.Translate(Query(claims: true, nested), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        translated.Value!.CommandText.ShouldEndWith(
+            " WHERE [Id] = @p0 AND CASE WHEN [IsCurrent] = 1 AND [IsDeleted] = 0 AND [IsEnabled] = 1 THEN 1 ELSE 0 END = 1");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task AReadThatClaimsNothingKeepsItsFlagConditionsForAFilteredIndex()
+    {
+        var translated = await _sut.Translate(Query(claims: false, CurrentMember()), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        translated.Value!.CommandText.ShouldEndWith(" WHERE ([Id] = @p0 AND [IsCurrent] = 1 AND [IsDeleted] = 0)");
     }
 
     [Fact]
@@ -63,11 +101,19 @@ public sealed class MsSqlQueryClaimTests
         translated.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62041");
     }
 
-    private static QueryCommand<Dictionary<string, object?>> Query(bool claims)
-        => new() { Filter = IdIs(5), ClaimsRows = claims };
+    private static QueryCommand<Dictionary<string, object?>> Query(bool claims) => Query(claims, IdIs(5));
 
-    private static FilterExpression IdIs(int id)
-        => new() { Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = id } };
+    private static QueryCommand<Dictionary<string, object?>> Query(bool claims, FilterExpression filter)
+        => new() { Filter = filter, ClaimsRows = claims };
+
+    private static FilterExpression IdIs(int id) => new() { Root = Equal("Id", id) };
+
+    // The filter a configuration write claims its member with: the Id of its current row that is not deleted.
+    private static FilterExpression CurrentMember()
+        => new() { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = [Equal("Id", 5), Equal("IsCurrent", true), Equal("IsDeleted", false)] } };
+
+    private static FilterCondition Equal(string column, object value)
+        => new() { PropertyName = column, Operator = FilterOperators.ByName("Equal"), Value = value };
 
     private static Mock<IDataContainer> Container()
     {

@@ -247,7 +247,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
 
         // A claim (FDW-9487) takes an update lock on each row it reads, held until the transaction ends, and finds the rows by an index seek:
         // a second claim of the same row waits for the first unit to end, then reads what it committed. With no index to seek on, the server
-        // refuses the read (Msg 8622, answered 500 MSSQL-61007) and never scans.
+        // refuses the read (Msg 8622, answered 500 MSSQL-61007) and never scans. The seek is on the claim's key and never on a flag column's index (FDW-10108).
         var fromClause = claimsRows
             ? $"FROM {BuildQualifiedTableName(dbPath)}{ClaimHint}"
             : $"FROM {BuildQualifiedTableName(dbPath)}";
@@ -263,7 +263,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         // WHERE clause
         if (filter?.Root != null)
         {
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), related: new SqlRelatedTables(container, dbPath));
+            var whereClause = claimsRows ? MsSqlForcedSeek.Where(filter, Conditions, []) : Conditions(filter);
             command.CommandText += $" WHERE {whereClause}";
         }
 
@@ -293,6 +293,9 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         }
 
         return GenericResult<SqlCommand>.Success(command);
+
+        string Conditions(IFilterExpression conditions) =>
+            BuildWhereClause(conditions, dialect, (n, v) => AddFilterParameter(command, n, v), related: new SqlRelatedTables(container, dbPath));
     }
 
     /// <summary>The database path of a JOIN target, found among the containers of the primary container's data store, in the path the join states when it states one.</summary>

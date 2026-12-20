@@ -42,3 +42,15 @@ CREATE UNIQUE INDEX UX_JwtAssertionIdentityConfiguration_IdentityRowId_Current
     ON sec.JwtAssertionIdentityConfiguration(IdentityRowId)
     WHERE IsCurrent = 1;
 GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_JwtAssertionIdentityConfiguration_Id
+    ON sec.JwtAssertionIdentityConfiguration(Id);
+GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by IdentityRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_JwtAssertionIdentityConfiguration_IdentityRowId
+    ON sec.JwtAssertionIdentityConfiguration(IdentityRowId);
+GO

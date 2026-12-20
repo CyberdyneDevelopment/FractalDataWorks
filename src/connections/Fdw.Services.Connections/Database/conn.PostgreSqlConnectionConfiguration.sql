@@ -75,3 +75,9 @@ GO
 CREATE INDEX IX_PostgreSqlConnectionConfiguration_TenantId
     ON conn.PostgreSqlConnectionConfiguration(TenantId);
 GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by ConnectionRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_PostgreSqlConnectionConfiguration_ConnectionRowId
+    ON conn.PostgreSqlConnectionConfiguration(ConnectionRowId);
+GO

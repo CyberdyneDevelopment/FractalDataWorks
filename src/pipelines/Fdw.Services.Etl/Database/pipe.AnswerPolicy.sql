@@ -38,6 +38,12 @@ CREATE INDEX IX_AnswerPolicy_TenantId
     ON pipe.AnswerPolicy(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_AnswerPolicy_Id
+    ON pipe.AnswerPolicy(Id);
+GO
+
 EXEC sys.sp_addextendedproperty @name=N'MS_Description', @value=N'FDW-6142: a policy for the answer requests of runs: how long a request lasts (ExpiresAfterSeconds) and, in pipe.AnswerPolicyCall, what each call requires. An Ask component of a pipeline states one.',
     @level0type = N'SCHEMA', @level0name = N'pipe', @level1type = N'TABLE', @level1name = N'AnswerPolicy';
 GO

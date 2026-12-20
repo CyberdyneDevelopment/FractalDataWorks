@@ -103,20 +103,22 @@ internal static class MsSqlSoftDeleteSql
         => CommandOptionsLog.SoftDeleteOptionsInconsistent(logger, reason);
 
     /// <summary>
-    /// Builds the soft-delete UPDATE for a delete command: flag the rows <paramref name="whereBuilder"/>'s filter matches
+    /// Builds the soft-delete UPDATE for a delete command: flag the rows <paramref name="filter"/> matches
     /// and, when the options carry a source set, the rows whose keys are absent from it.
     /// </summary>
     /// <param name="target">The quoted, qualified target table name.</param>
     /// <param name="dialect">The dialect that quotes identifiers.</param>
     /// <param name="soft">The checked soft-delete options.</param>
-    /// <param name="whereBuilder">Adds the filter's parameters to the command and returns its predicate (aliased <c>t</c>), or <see langword="null"/> for no filter.</param>
+    /// <param name="filter">The command's filter, or <see langword="null"/> when the mode alone picks the rows.</param>
+    /// <param name="buildWhere">Adds the parameters of the conditions it is given to the command and returns their predicate (aliased <c>t</c>).</param>
     /// <param name="problem">Why the source set cannot be staged, or <see langword="null"/>.</param>
     /// <returns>The command, or <see langword="null"/> when <paramref name="problem"/> is set.</returns>
     internal static SqlCommand? BuildDelete(
         string target,
         ISqlDialect dialect,
         MsSqlSoftDeleteFragments soft,
-        Func<SqlCommand, string?> whereBuilder,
+        IFilterExpression? filter,
+        Func<SqlCommand, IFilterExpression, string> buildWhere,
         out string? problem)
     {
         problem = null;
@@ -125,13 +127,18 @@ internal static class MsSqlSoftDeleteSql
             command.Parameters.Add(parameter);
 
         var predicates = new List<string>();
-        var filter = whereBuilder(command);
-        if (filter is not null)
-            predicates.Add($"({filter})");
-        var marked = soft.MarkerPredicate("t");
-        if (marked is not null)
-            predicates.Add(marked);
-        predicates.Add(soft.NotYetFlagged("t"));
+        if (soft.SeeksRows)
+        {
+            predicates.Add(MsSqlForcedSeek.Where(filter, conditions => buildWhere(command, conditions), [soft.NotYetFlagged("t")]));
+        }
+        else
+        {
+            if (filter is not null)
+                predicates.Add($"({buildWhere(command, filter)})");
+            if (soft.MarkerPredicate("t") is { } marked)
+                predicates.Add(marked);
+            predicates.Add(soft.NotYetFlagged("t"));
+        }
 
         var update = $"UPDATE t SET {string.Join(", ", soft.SetClauses("t", onlyWhenMarked: false))} FROM {target} AS t{soft.TargetHint} WHERE ";
         if (soft.Options?.AbsentFromStage is { } staged)

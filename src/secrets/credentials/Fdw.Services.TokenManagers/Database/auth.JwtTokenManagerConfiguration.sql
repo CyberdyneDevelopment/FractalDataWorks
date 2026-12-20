@@ -34,3 +34,9 @@ CREATE UNIQUE INDEX UX_JwtTokenManagerConfiguration_TokenManagerRowId_Current
     ON auth.JwtTokenManagerConfiguration(TokenManagerRowId)
     WHERE IsCurrent = 1;
 GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by TokenManagerRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_JwtTokenManagerConfiguration_TokenManagerRowId
+    ON auth.JwtTokenManagerConfiguration(TokenManagerRowId);
+GO

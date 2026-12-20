@@ -55,6 +55,12 @@ CREATE UNIQUE INDEX UX_ConnectionDisabled_ConnectionId_Current
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_ConnectionDisabled_Id
+    ON conn.ConnectionDisabled(Id);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The disabled state of a Connection, one logical row per Connection, versioned on write: disabled while the current row has no EnabledAt.',
     @level0type = N'SCHEMA', @level0name = N'conn',

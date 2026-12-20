@@ -52,6 +52,12 @@ CREATE INDEX IX_ExternalIdentityProvisionerBindingConfiguration_TenantId
     ON sec.ExternalIdentityProvisionerBindingConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by ExternalIdentityProvisionerBindingRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_ExternalIdentityProvisionerBindingConfiguration_ExternalIdentityProvisionerBindingRowId
+    ON sec.ExternalIdentityProvisionerBindingConfiguration(ExternalIdentityProvisionerBindingRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'Flat selector binding a (TenantId, ProviderName) pair to the named sec.ExternalIdentityProvisioner that should handle first-login provisioning for that provider, for that tenant (NULL TenantId = the global/system binding). Exact-match only — there is no tenant-to-global fall-through; absence of a matching row means provisioning stays default-OFF for that provider.',
     @level0type = N'SCHEMA', @level0name = N'sec',

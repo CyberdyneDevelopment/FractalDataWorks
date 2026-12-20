@@ -38,6 +38,12 @@ CREATE INDEX IX_DataSetCategoryConfiguration_TenantId
     ON catalog.DataSetCategoryConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by CategoryRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_DataSetCategoryConfiguration_CategoryRowId
+    ON catalog.DataSetCategoryConfiguration(CategoryRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The DataSet implementation of Category: only the key to its domain row (FDW-1465).',
     @level0type = N'SCHEMA', @level0name = N'catalog',

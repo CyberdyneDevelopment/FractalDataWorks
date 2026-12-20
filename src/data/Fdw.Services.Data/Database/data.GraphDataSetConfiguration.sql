@@ -66,6 +66,12 @@ CREATE INDEX IX_GraphDataSetConfiguration_CategoryId
     ON data.GraphDataSetConfiguration(CategoryId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by DataSetRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_GraphDataSetConfiguration_DataSetRowId
+    ON data.GraphDataSetConfiguration(DataSetRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The Graph implementation of DataSet: a data set defined by a graph of row components, read by running it (FDW-5286).',
     @level0type = N'SCHEMA', @level0name = N'data',

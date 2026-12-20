@@ -47,6 +47,12 @@ CREATE INDEX IX_ComponentIoEvaluationConfiguration_TenantId
     ON workflow.ComponentIoEvaluationConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by EvaluationRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_ComponentIoEvaluationConfiguration_EvaluationRowId
+    ON workflow.ComponentIoEvaluationConfiguration(EvaluationRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The ComponentIo evaluation type configuration.',
     @level0type = N'SCHEMA', @level0name = N'workflow',

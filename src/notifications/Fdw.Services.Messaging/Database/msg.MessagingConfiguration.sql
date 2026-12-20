@@ -35,6 +35,12 @@ CREATE UNIQUE INDEX UX_MessagingConfiguration_MessagingRowId_Current
     WHERE IsCurrent = 1;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by MessagingRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_MessagingConfiguration_MessagingRowId
+    ON msg.MessagingConfiguration(MessagingRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The Messaging implementation -- the store and path this deployment keeps its messages in.',
     @level0type = N'SCHEMA', @level0name = N'msg',

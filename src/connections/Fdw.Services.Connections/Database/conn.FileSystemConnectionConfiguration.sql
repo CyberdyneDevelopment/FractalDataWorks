@@ -37,6 +37,12 @@ CREATE UNIQUE INDEX UX_FileSystemConnectionConfiguration_ConnectionRowId_Current
     WHERE IsCurrent = 1;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by ConnectionRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_FileSystemConnectionConfiguration_ConnectionRowId
+    ON conn.FileSystemConnectionConfiguration(ConnectionRowId);
+GO
+
 -- Why: filtered on IsCurrent so version-on-write can retain the logical Id across versions —
 -- an unfiltered UNIQUE(Id) makes the superseded row collide with its own replacement.
 -- Why: unfiltered companion to UX_FileSystemConnectionConfiguration_Id_Current, mirroring conn.Connection's pair. The

@@ -69,6 +69,12 @@ CREATE INDEX IX_AlertPolicyConfiguration_TenantId
     ON workflow.AlertPolicyConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by PolicyRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_AlertPolicyConfiguration_PolicyRowId
+    ON workflow.AlertPolicyConfiguration(PolicyRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The Alert policy type configuration.',
     @level0type = N'SCHEMA', @level0name = N'workflow',
