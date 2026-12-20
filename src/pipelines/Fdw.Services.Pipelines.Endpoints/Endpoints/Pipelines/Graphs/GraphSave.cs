@@ -129,8 +129,39 @@ public static class GraphSave
     public static async Task<GraphFindings> Judge(
         GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, ILogger logger, CancellationToken ct)
     {
-        var scripts = await GraphScriptProblems.Judge(graph, (name, token) => dataStores.Get(name, PathsAndContainers, token), logger, ct).ConfigureAwait(false);
+        var scripts = await GraphScriptProblems.Judge(
+            graph, (name, token) => dataStores.Get(name, PathsAndContainers, token), (store, token) => ConnectionStores(dataStores, store, token), logger, ct).ConfigureAwait(false);
         return new GraphFindings([.. await Problems(graph, dataSets, logger, ct).ConfigureAwait(false), .. scripts.Problems], scripts.Warnings);
+    }
+
+    // The other data stores of a data store's connection, each with its paths and containers, read as the caller: a script may use their tables too (FDW-9967).
+    private static async Task<IGenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>> ConnectionStores(
+        IDataStoreConfigurationProvider dataStores, Fdw.Services.Connections.IDataStoreImplementationConfiguration store, CancellationToken ct)
+    {
+        if (store.ConnectionId is not { } connectionId)
+        {
+            return GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Success([]);
+        }
+
+        var rows = await dataStores.Get(ct).ConfigureAwait(false);
+        if (rows.IsFailure)
+        {
+            return rows.ToNewResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>();
+        }
+
+        var siblings = new List<Fdw.Services.Connections.IDataStoreImplementationConfiguration>();
+        foreach (var row in rows.Value!.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            var read = await dataStores.Get(row.Name, PathsAndContainers, ct).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is null)
+            {
+                return read.ToNewResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>();
+            }
+
+            siblings.Add(read.Value);
+        }
+
+        return GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Success(siblings);
     }
 
     private static async Task<IGenericResult<GraphPayload>> Write(

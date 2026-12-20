@@ -94,6 +94,9 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         if (addressed.IsFailure)
             return addressed.ToNewResult<DataStoreContainerResponse>();
 
+        if (DataStoreContainerBuilder.IdRefusal(container.Name, container.Id, Logger) is { } unidentified)
+            return unidentified.ToNewResult<DataStoreContainerResponse>();
+
         var named = DataStoreContainerBuilder.NameRefusal(
             container.Name, container.Format, DataStoreTypes.ByName(store.Implementation).AddressesContainersAsFiles, Logger);
         if (named is not null)
@@ -147,7 +150,7 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
     {
         return new DataContainerConfiguration
         {
-            Id = Guid.CreateVersion7(),
+            Id = request.Id,
             Name = request.ContainerName,
             TypeId = request.ContainerType,
             Format = request.Format,
@@ -313,11 +316,10 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         return dto;
     }
 
-    /// <summary>Builds the container's keys, resolving each key field and Foreign reference by name.</summary>
+    /// <summary>Builds the container's keys, resolving each key field by name and each Foreign reference by the id of the key it cites.</summary>
     /// <remarks>
-    /// Why names, not Ids: the caller cannot know a field's Id before this same request creates it,
-    /// and a Foreign key's referenced container/key are existing rows the caller identifies the way
-    /// every other request in this endpoint family does -- by name, not by an internal Guid.
+    /// A key field is cited by name because the caller cannot know a field's Id before this same request creates it. A key carries the id the caller chose, and a Foreign
+    /// key cites the key it references by that id and by nothing else (FDW-9984).
     /// </remarks>
     protected internal IGenericResult<List<DataContainerKeyConfiguration>> BuildKeys(
         AddDataStoreContainerRequest request, DataContainerConfiguration container, IDataStoreImplementationConfiguration store)

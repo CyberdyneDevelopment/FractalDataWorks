@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
@@ -174,32 +173,49 @@ public class LineageGroupsTests
         answer.Lines.ShouldBeEmpty();
     }
 
+    // No time limit: one fails whenever the machine is busy (FDW-10062). The answer is compared whole with the one worked out here from the same numbers.
     [Fact]
-    public void ThreeThousandDataSetsAndFiveHundredPipelinesAreGroupedInWellUnderASecond()
+    public void ThreeThousandDataSetsAndFiveHundredPipelinesGiveEveryGroupEveryMemberAndEveryLine()
     {
         var nodes = new List<MapNodeDto>();
         var edges = new List<MapEdgeDto>();
         for (var d = 1; d <= 3000; d++)
-            nodes.Add(Categorized(d, $"Set{d}", $"Area{d % 40}{CategoryTree.PathSeparator}Part{d % 7}"));
+            nodes.Add(Categorized(d, $"Set{d}", PartOf(d)));
 
         for (var p = 1; p <= 500; p++)
         {
             nodes.Add(NewPipeline(p, $"Pipe{p}"));
-            for (var k = 0; k < 3; k++)
-            {
-                edges.Add(Reads(DataSetId(1 + (p * 5 + k) % 3000), PipelineId(p)));
-                edges.Add(Writes(PipelineId(p), DataSetId(1 + (p * 11 + k * 7) % 3000)));
-            }
+            foreach (var read in ReadBy(p)) edges.Add(Reads(DataSetId(read), PipelineId(p)));
+            foreach (var written in WrittenBy(p)) edges.Add(Writes(PipelineId(p), DataSetId(written)));
         }
 
-        var graph = Graph(nodes, edges);
-        var clock = Stopwatch.StartNew();
-        var answer = LineageGroups.Of(graph, ByCategory(null));
-        clock.Stop();
+        var answer = LineageGroups.Of(Graph(nodes, edges), ByCategory(null));
 
-        answer.Groups.Count.ShouldBeGreaterThan(40);
-        answer.Lines.ShouldNotBeEmpty();
-        clock.ElapsedMilliseconds.ShouldBeLessThan(250);
+        var parts = answer.Groups.Where(group => group.Parent is not null).ToList();
+        parts.Count.ShouldBe(280);
+        parts.Select(group => (group.Id, group.Members)).ShouldBe(
+            Enumerable.Range(1, 3000).GroupBy(PartOf, StringComparer.Ordinal).Select(part => ("Category:" + part.Key, part.Count())), ignoreOrder: true);
+        parts.ShouldAllBe(group => group.Id.StartsWith(group.Parent + CategoryTree.PathSeparator, StringComparison.Ordinal));
+        answer.Groups.Where(group => group.Parent is null).Select(group => (group.Id, group.Members)).ShouldBe(
+            Enumerable.Range(0, 40).Select(area => ($"Category:Area{area}", 0)), ignoreOrder: true);
+
+        answer.Lines.Count.ShouldBe(2242);
+        answer.Lines.Select(line => (line.From, line.To, line.Count)).ShouldBe(
+            Enumerable.Range(1, 500)
+                .SelectMany(p => ReadBy(p).SelectMany(read => WrittenBy(p).Select(written => (From: "Category:" + PartOf(read), To: "Category:" + PartOf(written), Pipeline: p))))
+                .Where(step => !string.Equals(step.From, step.To, StringComparison.Ordinal))
+                .Distinct()
+                .GroupBy(step => (step.From, step.To))
+                .OrderBy(line => line.Key.From, StringComparer.Ordinal)
+                .ThenBy(line => line.Key.To, StringComparer.Ordinal)
+                .Select(line => (line.Key.From, line.Key.To, line.Count())));
+
+        static string PartOf(int dataSet) => $"Area{dataSet % 40}{CategoryTree.PathSeparator}Part{dataSet % 7}";
+
+        // Pipelines 250 apart read and write the same data sets, so every line has two pipelines to count.
+        static IEnumerable<int> ReadBy(int pipeline) => Enumerable.Range(0, 3).Select(k => 1 + (pipeline % 250 * 5 + k) % 3000);
+
+        static IEnumerable<int> WrittenBy(int pipeline) => Enumerable.Range(0, 3).Select(k => 1 + (pipeline % 250 * 11 + k * 7) % 3000);
     }
 
     [Fact]

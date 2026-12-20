@@ -85,10 +85,11 @@ internal static class SameNamedBodies
 
     private static object Container(string name, params object[] fields) => new
     {
+        id = Guid.NewGuid(),
         name,
         containerType = "Table",
         fields,
-        keys = new[] { new { name = "PK_Scenario_" + name, typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
+        keys = new[] { new { id = Guid.NewGuid(), name = "PK_Scenario_" + name, typeId = "Surrogate", keyFields = new[] { new { fieldName = "Id", ordinal = 0 } } } },
     };
 
     /// <summary>
@@ -105,7 +106,10 @@ internal static class SameNamedBodies
             throw new InvalidOperationException(
                 "The scenario data store's answer gives no connection name. It is given only to a person who may read connections (connections:read).");
 
+        // Each path holds a container of its own, so each is written with an id of its own.
         var reference = Container(
+            Ref, Field("Id", "int", "Int32", false, 1), Field("Symbol", "varchar", "String", false, 2));
+        var secondReference = Container(
             Ref, Field("Id", "int", "Int32", false, 1), Field("Symbol", "varchar", "String", false, 2));
         var price = Container(
             Price, Field("Id", "int", "Int32", false, 1), Field("RefId", "int", "Int32", false, 2), Field("Price", "int", "Int32", false, 3));
@@ -119,7 +123,7 @@ internal static class SameNamedBodies
             paths = new object[]
             {
                 new { name = pathName, physicalPath = path.GetProperty("pathValue").GetString(), containers = new[] { reference, price } },
-                new { name = SecondPath, physicalPath = ScenarioHost.Required(SecondSchemaVariable), containers = new[] { reference } },
+                new { name = SecondPath, physicalPath = ScenarioHost.Required(SecondSchemaVariable), containers = new[] { secondReference } },
             },
         };
     }

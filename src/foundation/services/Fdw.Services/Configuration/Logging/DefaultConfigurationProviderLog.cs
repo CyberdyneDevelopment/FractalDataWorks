@@ -995,6 +995,11 @@ public static partial class DefaultConfigurationProviderLog
         Message = "Cannot load the '{childType}' children of '{ownerType}': no POCO mapper is registered for the child type")]
     public static partial IGenericMessage ChildMapperMissing(ILogger logger, string childType, string ownerType);
 
+    /// <summary>Reports a narrowing on a collection the narrowed rows do not hold (FDW-9984).</summary>
+    [MessageLogging(EventId = 61091, Level = LogLevel.Error,
+        Message = "Cannot narrow the '{childType}' rows by the '{heldType}' rows they hold: '{childType}' has no collection of that type")]
+    public static partial IGenericMessage NarrowingHeldTypeNotHeld(ILogger logger, string childType, string heldType);
+
     /// <summary>Reports that the version of a stored row cannot be stated, so it is not changed (FDW-8366).</summary>
     [MessageLogging(EventId = 61034, Level = LogLevel.Error,
         Message = "The current row of '{containerName}' was read without a value for its Physical key field '{field}', so its version is not known and it is not changed")]

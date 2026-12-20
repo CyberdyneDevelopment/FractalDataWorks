@@ -116,4 +116,18 @@ public interface ISessionContext : ITypeOption<int, ISessionContext>
     /// none has been established. This is the same input <see cref="Governs"/> selected on.
     /// </param>
     TimeSpan MaxCacheDuration(IAuthenticationContext? authenticationContext);
+
+    /// <summary>
+    /// Gets whether a read under this session context that found nothing may be kept by a result cache.
+    /// </summary>
+    /// <remarks>
+    /// A context whose caller is someone keeps an empty answer: it is the answer that caller gets until a write to what it read
+    /// drops it. A context that stands for no usable caller (one set before the request's own context is) answers false, because
+    /// what it saw says nothing about what the real caller will see.
+    /// </remarks>
+    /// <param name="authenticationContext">
+    /// The authentication context of the current logical call flow, or <see langword="null"/> when
+    /// none has been established. This is the same input <see cref="Governs"/> selected on.
+    /// </param>
+    bool KeepsEmptyReads(IAuthenticationContext? authenticationContext);
 }

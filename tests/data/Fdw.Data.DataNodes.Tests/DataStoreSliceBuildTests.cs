@@ -36,6 +36,9 @@ public sealed class DataStoreSliceBuildTests
         ],
     };
 
+    // The id of the key a container is cited by: a foreign key states its target by this id and by nothing else (FDW-9984).
+    private static Guid KeyIdOf(string container) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"Surrogate_{container}")));
+
     private static DataContainerConfiguration Container(string name, Guid idField, string pointsAt) => new()
     {
         Id = Guid.NewGuid(),
@@ -50,13 +53,13 @@ public sealed class DataStoreSliceBuildTests
         [
             new DataContainerKeyConfiguration
             {
-                Id = Guid.NewGuid(), Name = $"Surrogate_{name}", TypeId = "Surrogate",
+                Id = KeyIdOf(name), Name = $"Surrogate_{name}", TypeId = "Surrogate",
                 KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), DataContainerFieldId = idField, Ordinal = 0 }],
             },
             new DataContainerKeyConfiguration
             {
                 Id = Guid.NewGuid(), Name = $"FK_{name}_Ref", TypeId = "Foreign",
-                ReferencedContainerName = pointsAt, ReferencedKeyName = $"Surrogate_{pointsAt}",
+                ReferencedKeyId = KeyIdOf(pointsAt),
                 KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), Name = "RefId", Ordinal = 0 }],
             },
         ],

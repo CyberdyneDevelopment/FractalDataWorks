@@ -158,6 +158,21 @@ public static partial class CacheChangeLog
         Message = "This host's platform store '{connection}' is the server tier, which no other host's cache reads; configuration changes are neither published to other hosts nor looked at from them")]
     public static partial IGenericMessage PlatformIsServerTier(ILogger logger, string connection);
 
+    /// <summary>Logged when the host has read whether it keeps empty configuration reads (FDW-9956).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="keeps">Whether it keeps them.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11316, Level = LogLevel.Information,
+        Message = "Configuration reads that find nothing are kept: {keeps}")]
+    public static partial IGenericMessage EmptyReadKeepingRead(ILogger logger, bool keeps);
+
+    /// <summary>Logged when the host keeps no result cache, so whether empty reads are kept is not read.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(EventId = 11317, Level = LogLevel.Trace,
+        Message = "This host keeps no result cache; the setting for keeping empty configuration reads is not read")]
+    public static partial IGenericMessage EmptyReadKeepingNotRead(ILogger logger);
+
     /// <summary>Logged when the poller stops.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The message.</returns>

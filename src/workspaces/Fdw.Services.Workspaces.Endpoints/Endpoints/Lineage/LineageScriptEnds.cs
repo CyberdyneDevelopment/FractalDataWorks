@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Fdw.Results;
 using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Logging;
 using Microsoft.Extensions.Logging;
@@ -30,6 +31,17 @@ internal static class LineageScriptEnds
     /// <returns>Each container once for each way it is used; none when the script cannot be read.</returns>
     public static List<(PipelineContainerRef Container, bool Reads)> Of(
         Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, ILogger logger)
+        => Of(pipelineId, script, store, [], logger);
+
+    /// <summary>Lists the containers a SQL step's script reads and writes, each under the data store of the step's connection that holds it (FDW-9967).</summary>
+    /// <param name="pipelineId">The pipeline the step is in.</param>
+    /// <param name="script">The SQL step.</param>
+    /// <param name="store">The data store it runs on, read with its paths and containers.</param>
+    /// <param name="connectionStores">The other data stores of its connection, read with their paths and containers.</param>
+    /// <param name="logger">The logger a script that draws nothing is written to.</param>
+    /// <returns>Each container once for each way it is used; none when the script cannot be read.</returns>
+    public static List<(PipelineContainerRef Container, bool Reads)> Of(
+        Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, IReadOnlyList<IDataStoreImplementationConfiguration> connectionStores, ILogger logger)
     {
         var reading = GraphScriptReading.Read(script, store, NullLogger.Instance);
         if (reading.IsFailure || reading.Value is null)
@@ -40,8 +52,19 @@ internal static class LineageScriptEnds
 
         return
         [
-            .. reading.Value.Reads.Select(name => (new PipelineContainerRef(script.DataStore, name.Path, name.Name), true)),
-            .. reading.Value.Writes.Select(name => (new PipelineContainerRef(script.DataStore, name.Path, name.Name), false)),
+            .. reading.Value.Reads.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), true)),
+            .. reading.Value.Writes.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), false)),
         ];
+    }
+
+    // The data store a table is drawn under: the step's own when it holds the table; else the first, by name, of the stores of its connection that hold it, when they
+    // hold one table of the name; else the step's own, where the end is counted as unresolved as it always was.
+    private static string StoreOf(
+        GraphScript script, IDataStoreImplementationConfiguration store, IReadOnlyList<IDataStoreImplementationConfiguration> connectionStores, ScriptObjectName name)
+    {
+        if (ScriptObjectContainers.PathsHolding(store, name).Count > 0 || ScriptObjectContainers.PathsHolding(connectionStores, name).Count != 1)
+            return script.DataStore;
+
+        return connectionStores.First(other => ScriptObjectContainers.PathsHolding(other, name).Count > 0).Name;
     }
 }

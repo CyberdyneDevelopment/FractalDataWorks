@@ -30,14 +30,24 @@ public sealed class ConfiguredDataStoreProviderSliceTests
         return new ConfiguredDataStoreProvider(new Mock<ILogger<ConfiguredDataStoreProvider>>().Object, _configurations.Object, _selector.Object);
     }
 
+    // The id of the key a container is cited by: a foreign key states its target by this id and by nothing else (FDW-9984).
+    private static Guid KeyIdOf(string container) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"Surrogate_{container}")));
+
     private static DataStoreImplementationConfiguration StoreHolding(string container, string? pointsAt)
     {
-        var keys = new List<DataContainerKeyConfiguration>();
+        var keys = new List<DataContainerKeyConfiguration>
+        {
+            new()
+            {
+                Id = KeyIdOf(container), Name = $"Surrogate_{container}", TypeId = "Surrogate",
+                KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", Ordinal = 0 }],
+            },
+        };
         if (pointsAt is not null)
         {
             keys.Add(new DataContainerKeyConfiguration
             {
-                Id = Guid.NewGuid(), Name = $"FK_{container}", TypeId = "Foreign", ReferencedContainerName = pointsAt, ReferencedKeyName = $"Surrogate_{pointsAt}",
+                Id = Guid.NewGuid(), Name = $"FK_{container}", TypeId = "Foreign", ReferencedKeyId = KeyIdOf(pointsAt),
                 KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", Ordinal = 0 }],
             });
         }
@@ -76,13 +86,13 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     public async Task TheNamedContainerIsReadThenTheOnesItsKeysReferToAndNoWholeStoreIsComposed()
     {
         Answers("A", StoreHolding("A", pointsAt: "B"));
-        Answers("B", StoreHolding("B", pointsAt: null));
+        Answers(KeyIdOf("B").ToString(), StoreHolding("B", pointsAt: null));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value!.Name.ShouldBe("A");
-        result.Value.Keys.Single().ReferencedContainer!.Name.ShouldBe("B");
+        result.Value.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(
@@ -109,6 +119,10 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     public async Task AJoinedContainerIsNamedWithTheContainerTheCommandRunsOn()
     {
         Answers("A,C", StoreHolding("A", pointsAt: null));
+        // The store holds no C, so the other data stores of its connection are read for it (FDW-9967); here there are none.
+        _configurations
+            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", ["C"], TestContext.Current.CancellationToken);
 

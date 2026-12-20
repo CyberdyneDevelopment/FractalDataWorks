@@ -17,6 +17,9 @@ internal sealed class MapState
     /// <summary>Gets the logical ids of the data stores sent, by name.</summary>
     public Dictionary<string, Guid> DataStoresByName { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Gets the connection of each data store sent that states one, by the store's name (FDW-9967).</summary>
+    public Dictionary<string, Guid> DataStoreConnections { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Gets the logical ids of the data sets sent, by name.</summary>
     public Dictionary<string, Guid> DataSetsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
 

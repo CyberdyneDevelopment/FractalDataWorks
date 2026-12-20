@@ -26,16 +26,16 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
     public void AForeignKeyToTheKeyOf(string container, string path, string referenced, string referencedPath)
     {
         var target = state.Containers[(referencedPath, referenced)].Keys.Single();
-        state.Containers[(path, container)].Keys.Add(Foreign(target.Name, referencedContainerName: null, target.Id));
+        state.Containers[(path, container)].Keys.Add(Foreign(target.Id));
     }
 
-    [Given("the container {string} in the path {string} has a foreign key that names only the container {string}")]
-    public void AForeignKeyThatNamesOnly(string container, string path, string referenced)
-        => state.Containers[(path, container)].Keys.Add(Foreign($"Physical_{referenced}", referenced, referencedKeyId: null));
+    [Given("the container {string} in the path {string} has a foreign key that states no key id")]
+    public void AForeignKeyThatStatesNoKeyId(string container, string path)
+        => state.Containers[(path, container)].Keys.Add(Foreign(referencedKeyId: null));
 
-    [Given("the container {string} in the path {string} has a foreign key that names only the container {string} held in the path {string}")]
-    public void AForeignKeyThatNamesOnlyHeldIn(string container, string path, string referenced, string referencedPath)
-        => state.Containers[(path, container)].Keys.Add(Foreign($"Physical_{referenced}", referenced, referencedKeyId: null));
+    [Given("the container {string} in the path {string} has a foreign key to a key no container holds")]
+    public void AForeignKeyToAKeyNoContainerHolds(string container, string path)
+        => state.Containers[(path, container)].Keys.Add(Foreign(Guid.Parse("eeeeeeee-0000-0000-0000-0000000000ff")));
 
     [When("the store is built with the paths in the order {string}")]
     public async System.Threading.Tasks.Task TheStoreIsBuiltWithThePathsInTheOrder(string order) => await Build(order, slice: null);
@@ -49,8 +49,8 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
     [Then("the build is refused")]
     public void TheBuildIsRefused() => state.Answer.ShouldNotBeNull().IsSuccess.ShouldBeFalse();
 
-    [Then("the refusal lists the paths {string}")]
-    public void TheRefusalListsThePaths(string paths) => state.Answer.ShouldNotBeNull().CurrentMessage.ShouldNotBeNull().ShouldContain($"[{paths}]");
+    [Then("the refusal gives the key {string}")]
+    public void TheRefusalGivesTheKey(string key) => state.Answer.ShouldNotBeNull().CurrentMessage.ShouldNotBeNull().ShouldContain(key);
 
     [Then("the container {string} in the path {string} has the fields {string} and the key field {string}")]
     public void TheContainerHasTheFieldsAndTheKeyField(string container, string path, string fields, string keyField)
@@ -113,15 +113,13 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
         };
     }
 
-    // The foreign key of the Orders container: its field ReferenceKey holds the referenced key's value. It states the referenced key by id, or by names alone.
-    private static DataContainerKeyConfiguration Foreign(string referencedKeyName, string? referencedContainerName, Guid? referencedKeyId) => new()
+    // The foreign key of the Orders container: its field ReferenceKey holds the referenced key's value. It states the referenced key by id, or states none.
+    private static DataContainerKeyConfiguration Foreign(Guid? referencedKeyId) => new()
     {
         Id = Guid.NewGuid(),
         Name = "FK_Orders_Reference",
         TypeId = "Foreign",
         ReferencedKeyId = referencedKeyId,
-        ReferencedContainerName = referencedContainerName,
-        ReferencedKeyName = referencedKeyName,
         KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), Name = "ReferenceKey", Ordinal = 0 }],
     };
 

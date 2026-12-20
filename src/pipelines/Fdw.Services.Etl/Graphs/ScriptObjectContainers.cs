@@ -18,8 +18,16 @@ public static class ScriptObjectContainers
     /// <param name="name">The object the script names.</param>
     /// <returns>The names of the paths, each once; empty when the store holds no such container.</returns>
     public static IReadOnlyList<string> PathsHolding(IDataStoreImplementationConfiguration store, ScriptObjectName name)
+        => PathsHolding([store], name);
+
+    /// <summary>Lists the paths of the data stores of one connection that hold a container the name may be (FDW-9967).</summary>
+    /// <param name="stores">The data stores of the connection, each read with its paths and containers.</param>
+    /// <param name="name">The object the script names.</param>
+    /// <returns>The names of the paths, each once however many stores hold the table; empty when no store holds such a container.</returns>
+    public static IReadOnlyList<string> PathsHolding(IReadOnlyList<IDataStoreImplementationConfiguration> stores, ScriptObjectName name)
     {
-        return [.. store.Paths
+        return [.. stores
+            .SelectMany(store => store.Paths)
             .Where(path => name.Path is null || string.Equals(path.Name, name.Path, StringComparison.OrdinalIgnoreCase))
             .Where(path => path.Containers.Any(container => string.Equals(container.Name, name.Name, StringComparison.OrdinalIgnoreCase)))
             .Select(path => path.Name)

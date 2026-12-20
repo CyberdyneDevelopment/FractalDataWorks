@@ -11,5 +11,9 @@ namespace Fdw.Services.Settings.Tests;
 internal static class TestTypeOptionRegistration
 {
     [ModuleInitializer]
-    internal static void Register() => ConfigurationValidators.RegisterMember(new ServerSettingConfigurationValidation());
+    internal static void Register()
+    {
+        ConfigurationValidators.RegisterMember(new ServerSettingConfigurationValidation());
+        ConfigurationValidators.RegisterMember(new TenantSettingConfigurationValidation());
+    }
 }

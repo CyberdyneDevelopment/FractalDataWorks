@@ -314,7 +314,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
         if (matches.Count != 1)
         {
             return GenericResult<IDatabasePath>.Failure(MsSqlTranslatorLog.JoinTargetNotDeclaredOnce(
-                logger, primary.Name, targetContainerName, primary.Parent.Store.Name, string.Join(", ", matches.Select(c => c.Parent.Name))));
+                logger, primary.Name, targetContainerName, primary.Parent.Store.Name, StoreContainers.Listed(primary, matches)));
         }
 
         return matches[0].Path is IDatabasePath path

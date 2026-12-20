@@ -93,20 +93,19 @@ DataStore shape exactly as a SQL host would, with `Format: "Json"` on each conta
                 "Name": "SecretManager", "TypeId": "Table", "Format": "Json",
                 "Fields": [ /* RowId, Id, Name, Implementation, IsCurrent, IsDeleted */ ],
                 "Keys": [
-                  { "Name": "PK_SecretManager",         "TypeId": "Physical", "KeyFields": [ { "Name": "RowId" } ] },
-                  { "Name": "PK_SecretManager_Logical", "TypeId": "Logical",  "KeyFields": [ { "Name": "Id" } ] }
+                  { "Id": "5a1c0c0e-0000-4000-8000-000000000001", "Name": "PK_SecretManager",         "TypeId": "Physical", "KeyFields": [ { "Name": "RowId" } ] },
+                  { "Id": "5a1c0c0e-0000-4000-8000-000000000002", "Name": "PK_SecretManager_Logical", "TypeId": "Logical",  "KeyFields": [ { "Name": "Id" } ] }
                 ]
               },
               {
                 "Name": "EnvironmentVariableSecretManager", "TypeId": "Table", "Format": "Json",
                 "Fields": [ /* RowId, Id, SecretManagerId, SecretManagerRowId, Prefix, … */ ],
                 "Keys": [
-                  { "Name": "PK_EnvironmentVariableSecretManager", "TypeId": "Physical", "KeyFields": [ { "Name": "RowId" } ] },
-                  { "Name": "FK_EnvironmentVariableSecretManager_SecretManager",
+                  { "Id": "5a1c0c0e-0000-4000-8000-000000000003", "Name": "PK_EnvironmentVariableSecretManager", "TypeId": "Physical", "KeyFields": [ { "Name": "RowId" } ] },
+                  { "Id": "5a1c0c0e-0000-4000-8000-000000000004", "Name": "FK_EnvironmentVariableSecretManager_SecretManager",
                     "TypeId": "Foreign",
                     "KeyFields": [ { "Name": "SecretManagerRowId" } ],
-                    "ReferencedContainerName": "SecretManager",
-                    "ReferencedKeyName": "PK_SecretManager" }
+                    "ReferencedKeyId": "5a1c0c0e-0000-4000-8000-000000000001" }
                 ]
               }
             ]
@@ -120,8 +119,8 @@ DataStore shape exactly as a SQL host would, with `Format: "Json"` on each conta
 
 The **container name + format extension** give the file address
 (`sec/SecretManager.json`, `sec/EnvironmentVariableSecretManager.json` — see
-[Formats and Physical Addressing](05-05-Formats-And-Physical-Addressing.md)); the **declared FK** is
-what the typed-body JOIN rides. The data files are plain JSON arrays of row objects:
+[Formats and Physical Addressing](05-05-Formats-And-Physical-Addressing.md)); the **declared FK**, which cites the key it
+references by that key's `Id` and by nothing else, is what the typed-body JOIN rides. The data files are plain JSON arrays of row objects:
 
 ```jsonc
 // config-data/sec/SecretManager.json

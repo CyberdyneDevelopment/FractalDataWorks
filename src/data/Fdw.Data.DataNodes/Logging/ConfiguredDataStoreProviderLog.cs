@@ -65,6 +65,16 @@ public static partial class ConfiguredDataStoreProviderLog
     // Validation (cat 2) — 21050
     // ============================================================
 
+    /// <summary>Logs that the other data stores of a store's connection were read for a build (FDW-9967).</summary>
+    [MessageLogging(EventId = 11318, Level = LogLevel.Trace,
+        Message = "Data store '{name}' is built with {count} other data store(s) of its connection {connectionId}")]
+    public static partial IGenericMessage ConnectionStoresRead(ILogger logger, string name, System.Guid connectionId, int count);
+
+    /// <summary>Logs that a data store of a connection was deleted between the list of the connection's stores and its own read, so it is left out (FDW-10105).</summary>
+    [MessageLogging(EventId = 11319, Level = LogLevel.Debug,
+        Message = "Data store '{goneName}' of connection {connectionId} was gone when it was read, so data store '{name}' is built without it")]
+    public static partial IGenericMessage ConnectionStoreGone(ILogger logger, string goneName, System.Guid connectionId, string name);
+
     /// <summary>Returns a message indicating the DataStore name is required.</summary>
     [MessageLogging(EventId = 21050, Level = LogLevel.Error,
         Message = "[ConfiguredDataStoreProvider] DataStore name is required")]

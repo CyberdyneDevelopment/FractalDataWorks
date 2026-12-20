@@ -45,9 +45,18 @@ internal static class LineageContainerEnds
             .Where(step => state.DataStoresByName.ContainsKey(step.Script.DataStore))
             .ToList();
         var stores = new Dictionary<string, IDataStoreImplementationConfiguration>(StringComparer.OrdinalIgnoreCase);
-        foreach (var storeName in named.Select(end => end.Container.Store).Concat(scripts.Select(step => step.Script.DataStore)).Distinct(StringComparer.OrdinalIgnoreCase))
+
+        // A script may use tables of the other data stores of its step's connection (FDW-9967), so those in scope are read with the stores the pipelines name.
+        var connections = scripts
+            .Where(step => state.DataStoreConnections.ContainsKey(step.Script.DataStore))
+            .Select(step => state.DataStoreConnections[step.Script.DataStore])
+            .ToHashSet();
+        foreach (var storeName in named.Select(end => end.Container.Store)
+            .Concat(scripts.Select(step => step.Script.DataStore))
+            .Concat(state.DataStoreConnections.Where(held => connections.Contains(held.Value)).Select(held => held.Key))
+            .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var read = await sources.DataStores.Get(storeName, PathsAndContainers, ct).ConfigureAwait(false);
+            var read = await sources.Store(storeName, PathsAndContainers, ct).ConfigureAwait(false);
             var store = MapSources.Resolve(read, MapKinds.DataStore, storeName, "a pipeline", state, logger);
             if (store is null)
             {
@@ -64,10 +73,21 @@ internal static class LineageContainerEnds
         // A SQL step's script names the tables it reads and writes (FDW-5457); each is an end like a container the pipeline names.
         foreach (var step in scripts.Where(step => stores.ContainsKey(step.Script.DataStore)))
         {
-            foreach (var end in LineageScriptEnds.Of(step.Id, step.Script, stores[step.Script.DataStore], logger))
+            foreach (var end in LineageScriptEnds.Of(step.Id, step.Script, stores[step.Script.DataStore], ConnectionStores(state, stores, step.Script.DataStore), logger))
                 AddEnd(state, stores, step.Id, end.Container, end.Reads, nodes, edges, logger);
         }
     }
+
+    // The other data stores read for this lineage that are on a data store's connection, in name order.
+    private static List<IDataStoreImplementationConfiguration> ConnectionStores(
+        MapState state, Dictionary<string, IDataStoreImplementationConfiguration> stores, string storeName)
+        => [.. stores
+            .Where(other => !string.Equals(other.Key, storeName, StringComparison.OrdinalIgnoreCase)
+                && state.DataStoreConnections.TryGetValue(storeName, out var connection)
+                && state.DataStoreConnections.TryGetValue(other.Key, out var otherConnection)
+                && connection == otherConnection)
+            .OrderBy(other => other.Key, StringComparer.Ordinal)
+            .Select(other => other.Value)];
 
     internal static void AddEnd(
         MapState state,

@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataStores.Abstractions;
 using Fdw.Services.Connections.Abstractions;
@@ -7,7 +6,7 @@ using Fdw.Services.Connections.Abstractions;
 namespace Fdw.Services.Connections.Sql;
 
 /// <summary>
-/// What a statement over one container needs to read another container of the same data store, for a related rows condition or a gathered join.
+/// What a statement over one container needs to read another container of the same connection, for a related rows condition or a gathered join.
 /// </summary>
 public sealed class SqlRelatedTables
 {
@@ -34,7 +33,7 @@ public sealed class SqlRelatedTables
     // The same data store's tables, for the conditions written inside the related rows read under an alias.
     internal SqlRelatedTables Within(string alias) => new(_primary, alias);
 
-    /// <summary>Gets the quoted, qualified table of another container of the queried container's data store.</summary>
+    /// <summary>Gets the quoted, qualified table of another container of the queried container's data store, or of another data store of its connection (FDW-9967).</summary>
     /// <param name="containerName">The container name.</param>
     /// <returns>The table name as the statement writes it.</returns>
     /// <exception cref="ArgumentException">
@@ -42,15 +41,11 @@ public sealed class SqlRelatedTables
     /// </exception>
     public string TableOf(string containerName)
     {
-        var store = _primary.Parent.Store;
-        var matches = store.Paths
-            .SelectMany(path => path.Containers)
-            .Where(container => string.Equals(container.Name, containerName, StringComparison.Ordinal))
-            .ToList();
+        var matches = StoreContainers.Held(_primary, containerName, null);
         if (matches.Count != 1)
         {
             throw new ArgumentException(
-                $"The related container '{containerName}' is declared {matches.Count} times in data store '{store.Name}'; it must be declared exactly once.",
+                $"The related container '{containerName}' is declared {matches.Count} times in data store '{_primary.Parent.Store.Name}' and the other data stores of its connection; it must be declared exactly once.",
                 nameof(containerName));
         }
 

@@ -192,6 +192,14 @@ public static class DataStoreContainerBuilder
 
     private static bool IsXlsx(string? format) => string.Equals(format, "Xlsx", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Refuses a container that states no id (FDW-9984): a container is written with the id its keys are cited by, never one made up for it.</summary>
+    /// <param name="containerName">The container's name, for the message.</param>
+    /// <param name="id">The id the request states.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The refusal, or <see langword="null"/> when the container states an id.</returns>
+    public static IGenericResult? IdRefusal(string containerName, Guid id, ILogger logger)
+        => id == Guid.Empty ? GenericResult.Failure(DataStoreEndpointLog.ContainerIdMissing(logger, containerName)) : null;
+
     /// <summary>Builds the container's field rows, pre-assigning each an Id.</summary>
     /// <param name="fields">The fields the caller supplied.</param>
     /// <returns>The field rows.</returns>
@@ -228,9 +236,9 @@ public static class DataStoreContainerBuilder
     /// <param name="logger">The logger.</param>
     /// <returns>The key rows, or the first key that could not be resolved.</returns>
     /// <remarks>
-    /// Names, not Ids: the caller cannot know a field's Id before the same request creates it, and a
-    /// Foreign key's referenced container and key are identified the way every other request in this
-    /// endpoint family identifies them -- by name, and by path where two paths hold the name (FDW-8880).
+    /// A key field is cited by its field's name, because the caller cannot know a field's Id before the same request creates it. A key is written with
+    /// the Id the caller chose, and a Foreign key cites its target by that Id and by nothing else (FDW-9984): the key belongs to one container, so its Id says the
+    /// container too, and no table name is stored or matched.
     /// </remarks>
     public static IGenericResult<List<DataContainerKeyConfiguration>> Keys(
         string dataStoreName,
@@ -274,6 +282,9 @@ public static class DataStoreContainerBuilder
                 DataStoreEndpointLog.InvalidKeyType(logger, keyRequest.Name, keyRequest.TypeId));
         }
 
+        if (keyRequest.Id == Guid.Empty)
+            return GenericResult<DataContainerKeyConfiguration>.Failure(DataStoreEndpointLog.KeyIdMissing(logger, keyRequest.Name, container.Name));
+
         var reference = ReferencedKeyId(dataStoreName, keyRequest, candidates, logger);
         if (reference.IsFailure)
             return reference.ToNewResult<DataContainerKeyConfiguration>();
@@ -284,7 +295,7 @@ public static class DataStoreContainerBuilder
 
         return GenericResult<DataContainerKeyConfiguration>.Success(new DataContainerKeyConfiguration
         {
-            Id = Guid.CreateVersion7(),
+            Id = keyRequest.Id,
             Name = keyRequest.Name,
             TypeId = keyRequest.TypeId,
             Description = keyRequest.Description,
@@ -302,36 +313,12 @@ public static class DataStoreContainerBuilder
         if (!IsForeign(keyRequest))
             return GenericResult<Guid?>.Success(null);
 
-        if (string.IsNullOrEmpty(keyRequest.ReferencedContainerName) || string.IsNullOrEmpty(keyRequest.ReferencedKeyName))
+        if (keyRequest.ReferencedKeyId is not { } referencedKeyId || referencedKeyId == Guid.Empty)
             return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ForeignKeyReferenceMissing(logger, keyRequest.Name));
 
-        // A name two paths hold is not answered with the first of them: the request states the path, or is refused with the paths (FDW-8880).
-        var named = candidates
-            .Where(c => string.Equals(c.Container.Name, keyRequest.ReferencedContainerName, StringComparison.OrdinalIgnoreCase)
-                && (string.IsNullOrEmpty(keyRequest.ReferencedPath) || string.Equals(c.Path, keyRequest.ReferencedPath, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
-        if (named.Count > 1)
-        {
-            return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedContainerInSeveralPaths(
-                logger, keyRequest.Name, keyRequest.ReferencedContainerName, dataStoreName, string.Join(", ", named.Select(c => c.Path))));
-        }
-
-        var referencedContainer = named.Count == 1 ? named[0].Container : null;
-        if (referencedContainer is null)
-        {
-            return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedContainerNotFound(
-                logger, keyRequest.Name, keyRequest.ReferencedContainerName, dataStoreName));
-        }
-
-        var referencedKey = referencedContainer.Keys.FirstOrDefault(
-            k => string.Equals(k.Name, keyRequest.ReferencedKeyName, StringComparison.OrdinalIgnoreCase));
-        if (referencedKey is null)
-        {
-            return GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedKeyNotFound(
-                logger, keyRequest.Name, keyRequest.ReferencedKeyName, keyRequest.ReferencedContainerName));
-        }
-
-        return GenericResult<Guid?>.Success(referencedKey.Id);
+        return candidates.Exists(candidate => candidate.Container.Keys.Exists(key => key.Id == referencedKeyId))
+            ? GenericResult<Guid?>.Success(referencedKeyId)
+            : GenericResult<Guid?>.Failure(DataStoreEndpointLog.ReferencedKeyNotFound(logger, keyRequest.Name, referencedKeyId, dataStoreName));
     }
 
     private static IGenericResult<List<DataContainerKeyFieldConfiguration>> KeyFields(

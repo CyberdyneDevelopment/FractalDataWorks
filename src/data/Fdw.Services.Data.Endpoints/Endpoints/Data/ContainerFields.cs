@@ -23,7 +23,7 @@ internal static class ContainerFields
     /// <returns>The fields, or a structured failure.</returns>
     /// <remarks>
     /// A field is a key field when a key of the container's own lists it. A foreign key lists fields
-    /// too, but it names another container's key: its fields refer to a key, they are not one.
+    /// too, but it cites another container's key by id: its fields refer to a key, they are not one.
     /// </remarks>
     internal static async Task<IGenericResult<List<DataStoreFieldResponse>>> Get(
         IDataStoreConfigurationProvider provider, string dataStoreName, Guid containerId, CancellationToken ct)
@@ -37,7 +37,7 @@ internal static class ContainerFields
         if (keys.IsFailure) return keys.ToNewResult<List<DataStoreFieldResponse>>();
 
         var keyFieldIds = keys.Value!
-            .Where(k => k.ReferencedContainerName is null)
+            .Where(k => k.ReferencedKeyId is null)
             .SelectMany(k => k.KeyFields)
             .Select(kf => kf.DataContainerFieldId)
             .ToHashSet();

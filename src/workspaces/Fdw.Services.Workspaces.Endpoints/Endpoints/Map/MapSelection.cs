@@ -25,6 +25,9 @@ internal abstract class MapSelection
     /// <param name="ct">The cancellation token.</param>
     public abstract IAsyncEnumerable<IPipelineImplementationConfiguration> Pipelines(MapSources sources, MapState state, CancellationToken ct);
 
+    /// <summary>Whether <see cref="Pipelines"/> hands each pipeline over read whole, so that one with no steps has none and is not read again to find out.</summary>
+    public virtual bool PipelinesAreWhole => false;
+
     /// <summary>Streams the data sets in scope, each with its sources read.</summary>
     /// <param name="sources">The domain providers.</param>
     /// <param name="state">Receives a failure or an unresolved reference.</param>

@@ -72,6 +72,16 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
     /// </remarks>
     public static TimeSpan CacheChangePollInterval { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Whether a configuration read that found nothing is kept in the result cache (FDW-9956), when the setting
+    /// <c>KeepEmptyConfigurationReads</c> states nothing.
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it at registration, before <c>Register</c> runs. What the setting
+    /// states wins. A caller whose session context keeps no empty answer (the MsSql deny principal) keeps none either way.
+    /// </remarks>
+    public static bool KeepEmptyReads { get; set; } = true;
+
 
     /// <summary>
     /// The connection an endpoint's bare, unnamed <see cref="IConfigurationGateway"/> resolves
@@ -203,6 +213,11 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IAuthenticationContextAccessor>(),
                     CacheChangeTokens.Target,
                     sp.GetService<ILogger<CacheChangePublisher>>()));
+
+            // Whether the gateways keep a read that found nothing (FDW-9956): what the setting KeepEmptyConfigurationReads states,
+            // read once as the host starts, or KeepEmptyReads declares until then and when it states nothing.
+            builder.Services.TryAddSingleton<EmptyReadKeeping>(EmptyReadKeeping.Create);
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EmptyReadKeeping>(sp => sp.GetRequiredService<EmptyReadKeeping>()));
 
             builder.Services.TryAddSingleton(sp =>
                 new ConfigurationGatewayProvider(
@@ -358,6 +373,8 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
         if (declaredTree.IsFailure || declaredTree.Value is not { } declaredStores)
             return declaredTree.ToNewResult<IConfigurationGateway>();
 
+        var emptyReads = services.GetRequiredService<EmptyReadKeeping>();
+
         return GenericResult<IConfigurationGateway>.Success(
             new ConfigurationGateway(
                 connectionName,
@@ -380,6 +397,7 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
                 string.Equals(connectionName, ServerTierConnectionName, System.StringComparison.Ordinal) || !PublishesCacheChanges
                     ? null
                     : services.GetService<ICacheChangePublisher>(),
+                () => emptyReads.Keeps,
                 declaredStores));
     }
 

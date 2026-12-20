@@ -76,6 +76,10 @@ public sealed class ForUserSessionContext() : MsSqlSessionContextBase("ForUser")
         => MsSqlSessionContextTypes.RevocationCacheCeiling;
 
     /// <inheritdoc />
+    /// <remarks>The caller is a resolved user, so an empty answer is that user's until a write to what it read drops it.</remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var userId = string.Concat(parameterPrefix, "userId");

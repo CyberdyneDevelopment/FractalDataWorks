@@ -33,6 +33,7 @@ internal static class AbstractDataStoreCalls
                 {
                     new
                     {
+                        id = Guid.NewGuid(),
                         name = "PlannedOrders",
                         containerType,
                         fields = new[] { new { name = "Id", dataType = "int", frameworkDataType = "Int32", isNullable = false, ordinal = 1 } },

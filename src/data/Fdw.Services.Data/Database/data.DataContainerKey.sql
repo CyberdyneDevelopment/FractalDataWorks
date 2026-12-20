@@ -8,8 +8,6 @@ CREATE TABLE data.DataContainerKey
         ,[Name]                 VARCHAR(256)      NOT NULL
         ,TypeId                 VARCHAR(100)      NOT NULL
         ,ReferencedKeyId        UNIQUEIDENTIFIER   NULL
-        ,ReferencedContainerName VARCHAR(200)     NULL
-        ,ReferencedKeyName      VARCHAR(256)      NULL
         ,TenantId               UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
         ,VisibilityGroupId      UNIQUEIDENTIFIER   NULL
         ,IsCurrent              BIT                NOT NULL DEFAULT 1

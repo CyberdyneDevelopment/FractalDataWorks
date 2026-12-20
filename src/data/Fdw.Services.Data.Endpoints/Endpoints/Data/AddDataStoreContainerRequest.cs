@@ -15,6 +15,11 @@ public class AddDataStoreContainerRequest
     /// <summary>Gets or sets the path name within the data store to add the container to.</summary>
     public string PathName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets the new container's id, chosen by the caller, so a Foreign key can cite a key of the container by id. A container without one is refused (FDW-9984).
+    /// </summary>
+    public Guid Id { get; set; }
+
     /// <summary>Gets or sets the display name for the new container.</summary>
     public string ContainerName { get; set; } = string.Empty;
 

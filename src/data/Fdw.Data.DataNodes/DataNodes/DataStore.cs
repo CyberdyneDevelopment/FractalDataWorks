@@ -13,7 +13,7 @@ namespace Fdw.Services.Data.DataNodes;
 /// Runtime implementation of <see cref="IDataStore"/>.
 /// Eagerly constructed with a path list; <see cref="Path"/> does O(1) dictionary lookup by name.
 /// </summary>
-internal sealed class DataStore : IDataStore
+internal sealed class DataStore : IDataStore, ISiblingDataStores
 {
     private Dictionary<string, IDataNodePath> _pathIndex;
     private bool _pathsFinalized;
@@ -28,6 +28,9 @@ internal sealed class DataStore : IDataStore
 
     /// <inheritdoc />
     public IReadOnlyList<IDataNodePath> Paths { get; private set; }
+
+    /// <inheritdoc />
+    public IReadOnlyList<IDataStore> Siblings { get; private set; } = [];
 
     /// <inheritdoc />
     public string? Description { get; }
@@ -68,6 +71,9 @@ internal sealed class DataStore : IDataStore
         Paths = paths;
         _pathIndex = BuildIndex(paths);
     }
+
+    // The other stores of this store's connection, set once by the builder that read them (FDW-9967).
+    internal void SetSiblings(IReadOnlyList<IDataStore> siblings) => Siblings = siblings;
 
     private static Dictionary<string, IDataNodePath> BuildIndex(IReadOnlyList<IDataNodePath> paths)
     {

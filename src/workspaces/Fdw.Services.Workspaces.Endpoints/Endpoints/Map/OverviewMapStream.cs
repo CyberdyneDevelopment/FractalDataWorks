@@ -154,6 +154,9 @@ internal sealed class OverviewMapStream : MapStream
             if (!State.AddNode(MapNodeIds.DataStore(dataStore.Id))) continue;
 
             State.DataStoresByName[dataStore.Name] = dataStore.Id;
+            if (dataStore.ConnectionId is { } connectionId)
+                State.DataStoreConnections[dataStore.Name] = connectionId;
+
             yield return Editing.Apply(_selection.Place(MapNodes.DataStore(dataStore), dataStore.Id));
         }
 
@@ -182,7 +185,9 @@ internal sealed class OverviewMapStream : MapStream
             if (!State.AddNode(MapNodeIds.Pipeline(pipeline.Id))) continue;
 
             // Why the pipeline is read whole here: a graph pipeline names its data sets in its steps, which the scope's record read leaves out.
-            var whole = await _sources.Whole(pipeline, ct).ConfigureAwait(false);
+            var whole = _selection.PipelinesAreWhole
+                ? GenericResult<IPipelineImplementationConfiguration>.Success(pipeline)
+                : await _sources.Whole(pipeline, ct).ConfigureAwait(false);
             if (whole.IsFailure) return whole.ToNewResult<List<IPipelineImplementationConfiguration>>();
 
             State.Pipelines.Add(LinksOf(whole.Value!));

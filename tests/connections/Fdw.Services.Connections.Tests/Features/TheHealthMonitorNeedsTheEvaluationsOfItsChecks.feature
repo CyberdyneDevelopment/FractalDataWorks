@@ -1,4 +1,4 @@
-@FDW-9498 @P0 @Configuration
+@FDW-9498 @FDW-9929 @P0 @Configuration @xunit:collection(ConnectionTypesStaticStateCollection)
 Feature: The connection health monitor needs the evaluations it judges each check with
   The health monitor judges each check of a connection with the evaluations attached to the connection. A host that runs the monitor without
   the Evaluations service type is refused when it initializes, with the connection domain's own code; it is never left to skip the judging on

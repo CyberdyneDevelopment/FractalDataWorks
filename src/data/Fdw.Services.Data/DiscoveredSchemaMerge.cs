@@ -31,10 +31,10 @@ namespace Fdw.Services.Data;
 /// <para>
 /// A discovered container also states the keys the catalog declares on it (FDW-6309): its primary key and its foreign keys, in
 /// <see cref="IStorageContainer.Keys"/>. They are stored as <c>PrimaryKey</c> and <c>Foreign</c> keys, beside the Surrogate key above,
-/// which stays because readers look it up by name. A foreign key is stored with the key it references when the referenced container
-/// is in the store with a primary key of the columns the foreign key names, in that order; any other foreign key is stored without a
-/// referenced key, which is what a foreign key to a container outside the discovery is. A container added or refreshed gets a key it
-/// does not have; a key it has, by name and type, is never added twice, and no key is removed.
+/// which stays because readers look it up by name. A foreign key is stored with the key it references, by id and by nothing else (FDW-9984), when the referenced
+/// container is in the store with a primary key of the columns the foreign key names, in that order. A foreign key with no such key to cite, which is what a foreign
+/// key to a container outside the discovery is, is not stored: a stored foreign key cites a key, and a refresh adds it once the container it references is in the store.
+/// A container added or refreshed gets a key it does not have; a key it has, by name and type, is never added twice, and no key is removed.
 /// </para>
 /// <para>
 /// The store is changed in place and not saved: the caller saves it, once, with whatever else the
@@ -187,7 +187,10 @@ internal static class DiscoveredSchemaMerge
         foreach (var (source, container) in changed)
         {
             foreach (var key in source.Keys.Where(key => key.KeyType.IsReference))
-                AddKey(container, key, ReferencedKeyOf(store, key));
+            {
+                if (ReferencedKeyOf(store, key) is { } referenced)
+                    AddKey(container, key, referenced);
+            }
         }
     }
 
@@ -205,8 +208,6 @@ internal static class DiscoveredSchemaMerge
             Name = key.KeyName,
             TypeId = key.KeyType.Name,
             ReferencedKeyId = referenced?.Id,
-            ReferencedContainerName = referenced is null ? null : key.ReferencedContainer!.Name,
-            ReferencedKeyName = referenced?.Name,
             KeyFields = [.. key.KeyFields.OrderBy(keyField => keyField.Ordinal).Select((keyField, position) => new DataContainerKeyFieldConfiguration
             {
                 Id = Guid.CreateVersion7(),

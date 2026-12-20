@@ -138,6 +138,7 @@ internal static class FileJoinBodies
 
     private static object Container(string name, string key, string other) => new
     {
+        id = Guid.NewGuid(),
         name,
         containerType = "File",
         format = "Csv",
@@ -147,7 +148,7 @@ internal static class FileJoinBodies
         containsQuotedFields = false,
         trim = false,
         fields = new[] { Column(key, 1), Column(other, 2) },
-        keys = new[] { new { name = "PK_" + name, typeId = "Natural", keyFields = new[] { new { fieldName = key, ordinal = 0 } } } },
+        keys = new[] { new { id = Guid.NewGuid(), name = "PK_" + name, typeId = "Natural", keyFields = new[] { new { fieldName = key, ordinal = 0 } } } },
     };
 
     private static object Column(string name, int ordinal) => new { name, dataType = "string", frameworkDataType = "String", isNullable = false, ordinal };

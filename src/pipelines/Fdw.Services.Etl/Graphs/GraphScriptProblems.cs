@@ -18,7 +18,11 @@ namespace Fdw.Services.Etl.Graphs;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Refused: a script that does not parse in its data store's language (DATA-21440), a table the store's catalog does not hold (DATA-21441), a table
+/// A table is looked for in the catalogs of the step's data store and of the other data stores of its connection (FDW-9967), since several stores may divide
+/// one database between them.
+/// </para>
+/// <para>
+/// Refused: a script that does not parse in its data store's language (DATA-21440), a table no catalog of the connection holds (DATA-21441), a table
 /// named with no schema that more than one schema holds (DATA-21442), and a data store that cannot be read (DATA-21443).
 /// </para>
 /// <para>
@@ -44,9 +48,24 @@ public static class GraphScriptProblems
     /// <param name="logger">The logger the refusals and warnings are written to.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The problems a save is refused for and the warnings, each placed on the script setting of its step.</returns>
+    public static Task<GraphFindings> Judge(
+        GraphPipelineConfiguration graph,
+        Func<string, CancellationToken, Task<IGenericResult<IDataStoreImplementationConfiguration>>> dataStore,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+        => Judge(graph, dataStore, NoOtherStores, logger, cancellationToken);
+
+    /// <summary>Judges every SQL step of a graph, looking for a script's tables in every data store of the step's connection (FDW-9967).</summary>
+    /// <param name="graph">The graph.</param>
+    /// <param name="dataStore">Reads a data store by name, with its paths and containers.</param>
+    /// <param name="connectionStores">Reads the other data stores of a data store's connection, each with its paths and containers.</param>
+    /// <param name="logger">The logger the refusals and warnings are written to.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>The problems a save is refused for and the warnings, each placed on the script setting of its step.</returns>
     public static async Task<GraphFindings> Judge(
         GraphPipelineConfiguration graph,
         Func<string, CancellationToken, Task<IGenericResult<IDataStoreImplementationConfiguration>>> dataStore,
+        Func<IDataStoreImplementationConfiguration, CancellationToken, Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>>> connectionStores,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
@@ -54,15 +73,22 @@ public static class GraphScriptProblems
         var warnings = new List<GraphProblem>();
         foreach (var script in GraphScripts.Held(graph))
         {
-            await JudgeStep(script, dataStore, new GraphFindingLists(problems, warnings), logger, cancellationToken).ConfigureAwait(false);
+            await JudgeStep(script, dataStore, connectionStores, new GraphFindingLists(problems, warnings), logger, cancellationToken).ConfigureAwait(false);
         }
 
         return new GraphFindings(problems, warnings);
     }
 
+    // A caller that reads one data store at a time judges a script against that store's catalog alone.
+    private static Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> NoOtherStores(
+        IDataStoreImplementationConfiguration store, CancellationToken cancellationToken)
+        => Task.FromResult<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>>(
+            GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
+
     private static async Task JudgeStep(
         GraphScript script,
         Func<string, CancellationToken, Task<IGenericResult<IDataStoreImplementationConfiguration>>> dataStore,
+        Func<IDataStoreImplementationConfiguration, CancellationToken, Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>>> connectionStores,
         GraphFindingLists findings,
         ILogger logger,
         CancellationToken cancellationToken)
@@ -93,10 +119,34 @@ public static class GraphScriptProblems
             return;
         }
 
-        Names(script, store.Value, reading.Value, findings, logger);
+        var named = Names(script, store.Value, reading.Value, findings, logger);
+        if (named.Count == 0)
+        {
+            return;
+        }
+
+        var siblings = await connectionStores(store.Value, cancellationToken).ConfigureAwait(false);
+        if (siblings.IsFailure || siblings.Value is null)
+        {
+            findings.Problems.Add(Finding(script, GraphScriptLog.ScriptStoreNotRead(logger, script.Component, script.DataStore, siblings.NoValueReason().Message)));
+            return;
+        }
+
+        List<IDataStoreImplementationConfiguration> stores = [store.Value, .. siblings.Value];
+        if (!stores.Any(held => held.Paths.Any(path => path.Containers.Count > 0)))
+        {
+            findings.Warnings.Add(Finding(script, GraphScriptLog.ScriptStoreNotCatalogued(logger, script.DataStore, script.Component)));
+            return;
+        }
+
+        foreach (var name in named)
+        {
+            Catalogued(script, stores, name, findings, logger);
+        }
     }
 
-    private static void Names(GraphScript script, IDataStoreImplementationConfiguration store, ScriptReading reading, GraphFindingLists findings, ILogger logger)
+    // The tables the script reads and writes that a catalog is asked about, after the names that are warned of or left to the run.
+    private static List<ScriptObjectName> Names(GraphScript script, IDataStoreImplementationConfiguration store, ScriptReading reading, GraphFindingLists findings, ILogger logger)
     {
         if (reading.OutsideStore.Count > 0)
         {
@@ -109,30 +159,15 @@ public static class GraphScriptProblems
         }
 
         // A table in a working area exists only while the pipeline runs, so the catalog is not asked about it (FDW-6393): it is judged by its schema name alone, as lineage does.
-        var named = reading.Reads.Concat(reading.Writes)
+        return reading.Reads.Concat(reading.Writes)
             .Where(name => !Created(reading, name) && !WorkingAreas.Contains(store, name.Path))
             .DistinctBy(name => name.Display, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (named.Count == 0)
-        {
-            return;
-        }
-
-        if (!store.Paths.Any(path => path.Containers.Count > 0))
-        {
-            findings.Warnings.Add(Finding(script, GraphScriptLog.ScriptStoreNotCatalogued(logger, script.DataStore, script.Component)));
-            return;
-        }
-
-        foreach (var name in named)
-        {
-            Catalogued(script, store, name, findings, logger);
-        }
     }
 
-    private static void Catalogued(GraphScript script, IDataStoreImplementationConfiguration store, ScriptObjectName name, GraphFindingLists findings, ILogger logger)
+    private static void Catalogued(GraphScript script, List<IDataStoreImplementationConfiguration> stores, ScriptObjectName name, GraphFindingLists findings, ILogger logger)
     {
-        var paths = ScriptObjectContainers.PathsHolding(store, name);
+        var paths = ScriptObjectContainers.PathsHolding(stores, name);
         if (paths.Count == 0)
         {
             findings.Problems.Add(Finding(script, GraphScriptLog.ScriptObjectMissing(logger, script.Component, name.Display, script.DataStore)));

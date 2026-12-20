@@ -121,9 +121,6 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
     /// </remarks>
     public static bool HealthMonitorRuns { get; set; } = true;
 
-    // Whether the last Register added the health monitor, so Initialize asks for what the monitor needs only where it runs (FDW-9498).
-    private static volatile bool _monitorRegistered;
-
     static ConnectionTypes()
     {
         // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
@@ -142,9 +139,10 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
         Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog.DescriptionWriterNotRegistered);
 
         // The health monitor judges each check of a connection with the evaluations attached to it (FDW-9498): a host that runs the monitor without the Evaluations
-        // service type is refused at Initialize, never left to skip the judging on every pass. The condition is what Register did (HealthMonitorRuns as Register read
-        // it), so a host that does not run the monitor is not asked. A connection with no evaluation attached is judged by none, which is not a refusal.
-        RequiresWhen<IEvaluations<ConnectionCheck>>(() => _monitorRegistered, ConnectionRegistrationLog.ConnectionCheckEvaluationsNotRegistered);
+        // service type is refused at Initialize, never left to skip the judging on every pass. The condition is what this host's own Register did (HealthMonitorRuns as
+        // Register read it, recorded in the host's services), so a host that does not run the monitor is not asked, and another host registered in the same process
+        // changes nothing here (FDW-9929). A connection with no evaluation attached is judged by none, which is not a refusal.
+        RequiresWhen<IEvaluations<ConnectionCheck>>(host => host.Services.GetService<ConnectionHealthMonitorRegistered>() is not null, ConnectionRegistrationLog.ConnectionCheckEvaluationsNotRegistered);
 
         var providerService = typeof(IConnectionProvider).ToString();
 
@@ -319,9 +317,9 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             // host changes them before Register (FDW-4904). After each check it waits until the soonest enabled connection falls due, never
             // less than the first and never more than the second (FDW-970).
             // A host that does not run the monitor states so with HealthMonitorRuns (FDW-9498).
-            _monitorRegistered = monitorRuns;
             if (monitorRuns)
             {
+                builder.Services.TryAddSingleton<ConnectionHealthMonitorRegistered>();
                 builder.Services.AddHostedService(sp => new ConnectionHealthMonitorWorker(
                     sp.GetRequiredService<IServiceScopeFactory>(),
                     shortestWait,

@@ -63,6 +63,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     private readonly DataGatewayResultCache? _cache;
     private readonly MainDataGatewayConfiguration? _options;
     private readonly ICacheChangePublisher? _publisher;
+    private readonly Func<bool> _keepsEmptyReads;
 
     private readonly IAuthenticationContextAccessor? _authenticationContextAccessor;
 
@@ -105,7 +106,8 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         MainDataGatewayConfiguration? options = null,
         IAuthenticationContextAccessor? authenticationContextAccessor = null,
         ICacheChangePublisher? publisher = null)
-        : this(connectionName, connectionProvider, schema, logger, cache, options, authenticationContextAccessor, publisher, builtTree: null)
+        : this(connectionName, connectionProvider, schema, logger, cache, options, authenticationContextAccessor, publisher,
+            () => ConfigurationGatewayTypes.KeepEmptyReads, builtTree: null)
     {
     }
 
@@ -120,6 +122,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     /// <param name="options">Optional gateway options.</param>
     /// <param name="authenticationContextAccessor">Optional accessor for the calling principal.</param>
     /// <param name="publisher">Tells the other processes which configuration changed.</param>
+    /// <param name="keepsEmptyReads">Whether the host keeps a read that found nothing (FDW-9956), asked at each read.</param>
     /// <param name="builtTree">The whole tree <see cref="BuildFromSchema"/> built from <paramref name="schema"/>, or null when the gateway is to build it on first read.</param>
     internal ConfigurationGateway(
         string connectionName,
@@ -130,6 +133,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         MainDataGatewayConfiguration? options,
         IAuthenticationContextAccessor? authenticationContextAccessor,
         ICacheChangePublisher? publisher,
+        Func<bool> keepsEmptyReads,
         IReadOnlyList<IDataStore>? builtTree)
     {
         ConnectionName = string.IsNullOrWhiteSpace(connectionName)
@@ -142,6 +146,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         _options = options;
         _authenticationContextAccessor = authenticationContextAccessor;
         _publisher = publisher;
+        _keepsEmptyReads = keepsEmptyReads;
 
         _connectionTypeLazy = new Lazy<IGenericResult<IConnectionType>>(
             ResolveConnectionType,
@@ -174,6 +179,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         string? cacheKey = null;
         IReadOnlyList<string> readTags = [];
         var cacheCeiling = TimeSpan.MaxValue;
+        var keepsEmpty = false;
         // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
         if (CacheEnabled && command is IQueryCommand { ClaimsRows: false } query)
         {
@@ -195,6 +201,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
             cacheKey = key.Value.Key;
             cacheCeiling = key.Value.Ceiling;
+            keepsEmpty = key.Value.KeepsEmpty;
 
             if (useCache && _cache!.TryGet<T>(cacheKey, out var cached) && cached is not null)
             {
@@ -209,11 +216,11 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         {
             return await _cache!.Coalesce(
                 cacheKey,
-                () => ReadAndCache<T>(command, target, cacheKey, readTags, cacheCeiling, cancellationToken),
+                () => ReadAndCache<T>(command, target, cacheKey, readTags, cacheCeiling, keepsEmpty, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
         }
 
-        return await ReadAndCache<T>(command, target, cacheKey, readTags, cacheCeiling, cancellationToken).ConfigureAwait(false);
+        return await ReadAndCache<T>(command, target, cacheKey, readTags, cacheCeiling, keepsEmpty, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult<T>> ReadAndCache<T>(
@@ -222,6 +229,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         string? cacheKey,
         IReadOnlyList<string> readTags,
         TimeSpan cacheCeiling,
+        bool keepsEmpty,
         CancellationToken cancellationToken)
     {
         if (cacheKey is null)
@@ -235,30 +243,31 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         var readFrom = _cache!.Now();
         var result = await ExecuteCore<T>(command, target, cancellationToken).ConfigureAwait(false);
 
-        KeepRead(command, result, cacheKey, readTags, cacheCeiling, readFrom);
+        KeepRead(command, result, cacheKey, readTags, cacheCeiling, keepsEmpty, readFrom);
         return result;
     }
 
-    // The caller's partition of this configuration connection, and the longest the caller may be shown a cached
-    // answer. The one place either is worked out, so that no entry this gateway keeps, a read or a derived value,
-    // is keyed by anything else.
-    private IGenericResult<(string Partition, TimeSpan Ceiling)> CallerCacheScope(string commandType, string container)
+    // The caller's partition of this configuration connection, the longest the caller may be shown a cached answer,
+    // and whether a read of the caller's that found nothing may be kept. The one place these are worked out, so that
+    // no entry this gateway keeps, a read or a derived value, is keyed by anything else.
+    private IGenericResult<CallerScope> CallerCacheScope(string commandType, string container)
     {
         var connectionTypeResult = _connectionTypeLazy.Value;
         if (!connectionTypeResult.IsSuccess || connectionTypeResult.Value is null)
-            return connectionTypeResult.ToNewResult<(string Partition, TimeSpan Ceiling)>();
+            return connectionTypeResult.ToNewResult<CallerScope>();
 
         var authenticationContext = _authenticationContextAccessor?.Current;
 
         try
         {
-            return GenericResult<(string Partition, TimeSpan Ceiling)>.Success((
+            return GenericResult<CallerScope>.Success(new CallerScope(
                 connectionTypeResult.Value.CachePartition(authenticationContext),
-                connectionTypeResult.Value.MaxCacheDuration(authenticationContext)));
+                connectionTypeResult.Value.MaxCacheDuration(authenticationContext),
+                connectionTypeResult.Value.KeepsEmptyReads(authenticationContext) && _keepsEmptyReads()));
         }
         catch (Exception ex)
         {
-            return GenericResult<(string Partition, TimeSpan Ceiling)>.Failure(
+            return GenericResult<CallerScope>.Failure(
                 DataGatewayCacheLog.KeyComputationFailed(_logger, commandType, container, ex.Message));
         }
     }
@@ -266,23 +275,24 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     // The key a read is cached under, and the longest its caller may be shown a cached answer. The key starts
     // with the caller's partition, so what one caller may see is never served to another: every entry this
     // gateway keeps is keyed from CallerCacheScope, and none without the partition.
-    private IGenericResult<(string Key, TimeSpan Ceiling)> CacheKeyFor(IDataCommand command, DataStoreTarget target, string? resultType)
+    private IGenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> CacheKeyFor(IDataCommand command, DataStoreTarget target, string? resultType)
     {
         var scope = CallerCacheScope(command.CommandType, target.Container);
         if (!scope.IsSuccess)
-            return scope.ToNewResult<(string Key, TimeSpan Ceiling)>();
+            return scope.ToNewResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
 
         try
         {
-            return GenericResult<(string Key, TimeSpan Ceiling)>.Success((
+            return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Success((
                 string.Concat(
-                    scope.Value.Partition,
+                    scope.Value!.Partition,
                     "|_cfg|", CacheKeyBuilder.ComputeCacheKey(command, target), ":", resultType),
-                scope.Value.Ceiling));
+                scope.Value.Ceiling,
+                scope.Value.KeepsEmptyReads));
         }
         catch (Exception ex)
         {
-            return GenericResult<(string Key, TimeSpan Ceiling)>.Failure(
+            return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Failure(
                 DataGatewayCacheLog.KeyComputationFailed(_logger, command.CommandType, target.Container, ex.Message));
         }
     }
@@ -295,7 +305,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             return scope.ToNewResult<(string Key, TimeSpan Ceiling)>();
 
         return GenericResult<(string Key, TimeSpan Ceiling)>.Success((
-            string.Concat(scope.Value.Partition, "|_derived|", name, ":", resultType),
+            string.Concat(scope.Value!.Partition, "|_derived|", name, ":", resultType),
             scope.Value.Ceiling));
     }
 
@@ -430,19 +440,18 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         string cacheKey,
         IReadOnlyList<string> readTags,
         TimeSpan cacheCeiling,
+        bool keepsEmpty,
         long readFrom)
     {
         if (!result.IsSuccess)
             return;
 
-        // A successful-but-empty read is not a fact worth remembering. Whatever produced it --
-        // the deny principal seeing nothing before RequestContextMiddleware establishes a real
-        // context, a row genuinely not existing yet, a container that hasn't propagated -- caching
-        // it makes that transient emptiness durable for up to CachePolicy.DefaultDuration, so every read
-        // in that window repeats the same wrong answer instead of getting a chance to see the
-        // real one. IsSuccess only proves the query ran; it says nothing about whether the answer
-        // is one worth keeping.
-        if (!IsEmptyResult(result.Value))
+        // A read that found nothing is kept like any other: a tenant with no value of its own for a setting, or an owner
+        // with no rows of a kind, is the answer until a write to a table the read reads drops it, here and in the other
+        // processes (FDW-4782). The host's setting can turn that off (FDW-9956), and the caller's session context decides too: the
+        // deny principal, which a request reads as before its own context is set, sees nothing that says what the request's caller
+        // will see, so its empty answer is not kept.
+        if (keepsEmpty || !IsEmptyResult(result.Value))
         {
             _ = _cache!.Set(
                 cacheKey,
@@ -453,9 +462,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         }
     }
 
-    // Only collection-shaped results (IEnumerable<T> query results, not a single row or a scalar)
-    // can be "empty" in the sense this guards against -- a null Value already skips caching via
-    // result.IsSuccess's own contract elsewhere, and a scalar or single-object Value is never empty.
+    // Only a collection-shaped result (an IEnumerable<T> query result, not a single row or a scalar) can be empty.
     private static bool IsEmptyResult(object? value)
         => value is IEnumerable enumerable and not string && !enumerable.Cast<object?>().Any();
 
@@ -651,10 +658,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
                 var readFrom = cache.Now();
                 var read = await ReadRows(command, target, rowType, cancellationToken).ConfigureAwait(false);
 
-                // Kept even when it is empty: an owner with no children of a kind is a fact about an owner that
-                // was just read, and a write to the child table drops it. A root read that finds nothing is not
-                // kept (see KeepRead), because that one may just be a row that does not exist yet.
-                if (read.IsSuccess)
+                // Empty is kept as the typed read keeps it (see KeepRead): an owner with no children of a kind is a fact about
+                // an owner that was just read, and a write to the child table drops it.
+                if (read.IsSuccess && (key.Value.KeepsEmpty || !IsEmptyResult(read.Value)))
                 {
                     _ = cache.Set(cacheKey, read, rowTags, CachePolicy.GetDuration(command, key.Value.Ceiling), readFrom);
                 }

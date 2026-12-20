@@ -267,6 +267,11 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
     {
         foreach (var container in paths.SelectMany(p => p.Containers))
         {
+            if (DataStoreContainerBuilder.IdRefusal(container.Name, container.Id, Logger) is { } unidentified)
+            {
+                return unidentified;
+            }
+
             var options = DataStoreContainerBuilder.FileOptionsRefusal(
                 container.Name, container.Format, container.HasHeader, container.Separator, container.SheetName, Logger);
             if (options is not null)
@@ -338,7 +343,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             {
                 var container = new DataContainerConfiguration
                 {
-                    Id = Guid.CreateVersion7(),
+                    Id = containerRequest.Id,
                     Name = containerRequest.Name,
                     TypeId = containerRequest.ContainerType,
                     Format = containerRequest.Format,
