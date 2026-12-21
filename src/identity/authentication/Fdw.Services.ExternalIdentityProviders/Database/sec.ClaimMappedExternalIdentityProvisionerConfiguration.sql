@@ -35,6 +35,12 @@ CREATE INDEX IX_ClaimMappedExternalIdentityProvisionerConfiguration_TenantId
     ON sec.ClaimMappedExternalIdentityProvisionerConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by ExternalIdentityProvisionerRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_ClaimMappedExternalIdentityProvisionerConfiguration_ExternalIdentityProvisionerRowId
+    ON sec.ClaimMappedExternalIdentityProvisionerConfiguration(ExternalIdentityProvisionerRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description',
     @value = N'The ClaimMapped implementation of the ExternalIdentityProvisioner domain — a leaf provisioner that JIT-creates a local account (and grants configured roles) the first time a federated subject presents a claim matching one of its ordered sec.ClaimMappedProvisioningRule children. Carries no scalar policy of its own; every claim type, claim value, role name, and username/email claim source is configuration on the child rows, never a literal in code.',

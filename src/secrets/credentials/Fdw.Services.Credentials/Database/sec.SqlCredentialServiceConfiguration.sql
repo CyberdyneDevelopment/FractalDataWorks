@@ -47,6 +47,12 @@ CREATE INDEX IX_SqlCredentialServiceConfiguration_TenantId
     ON sec.SqlCredentialServiceConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by CredentialServiceRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_SqlCredentialServiceConfiguration_CredentialServiceRowId
+    ON sec.SqlCredentialServiceConfiguration(CredentialServiceRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description',
     @value = N'Typed body for SqlCredentialService instances. Stores the credential policy: the backing vault name, the secret manager + HMAC key name for PAT hashing, the minted credential prefix, the token environment segment, and the per-user token limit.',

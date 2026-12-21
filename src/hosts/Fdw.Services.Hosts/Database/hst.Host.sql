@@ -23,6 +23,12 @@ GO
 CREATE INDEX IX_Host_IsCurrent ON hst.Host(IsCurrent);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_Host_Id
+    ON hst.Host(Id);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'A host that reads its configuration from this tier, and the support contact it shows a caller when a request fails.',
     @level0type = N'SCHEMA', @level0name = N'hst',

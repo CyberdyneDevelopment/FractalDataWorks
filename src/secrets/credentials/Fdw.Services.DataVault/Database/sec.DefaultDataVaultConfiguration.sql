@@ -45,6 +45,12 @@ CREATE INDEX IX_DefaultDataVaultConfiguration_TenantId
     ON sec.DefaultDataVaultConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by DataVaultRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_DefaultDataVaultConfiguration_DataVaultRowId
+    ON sec.DefaultDataVaultConfiguration(DataVaultRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description',
     @value = N'Typed body for DefaultDataVault instances. Stores the single connection reference that backs the vault''s credential storage.',

@@ -64,6 +64,12 @@ CREATE UNIQUE INDEX UX_AuthenticationFlowConfiguration_AuthenticationFlowRowId_C
     WHERE IsCurrent = 1;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by AuthenticationFlowRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_AuthenticationFlowConfiguration_AuthenticationFlowRowId
+    ON auth.AuthenticationFlowConfiguration(AuthenticationFlowRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The AuthenticationFlow implementation -- whether it is switched on (IsEnabled), audience, minimum ACR, execution lifetime, the secret manager and key that encrypt its stored state, the URLs a redirect sign-in may return the browser to, and how long the one-time code it issues stays redeemable.',
     @level0type = N'SCHEMA', @level0name = N'auth',

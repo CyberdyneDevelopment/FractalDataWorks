@@ -23,6 +23,18 @@ GO
 CREATE INDEX IX_PipelineJobDispatchConfiguration_IsCurrent ON pipe.PipelineJobDispatchConfiguration(IsCurrent);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_PipelineJobDispatchConfiguration_Id
+    ON pipe.PipelineJobDispatchConfiguration(Id);
+GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by PipelineJobDispatchRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_PipelineJobDispatchConfiguration_PipelineJobDispatchRowId
+    ON pipe.PipelineJobDispatchConfiguration(PipelineJobDispatchRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The implementation of the PipelineJobDispatch domain: the HTTP connection pipeline job requests go to.',
     @level0type = N'SCHEMA', @level0name = N'pipe',

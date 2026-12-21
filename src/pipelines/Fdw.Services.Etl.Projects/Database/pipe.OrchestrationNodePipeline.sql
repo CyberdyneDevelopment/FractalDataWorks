@@ -48,3 +48,15 @@ CREATE UNIQUE INDEX UX_OrchestrationNodePipeline_Node_Pipeline_Current
     ON pipe.OrchestrationNodePipeline(OrchestrationNodeConfigurationRowId, PipelineId)
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by OrchestrationNodeConfigurationRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_OrchestrationNodePipeline_OrchestrationNodeConfigurationRowId
+    ON pipe.OrchestrationNodePipeline(OrchestrationNodeConfigurationRowId);
+GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by PipelineId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_OrchestrationNodePipeline_PipelineId
+    ON pipe.OrchestrationNodePipeline(PipelineId);
+GO

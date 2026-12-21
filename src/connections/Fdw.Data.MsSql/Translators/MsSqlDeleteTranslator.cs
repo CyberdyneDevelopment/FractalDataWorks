@@ -152,7 +152,8 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
             BuildQualifiedTableName(dbPath),
             dialect,
             soft,
-            statement => filter is null ? null : BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(statement, n, v), "t"),
+            filter,
+            (statement, conditions) => BuildWhereClause(conditions, dialect, (n, v) => AddFilterParameter(statement, n, v), "t"),
             out var problem);
         return built is null
             ? GenericResult<SqlCommand>.Failure(

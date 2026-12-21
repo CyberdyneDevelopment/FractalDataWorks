@@ -81,7 +81,13 @@ internal sealed class MsSqlSoftDeleteFragments
     /// Gets the table hint of the UPDATE's target: <c>WITH (FORCESEEK)</c> when the mode finds its rows by a seek (<c>KeyMatches</c>, every configuration write,
     /// FDW-9487), so the UPDATE never scans and locks only the rows its key selects; empty otherwise. A key with no index to seek on fails the write (Msg 8622, answered 500 MSSQL-61007 by IndexHintUnsatisfiableHandler).
     /// </summary>
-    internal string TargetHint => Options is { Mode.SeeksRows: true } ? " WITH (FORCESEEK)" : string.Empty;
+    internal string TargetHint => SeeksRows ? " WITH (FORCESEEK)" : string.Empty;
+
+    /// <summary>
+    /// Gets a value indicating whether the mode finds its rows by a seek. The UPDATE then leaves only the filter's key open to the seek: <see cref="MsSqlForcedSeek"/>
+    /// writes every true/false condition, <see cref="NotYetFlagged"/> included, as a row check (FDW-10108).
+    /// </summary>
+    internal bool SeeksRows => Options is { Mode.SeeksRows: true };
 
     /// <summary>Returns the predicate that skips rows already flagged, using <paramref name="alias"/> as the row's alias.</summary>
     internal string NotYetFlagged(string alias) =>

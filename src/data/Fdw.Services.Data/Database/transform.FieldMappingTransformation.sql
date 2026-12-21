@@ -56,6 +56,12 @@ CREATE INDEX IX_FieldMappingTransformation_TenantId
     ON transform.FieldMappingTransformation(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_FieldMappingTransformation_Id
+    ON transform.FieldMappingTransformation(Id);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'A field mapping applies a transformation, in Ordinal order (FDW-846). Keys and order only -- a factless fact (Id is the single logical key the configuration write path needs). Replaces FieldMappingTransform, which carried the operation and its parameters on the attachment itself.',
     @level0type = N'SCHEMA', @level0name = N'transform',

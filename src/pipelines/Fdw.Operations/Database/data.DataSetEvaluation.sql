@@ -53,6 +53,12 @@ CREATE UNIQUE INDEX UX_DataSetEvaluation_SubjectId_EvaluationId_Current
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by Id with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_DataSetEvaluation_Id
+    ON data.DataSetEvaluation(Id);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The evaluations a data set carries: one row per subject and evaluation, nothing else.',
     @level0type = N'SCHEMA', @level0name = N'data',

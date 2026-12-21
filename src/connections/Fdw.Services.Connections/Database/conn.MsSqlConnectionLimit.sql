@@ -35,3 +35,9 @@ GO
 CREATE INDEX IX_MsSqlConnectionLimit_IsDeleted
     ON conn.MsSqlConnectionLimit(IsDeleted);
 GO
+
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by MsSqlConnectionLimitId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_MsSqlConnectionLimit_MsSqlConnectionLimitId
+    ON conn.MsSqlConnectionLimit(MsSqlConnectionLimitId);
+GO

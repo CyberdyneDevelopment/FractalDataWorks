@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.SoftDeletes;
+using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -20,6 +21,21 @@ public sealed class MsSqlSoftDeleteTranslatorTests
         var container = TestContainers.Table("Customers", Columns);
         return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
     }
+
+    // The current row of one member that is not deleted, as a configuration delete selects it.
+    private static FilterExpression MemberIsCurrent(string code) => new()
+    {
+        Root = new FilterGroup
+        {
+            Operator = LogicalOperator.And,
+            Nodes =
+            [
+                new FilterCondition { PropertyName = "Code", Operator = FilterOperators.ByName("Equal"), Value = code },
+                new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
+                new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
+            ],
+        },
+    };
 
     [Fact]
     public async Task MarkerMatchesFlagsRatherThanDeletes()
@@ -69,6 +85,45 @@ public sealed class MsSqlSoftDeleteTranslatorTests
         Assert.True(result.IsSuccess);
         Assert.Contains(" AS t WITH (FORCESEEK) WHERE ", result.Value!.CommandText, System.StringComparison.Ordinal);
         Assert.Contains("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)", result.Value.CommandText, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task KeyMatchesLeavesOnlyTheKeyOpenToTheSeek()
+    {
+        var command = new DeleteCommand
+        {
+            Filter = MemberIsCurrent("M1"),
+            SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.KeyMatches) { FlagValue = true },
+        };
+
+        var result = await _sut.Translate(
+            command, TestContainers.Table("Customers", TestContainers.Columns("Code", "IsCurrent", "IsDeleted")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.CommandText.ShouldEndWith(
+            " AS t WITH (FORCESEEK) WHERE [t].[Code] = @p0 AND CASE WHEN [t].[IsCurrent] = 1 AND [t].[IsDeleted] = 0 AND (t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag) THEN 1 ELSE 0 END = 1;");
+        result.Value.Parameters["@p0"].Value.ShouldBe("M1");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task FilterMatchesKeepsTheFilterAsItIs()
+    {
+        var command = new DeleteCommand
+        {
+            Filter = MemberIsCurrent("M1"),
+            SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true },
+        };
+
+        var result = await _sut.Translate(
+            command, TestContainers.Table("Customers", TestContainers.Columns("Code", "IsCurrent", "IsDeleted")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.CommandText.ShouldEndWith(
+            " AS t WHERE (([t].[Code] = @p0 AND [t].[IsCurrent] = 1 AND [t].[IsDeleted] = 0)) AND (t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag);");
     }
 
     [Fact]

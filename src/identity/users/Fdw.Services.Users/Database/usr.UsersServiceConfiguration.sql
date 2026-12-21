@@ -38,6 +38,12 @@ CREATE UNIQUE INDEX UX_UsersServiceConfiguration_UsersServiceRowId_Current
     WHERE IsCurrent = 1;
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by UsersServiceRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_UsersServiceConfiguration_UsersServiceRowId
+    ON usr.UsersServiceConfiguration(UsersServiceRowId);
+GO
+
 
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'How the users domain is configured: which credential service it resolves through, and the password policy it enforces.',

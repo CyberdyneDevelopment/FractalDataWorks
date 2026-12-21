@@ -68,6 +68,12 @@ CREATE INDEX IX_ExternalIdentityConfiguration_TenantId
     ON auth.ExternalIdentityConfiguration(TenantId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by ExternalIdentityRowId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_ExternalIdentityConfiguration_ExternalIdentityRowId
+    ON auth.ExternalIdentityConfiguration(ExternalIdentityRowId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'Binds a subject at an outside authority to a user here. Issuer is the authority''s issuer identifier (the iss a token carries), NOT a sign-in flow''s display name — one row per (Issuer, ExternalSubject) pair, read by ExternalIdentityBinding (a subject already bound resolves the principal directly) and written by JIT provisioners (Fdw.Services.ExternalIdentityProviders.ClaimMapped) the first time an unbound subject is provisioned. An address is never a binding key: it is often unverified, changes, and can be asserted for different people by different providers, so matching on one is the standard account-takeover path in federated login. InvitedEmail is the one narrow exception (FDW-910): an operator-written invitation for one issuer, redeemed once by a sign-in carrying that address verified, through a flow that opted in; redeemed, the row names its subject and is never matched by address again.',
     @level0type = N'SCHEMA', @level0name = N'auth',

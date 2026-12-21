@@ -33,8 +33,7 @@ CREATE INDEX IX_WindowedCalculationStepOperand_Id
 GO
 
 CREATE INDEX IX_WindowedCalculationStepOperand_WindowedCalculationStepRowId
-    ON calc.WindowedCalculationStepOperand(WindowedCalculationStepRowId)
-    WHERE IsCurrent = 1;
+    ON calc.WindowedCalculationStepOperand(WindowedCalculationStepRowId);
 GO
 
 CREATE INDEX IX_WindowedCalculationStepOperand_IsCurrent

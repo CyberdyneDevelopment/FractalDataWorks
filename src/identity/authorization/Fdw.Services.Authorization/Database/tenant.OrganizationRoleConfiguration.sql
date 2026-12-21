@@ -61,6 +61,12 @@ CREATE INDEX IX_OrganizationRoleConfiguration_OrganizationId
     ON tenant.OrganizationRoleConfiguration(OrganizationId);
 GO
 
+-- FDW-10108: a configuration write closes, deletes or claims this table's rows by OrganizationRoleId with a forced seek that only the key is open to. An index filtered on
+-- IsCurrent = 1 does not serve it; without this one the write fails (Msg 8622) (scripts/read-key-index-check.py, write keys).
+CREATE INDEX IX_OrganizationRoleConfiguration_OrganizationRoleId
+    ON tenant.OrganizationRoleConfiguration(OrganizationRoleId);
+GO
+
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description', @value = N'The OrganizationRole configuration: the organization, name and whether it is built in; its description is a row of catalog.Description (FDW-6208).',
     @level0type = N'SCHEMA', @level0name = N'tenant',
