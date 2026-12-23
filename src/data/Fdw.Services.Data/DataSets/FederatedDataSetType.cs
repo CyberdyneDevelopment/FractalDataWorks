@@ -20,6 +20,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
+using Fdw.Services.Data.Transformations;
 using Fdw.Web.RestEndpoints.Query;
 using IDataField = Fdw.Data.DataSets.Abstractions.IDataField;
 using System.Collections.Immutable;
@@ -168,7 +169,7 @@ public sealed class FederatedDataSetType : DataSetTypeBase
             var chains = await DataSetExecutionHelpers.ResolveChains(ctx, sources, ct).ConfigureAwait(false);
             if (chains.IsFailure)
                 return chains.ToNewResult<T>();
-            var transformed = await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, KeptRows(joined.Value, inputFilter), chains.Value!, ctx.Config.Name, ct).ConfigureAwait(false);
+            var transformed = await KeptAndTransformed(ctx, joined.Value, inputFilter, chains.Value!, ct).ConfigureAwait(false);
             if (transformed.IsFailure)
                 return transformed.ToNewResult<T>();
 
@@ -185,8 +186,16 @@ public sealed class FederatedDataSetType : DataSetTypeBase
     // The whole read filter applied to the joined logical rows (FDW-5049): a part no source applied in its store (its field is held by more
     // than one source, by a source that does not filter, or by one an outer join may leave empty) is applied here, never dropped. A part a
     // source did apply keeps the same rows, so applying it again changes nothing.
-    private static List<DataRecord> KeptRows(List<DataRecord> rows, IFilterExpression? filter) =>
-        filter?.Root is { } root ? [.. rows.Where(row => InMemoryQuery.Matches(row.ToDictionary(), root))] : rows;
+    // The kept rows then pass through the attached chains.
+    private static async Task<IGenericResult<List<DataRecord>>> KeptAndTransformed(
+        DataSetExecutionContext ctx, List<DataRecord> rows, IFilterExpression? filter,
+        IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>> chains, CancellationToken ct)
+    {
+        var kept = InMemoryQuery.Kept(rows, row => row.ToDictionary(), filter?.Root, ctx.Logger);
+        return kept.IsFailure || kept.Value is not { } matching
+            ? kept
+            : await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, matching, chains, ctx.Config.Name, ct).ConfigureAwait(false);
+    }
 
     // The first field a filter names that the joined rows do not carry: neither a stored field of the data set nor a logical name one of
     // its sources maps; null when every one is carried.
@@ -459,8 +468,7 @@ public sealed class FederatedDataSetType : DataSetTypeBase
                 return chains.ToNewResult<T>();
 
             var read = pulled[source.SourceName];
-            var applied = await DataSetExecutionHelpers.ApplyFieldTransformations(ctx, KeptRows(read.Records, inputFilter), chains.Value!, ctx.Config.Name, ct)
-                .ConfigureAwait(false);
+            var applied = await KeptAndTransformed(ctx, read.Records, inputFilter, chains.Value!, ct).ConfigureAwait(false);
             if (applied.IsFailure)
                 return applied.ToNewResult<T>();
             transformed[source.SourceName] = new MaterializedSource(applied.Value!, read.Schema);

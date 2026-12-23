@@ -78,7 +78,7 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
             NullLogger<PipelineServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, Store, "pipe", "Pipeline",
             new UnavailablePlacement(), new Mock<IDescriptionWriter>().Object, new Mock<IDescriptionReader>().Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>().Object,
-            [new ComponentEvaluationRelease(new EvaluationSubjectRelease(Store))]);
+            [new ComponentEvaluationRelease(new EvaluationSubjectRelease(Store))], new Fdw.Services.Configuration.UnavailableAppLinks());
 
     [Then("it asks to hear of removed pipeline components")]
     public void ThenItAsksToHearOfComponents() =>

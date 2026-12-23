@@ -21,10 +21,13 @@ CREATE TABLE conn.Connection
         -- reference with no stamp is refused when the connection is opened; the stamp is written only from an administrator's own create or update. The column is added last so the guarded upgrade
         -- script (scripts/migrations/FDW-9302.sql) is an ALTER TABLE ... ADD that leaves every existing row as it is.
         ,SecretReferenceStatedBy UNIQUEIDENTIFIER NULL
+        -- The logical Id of the organization the connection belongs to (FDW-9999); NULL when it belongs to the tenant as a whole. A change writes a new version of the row.
+        -- It holds no foreign key: an organization has versions, and its Id repeats across them (FDW-9990).
+        ,OrganizationId      UNIQUEIDENTIFIER   NULL
         -- Why not SchemaDiscovery/HealthCheck* here (FDW-805): a domain row carries identity and the list fields its domain declares
         -- (see Fdw.Configuration.DomainConfiguration) -- IConnectionImplementationConfiguration reads these from the composed
         -- IMPLEMENTATION object, and the domain provider's generic Save() writes Id/Name/Domain/Implementation onto this table and
-        -- the list fields of ConnectionDomainConfiguration, which are Environment (FDW-8168) and SecretReferenceStatedBy (FDW-9302). The opt-in belongs on each typed body
+        -- the list fields of ConnectionDomainConfiguration, which are Environment (FDW-8168), SecretReferenceStatedBy (FDW-9302) and OrganizationId (FDW-9999). The opt-in belongs on each typed body
         -- (conn.MsSqlConnectionConfiguration etc.), duplicated across all five since every connection type is health-checked and
         -- discovered the same way.
         ,CONSTRAINT PK_Connection PRIMARY KEY CLUSTERED (RowId)
@@ -68,4 +71,9 @@ GO
 
 CREATE INDEX IX_Connection_TenantId
     ON conn.Connection(TenantId);
+GO
+
+-- FDW-9999: a list narrowed to one organization.
+CREATE INDEX IX_Connection_OrganizationId
+    ON conn.Connection(OrganizationId);
 GO

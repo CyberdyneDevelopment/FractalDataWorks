@@ -7,6 +7,7 @@ using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Users.Configuration;
+using Fdw.Services.Users.Logging;
 using Fdw.Services.Users.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -37,23 +38,25 @@ public sealed class OrganizationFoundingTests
         public Mock<IDefaultWorkspaceFounding> DefaultWorkspaces { get; } = new();
         public Mock<IWorkspaceFoundingPolicy> Policy { get; } = new();
         public NewOrganization? OrganizationMade { get; private set; }
-        public Mock<IOrganizationProvider> Provider { get; } = new();
+        public Mock<IOrganizationConfigurationProvider> Provider { get; } = new();
         public Mock<IOrganizationBootstrap> Bootstrap { get; } = new();
         public Mock<IUserConfigurationProvider> Users { get; } = new();
         public Mock<ITenantProvider> Tenants { get; } = new();
+
+        public Mock<ITenantAccess> Access { get; } = new();
 
         public Rig()
         {
             Users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>()));
-            Tenants.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
+            Access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<bool>.Success(true));
             Provider.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Finance, TenantId = Tenant }));
+                .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.TenantId == Tenant)));
             Provider.Setup(p => p.Get(Legal, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(
-                    new OrganizationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal" }));
-            Tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
+                    Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Legal && o.TenantId == Tenant && o.Name == "Legal" && o.Slug == "legal")));
+            Tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Slug == "afc")));
             Policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
             DefaultWorkspaces.Setup(w => w.Found(It.IsAny<NewDefaultWorkspace>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(MadeWorkspace));
@@ -70,7 +73,7 @@ public sealed class OrganizationFoundingTests
         }
 
         public OrganizationFounding Founding()
-            => new(Writer.Object, DefaultWorkspaces.Object, Policy.Object, Provider.Object, Bootstrap.Object, Users.Object, Tenants.Object, NullLogger<OrganizationFounding>.Instance);
+            => new(Writer.Object, DefaultWorkspaces.Object, Policy.Object, Provider.Object, Bootstrap.Object, Users.Object, Tenants.Object, Access.Object, NullLogger<OrganizationFounding>.Instance);
 
         public void NothingMade() => Writer.Verify(w => w.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()), Times.Never);
 
@@ -165,7 +168,7 @@ public sealed class OrganizationFoundingTests
     public async Task ATenantsDefaultOrganizationsWorkspaceTakesTheTenantsNameNotTheOrganizationsOwn()
     {
         var rig = new Rig();
-        rig.Tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>()))
+        rig.Tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Slug == "afc" && t.DisplayName == "AFC")));
 
         var result = await rig.Founding().Found(
@@ -230,7 +233,7 @@ public sealed class OrganizationFoundingTests
     public async Task APersonWhoMayNotActInTheTenantMakesNothing()
     {
         var rig = new Rig();
-        rig.Tenants.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
+        rig.Access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<bool>.Success(false));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
@@ -246,11 +249,28 @@ public sealed class OrganizationFoundingTests
     {
         var rig = new Rig();
         rig.Provider.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe(OrganizationFoundingLog.TemplateNotFound(NullLogger.Instance, Finance).Code);
+        rig.NothingMade();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnOrganizationToCopyThatCannotBeReadKeepsItsOwnReasonAndMakesNothing()
+    {
+        var rig = new Rig();
+        rig.Provider.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+
+        var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("the store is down");
         rig.NothingMade();
     }
 
@@ -261,7 +281,7 @@ public sealed class OrganizationFoundingTests
     {
         var rig = new Rig();
         rig.Provider.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Finance, TenantId = OtherTenant }));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.TenantId == OtherTenant)));
 
         var result = await rig.Founding().Found(NewLegal, Finance, Administrator, "Administrator", TestContext.Current.CancellationToken);
 

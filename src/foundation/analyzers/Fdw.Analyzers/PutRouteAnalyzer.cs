@@ -8,7 +8,7 @@ namespace Fdw.Analyzers;
 
 /// <summary>
 /// FDW058: an endpoint never declares PUT. Creating, attaching or placing something is POST; changing something that
-/// exists is PATCH (Mike, 2026-11-05: "we always always always use post and patch definitely not put"; FDW-4125).
+/// exists is PATCH (FDW-4125).
 /// </summary>
 /// <remarks>
 /// Reported: a call to FastEndpoints' <c>Put(...)</c>, a <c>Verbs(...)</c> argument that is the constant text PUT, and any

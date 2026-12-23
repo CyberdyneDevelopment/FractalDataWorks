@@ -5,6 +5,7 @@ using Fdw.Results;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Abstractions.Policies;
+using Fdw.Operations.Execution;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -80,6 +81,7 @@ public sealed class PipelineTypeRunModeChecksTests
         var initialized = Initialize(store: "OpsDb", runnerRunMode: null);
 
         var gaps = initialized.Messages.Where(m => string.Equals(m.Code, RunModeHasNoRunner, StringComparison.Ordinal)).ToList();
+        gaps.ShouldNotBeEmpty("the runner check did not run");
         gaps.ShouldNotContain(m => m.Message.Contains(InteractivePipelineType.OptionName, StringComparison.Ordinal));
         gaps.ShouldNotContain(m => m.Message.Contains(ImmediatePipelineType.OptionName, StringComparison.Ordinal));
     }
@@ -91,6 +93,7 @@ public sealed class PipelineTypeRunModeChecksTests
     {
         var initialized = Initialize(store: "OpsDb", runnerRunMode: UnrunPipelineType.RunMode);
 
+        initialized.Messages.ShouldContain(m => string.Equals(m.Code, RunModeNotDeclared, StringComparison.Ordinal), "the run mode check did not run");
         initialized.Messages.ShouldNotContain(m => string.Equals(m.Code, RunModeHasNoRunner, StringComparison.Ordinal));
     }
 
@@ -155,6 +158,9 @@ public sealed class PipelineTypeRunModeChecksTests
         builder.Services.AddSingleton(new Mock<IPipelineStatusBroadcaster>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<IPipelineWaitObserver>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<IPipelineRunOrigins>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IExecutionItemTransactions>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<IHostConfigurationProvider>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton(new Mock<ISlotRole>(MockBehavior.Strict).Object);
         if (runnerRunMode is not null)
         {
             var runner = new Mock<IPipelineRunner>(MockBehavior.Strict);

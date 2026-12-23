@@ -30,7 +30,7 @@ public sealed class DataConfigurationRuleNames : IDataConfigurationRuleNames
 
     private readonly ILogger<DataConfigurationRuleNames> _logger;
     private readonly IUserNames _users;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IPermissionHolders _holders;
     private readonly ITenantContext _tenant;
@@ -45,7 +45,7 @@ public sealed class DataConfigurationRuleNames : IDataConfigurationRuleNames
     public DataConfigurationRuleNames(
         ILogger<DataConfigurationRuleNames>? logger,
         IUserNames users,
-        IOrganizationProvider organizations,
+        IOrganizationConfigurationProvider organizations,
         IWorkspaceConfigurationProvider workspaces,
         IPermissionHolders holders,
         ITenantContext tenant)

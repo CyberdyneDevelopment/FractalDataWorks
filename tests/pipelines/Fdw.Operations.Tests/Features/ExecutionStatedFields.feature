@@ -14,8 +14,8 @@ Feature: A change of an execution item writes only the fields it changes
     And no update of the withheld job states "TenantId"
     And no update of the withheld job states "ResultMessage"
 
-  Scenario: The end of a run writes its result and its state, never the tenant
+  Scenario: The end of a run writes its result and its state in one update, never the tenant
     When the system ends the withheld job as failed with the code "Failed" and the message "the load failed"
     Then the change of the withheld job succeeds
-    And the updates of the withheld job state "ResultCode, ResultMessage" then "State, StartedAt, CompletedAt, DurationMs"
+    And the updates of the withheld job state "State, StartedAt, CompletedAt, DurationMs, ResultCode, ResultMessage"
     And no update of the withheld job states "TenantId"

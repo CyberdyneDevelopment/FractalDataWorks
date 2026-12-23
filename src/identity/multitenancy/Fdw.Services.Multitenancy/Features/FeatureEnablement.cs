@@ -274,6 +274,8 @@ public sealed class FeatureEnablement : IFeatureEnablement
 
     private IGenericResult<IConfigurationGateway> Gateway() => _gateways.Get(_tables.DataStoreName);
 
+    // Why only current rows that are not deleted: a switch-off here deletes the row, but a row that a seed, a script or a configuration write marked deleted or
+    // replaced is still in the table, and every row read counts as the feature switched on.
     private async Task<IGenericResult<IReadOnlyList<TenantFeatureRow>>> TenantRows(Guid tenantId, CancellationToken cancellationToken)
     {
         var gateway = Gateway();
@@ -284,7 +286,8 @@ public sealed class FeatureEnablement : IFeatureEnablement
         }
 
         var read = await resolved.Execute<IEnumerable<TenantFeatureRow>>(
-            Query.From<TenantFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable).Where("TenantId", tenantId).Build(),
+            Query.From<TenantFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable)
+                .Where("TenantId", tenantId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<TenantFeatureRow>>.Success([.. rows])
@@ -292,6 +295,7 @@ public sealed class FeatureEnablement : IFeatureEnablement
                 FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", read.CurrentMessage));
     }
 
+    // Why only current rows that are not deleted: as for the rows of a tenant.
     private async Task<IGenericResult<IReadOnlyList<OrganizationFeatureRow>>> OrganizationRows(
         Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
     {
@@ -304,7 +308,7 @@ public sealed class FeatureEnablement : IFeatureEnablement
 
         var read = await resolved.Execute<IEnumerable<OrganizationFeatureRow>>(
             Query.From<OrganizationFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.OrganizationTable)
-                .Where("TenantId", tenantId).Where("OrganizationId", organizationId).Build(),
+                .Where("TenantId", tenantId).Where("OrganizationId", organizationId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Success([.. rows])

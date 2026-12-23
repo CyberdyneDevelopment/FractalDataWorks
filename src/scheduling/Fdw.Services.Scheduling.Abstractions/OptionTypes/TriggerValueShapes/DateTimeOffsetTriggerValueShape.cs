@@ -4,7 +4,7 @@ using Fdw.Collections.Attributes;
 
 namespace Fdw.Services.Scheduling.Abstractions.OptionTypes;
 
-/// <summary>A DateTimeOffset: its local date and time, without the offset.</summary>
+/// <summary>A DateTimeOffset: its moment, in UTC.</summary>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(TriggerValueShapes), "DateTimeOffset")]
 public sealed class DateTimeOffsetTriggerValueShape : TriggerValueShapeBase
@@ -21,7 +21,7 @@ public sealed class DateTimeOffsetTriggerValueShape : TriggerValueShapeBase
     /// <inheritdoc />
     public override bool TryDateTime(object value, out DateTime result)
     {
-        result = ((DateTimeOffset)value).DateTime;
+        result = ((DateTimeOffset)value).UtcDateTime;
         return true;
     }
 }

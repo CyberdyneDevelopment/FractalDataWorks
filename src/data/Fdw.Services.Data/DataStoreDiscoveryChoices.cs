@@ -11,7 +11,7 @@ namespace Fdw.Services.Data;
 /// Builds the <see cref="DataStoreDiscoveryOptions"/> of a discovery from the choices its request states (FDW-3823).
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-04: "why in the fuck would you make a selection that is a default". Which schemas are left out and whether views,
+/// A selection the caller makes has no default. Which schemas are left out and whether views,
 /// indexes, foreign keys and descriptions are read are the caller's choices, so each is required on the request and a request that
 /// leaves one out is refused, naming it. An empty excluded list is a stated choice (exclude none); only a missing one is refused.
 /// </remarks>

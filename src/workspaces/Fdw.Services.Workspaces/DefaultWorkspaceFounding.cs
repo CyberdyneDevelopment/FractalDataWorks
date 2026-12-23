@@ -76,8 +76,8 @@ public sealed class DefaultWorkspaceFounding : IDefaultWorkspaceFounding
         return retired.IsFailure ? retired : deleted;
     }
 
-    // The workspace is named after the thing that owns it, exactly: no slug, no 'Default' and no 'Workspace' (FDW-4186, Mike: "workspace adds
-    // nothing since we will be dealing with a workspace, and default doesn't help any since they won't have another primary workspace").
+    // The workspace is named after the thing that owns it, exactly: no slug, no 'Default' and no 'Workspace' (FDW-4186): either word adds
+    // nothing, since the thing is a workspace and there is no other primary one.
     // A name another workspace of the tenant already has is refused by the unique index on (Name, TenantId), not renamed here.
     private static DataWorkspaceConfiguration ToConfiguration(NewDefaultWorkspace workspace) => new DataWorkspaceConfiguration
     {

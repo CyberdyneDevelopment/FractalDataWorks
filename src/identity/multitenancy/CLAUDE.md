@@ -26,7 +26,7 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 
 - `ITenant` (Fdw.Services.Multitenancy.Abstractions)
 - `ITenantProvider` (Fdw.Services.Multitenancy.Abstractions)
-- `IOrganizationProvider` (Fdw.Services.Multitenancy.Abstractions)
+- `IOrganizationConfigurationProvider` (Fdw.Services.Multitenancy.Abstractions)
 - `IPlaceAncestry` (Fdw.Services.Multitenancy.Abstractions)
 - `ITenantWriter` (Fdw.Services.Multitenancy.Abstractions)
 - `IRetainedDocuments` (Fdw.Services.Multitenancy.Abstractions)
@@ -48,7 +48,7 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 
 ## Rules that matter here
 
-- No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member Mike approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
+- No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
 - Log through MessageLogging (source-generated messages), never raw `ILogger` calls.
 - Return `IGenericResult` with a ResultCode; a failure never carries a plain string.
 - All data access goes through `IDataGateway.Execute()` with command objects. No `SqlConnection`, `SqlCommand` or connection string outside the connection projects.

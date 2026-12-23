@@ -25,4 +25,10 @@ public static partial class DataSetSubjectLabelLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11772, Level = LogLevel.Trace, Message = "The data service type registered the label source of a workspace resource or note about a data view")]
     public static partial IGenericMessage DataViewRegistered(ILogger logger);
+
+    /// <summary>Logs that the connection's label source was registered with the workspace labels.</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11773, Level = LogLevel.Trace, Message = "The data service type registered the label source of a workspace resource or note about a connection")]
+    public static partial IGenericMessage ConnectionRegistered(ILogger logger);
 }

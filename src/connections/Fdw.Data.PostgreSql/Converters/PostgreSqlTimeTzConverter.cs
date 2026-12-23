@@ -1,7 +1,6 @@
 using System;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 
@@ -27,12 +26,9 @@ public sealed class PostgreSqlTimeTzConverter()
             return null;
         }
 
-        if (dbValue is DateTimeOffset dto)
-        {
-            return dto;
-        }
-
-        return DateTimeOffset.Parse(dbValue.ToString()!, CultureInfo.InvariantCulture);
+        // A value without an offset is refused: no time zone is assumed for it.
+        return DateMoment.Of(dbValue)
+            ?? throw new InvalidCastException($"Cannot convert {dbValue.GetType().Name} to DateTimeOffset: it has no time zone offset");
     }
 
     /// <inheritdoc/>

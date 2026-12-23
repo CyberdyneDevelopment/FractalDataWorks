@@ -1,3 +1,4 @@
+using Fdw.Data;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -74,5 +75,6 @@ public sealed class PipelineLoadValueSourceConfiguration
     /// <summary>
     /// Gets or sets the ordering columns of a sequenced value, ordered by their ordinal. Rows live in <c>pipe.PipelineLoadColumn</c>, each holding this row's key in <c>PipelineLoadValueSourceRowId</c>.
     /// </summary>
+    [NotStored]
     public IList<PipelineLoadColumnConfiguration> SequenceOrderColumns { get; set; } = [];
 }

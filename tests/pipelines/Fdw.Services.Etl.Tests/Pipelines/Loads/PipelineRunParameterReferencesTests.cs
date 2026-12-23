@@ -198,4 +198,36 @@ public sealed class PipelineRunParameterReferencesTests
         plain.Value.ShouldBe("nothing to fill");
         unsafeValue.IsFailure.ShouldBeTrue();
     }
+
+    [Theory]
+    [InlineData("{{LastSuccessfulRun in America/Chicago}}", "2026-05-31T19:00:00.0000000")]
+    [InlineData("{{ LastSuccessfulRun IN UTC }}", "2026-06-01T00:00:00.0000000")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void AMomentIsWrittenAsTheDateAndTimeInTheZoneAReferenceStates(string reference, string written)
+    {
+        // FDW-10370: for a column that keeps no offset
+        var values = Values(("LastSuccessfulRun", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        var result = PipelineRunParameterReferences.Resolve("test", "Modified > " + reference, values, NullLogger.Instance);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value.ShouldBe("Modified > " + written);
+        PipelineRunParameterReferences.Names("Modified > " + reference).ShouldBe(new[] { "LastSuccessfulRun" });
+    }
+
+    [Theory]
+    [InlineData("{{LastSuccessfulRun in Nowhere/City}}")]
+    [InlineData("{{Limit in UTC}}")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AZoneTheHostDoesNotKnowAndAZoneForAValueThatIsNoMomentAreRefused(string reference)
+    {
+        var values = Values(("LastSuccessfulRun", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)), ("Limit", 5L));
+
+        var result = PipelineRunParameterReferences.Resolve("test", "Modified > " + reference, values, NullLogger.Instance);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("PIPELINERUN-20207");
+    }
 }

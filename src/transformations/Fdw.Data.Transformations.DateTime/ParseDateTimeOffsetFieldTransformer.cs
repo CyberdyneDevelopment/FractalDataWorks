@@ -7,16 +7,20 @@ using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Transformations;
 
 /// <summary>
-/// Parses a string value to <see cref="DateTimeOffset"/> using <see cref="DateTimeStyles.AssumeUniversal"/>.
-/// Returns null on parse failure rather than an error.
+/// Parses a string value to <see cref="DateTimeOffset"/>. A text without an offset is read in the source time zone, and is refused when none is given.
+/// Returns null for a text that is not a date, rather than an error.
 /// </summary>
 [TypeOption(typeof(TransformationTypes), "ParseDateTimeOffset")]
 public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBase
 {
+    private static readonly ILogger Logger = NullLogger.Instance;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ParseDateTimeOffsetFieldTransformer"/> class.
     /// </summary>
@@ -24,7 +28,7 @@ public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBas
         : base(
             name: "ParseDateTimeOffset",
             displayName: "Parse DateTimeOffset",
-            description: "Parses a string value to DateTimeOffset using AssumeUniversal. Returns null on parse failure.",
+            description: "Parses a string value to DateTimeOffset. A text without an offset requires the source time zone. Returns null on parse failure.",
             category: "DateTime",
             supportsBatching: true,
             new OperationParameterDefinition
@@ -34,7 +38,8 @@ public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBas
                 IsRequired = false,
                 DisplayName = "Culture",
                 HelpText = "Culture name for parsing (e.g., 'en-US'). Defaults to InvariantCulture.",
-            })
+            },
+            SourceTimeZone.Definition)
     {
     }
 
@@ -57,10 +62,18 @@ public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBas
 
         var culture = ResolveCulture(context.Parameters);
 
-        return Task.FromResult<IGenericResult<object?>>(
-            DateTimeOffset.TryParse(s, culture, DateTimeStyles.AssumeUniversal, out var result)
-                ? GenericResult<object?>.Success(result)
-                : GenericResult<object?>.Success(null));
+        // RoundtripKind leaves a text without an offset Unspecified.
+        if (!DateTime.TryParse(s, culture, DateTimeStyles.RoundtripKind, out var written))
+        {
+            return Task.FromResult(GenericResult<object?>.Success(null));
+        }
+
+        var moment = written.Kind == DateTimeKind.Unspecified
+            ? SourceTimeZone.Moment(written, SourceTimeZone.Of(context.Parameters))
+            : DateTimeOffset.Parse(s, culture, DateTimeStyles.None);
+        return Task.FromResult<IGenericResult<object?>>(moment is { } read
+            ? GenericResult<object?>.Success(read)
+            : GenericResult<object?>.Failure(FieldTransformerLog.SourceTimeZoneRequired(Logger, Name)));
     }
 
 

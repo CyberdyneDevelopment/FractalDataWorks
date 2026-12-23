@@ -25,7 +25,7 @@ public sealed class TenantFoundingTests
     private static readonly Guid NewTenantId = new("11111111-0000-0000-0000-000000000009");
     private static readonly Guid DefaultOrganizationId = new("44444444-0000-0000-0000-000000000009");
     private static readonly Guid MadeWorkspaceId = new("66666666-0000-0000-0000-000000000009");
-    private static readonly NewTenant Beta = new("Beta", "beta", null, null, true, "main");
+    private static readonly NewTenant Beta = new("Beta", "beta", null, null, "Normal", "main");
 
     private static IGenericResult Failed(string reason) => GenericResult.Failure(new GenericMessage(reason));
 
@@ -160,7 +160,7 @@ public sealed class TenantFoundingTests
         var rig = new Rig();
 
         var result = await rig.Founding().Found(
-            new NewTenant("Beta", "beta", null, null, true, organizationSlug), Administrator, "Admin", TestContext.Current.CancellationToken);
+            new NewTenant("Beta", "beta", null, null, "Normal", organizationSlug), Administrator, "Admin", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         rig.NothingMade();

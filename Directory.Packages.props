@@ -16,6 +16,7 @@
     <PackageVersion Include="Auth0.AuthenticationApi" Version="7.41.0" />
     <PackageVersion Include="Auth0.ManagementApi" Version="7.41.0" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.14.0" />
+    <PackageVersion Include="Gherkin" Version="35.0.0" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.22.0" />
     <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.22.0" />
     <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.22.0" />
@@ -216,10 +217,13 @@
     <!-- Schema Importers -->
     <!-- 1.6.31: patched for GHSA-7pxr-59rr-hqj2 (denial of service via YAML alias expansion); 1.6.29 made NuGet audit refuse the Release restore. -->
     <PackageVersion Include="Microsoft.OpenApi.Readers" Version="1.6.31" />
+    <!-- 18.1.2: patched for GHSA-r5w3-c3gf-w53h (stack exhaustion on recursive YAML nodes), which made NuGet audit refuse the restore. FastEndpoints.Swagger
+         brings 16.3.0 through NSwag and NJsonSchema.Yaml, and no release of those takes the fix yet; transitive pinning holds every path to it. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Microsoft.OData.Edm" Version="8.4.3" />
     <PackageVersion Include="System.Xml.XDocument" Version="4.3.0" />
     <!-- Email -->
-    <!-- 5.0.0 (FDW-7515, Mike's decision): MailKit 5.0.0 no longer depends on BouncyCastle (it depends on MimeKit.Core),
+    <!-- 5.0.0 (FDW-7515): MailKit 5.0.0 no longer depends on BouncyCastle (it depends on MimeKit.Core),
          and the MimeKit 5.0.0 meta-package brings MimeKit.Cryptography, which needs BouncyCastle.Cryptography 2.7.0.
          4.17.0 depended on BouncyCastle.Cryptography 2.6.2, which carries the advisories
          SNYK-DOTNET-BOUNCYCASTLECRYPTOGRAPHY-20537000 to -20537034, all fixed in 2.7.0. -->

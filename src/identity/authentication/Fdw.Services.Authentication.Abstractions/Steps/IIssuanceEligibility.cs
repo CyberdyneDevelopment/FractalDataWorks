@@ -13,10 +13,10 @@ public interface IIssuanceEligibility
 {
     /// <summary>Decides for <paramref name="principal"/>.</summary>
     /// <param name="principal">The resolved principal.</param>
-    /// <param name="tenants">
-    /// The run's tenant provider, the one the flow runner hands every step -- it answers whether the
-    /// principal may act in the tenant the token is for. Passed per call rather than injected: a
-    /// tenant provider is request-scoped, and the step that asks is created once for the host.
+    /// <param name="access">
+    /// The run's tenant access, the one the flow runner hands every step -- it answers whether the
+    /// principal may act in the tenant the token is for. Passed per call rather than injected: it is
+    /// request-scoped, and the step that asks is created once for the host.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <remarks>
@@ -25,5 +25,5 @@ public interface IIssuanceEligibility
     /// answering no, and a caller retries one but not the other.
     /// </remarks>
     Task<IGenericResult<Decision>> MayBeIssued(
-        Principal principal, ITenantProvider tenants, CancellationToken cancellationToken = default);
+        Principal principal, ITenantAccess access, CancellationToken cancellationToken = default);
 }

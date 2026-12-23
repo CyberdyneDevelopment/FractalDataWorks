@@ -79,13 +79,8 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     {
         try
         {
-            // A request reads one resource: a gathered join would be sent as though it were not stated (FDW-8143).
-            if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
-            {
-                return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedRelatedRead"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                    ResultDetails.Create("Protocol", Name, "Container", other));
-            }
+            if (Refused(command, container, context.LoggerFactory.CreateLogger<GraphQLProtocolBase>()) is { } refused)
+                return refused;
 
             if (command is IQueryCommand queryCommand
                 && queryCommand.Filter?.Root is { } filterRoot
@@ -134,6 +129,20 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
                 HttpResultCodes.ByName("GraphQLRequestBuildFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
+    }
+
+    // The refusal of a command no GraphQL request here can carry, before one is built; null when it can be sent.
+    private IGenericResult<HttpRequestMessage>? Refused(IDataCommand command, IStorageContainer container, ILogger logger)
+    {
+        // A request reads one resource: a gathered join would be sent as though it were not stated (FDW-8143).
+        if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
+        {
+            return GenericResult<HttpRequestMessage>.Failure(
+                HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
+        }
+
+        // The variables hold a query's filter and never a mutation's, so a mutation that has one would reach every row (FDW-10328).
+        return RefuseUnsentWriteRows(command, container, logger);
     }
 
     /// <inheritdoc/>

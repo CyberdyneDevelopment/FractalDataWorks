@@ -109,7 +109,7 @@ public sealed class ListDataSetsSearchWithCategoryTests
     {
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets
-            .Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([.. Having(ids)]));
         dataSets
@@ -126,10 +126,12 @@ public sealed class ListDataSetsSearchWithCategoryTests
     private static IEnumerable<Guid> Asked(DomainQuery query) =>
         query.Filter?.Root is FilterCondition { Value: IEnumerable<object?> values } ? values.OfType<Guid>() : [];
 
-    private static Probe Endpoint(string query)
+    private static Probe Endpoint(string query) => Endpoint(query, Records());
+
+    private static Probe Endpoint(string query, Mock<IDataSetRecordProvider> records)
         => Factory.Create<Probe>(
             (DefaultHttpContext context) => context.Request.QueryString = new QueryString(query),
-            DataSets().Object, Records().Object, Categories().Object, Statuses().Object);
+            DataSets().Object, records.Object, Categories().Object, Statuses().Object);
 
     private static async Task<List<string>> Listed(string query)
     {
@@ -177,6 +179,24 @@ public sealed class ListDataSetsSearchWithCategoryTests
         names.ShouldBe(["GasInFinance", "GasInLoans", "GasInSports"]);
     }
 
+    [Fact]
+    public async Task AnOrganizationIsAskedOfTheQueryThatSelectsTheList()
+    {
+        var records = Records();
+
+        var page = await Endpoint($"?organizationId={Finance}", records).Page();
+
+        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        records.Verify(
+            r => r.Get(
+                It.Is<DomainQuery>(query => query.Filter!.Root is FilterCondition && ((FilterCondition)query.Filter.Root).PropertyName == "OrganizationId"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AnAppIsRefusedOnAHostWithoutAppsAndTheListIsNotAnsweredWhole()
+        => (await Endpoint("?app=portal", Records()).Page()).IsFailure.ShouldBeTrue();
+
     private sealed class Probe : ListDataSetsEndpointBase
     {
         public Probe(IDataSetConfigurationProvider dataSets, IDataSetRecordProvider records, ICategoryConfigurationProvider categories, IDataSetStatuses statuses)
@@ -187,6 +207,7 @@ public sealed class ListDataSetsSearchWithCategoryTests
         public Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Page()
         {
             Search = ListSearch.Parse(HttpContext, NullLogger.Instance).Value!;
+            Scope = ScopeQuery.Parse(HttpContext, NullLogger.Instance).Value!;
             return LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
         }
     }

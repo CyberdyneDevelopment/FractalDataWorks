@@ -37,7 +37,7 @@ public sealed class TagOwnersTests
     {
         var tenant = new Mock<ITenantContext>();
         tenant.SetupGet(t => t.CurrentTenant).Returns((ITenant?)null);
-        var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
 
         var listed = await new TagOwners(tenant.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);
@@ -55,7 +55,7 @@ public sealed class TagOwnersTests
         tenant.SetupGet(t => t.DisplayName).Returns("AFC");
         var context = new Mock<ITenantContext>();
         context.SetupGet(c => c.CurrentTenant).Returns(tenant.Object);
-        var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.Is<DomainQuery>(q => q.Skip == 0 && q.Take == 100 && q.Filter != null && q.Filter.Root is IFilterCondition && ((IFilterCondition)q.Filter.Root).PropertyName == "TenantId"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(
@@ -91,7 +91,7 @@ public sealed class TagOwnersTests
             new() { Id = new Guid("22222222-0000-0000-0000-000000000001"), Name = "Finance", TenantId = mine },
             new() { Id = new Guid("22222222-0000-0000-0000-000000000002"), Name = "Another tenant's organization", TenantId = theirs },
         ];
-        var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(
@@ -123,7 +123,7 @@ public sealed class TagOwnersTests
         context.SetupGet(c => c.CurrentTenant).Returns(tenant.Object);
 
         var listed = await new TagOwners(
-            context.Object, new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict).Object, new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict).Object, new ReadSize(size))
+            context.Object, new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict).Object, new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict).Object, new ReadSize(size))
             .List(TestContext.Current.CancellationToken);
 
         listed.IsFailure.ShouldBeTrue();
@@ -139,7 +139,7 @@ public sealed class TagOwnersTests
         tenant.SetupGet(t => t.Id).Returns(new Guid("11111111-0000-0000-0000-000000000001"));
         var context = new Mock<ITenantContext>();
         context.SetupGet(c => c.CurrentTenant).Returns(tenant.Object);
-        var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(

@@ -24,6 +24,10 @@ CREATE TABLE data.DataSet
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- The logical Id of the organization the data set belongs to (FDW-9999); NULL when it belongs to the tenant as a whole. It follows the data set's owner:
+        -- the owner's Id when an organization owns it, NULL when a user or a workspace does. DataSetOwners writes both.
+        -- It holds no foreign key: an organization has versions, and its Id repeats across them (FDW-9990).
+        ,OrganizationId      UNIQUEIDENTIFIER   NULL
         ,CONSTRAINT PK_DataSet PRIMARY KEY CLUSTERED (RowId)
     );
 GO
@@ -38,6 +42,11 @@ GO
 
 CREATE INDEX IX_DataSet_IsDeleted
     ON data.DataSet(IsDeleted);
+GO
+
+-- FDW-9999: a list narrowed to one organization.
+CREATE INDEX IX_DataSet_OrganizationId
+    ON data.DataSet(OrganizationId);
 GO
 
 CREATE UNIQUE INDEX UX_DataSet_Name_Tenant_Current

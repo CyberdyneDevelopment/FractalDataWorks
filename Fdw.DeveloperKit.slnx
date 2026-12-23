@@ -151,6 +151,10 @@
     <Project Path="src/ai/languagemodels/Fdw.Services.LanguageModels.Abstractions/Fdw.Services.LanguageModels.Abstractions.csproj" />
     <Project Path="src/ai/languagemodels/Fdw.Services.LanguageModels/Fdw.Services.LanguageModels.csproj" />
   </Folder>
+  <Folder Name="/src/apps/">
+    <Project Path="src/apps/Fdw.Services.Apps.Endpoints/Fdw.Services.Apps.Endpoints.csproj" />
+    <Project Path="src/apps/Fdw.Services.Apps/Fdw.Services.Apps.csproj" />
+  </Folder>
   <Folder Name="/src/calculations/">
     <Project Path="src/calculations/Fdw.Calculations.Abstractions/Fdw.Calculations.Abstractions.csproj" />
     <Project Path="src/calculations/Fdw.Calculations.Aggregations/Fdw.Calculations.Aggregations.csproj" />
@@ -385,6 +389,18 @@
     <Project Path="src/observability/telemetry/Fdw.Web.Analytics.Clients.Abstractions/Fdw.Web.Analytics.Clients.Abstractions.csproj" />
     <Project Path="src/observability/telemetry/Fdw.Web.Analytics.Clients/Fdw.Web.Analytics.Clients.csproj" />
   </Folder>
+  <Folder Name="/src/observability/testing/">
+    <Project Path="src/observability/testing/Fdw.Services.DataTests.Clients.Models/Fdw.Services.DataTests.Clients.Models.csproj" />
+    <Project Path="src/observability/testing/Fdw.Services.DataTests.Clients/Fdw.Services.DataTests.Clients.csproj" />
+    <Project Path="src/observability/testing/Fdw.Services.DataTests.Endpoints/Fdw.Services.DataTests.Endpoints.csproj" />
+    <Project Path="src/observability/testing/Fdw.Services.DataTests/Fdw.Services.DataTests.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.DataTests.Abstractions/Fdw.Testing.DataTests.Abstractions.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.DataTests.SourceGenerators/Fdw.Testing.DataTests.SourceGenerators.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.DataTests.Xunit/Fdw.Testing.DataTests.Xunit.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.DataTests/Fdw.Testing.DataTests.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.Results.Abstractions/Fdw.Testing.Results.Abstractions.csproj" />
+    <Project Path="src/observability/testing/Fdw.Testing.Results/Fdw.Testing.Results.csproj" />
+  </Folder>
   <Folder Name="/src/pipelines/">
     <Project Path="src/pipelines/Fdw.Etl.Abstractions/Fdw.Etl.Abstractions.csproj" />
     <Project Path="src/pipelines/Fdw.Operations.Abstractions/Fdw.Operations.Abstractions.csproj" />
@@ -563,6 +579,12 @@
   </Folder>
   <Folder Name="/tests/ai/languagemodels/">
     <Project Path="tests/ai/languagemodels/Fdw.Services.LanguageModels.Tests/Fdw.Services.LanguageModels.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/apps/">
+    <Project Path="tests/apps/Fdw.Services.Apps.Tests/Fdw.Services.Apps.Tests.csproj">
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
     </Project>
@@ -829,6 +851,32 @@
   </Folder>
   <Folder Name="/tests/observability/telemetry/">
     <Project Path="tests/observability/telemetry/Fdw.Web.Analytics.Clients.Tests/Fdw.Web.Analytics.Clients.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/observability/testing/">
+    <Project Path="tests/observability/testing/Fdw.Services.DataTests.Endpoints.Tests/Fdw.Services.DataTests.Endpoints.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/observability/testing/Fdw.Testing.DataTests.Abstractions.Tests/Fdw.Testing.DataTests.Abstractions.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/observability/testing/Fdw.Testing.DataTests.SourceGenerators.Tests/Fdw.Testing.DataTests.SourceGenerators.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/observability/testing/Fdw.Testing.DataTests.Tests/Fdw.Testing.DataTests.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/observability/testing/Fdw.Testing.DataTests.Xunit.Tests/Fdw.Testing.DataTests.Xunit.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/observability/testing/Fdw.Testing.Results.Tests/Fdw.Testing.Results.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
   </Folder>
   <Folder Name="/tests/pipelines/">
     <Project Path="tests/pipelines/Fdw.Operations.Clients.Tests/Fdw.Operations.Clients.Tests.csproj" />

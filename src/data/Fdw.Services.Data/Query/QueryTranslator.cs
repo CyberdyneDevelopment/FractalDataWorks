@@ -432,6 +432,10 @@ public sealed class QueryTranslator
         var end = DateBound(node.EndDate, field);
         if (end.IsFailure) return end.ToNewResult<IFilterNode>();
 
+        // Without this, which of the two comes first would take a time zone nobody gave (FDW-10361).
+        if (FilterValueComparer.MixesOffsets(start.Value, end.Value))
+            return _refusals.Invalid<IFilterNode>($"'startDate' and 'endDate' on '{field.Name}' both carry a time zone offset or neither does");
+
         return FilterValueComparer.Compare(start.Value, end.Value) > 0
             ? _refusals.Invalid<IFilterNode>($"'startDate' on '{field.Name}' is after 'endDate'")
             : Bounded(field, start.Value, end.Value, node.EndDate is { } last && IsDateOnly(last, field.Name));
@@ -484,8 +488,8 @@ public sealed class QueryTranslator
             bounds.Count == 1 ? bounds[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = bounds });
     }
 
-    private static object NextDay(object? date)
-        => date is DateTimeOffset moment ? (object)moment.AddDays(1) : (object)((DateTime)date!).AddDays(1);
+    // Only a DateTime field takes a date with no time: it carries no offset, which a DateTimeOffset field requires.
+    private static DateTime NextDay(object date) => ((DateTime)date).AddDays(1);
 
     // NotIn is every value excluded: the field differs from each one. A null in the list is refused with the list's other
     // values (ListOf), because a field is never "different from null" in SQL and the list would silently match nothing.
@@ -507,8 +511,9 @@ public sealed class QueryTranslator
 
     // A value is checked against the type the field declares before any command is built. A number or a
     // GUID is accepted as JSON gives it or as text (a form sends text); anything that does not parse is a
-    // refusal that names the field, never an error from the store. A date or a time is ISO 8601 text, and one
-    // written without an offset is read as UTC -- the same for every caller, whatever the server's clock says.
+    // refusal that names the field, never an error from the store. A date or a time is ISO 8601 text. No time zone is
+    // filled in (FDW-10361): a DateTimeOffset field takes only text that carries its offset, and text without one stays
+    // as written for a DateTime field.
     private IGenericResult<object?> Typed(JsonElement element, Type? type, string fieldName)
     {
         if (type is null)
@@ -566,14 +571,14 @@ public sealed class QueryTranslator
             : Wrong(reading.FieldName, "a number", reading.Text);
 
     private IGenericResult<object?> AsMoment(Reading reading)
-        => reading.IsText && DateTimeOffset.TryParse(reading.Text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment)
+        => reading.IsText && DateText.WithOffset(reading.Text) is { } moment
             ? GenericResult<object?>.Success(moment)
-            : Wrong(reading.FieldName, "an ISO 8601 date or time", reading.Text);
+            : Wrong(reading.FieldName, "an ISO 8601 date and time with its time zone offset, as 2026-01-31T09:00:00-06:00 or 2026-01-31T15:00:00Z", reading.Text);
 
     private IGenericResult<object?> AsDate(Reading reading)
-        => reading.IsText && DateTime.TryParse(reading.Text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)
-            ? GenericResult<object?>.Success(date)
-            : Wrong(reading.FieldName, "an ISO 8601 date or time", reading.Text);
+        => reading.IsText && DateText.WithoutOffset(reading.Text) is { } written
+            ? GenericResult<object?>.Success(written)
+            : Wrong(reading.FieldName, "an ISO 8601 date and time without a time zone offset, as 2026-01-31T09:00:00: the field keeps none", reading.Text);
 
     private IGenericResult<object?> AsSpan(Reading reading)
         => reading.IsText && TimeSpan.TryParse(reading.Text, CultureInfo.InvariantCulture, out var span)

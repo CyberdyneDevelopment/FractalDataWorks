@@ -9,7 +9,7 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// Keeps at least one platform administrator: a person who holds the administrator role in the global tenant.
 /// </summary>
 /// <remarks>
-/// Why a guard and not a seed rule: nobody holds a special account (Mike's decision), so the only protection against
+/// Why a guard and not a seed rule: nobody holds a special account, so the only protection against
 /// locking the platform out is refusing the change that would remove the last holder. The grant rule asks who may give a
 /// role; this asks whether taking it away leaves anyone able to give it back.
 /// </remarks>

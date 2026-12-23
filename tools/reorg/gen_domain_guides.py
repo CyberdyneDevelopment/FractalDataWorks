@@ -27,6 +27,7 @@ SUMMARY = {
  "aegis": "Aegis: its abstractions, configuration and MCP server.",
  "agents": "Agents and the agent UI (AUI): agent services, their clients and the intelligence abstractions.",
  "analyzers": "The FDW Roslyn analyzers, code fixes and convention checks that every project builds with, and the shared source generators.",
+ "apps": "Apps: the applications that are available, each one an assembly of the platform's services made from an app type.",
  "authentication": "Signing in: authentication services and endpoints, external identity providers, identity (client credentials, JWT assertion), session state and HTTP authentication.",
  "authorization": "Who may do what: roles, permissions, the authorization service, its endpoints and clients.",
  "calculations": "Calculations: calculation kinds, aggregations, their services, endpoints, SignalR hub and clients.",
@@ -60,6 +61,7 @@ SUMMARY = {
  "services": "The service base: `ServiceTypeBase` and the service and processor abstractions every domain service builds on, and `Fdw.Services`.",
  "shells": "Shells: the terminal UI management, the VS Code shell and terminal abstractions.",
  "telemetry": "Telemetry and logging: the telemetry and logging services and web analytics clients.",
+ "testing": "Test results: reading a run's result file (Cucumber Messages first) into each scenario's outcome, the stable place key of a scenario, and the store seam a run's results are kept through.",
  "transformations": "Transformations: field transformations (boolean, conditional, date-time, injection, numeric, text) and the transformation service abstractions.",
  "ui": "UI: the UI abstractions and services, components (Razor console, TUI), Spectre rendering, themes, and the lineage and schema UI client abstractions.",
  "users": "Users: the user service, its endpoints and clients.",
@@ -67,7 +69,7 @@ SUMMARY = {
  "workspaces": "Workspaces: the workspace service and endpoints, and the TDS protocol and endpoints that serve them over SQL Server's wire protocol.",
 }
 RULES = [
- "No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member Mike approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.",
+ "No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.",
  "Log through MessageLogging (source-generated messages), never raw `ILogger` calls.",
  "Return `IGenericResult` with a ResultCode; a failure never carries a plain string.",
  "All data access goes through `IDataGateway.Execute()` with command objects. No `SqlConnection`, `SqlCommand` or connection string outside the connection projects.",

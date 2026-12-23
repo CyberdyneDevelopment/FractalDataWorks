@@ -15,8 +15,7 @@ namespace Fdw.Services.Connections.Http.Paging;
 /// </summary>
 /// <remarks>
 /// The tuning values (<see cref="HttpPagingProperties.PageSize"/>, <see cref="HttpPagingProperties.MaxPages"/>) are declared here, once for
-/// every style, as the defaults a connection takes when it states none (<see cref="IDeclaresDefaults"/>, Mike: "the thing you select carries
-/// it"). A host changes one from a Configure body with <c>ServiceTypeDefaults.Override(HttpPagingStyles.OffsetLimit, "PagingPageSize", 500)</c>
+/// every style, as the defaults a connection takes when it states none (<see cref="IDeclaresDefaults"/>). A host changes one from a Configure body with <c>ServiceTypeDefaults.Override(HttpPagingStyles.OffsetLimit, "PagingPageSize", 500)</c>
 /// for one style or <c>ServiceTypeDefaults.OverrideForCategory("Connection", "PagingPageSize", 500)</c> for every style, and a value the
 /// connection states wins over both. What only the connection can know (parameter names, the first page's number, a path in the body) has
 /// no default: the style refuses a connection that leaves it out.

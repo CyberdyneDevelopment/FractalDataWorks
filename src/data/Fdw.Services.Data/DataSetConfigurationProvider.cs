@@ -9,6 +9,7 @@ using Fdw.Configuration;
 using Fdw.Conventions;
 using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Data.Options;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -37,7 +38,9 @@ public sealed class DataSetConfigurationProvider
       IConfigurationChildReadObserver<IDataSetImplementationConfiguration>,
       IConfigurationChildRemovalObserver<IDataSetImplementationConfiguration>,
       IReferencedConfigurationProvider<IDataSetImplementationConfiguration>,
-      IConfigurationOwnText<IDataSetImplementationConfiguration>
+      IAppLinkedConfigurationProvider<IDataSetImplementationConfiguration>,
+      IConfigurationOwnText<IDataSetImplementationConfiguration>,
+      IOrganizationOwnedConfigurationProvider<IDataSetImplementationConfiguration>
 {
     private const string DataSetType = "DataSet";
     private const string FieldType = "DataSetField";
@@ -68,6 +71,7 @@ public sealed class DataSetConfigurationProvider
     /// <param name="queries">Lets the data set list search the descriptions and read each data set's own with its row (FDW-8143).</param>
     /// <param name="attachments">The Transformation domain, asked to close the attachments of the field mappings a write removes (FDW-8006).</param>
     /// <param name="dataStores">The data store domain, whose containers each save checks the columns its sources read against (FDW-8596). Lazy, so the two domains can be built in either order.</param>
+    /// <param name="appLinks">Which apps each data set is in; a deleted one is taken out of them in the unit that deletes it (FDW-10000).</param>
     public DataSetConfigurationProvider(
         ILogger<DataSetConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -79,7 +83,8 @@ public sealed class DataSetConfigurationProvider
         IDescriptionReader reader,
         IDescriptionQueries queries,
         ITransformationAttachmentProvider attachments,
-        Lazy<IDataStoreConfigurationProvider> dataStores)
+        Lazy<IDataStoreConfigurationProvider> dataStores,
+        IConfigurationAppLinks appLinks)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _logger = logger ?? NullLogger<DataSetConfigurationProvider>.Instance;
@@ -89,7 +94,15 @@ public sealed class DataSetConfigurationProvider
         _reader = reader;
         _queries = queries;
         _attachments = attachments;
+        AppLinks = appLinks;
     }
+
+    /// <inheritdoc />
+    /// <remarks>A variation is a data set here too: its durable id is what tells it apart.</remarks>
+    public string AppLinkKind => "DataSet";
+
+    /// <inheritdoc />
+    public IConfigurationAppLinks AppLinks { get; }
 
     /// <inheritdoc />
     public IReadOnlyList<string> SearchedFields { get; } =
@@ -118,37 +131,11 @@ public sealed class DataSetConfigurationProvider
     /// see a silent null where it expects a provider.
     /// </remarks>
     async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
-    {
-        var page = await Get(query, ct).ConfigureAwait(false);
-        return page.IsFailure || page.Value is not { } read
-            ? page.ToNewResult<ConfigurationPage<DomainConfiguration>>()
-            : GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(read.Skip, read.Take, read.HasMore, report => Plain(read, report, ct), read.Total));
-    }
+        => PlainRecords.Of(await Get(query, ct).ConfigureAwait(false), ct);
 
     /// <inheritdoc />
     async Task<IGenericResult<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
-    {
-        var records = await Get(ids, ct).ConfigureAwait(false);
-        return records.IsFailure || records.Value is not { } found
-            ? records.ToNewResult<IReadOnlyList<DomainConfiguration>>()
-            : GenericResult<IReadOnlyList<DomainConfiguration>>.Success(found);
-    }
-
-    // The rows of the page, as the plain record they are; a failure the page meets while it is read is reported on the plain page too.
-    private static async IAsyncEnumerable<DomainConfiguration> Plain(
-        ConfigurationPage<DataSetDomainConfiguration> read, Action<IGenericResult> report, [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        await foreach (var record in read.Items.WithCancellation(ct).ConfigureAwait(false))
-        {
-            yield return record;
-        }
-
-        if (read.Outcome.IsFailure)
-        {
-            report(read.Outcome);
-        }
-    }
+        => PlainRecords.Of(await Get(ids, ct).ConfigureAwait(false));
 
     /// <inheritdoc />
     public string PlacementKind => "DataSet";
@@ -160,6 +147,9 @@ public sealed class DataSetConfigurationProvider
     /// <remarks>A variation is linked as a <c>DataView</c> and any other data set as a <c>DataSet</c>, so a delete of either takes away the links of the kind it has.</remarks>
     public IReadOnlyList<string> LinkKinds(string implementation)
         => string.Equals(implementation, VariationDataSetConfiguration.ImplementationName, StringComparison.Ordinal) ? [DataViewLinkKind] : [PlacementKind];
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> LinkKinds() => [PlacementKind, DataViewLinkKind];
 
     /// <inheritdoc />
     /// <remarks>
@@ -459,4 +449,16 @@ public sealed class DataSetConfigurationProvider
         => string.IsNullOrWhiteSpace(text)
             ? _descriptions.Delete(key, unit, cancellationToken)
             : _descriptions.Save(key, thingName, owner, text, unit, cancellationToken);
+
+    /// <inheritdoc/>
+    /// <remarks>A variation has the owner its base gives it, so it is given to none.</remarks>
+    public bool GiveTo(IDataSetImplementationConfiguration record, Guid organizationId)
+    {
+        if (record is not IOwnedDataSetConfiguration owned) return false;
+
+        if (record.OwnerOrNone() is null)
+            DataSetOwners.Set(owned, new DataSetOwner(DataOptionOwnerKinds.Organization.Name, organizationId));
+
+        return record.OrganizationId == organizationId;
+    }
 }

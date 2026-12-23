@@ -54,6 +54,14 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// </remarks>
     public virtual bool CanExpressFilter(IFilterExpression filter) => false;
 
+    /// <summary>Whether the request this protocol builds for a delete or an update carries the rows the command is limited to.</summary>
+    /// <remarks>
+    /// False by default, and every protocol here leaves it so: none of them puts a write's filter or its soft-delete options in its request, so a write that
+    /// has either is refused (<see cref="RefuseUnsentWriteRows"/>) and never sent to the whole resource (FDW-10328). A protocol that does put them in,
+    /// by building the address of one row or a filter argument, overrides this. <see cref="CanExpressFilter"/> answers for a query only.
+    /// </remarks>
+    public virtual bool SendsWriteRows => false;
+
     /// <summary>Whether this protocol can express an ordering in the request it builds.</summary>
     /// <param name="ordering">The ordering the command carries.</param>
     /// <returns><see langword="true"/> when the request will carry it; otherwise <see langword="false"/>.</returns>
@@ -115,6 +123,9 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         {
             if (RefuseUnlistedCommandType(command, context.LoggerFactory.CreateLogger<HttpProtocolBase>()) is { } unlisted)
                 return unlisted;
+
+            if (RefuseUnsentWriteRows(command, container, context.LoggerFactory.CreateLogger<HttpProtocolBase>()) is { } unsent)
+                return unsent;
 
             // Get request components via virtual methods
             var method = GetHttpMethod(command, container, context);
@@ -219,6 +230,29 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
                 HttpResultCodes.ByName("CommandTypeUnsupported"), logger,
                 ResultDetails.Create("Protocol", Name, "CommandType", command.CommandType))
             : null;
+
+    /// <summary>
+    /// Refuses a delete or an update that is limited to some rows when this protocol's request does not carry the limit (<see cref="SendsWriteRows"/>):
+    /// sent without it, the request reaches the whole resource (FDW-10328).
+    /// </summary>
+    /// <param name="command">The data command being translated.</param>
+    /// <param name="container">The storage container.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The coded failure, or null when the command is a query, has no limit, or the protocol sends it.</returns>
+    /// <remarks>Every protocol calls it before it builds a request; one that overrides <see cref="Translate"/> calls it there.</remarks>
+    protected IGenericResult<HttpRequestMessage>? RefuseUnsentWriteRows(IDataCommand command, IStorageContainer container, ILogger logger)
+        => !SendsWriteRows && WriteLimit(command) is { } limit
+            ? GenericResult<HttpRequestMessage>.Failure(
+                HttpResultCodes.ByName("WriteRowsNotSent"), logger,
+                ResultDetails.Create("Protocol", Name, "Limit", limit, "CommandType", command.CommandType).With("Container", container.Name))
+            : null;
+
+    // What limits the rows a write reaches: its filter, or the soft-delete options of a delete that flags rows. Null for a query and for a write with neither.
+    private static string? WriteLimit(IDataCommand command) =>
+        command is IQueryCommand ? null
+        : command is IFilterableCommand { Filter.Root: not null } ? "filter"
+        : command is IDeleteScopeCommand { FlagsRows: true } ? "soft delete"
+        : null;
 
     /// <summary>
     /// Gets the request path for the HTTP request.

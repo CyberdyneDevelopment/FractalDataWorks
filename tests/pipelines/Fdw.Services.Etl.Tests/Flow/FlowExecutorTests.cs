@@ -55,8 +55,8 @@ public sealed class FlowExecutorTests
         var split = new FlowConditionalSplit(
             "split",
             [
-                new FlowSplitOutput("regionA", r => (string)r["Region"]! == "A"),
-                new FlowSplitOutput("big", r => (int)r["Id"]! > 4)
+                new FlowSplitOutput("regionA", r => GenericResult<bool>.Success((string)r["Region"]! == "A")),
+                new FlowSplitOutput("big", r => GenericResult<bool>.Success((int)r["Id"]! > 4))
             ],
             SplitRoutings.ByName("FirstMatch"),
             FlowUnmatched.SendTo("rest"));
@@ -82,8 +82,8 @@ public sealed class FlowExecutorTests
         var split = new FlowConditionalSplit(
             "split",
             [
-                new FlowSplitOutput("low", r => (int)r["Id"]! <= 3),
-                new FlowSplitOutput("even", r => (int)r["Id"]! % 2 == 0)
+                new FlowSplitOutput("low", r => GenericResult<bool>.Success((int)r["Id"]! <= 3)),
+                new FlowSplitOutput("even", r => GenericResult<bool>.Success((int)r["Id"]! % 2 == 0))
             ],
             SplitRoutings.ByName("AllMatches"),
             FlowUnmatched.SendTo("other"));
@@ -107,7 +107,7 @@ public sealed class FlowExecutorTests
     {
         var (sink, _) = Sink("dst");
         var split = new FlowConditionalSplit(
-            "split", [new FlowSplitOutput("only", r => (int)r["Id"]! < 3)], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.Fail);
+            "split", [new FlowSplitOutput("only", r => GenericResult<bool>.Success((int)r["Id"]! < 3))], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.Fail);
         var graph = Graph([Source("src", 10), split, sink], [Link("src", "split"), Link("split", "dst", output: "only")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);

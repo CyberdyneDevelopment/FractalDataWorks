@@ -19,5 +19,5 @@ public sealed class DateTimeOffsetTimeZoneSourceKind : TimeZoneSourceKindBase
     public override bool Holds(object value) => value is DateTimeOffset;
 
     /// <inheritdoc />
-    public override DateTimeOffset InZone(object value, TimeZoneInfo timeZone) => TimeZoneInfo.ConvertTime((DateTimeOffset)value, timeZone);
+    public override DateTimeOffset? Moment(object value, TimeZoneInfo? sourceZone) => (DateTimeOffset)value;
 }

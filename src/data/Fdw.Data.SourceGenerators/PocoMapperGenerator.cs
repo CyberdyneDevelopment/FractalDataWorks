@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -40,7 +40,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         // Find types with [GenerateMapper] (attribute is in Fdw.Data.Abstractions)
         var typesWithMapper = context.SyntaxProvider
             .ForAttributeWithMetadataName(
-                "Fdw.Data.GenerateMapperAttribute",
+                GenerateMapperAttributeFullName,
                 predicate: static (node, _) => node is TypeDeclarationSyntax,
                 transform: static (ctx, ct) => GetTypeInfo(ctx))
             .Where(static t => t != null);
@@ -93,6 +93,7 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         var seenNames = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
         var allProperties = new System.Collections.Generic.List<PropertyInfo>();
         var children = new System.Collections.Generic.List<ChildInfo>();
+        var unstored = new System.Collections.Generic.List<(string Property, string Element)>();
         string? typedBodyTypeFqn = null;
 
 
@@ -136,6 +137,11 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
                 if (IsCollectionType(p.Type))
                 {
                     var elem = GetEnumerableElementType(p.Type);
+                    // Why: a list of configuration classes that lack the interface was skipped with no word, so the record saved
+                    // and its rows never did (FDW-9918). No generator sees another's output, so the class has to declare it.
+                    if (hasPublicSetter && elem != null && !ImplementsGenericConfiguration(elem) && IsConfigurationShaped(elem))
+                        unstored.Add((p.Name, elem.Name));
+
                     if (hasPublicSetter && elem != null && ImplementsGenericConfiguration(elem))
                     {
                         children.Add(new ChildInfo(ChildKind.TypedList, p.Name,
@@ -180,7 +186,8 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             children.ToImmutableArray(),
             typedBodyTypeFqn,
             direction,
-            unknownDirection);
+            unknownDirection,
+            unstored.ToImmutableArray());
     }
 
     // The option types of the runtime MapperDirections collection, by full name, and the direction each stands for.
@@ -249,6 +256,9 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
             context.ReportDiagnostic(Diagnostic.Create(DirectionNotKnown, Location.None, typeInfo.Name, unknownDirection));
             return;
         }
+
+        foreach (var (property, element) in typeInfo.UnstoredLists)
+            context.ReportDiagnostic(Diagnostic.Create(ChildListNotStored, Location.None, typeInfo.Name, property, element));
 
         foreach (var child in typeInfo.Children)
         {
@@ -709,6 +719,12 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         return false;
     }
 
+    // A class that says it is configuration or a mapped row, whose list the mapper would therefore be expected to store.
+    private static bool IsConfigurationShaped(ITypeSymbol type)
+        => type.GetAttributes().Any(attribute => attribute.AttributeClass is { } declared
+            && (string.Equals(declared.Name, ManagedConfigurationAttributeName, StringComparison.Ordinal)
+                || string.Equals(declared.ToDisplayString(), GenerateMapperAttributeFullName, StringComparison.Ordinal)));
+
     private static bool IsGenericConfiguration(ITypeSymbol type)
         => string.Equals(type.ToDisplayString(), GenericConfigurationFullName, StringComparison.Ordinal);
 
@@ -780,7 +796,8 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         ImmutableArray<ChildInfo> Children,
         string? TypedBodyTypeFqn,
         MapperDirection Direction,
-        string? UnknownDirection);
+        string? UnknownDirection,
+        ImmutableArray<(string Property, string Element)> UnstoredLists);
 
     private readonly record struct PropertyInfo(
         string Name,
@@ -801,6 +818,9 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         string? ChildContainerName,
         string? CascadeModeName);
 
+    private const string GenerateMapperAttributeFullName = "Fdw.Data.GenerateMapperAttribute";
+    // Matched by name: the attribute is source another generator adds to each compilation.
+    private const string ManagedConfigurationAttributeName = "ManagedConfigurationAttribute";
     private const string ColumnAttributeFullName = "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute";
     private const string ChildTableAttributeFullName = "Fdw.Data.ConfigurationChildTableAttribute";
     private const string NotStoredAttributeFullName = "Fdw.Data.NotStoredAttribute";
@@ -861,6 +881,14 @@ public sealed class PocoMapperGenerator : IIncrementalGenerator
         id: "FDW050",
         title: "Mapper direction names no option of MapperDirections",
         messageFormat: "'{0}' has [GenerateMapper(Direction = ...)] naming '{1}', which is not InputMapperDirection, OutputMapperDirection or BothMapperDirection; no mapper is generated",
+        category: "Configuration",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor ChildListNotStored = new(
+        id: "FDW051",
+        title: "Child list cannot be stored",
+        messageFormat: "'{0}.{1}' lists '{2}', which does not declare IGenericConfiguration, so its rows would never be written or read; declare the interface on '{2}', or mark the list [NotStored]",
         category: "Configuration",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

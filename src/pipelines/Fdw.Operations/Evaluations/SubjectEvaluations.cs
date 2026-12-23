@@ -171,7 +171,13 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
         }
 
         var entry = new EvaluationEntryKey(subject.TenantId, evaluation.Id, evaluation.Name, number, subject.Kind.Name, subject.SubjectId, occurrenceKey);
-        if (!InMemoryQuery.Matches(values, rule.Criteria))
+        var met = InMemoryQuery.Matches(values, rule.Criteria, _logger);
+        if (met.IsFailure)
+        {
+            return met;
+        }
+
+        if (!met.Value)
         {
             return evaluation.FiresOnEntry ? await _entries.Leave(entry, subject.At, cancellationToken).ConfigureAwait(false) : GenericResult.Success();
         }
@@ -220,7 +226,18 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
         for (var number = 1; number <= evaluation.Rules.Count; number++)
         {
             var rule = evaluation.Rules[number - 1];
-            if (!EvaluationCriteria.FieldsNamed(rule.Criteria).All(values.ContainsKey) || !InMemoryQuery.Matches(values, rule.Criteria))
+            if (!EvaluationCriteria.FieldsNamed(rule.Criteria).All(values.ContainsKey))
+            {
+                continue;
+            }
+
+            var met = InMemoryQuery.Matches(values, rule.Criteria, _logger);
+            if (met.IsFailure)
+            {
+                return met;
+            }
+
+            if (!met.Value)
             {
                 continue;
             }

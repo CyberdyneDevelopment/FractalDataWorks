@@ -128,4 +128,20 @@ public sealed class FlowComponentTests
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe(Enumerable.Range(1, 10).Reverse());
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ASplitFilterRefusesARowWhoseDateHasNoOffsetWhenTheFiltersDateHasOne()
+    {
+        var filter = FlowPredicate.FromExpression("Modified > 2026-03-01T00:00:00Z", NullLogger.Instance);
+        filter.IsSuccess.ShouldBeTrue(filter.CurrentMessage);
+
+        var unzoned = filter.Value!(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Modified"] = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Unspecified) });
+        var zoned = filter.Value!(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Modified"] = new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero) });
+
+        unzoned.IsFailure.ShouldBeTrue();
+        unzoned.CurrentMessage.ShouldNotBeNull().ShouldContain("Modified");
+        zoned.Value.ShouldBeTrue();
+    }
 }

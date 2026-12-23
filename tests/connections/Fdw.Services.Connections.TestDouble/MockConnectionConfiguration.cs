@@ -39,6 +39,9 @@ public partial class MockConnectionConfiguration : IConnectionImplementationConf
     public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <inheritdoc/>
+    public Guid? OrganizationId { get; set; }
+
+    /// <inheritdoc/>
     public bool HealthCheckEnabled { get; set; }
 
     /// <inheritdoc/>

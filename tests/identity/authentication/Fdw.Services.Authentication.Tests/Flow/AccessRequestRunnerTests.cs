@@ -158,7 +158,7 @@ public sealed class AccessRequestRunnerTests
         var issuer = new RecordingIssuer();
         return (new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutions(),
-            new StaticFlowProvider(Flow()), new NamedSteps().Add("signs-in", signsIn).Lookup, new Mock<ITenantProvider>().Object,
+            new StaticFlowProvider(Flow()), new NamedSteps().Add("signs-in", signsIn).Lookup, new Mock<ITenantProvider>().Object, new Mock<ITenantAccess>().Object,
             new RecordingSignIns(), new NothingEndedRecheck()), issuer);
     }
 

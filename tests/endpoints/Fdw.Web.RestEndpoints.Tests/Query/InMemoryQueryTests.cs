@@ -5,6 +5,7 @@ using System.Text.Json;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Query;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.Tests.Query;
 
@@ -35,6 +36,13 @@ public sealed class InMemoryQueryTests
     private static QueryFilterNode Leaf(string field, string op, string? valueJson = null)
         => new() { Field = field, Operator = op, Value = valueJson is null ? null : Json(valueJson) };
 
+    private static List<Dictionary<string, object?>> Applied(IEnumerable<Dictionary<string, object?>> rows, QueryPlan plan)
+    {
+        var applied = InMemoryQuery.Apply(rows, plan, NullLogger.Instance);
+        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
+        return applied.Value!;
+    }
+
     private static object?[] Scores(IEnumerable<Dictionary<string, object?>> rows) => rows.Select(r => r["Score"]).ToArray();
 
     [Fact]
@@ -42,7 +50,7 @@ public sealed class InMemoryQueryTests
     {
         var plan = PlanOf(new QueryRequest { Filter = Leaf("score", "GreaterThanOrEqual", "2") });
 
-        Scores(InMemoryQuery.Apply([Row(1), Row(2), Row(3)], plan)).ShouldBe(new object?[] { 2, 3 });
+        Scores(Applied([Row(1), Row(2), Row(3)], plan)).ShouldBe(new object?[] { 2, 3 });
     }
 
     [Fact]
@@ -50,9 +58,9 @@ public sealed class InMemoryQueryTests
     {
         var rows = new[] { Row(null), Row(5) };
 
-        Scores(InMemoryQuery.Apply(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "NotEqual", "3") }))).ShouldBe(new object?[] { 5 });
-        Scores(InMemoryQuery.Apply(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "Equal", "3") }))).ShouldBeEmpty();
-        Scores(InMemoryQuery.Apply(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "GreaterThan", "0") }))).ShouldBe(new object?[] { 5 });
+        Scores(Applied(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "NotEqual", "3") }))).ShouldBe(new object?[] { 5 });
+        Scores(Applied(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "Equal", "3") }))).ShouldBeEmpty();
+        Scores(Applied(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "GreaterThan", "0") }))).ShouldBe(new object?[] { 5 });
     }
 
     [Fact]
@@ -60,8 +68,8 @@ public sealed class InMemoryQueryTests
     {
         var rows = new[] { Row(null), Row(5) };
 
-        Scores(InMemoryQuery.Apply(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "IsNull") }))).ShouldBe(new object?[] { null });
-        Scores(InMemoryQuery.Apply(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "IsNotNull") }))).ShouldBe(new object?[] { 5 });
+        Scores(Applied(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "IsNull") }))).ShouldBe(new object?[] { null });
+        Scores(Applied(rows, PlanOf(new QueryRequest { Filter = Leaf("score", "IsNotNull") }))).ShouldBe(new object?[] { 5 });
     }
 
     [Fact]
@@ -74,8 +82,8 @@ public sealed class InMemoryQueryTests
         var both = PlanOf(new QueryRequest { Filter = new QueryFilterNode { Logic = "And", Nodes = [big, ann] } });
         var either = PlanOf(new QueryRequest { Filter = new QueryFilterNode { Logic = "Or", Nodes = [big, ann] } });
 
-        Scores(InMemoryQuery.Apply(rows, both)).ShouldBe(new object?[] { 9 });
-        Scores(InMemoryQuery.Apply(rows, either)).ShouldBe(new object?[] { 1, 5, 9 });
+        Scores(Applied(rows, both)).ShouldBe(new object?[] { 9 });
+        Scores(Applied(rows, either)).ShouldBe(new object?[] { 1, 5, 9 });
     }
 
     [Fact]
@@ -83,9 +91,43 @@ public sealed class InMemoryQueryTests
     {
         var row = new Dictionary<string, object?> { ["SCORE"] = 7, ["NAME"] = "Alice" };
 
-        var kept = InMemoryQuery.Apply([row], PlanOf(new QueryRequest { Filter = Leaf("name", "Equal", "\"ALICE\"") }));
+        var kept = Applied([row], PlanOf(new QueryRequest { Filter = Leaf("name", "Equal", "\"ALICE\"") }));
 
         kept.ShouldHaveSingleItem()["Score"].ShouldBe(7);
+    }
+
+    private static QueryPlan CreatedPlan(QueryRequest request)
+        => QueryTranslator.Create(
+            [new QueryableField("created", "Created", typeof(DateTimeOffset), IsCalculated: true)], "rows", new Refusals(), allowCalculated: true)
+            .Value!.Plan(request, 10, 100).Value!;
+
+    // FDW-10361: no time zone is assumed, so a date with an offset is not compared with one without, whichever condition would be judged first.
+    [Theory]
+    [InlineData("Equal")]
+    [InlineData("NotEqual")]
+    [InlineData("LessThan")]
+    [InlineData("GreaterThanOrEqual")]
+    public void AFilterThatComparesADateWithAnOffsetAndOneWithoutFails(string op)
+    {
+        var written = new Dictionary<string, object?> { ["Created"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified) };
+        var mixing = Leaf("created", op, "\"2026-01-01T00:00:00Z\"");
+
+        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = mixing }), NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
+
+        var either = new QueryFilterNode { Logic = "Or", Nodes = [Leaf("created", "IsNotNull"), mixing] };
+        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = either }), NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
+    }
+
+    [Fact]
+    public void ASortOverDatesWithAndWithoutAnOffsetFailsAndOverOneKindSorts()
+    {
+        var later = new Dictionary<string, object?> { ["Created"] = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(-6)) };
+        var earlier = new Dictionary<string, object?> { ["Created"] = new DateTimeOffset(2026, 1, 1, 2, 0, 0, TimeSpan.Zero) };
+        var written = new Dictionary<string, object?> { ["Created"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified) };
+        var plan = CreatedPlan(new QueryRequest { Sort = [new QuerySort { Field = "created", Direction = "Ascending" }] });
+
+        InMemoryQuery.Apply([later, earlier], plan, NullLogger.Instance).Value!.Select(row => row["Created"]).ShouldBe([earlier["Created"], later["Created"]]);
+        InMemoryQuery.Apply([later, written], plan, NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
     }
 
     [Fact]
@@ -96,8 +138,8 @@ public sealed class InMemoryQueryTests
         var ascending = PlanOf(new QueryRequest { Sort = [new QuerySort { Field = "score", Direction = "Ascending" }] });
         var descending = PlanOf(new QueryRequest { Sort = [new QuerySort { Field = "score", Direction = "Descending" }] });
 
-        Scores(InMemoryQuery.Apply(rows, ascending)).ShouldBe(new object?[] { null, 1, 2, 3 });
-        Scores(InMemoryQuery.Apply(rows, descending)).ShouldBe(new object?[] { 3, 2, 1, null });
+        Scores(Applied(rows, ascending)).ShouldBe(new object?[] { null, 1, 2, 3 });
+        Scores(Applied(rows, descending)).ShouldBe(new object?[] { 3, 2, 1, null });
     }
 
     [Fact]
@@ -109,7 +151,7 @@ public sealed class InMemoryQueryTests
             Sort = [new QuerySort { Field = "name", Direction = "Ascending" }, new QuerySort { Field = "score", Direction = "Descending" }],
         });
 
-        Scores(InMemoryQuery.Apply(rows, plan)).ShouldBe(new object?[] { 4, 2, 3, 1 });
+        Scores(Applied(rows, plan)).ShouldBe(new object?[] { 4, 2, 3, 1 });
     }
 
     [Fact]
@@ -126,7 +168,7 @@ public sealed class InMemoryQueryTests
             skip: 1);
 
         // Ascending and above 0: 1 2 3 4 5. Skip one, take two, plus one more to show a following page exists.
-        Scores(InMemoryQuery.Apply(rows, plan)).ShouldBe(new object?[] { 2, 3, 4 });
+        Scores(Applied(rows, plan)).ShouldBe(new object?[] { 2, 3, 4 });
     }
 
     [Fact]
@@ -135,7 +177,7 @@ public sealed class InMemoryQueryTests
         var plan = PlanOf(new QueryRequest());
 
         plan.RunsInMemory.ShouldBeFalse();
-        Scores(InMemoryQuery.Apply([Row(1), Row(2)], plan)).ShouldBe(new object?[] { 1, 2 });
+        Scores(Applied([Row(1), Row(2)], plan)).ShouldBe(new object?[] { 1, 2 });
     }
 
     private static JsonElement Json(string json)

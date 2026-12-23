@@ -2,6 +2,7 @@ using Fdw.Configuration;
 using Fdw.Configuration.Abstractions;
 using Fdw.Data;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Fdw.Services.Notifications.Configuration;
@@ -45,4 +46,7 @@ public interface INotificationRuleImplementationConfiguration : IImplementationC
 
     /// <summary>Gets or sets the NotificationRule LastNotificationSent.</summary>
     DateTimeOffset? LastNotificationSent { get; set; }
+
+    /// <summary>Gets or sets the recipients stored on the NotificationRule.</summary>
+    IList<NotificationRecipientConfiguration> Recipients { get; set; }
 }

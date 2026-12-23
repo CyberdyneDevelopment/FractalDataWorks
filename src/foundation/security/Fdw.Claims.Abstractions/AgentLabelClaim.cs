@@ -4,7 +4,7 @@ namespace Fdw.Claims.Abstractions;
 
 /// <summary>
 /// The human-readable label of the agent key the caller presented (for example
-/// <c>"mike - claude code"</c>).
+/// <c>"alex - claude code"</c>).
 /// </summary>
 /// <remarks>
 /// WHICH agent, where <see cref="AgentClaim"/> only says THAT it is one. An audit trail that records

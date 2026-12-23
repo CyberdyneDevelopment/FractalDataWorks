@@ -21,7 +21,7 @@ namespace Fdw.Services.Etl.Execution;
 /// <summary>
 /// Keeps the key of every scheduled fire the host has taken in etl.PipelineTriggerKey (FDW-4317). A key is claimed before the run is made and bound to the run once it exists, so a retry
 /// of the fire finds the run and gets it back. How long a key is remembered is the setting <see cref="SettingDefinitions.PipelineTriggerKeyRetentionSeconds"/>; keys past it are removed as
-/// the next fire claims one, so nothing else needs to sweep.
+/// the next fire claims one, so nothing else removes them.
 /// </summary>
 public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
 {

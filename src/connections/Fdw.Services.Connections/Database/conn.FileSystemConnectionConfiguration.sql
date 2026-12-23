@@ -15,7 +15,7 @@ CREATE TABLE conn.FileSystemConnectionConfiguration
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
-        ,CONSTRAINT FK_FileSystemConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.Connection(RowId)
+        ,CONSTRAINT FK_FileSystemConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.[Connection](RowId)
         ,CONSTRAINT PK_FileSystemConnectionConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
 GO

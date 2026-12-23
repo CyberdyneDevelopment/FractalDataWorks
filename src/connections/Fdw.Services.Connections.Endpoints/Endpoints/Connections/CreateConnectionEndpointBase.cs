@@ -94,6 +94,20 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
             : GenericResult.Success();
     }
 
+    // The organization is the request's own, whatever the configuration body carried: a connection is given to an organization by a caller whose right in it was asked for (FDW-9999).
+    private async Task<IGenericResult> Admit(
+        IConnectionType connectionType, IConnectionImplementationConfiguration connection, CreateConnectionRequest request, Guid? tenantId, CancellationToken ct)
+    {
+        connection.OrganizationId = request.OrganizationId;
+        var asHost = HostIdentityGate.Admit(connectionType, connection, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), Logger);
+        if (asHost.IsFailure || request.OrganizationId is not { } organizationId)
+            return asHost;
+
+        return tenantId is { } actingIn
+            ? await Resolve<ConnectionOwner>().MayMakeIn(request.Name, actingIn, organizationId, ct).ConfigureAwait(false)
+            : GenericResult.Failure(ConnectionEndpointLog.ConnectionOrganizationWithoutTenant(Logger, request.Name, organizationId));
+    }
+
     /// <summary>Builds the connection's implementation configuration and saves it through the provider.</summary>
     protected override async Task<IGenericResult<ConnectionDetailDto>> Create(CreateConnectionRequest request, CancellationToken ct)
     {
@@ -132,9 +146,9 @@ public abstract class CreateConnectionEndpointBase : CrudCreateEndpointBase<Crea
         var connection = bound.Value!;
         connection.SchemaDiscovery = request.SchemaDiscovery;
 
-        // A connection that acts as the host reaches what the host reaches; only a platform administrator may make one.
-        var admitted = HostIdentityGate.Admit(
-            connectionType, connection, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), Logger);
+        // A connection that acts as the host reaches what the host reaches; only a platform administrator may make one. The organization the request states is one the caller may
+        // write connections in.
+        var admitted = await Admit(connectionType, connection, request, tenantId, ct).ConfigureAwait(false);
         if (admitted.IsFailure)
         {
             return admitted.ToNewResult<ConnectionDetailDto>();

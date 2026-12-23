@@ -258,4 +258,16 @@ public class MsSqlConverterLogicTests
         // Assert
         result.ShouldBe(42);
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ADateTimeWithoutAnOffsetIsNotConvertedToADateTimeOffset()
+    {
+        // FDW-10370: the zone of the host is not assumed.
+        var converter = new MsSqlDateTimeOffsetConverter();
+
+        Should.Throw<InvalidCastException>(() => converter.ToClr(new DateTime(2025, 1, 14, 10, 30, 0, DateTimeKind.Unspecified)));
+        converter.ToClr(new DateTime(2025, 1, 14, 10, 30, 0, DateTimeKind.Utc)).ShouldBe(new DateTimeOffset(2025, 1, 14, 10, 30, 0, TimeSpan.Zero));
+    }
 }

@@ -11,7 +11,7 @@ public sealed record NotificationSettingField(string Name, string DataType, bool
 {
     /// <summary>
     /// Gets the name of the setting that holds this setting's default, which a notification being made without it takes (FDW-3580), or
-    /// <see langword="null"/> when it has none. Mike: "I don't care what you set the default to as long as it is in configuration and not hardcoded".
+    /// <see langword="null"/> when it has none. A default is in configuration, never hardcoded.
     /// </summary>
     public string? DefaultSetting { get; init; }
 }

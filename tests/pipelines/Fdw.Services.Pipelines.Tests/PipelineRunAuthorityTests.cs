@@ -705,7 +705,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
         WarehouseWritable();
         var tenant = new Mock<ITenant>();
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
 
         var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, person,
             NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -892,7 +892,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
         WarehouseWritable();
         var tenant = new Mock<ITenant>();
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
 
         var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), DestinationStoreReach, ["DataEngineer"], TenantId,
             NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -915,7 +915,7 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         ConnectionsVisible("Main");
         StoreVisible("Store");
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
@@ -951,7 +951,7 @@ public sealed class PipelineRunAuthorityTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         readAs.ShouldAllBe(runner => ReferenceEquals(runner, caller));
-        _tenants.Verify(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tenants.Verify(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // The person still holds the roles they name, whatever tenant the start is judged in.
@@ -978,7 +978,7 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         ConnectionsVisible("Main");
         StoreVisible("Store");
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
@@ -1003,7 +1003,7 @@ public sealed class PipelineRunAuthorityTests
         var person = new Guid("55555555-5555-5555-5555-555555555555");
         RolesCarryAll();
         EverythingVisible();
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         var readAs = new List<IAuthenticationContext?>();
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -1038,6 +1038,6 @@ public sealed class PipelineRunAuthorityTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         readAs.ShouldAllBe(runner => ReferenceEquals(runner, hostView));
-        _tenants.Verify(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tenants.Verify(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

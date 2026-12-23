@@ -272,6 +272,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 // The collection IS the registry: a name resolves to the option that declared it.
                 name => RequestBoundSteps.ForRequest(AuthenticationStepTypes.ByName(name) as IAuthenticationStep, type => sp.GetRequiredService(type)),
                 sp.GetRequiredService<ITenantProvider>(),
+                sp.GetRequiredService<ITenantAccess>(),
                 sp.GetRequiredService<ISignInLog>(),
                 sp.GetRequiredService<IAccessRecheck>(),
                 sp.GetService<ILogger<AuthenticationRunner>>()));

@@ -1,6 +1,6 @@
-using System;
 using System.Globalization;
 using Fdw.Collections;
+using Fdw.Data;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -24,7 +24,7 @@ public abstract class RecordValueShapeBase : TypeOptionBase<RecordValueShapeBase
     public virtual bool IsTrue(object value) => true;
 
     /// <inheritdoc />
-    public virtual bool TryMoment(object value, out DateTimeOffset moment)
+    public virtual bool TryMoment(object value, out FilterMoment moment)
     {
         moment = default;
         return false;

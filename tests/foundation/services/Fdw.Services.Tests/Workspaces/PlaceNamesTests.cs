@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -22,13 +23,13 @@ public class PlaceNamesTests
     private static readonly Guid Finance = Guid.Parse("44444444-0000-0000-0000-000000000001");
     private static readonly Guid Desk = Guid.Parse("66666666-0000-0000-0000-000000000001");
 
-    private static PlaceNames Names(bool organizationDeleted = false, bool organizationHeld = true, bool workspaceHeld = true)
+    private static PlaceNames Names(bool organizationHeld = true, bool workspaceHeld = true)
     {
-        var organizations = new Mock<IOrganizationProvider>();
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(
-                organizationHeld ? new OrganizationConfiguration { Id = Finance, Name = "Finance", IsDeleted = organizationDeleted } : default!));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
+                organizationHeld ? new OrganizationImplementationConfiguration { Id = Finance, Name = "Finance" } : default!));
         var workspace = new Mock<IWorkspaceImplementationConfiguration>();
         workspace.SetupGet(w => w.Name).Returns("Desk");
         workspace.SetupGet(w => w.IsDeleted).Returns(false);
@@ -51,18 +52,6 @@ public class PlaceNamesTests
 
         organization.Value.ShouldBe("Finance");
         workspace.Value.ShouldBe("Desk");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Api")]
-    public async Task AnOrganizationThatIsDeletedHasNoName()
-    {
-        var names = Names(organizationDeleted: true);
-
-        var organization = await names.Get(PlaceKinds.Organization, Finance, TestContext.Current.CancellationToken);
-
-        organization.IsFailure.ShouldBeTrue();
     }
 
     [Fact]

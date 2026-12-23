@@ -35,9 +35,15 @@ public static partial class TenantEndpointLog
         ClientMessage = "Only a platform administrator can list deleted companies")]
     public static partial IGenericMessage DeletedTenantsRequirePlatformAdministrator(ILogger logger);
 
-    /// <summary>Logs that the request failed: IsSelectable is required.</summary>
-    [MessageLogging(EventId = 20001, Level = LogLevel.Warning, Message = "IsSelectable is required", ClientMessage = "IsSelectable is required")]
-    public static partial IGenericMessage CreateTenantIsselectableIsRequired(ILogger logger);
+    /// <summary>Logs a list of the tenants no one switches into that was refused: the caller is not a platform administrator (FDW-9989).</summary>
+    [MessageLogging(EventId = 102749, Level = LogLevel.Warning,
+        Message = "A list of the tenants no one switches into was refused: the caller is not a platform administrator",
+        ClientMessage = "Only a platform administrator can list the system companies")]
+    public static partial IGenericMessage UnselectableTenantsRequirePlatformAdministrator(ILogger logger);
+
+    /// <summary>Logs that a tenant was not made because the request leaves out what the tenant is.</summary>
+    [MessageLogging(EventId = 20002, Level = LogLevel.Warning, Message = "Implementation is required: a tenant is Normal or System", ClientMessage = "Implementation is required")]
+    public static partial IGenericMessage CreateTenantImplementationIsRequired(ILogger logger);
 
     /// <summary>Logs that Tenant was not found, or is not visible to the caller.</summary>
     [MessageLogging(EventId = 30001, Level = LogLevel.Warning, Message = "Tenant was not found, or is not visible to the caller", ClientMessage = "Tenant was not found")]

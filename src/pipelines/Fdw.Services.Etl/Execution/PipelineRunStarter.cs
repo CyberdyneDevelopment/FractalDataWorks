@@ -91,7 +91,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         _outputs = outputs;
         _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
-        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, signaler, (ILogger)_logger);
+        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, null, signaler, (ILogger)_logger);
         _start = (start, pipeline, ct) => queued.Start(StartOf(start, null), pipeline, ct);
         _await = queued.Await;
     }

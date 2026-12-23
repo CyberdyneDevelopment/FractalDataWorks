@@ -25,7 +25,7 @@ public static class GraphPayloadWriter
         return new GraphPayload
         {
             Name = graph.Name,
-            OrgId = graph.OrgId,
+            OrgId = graph.OrganizationId,
             Description = graph.Description,
             Implementation = graph.Implementation,
             ClaimKeyTemplate = graph.ClaimKeyTemplate,

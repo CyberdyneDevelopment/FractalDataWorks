@@ -163,6 +163,6 @@ internal sealed class DataSetSourceColumnsSteps
             new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
             new Mock<IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
-            new Lazy<IDataStoreConfigurationProvider>(() => _storeDomain.Object));
+            new Lazy<IDataStoreConfigurationProvider>(() => _storeDomain.Object), new Fdw.Services.Configuration.UnavailableAppLinks());
     }
 }

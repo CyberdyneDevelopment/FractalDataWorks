@@ -75,8 +75,7 @@ public sealed class Once : TriggerTypeBase
     /// </summary>
     /// <remarks>
     /// Optional timezone identifier (e.g., "America/New_York", "Europe/London", "UTC").
-    /// If not provided, UTC is used. The timezone affects when the start time is interpreted
-    /// and handles daylight saving time automatically.
+    /// The start time is read in it. A start time with no offset requires it: neither UTC nor the zone of the host is assumed.
     /// </remarks>
     public const string TimeZoneIdKey = "TimeZoneId";
 
@@ -172,7 +171,7 @@ public sealed class Once : TriggerTypeBase
             TryConvertToDateTime(startTimeCheck, out var checkStartTime))
         {
             // A start time that is not stated in UTC is read in the trigger's own time zone, which it must state (FDW-8150): nothing assumes UTC.
-            var checkedStart = StartTimeInUtc(trigger, checkStartTime);
+            var checkedStart = StartTimeInUtc(trigger, checkStartTime, StartTimeKey, TimeZoneIdKey, _logger);
             if (checkedStart.IsFailure)
             {
                 return checkedStart;
@@ -186,30 +185,6 @@ public sealed class Once : TriggerTypeBase
         }
 
         return GenericResult.Success();
-    }
-
-    // A start time stated in UTC needs no time zone; any other is read in the trigger's own, which it must state and which must exist (FDW-8150).
-    private IGenericResult<DateTime> StartTimeInUtc(IGenericTrigger trigger, DateTime startTime)
-    {
-        if (startTime.Kind == DateTimeKind.Utc)
-        {
-            return GenericResult<DateTime>.Success(startTime);
-        }
-
-        var zone = StatedTimeZone(trigger, TimeZoneIdKey, _logger);
-        if (zone.IsFailure)
-        {
-            return zone.ToNewResult<DateTime>();
-        }
-
-        try
-        {
-            return GenericResult<DateTime>.Success(TimeZoneInfo.ConvertTimeToUtc(startTime, zone.Value!));
-        }
-        catch (ArgumentException ex)
-        {
-            return GenericResult<DateTime>.Failure(SchedulingLogger.InvalidStartTimeWithException(_logger, ex, StartTimeKey, ex.Message));
-        }
     }
 
     /// <summary>
@@ -241,7 +216,7 @@ public sealed class Once : TriggerTypeBase
             if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
                 TryConvertToDateTime(startTimeObj, out var configuredStartTime))
             {
-                var configuredUtc = StartTimeInUtc(trigger, configuredStartTime);
+                var configuredUtc = StartTimeInUtc(trigger, configuredStartTime, StartTimeKey, TimeZoneIdKey, _logger);
                 if (configuredUtc.IsFailure)
                 {
                     return configuredUtc.ToNewResult<DateTimeOffset>();

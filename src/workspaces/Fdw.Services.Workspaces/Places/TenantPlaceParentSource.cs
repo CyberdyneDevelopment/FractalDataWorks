@@ -33,7 +33,7 @@ public sealed class TenantPlaceParentSource : IPlaceParentSource
     /// <inheritdoc />
     public async Task<IGenericResult<PlaceRef?>> Above(Guid placeId, CancellationToken cancellationToken = default)
     {
-        var tenant = await _tenants.GetTenant(placeId, cancellationToken).ConfigureAwait(false);
+        var tenant = await _tenants.Get(placeId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure)
             return tenant.ToNewResult<PlaceRef?>();
 

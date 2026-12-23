@@ -17,14 +17,13 @@ namespace Fdw.Services.Pipelines.Abstractions;
 /// </remarks>
 public interface IPipelineImplementationConfiguration : IImplementationConfiguration
 {
-    /// <summary>Gets the Id of the org that owns the pipeline, or <see langword="null"/> for an unowned one.</summary>
+    /// <summary>Gets or sets the organization the pipeline belongs to; null when it belongs to the tenant as a whole.</summary>
     /// <remarks>
-    /// Payload, not an ambient RLS column: the ETL background service reads it off a dispatched read
-    /// to key the realtime firehose (<c>org:{OrgId}:pipeline-updates</c>), which the hub joins from the
-    /// caller's <c>orgId</c> claim. It therefore lives on the implementation row a read hands back,
-    /// not on the four-column domain row.
+    /// Kept on the pipeline's domain row (<c>pipe.Pipeline</c>, FDW-9999), for every pipeline type, and stamped on the implementation a read hands back. The run events are sent to
+    /// the group of this organization (<c>org:{id}:pipeline-updates</c>), which the hub joins from the caller's <c>orgId</c> claim. It is decided when the pipeline is made; no
+    /// route changes it.
     /// </remarks>
-    Guid? OrgId { get; }
+    Guid? OrganizationId { get; set; }
 
     /// <summary>Gets or sets what the pipeline is for, or <see langword="null"/> when nobody wrote one.</summary>
     /// <remarks>

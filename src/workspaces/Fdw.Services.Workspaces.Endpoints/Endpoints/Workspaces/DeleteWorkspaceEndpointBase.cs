@@ -73,7 +73,7 @@ public abstract class DeleteWorkspaceEndpointBase : CrudDeleteEndpointBase<Works
     // The default workspace of an organization is where its things are placed when they name no workspace (FDW-3668), so it stays.
     private async Task<IGenericResult> RefuseDefault(IWorkspaceImplementationConfiguration workspace, CancellationToken ct)
     {
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), workspace, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), workspace, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership;
 
         return ownership.Value is { DefaultFor: { } organization }

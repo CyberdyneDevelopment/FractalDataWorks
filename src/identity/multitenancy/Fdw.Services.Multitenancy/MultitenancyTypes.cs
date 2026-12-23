@@ -26,7 +26,7 @@ namespace Fdw.Services.Multitenancy;
 /// configurationSchema.json, alongside its Connections/SecretManagers/DataStores). Unlike
 /// <c>HealthMonitorTypes</c> (which registers every option's factory so a shared provider can dispatch
 /// by name at runtime), both options register the SAME interfaces (<c>ITenantProvider</c>,
-/// <c>IOrganizationProvider</c>), so running both would leave the winner to non-deterministic discovery
+/// <c>IOrganizationConfigurationProvider</c>), so running both would leave the winner to non-deterministic discovery
 /// order instead of host configuration.
 /// </para>
 /// <para>

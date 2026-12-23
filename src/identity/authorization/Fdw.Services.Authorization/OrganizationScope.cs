@@ -28,7 +28,7 @@ namespace Fdw.Services.Authorization;
 public sealed class OrganizationScope : IOrganizationScope
 {
     private readonly IAuthenticationContextAccessor _authContext;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IScopeAuthority _authority;
     private readonly ILogger<OrganizationScope> _logger;
 
@@ -38,7 +38,7 @@ public sealed class OrganizationScope : IOrganizationScope
     /// <param name="authority">Says whether the caller holds a right at the organization's scope.</param>
     /// <param name="logger">The logger.</param>
     public OrganizationScope(
-        IAuthenticationContextAccessor authContext, IOrganizationProvider organizations, IScopeAuthority authority, ILogger<OrganizationScope>? logger)
+        IAuthenticationContextAccessor authContext, IOrganizationConfigurationProvider organizations, IScopeAuthority authority, ILogger<OrganizationScope>? logger)
     {
         _authContext = authContext;
         _organizations = organizations;
@@ -84,18 +84,15 @@ public sealed class OrganizationScope : IOrganizationScope
         }
 
         var found = await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
-        if (found.IsSuccess && found.Value is { IsDeleted: false } organization)
-        {
-            return GenericResult<Guid>.Success(organization.TenantId);
-        }
-
-        // Only a lookup that found no such organization is "not found" (FDW-4573). A lookup that could not be made (no organization lookup on this host, the store
-        // unavailable) keeps its own coded failure, so an operator is told the lookup failed and not that the organization does not exist.
-        if (found.IsFailure && !FailureCategory.IsMissing(found))
+        // A lookup that could not be made (the store unavailable) keeps its own coded failure, so an operator is told the lookup failed and not that the organization
+        // does not exist (FDW-4573).
+        if (found.IsFailure)
         {
             return found.ToNewResult<Guid>();
         }
 
-        return GenericResult<Guid>.Failure(OrganizationAccessLog.OrganizationNotFound(_logger, organizationId));
+        return found.Value is { } organization
+            ? GenericResult<Guid>.Success(organization.TenantId)
+            : GenericResult<Guid>.Failure(OrganizationAccessLog.OrganizationNotFound(_logger, organizationId));
     }
 }

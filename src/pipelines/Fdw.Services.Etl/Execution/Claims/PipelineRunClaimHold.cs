@@ -136,6 +136,18 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
         _ended.Dispose();
     }
 
+    /// <summary>Stops renewing without releasing the claim, which another starter of the run holds (FDW-10331).</summary>
+    /// <returns>A task that completes when the renewal has ended.</returns>
+    internal async Task Abandon()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+            return;
+
+        await EndRenewal().ConfigureAwait(false);
+        _stopped?.Dispose();
+        _ended.Dispose();
+    }
+
     private static async Task<IGenericResult<bool>> ClaimUntilHeld(
         IPipelineRunClaimService service, PipelineRunClaimRequest request, PipelineRunClaimSettings settings, Func<TimeSpan, CancellationToken, Task> delay, CancellationToken cancellationToken)
     {

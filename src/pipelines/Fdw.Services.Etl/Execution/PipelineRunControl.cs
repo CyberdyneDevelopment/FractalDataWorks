@@ -17,7 +17,7 @@ namespace Fdw.Services.Etl.Execution;
 /// waiting for its turn as well as one that is running. A paused run keeps its place: it keeps the server and tenant slots and the
 /// tables it claimed, because the scheduler gives a place back only when the run ends.
 /// </remarks>
-public sealed class PipelineRunControl : IExecutionRunControl
+public sealed class PipelineRunControl : IExecutionRunHolder
 {
     private readonly ConcurrentDictionary<Guid, PipelineRunHandle> _runs = new();
     private readonly ILogger<PipelineRunControl> _logger;
@@ -38,6 +38,9 @@ public sealed class PipelineRunControl : IExecutionRunControl
         _runs[executionId] = handle;
         return handle;
     }
+
+    /// <inheritdoc/>
+    public bool Holds(Guid executionId) => _runs.ContainsKey(executionId);
 
     /// <inheritdoc />
     public IGenericResult Cancel(Guid executionId)

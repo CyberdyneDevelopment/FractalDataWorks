@@ -103,8 +103,8 @@ public sealed class PollyRetryResiliencyType : ResiliencyTypeBase
         }
     }
 
-    // Why a refusal: every value of a policy is its definer's to state (Mike, FDW-3931: "you are defining a resilience policy. why in the
-    // fuck would you have a default?"). The first one left out, or a backoff kind that is not one, is named.
+    // Why a refusal: every value of a policy is its definer's to state (FDW-3931): none has a
+    // default. The first one left out, or a backoff kind that is not one, is named.
     private static IGenericMessage? Refusal(PollyRetryResiliencyConfiguration config, ILogger logger)
     {
         var unstated = config.MaxRetries is null ? nameof(config.MaxRetries)

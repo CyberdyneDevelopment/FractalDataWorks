@@ -5,11 +5,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Options;
 using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
@@ -28,7 +30,7 @@ namespace Fdw.Services.Data.Endpoints;
 public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEndpointBase<ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>
 {
     private readonly IDataConfigurationRuleNames _names;
-    private readonly IOrganizationConfigurationProvider _organizations;
+    private readonly IDomainRecordProvider<OrganizationDomainConfiguration> _organizations;
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IWorkspaceAccessPolicy _workspaceAccess;
 
@@ -41,7 +43,7 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
     protected ListDataOptionOwnersEndpointBase(
         ILogger? logger,
         IDataConfigurationRuleNames names,
-        IOrganizationConfigurationProvider organizations,
+        IDomainRecordProvider<OrganizationDomainConfiguration> organizations,
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy workspaceAccess)
         : base(logger)

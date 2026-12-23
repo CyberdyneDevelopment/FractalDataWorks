@@ -87,7 +87,7 @@ public sealed class WorkspaceListSelection
         var selected = await Selected(filter, search, ct).ConfigureAwait(false);
         if (selected.IsFailure || selected.Value is not { } rows) return selected.ToNewResult<List<Guid>>();
 
-        var access = await _provider.GetSet([.. rows.Select(row => row.Id)], ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct)
+        var access = await _provider.Get([.. rows.Select(row => row.Id)], ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct)
             .ConfigureAwait(false);
         if (access.IsFailure || access.Value is not { } read) return access.ToNewResult<List<Guid>>();
 

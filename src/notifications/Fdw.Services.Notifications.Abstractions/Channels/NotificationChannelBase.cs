@@ -17,19 +17,22 @@ public abstract class NotificationChannelBase : TypeOptionBase<NotificationChann
     /// <param name="supportsRichContent">Whether this channel supports rich content.</param>
     /// <param name="supportsAttachments">Whether this channel supports attachments.</param>
     /// <param name="maxMessageLength">The maximum message length, or null for unlimited.</param>
+    /// <param name="requiresRecipients">Whether a send on this channel needs at least one recipient.</param>
     protected NotificationChannelBase(
         string name,
         string description,
         bool supportsBatchSend = true,
         bool supportsRichContent = true,
         bool supportsAttachments = false,
-        int? maxMessageLength = null)
+        int? maxMessageLength = null,
+        bool requiresRecipients = false)
         : base(name, $"Notifications:{name}", name, description, "Notifications")
     {
         SupportsBatchSend = supportsBatchSend;
         SupportsRichContent = supportsRichContent;
         SupportsAttachments = supportsAttachments;
         MaxMessageLength = maxMessageLength;
+        RequiresRecipients = requiresRecipients;
     }
 
     /// <inheritdoc/>
@@ -43,4 +46,7 @@ public abstract class NotificationChannelBase : TypeOptionBase<NotificationChann
 
     /// <inheritdoc/>
     public int? MaxMessageLength { get; }
+
+    /// <inheritdoc/>
+    public bool RequiresRecipients { get; }
 }

@@ -260,6 +260,46 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
             .Build().Command;
     }
 
+    /// <summary>Builds a query for the deleted configuration records: the version each had when it was deleted (FDW-9987).</summary>
+    /// <param name="dataStoreName">The data store to read from.</param>
+    /// <param name="pathName">The path within the data store.</param>
+    /// <remarks>A delete marks a record's row and leaves it current, so a deleted record is read from the one row that is current and deleted.</remarks>
+    public virtual IDataCommand ListDeleted(string dataStoreName, string pathName)
+        => OnlyDeleted(new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName)).OrderBy(NameColumn).Build().Command;
+
+    /// <summary>Builds a query for one deleted configuration record by its durable id (FDW-9987).</summary>
+    /// <param name="dataStoreName">The data store to read from.</param>
+    /// <param name="pathName">The path within the data store.</param>
+    /// <param name="id">The configuration's durable id.</param>
+    public virtual IDataCommand GetDeleted(string dataStoreName, string pathName, Guid id)
+        => OnlyDeleted(new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName).Where(IdColumn, id)).Build().Command;
+
+    /// <summary>Builds the deleted-record counterpart of <see cref="GetByParentJoin"/>: the row deleted together with its deleted parent (FDW-9987).</summary>
+    /// <param name="dataStoreName">The data store to read from.</param>
+    /// <param name="pathName">The path within the data store.</param>
+    /// <param name="childForeignKeyColumn">The child's Foreign key column.</param>
+    /// <param name="parentTable">The parent table to join to.</param>
+    /// <param name="parentJoinColumn">The parent column the Foreign key references.</param>
+    /// <param name="parentKeyColumn">The parent's durable-Id column to filter on.</param>
+    /// <param name="parentKeyValue">The parent's durable Id value.</param>
+    protected internal virtual IDataCommand GetDeletedByParentJoin(
+        string dataStoreName,
+        string pathName,
+        string childForeignKeyColumn,
+        string parentTable,
+        string parentJoinColumn,
+        string parentKeyColumn,
+        Guid parentKeyValue)
+        => OnlyDeleted(new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName)
+                .Join(parentTable, childForeignKeyColumn, parentJoinColumn))
+            .Where(string.Concat(parentTable, ".", parentKeyColumn), parentKeyValue)
+            .Where(string.Concat(parentTable, ".IsCurrent"), true)
+            .Where(string.Concat(parentTable, ".IsDeleted"), true)
+            .Build().Command;
+
+    private static QueryCommandBuilder<TConfig> OnlyDeleted(QueryCommandBuilder<TConfig> builder)
+        => builder.Where("IsCurrent", true).Where("IsDeleted", true);
+
     /// <summary>Builds a query for every version of a configuration record by its durable id: current, retired and deleted alike.</summary>
     /// <param name="dataStoreName">The data store to read from.</param>
     /// <param name="pathName">The path within the data store.</param>

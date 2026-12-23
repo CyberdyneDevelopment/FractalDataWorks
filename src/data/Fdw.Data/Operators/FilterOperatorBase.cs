@@ -92,4 +92,13 @@ public abstract class FilterOperatorBase : TypeOptionBase<FilterOperatorBase>, I
     /// <param name="right">The value from the filter.</param>
     /// <returns><see langword="true"/> when the row value satisfies this operator.</returns>
     public abstract bool Matches(object? left, object? right);
+
+    /// <summary>
+    /// Whether this operator would compare a date that carries a time zone offset with one that carries none. Such a comparison is refused before
+    /// <see cref="Matches"/> is asked: no time zone is assumed (FDW-10361). An operator that compares no dates answers false.
+    /// </summary>
+    /// <param name="left">The value from the row.</param>
+    /// <param name="right">The value from the filter.</param>
+    /// <returns><see langword="true"/> when the comparison is refused.</returns>
+    public virtual bool MixesOffsets(object? left, object? right) => false;
 }

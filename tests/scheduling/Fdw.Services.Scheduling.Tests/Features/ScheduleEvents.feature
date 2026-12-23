@@ -1,6 +1,6 @@
 @FDW-8220 @P1 @Scheduling
 Feature: Raising a schedule event
-  An Event schedule fires when its event is raised (Mike, 2026-11-29: "it should fire all of them"). Raising an event fires every enabled Event
+  An Event schedule fires when its event is raised (2026-11-29). Raising an event fires every enabled Event
   schedule whose event name is exactly that name, and answers which fired and which could not, each with its reason. An event nothing waits for
   fires nothing and is not an error.
 

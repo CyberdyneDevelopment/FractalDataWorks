@@ -15,9 +15,9 @@
 # The push survives nuget.org's push quota: scripts/push-nuget.sh pushes one package at a time and,
 # on a 403 (Quota Exceeded), waits the retry-after nuget.org states and retries the same package,
 # signing in again when the one-hour key ages out. The count, the waits, the backoff, the key age
-# and the job timeout are dispatch inputs or repository variables (NUGET_QUOTA_*, NUGET_KEY_MAX_AGE_SECONDS,
+# and the job timeout are dispatch inputs or repository variables (NUGET_QUOTA_*, NUGET_NO_ANSWER_*, NUGET_KEY_MAX_AGE_SECONDS,
 # NUGET_PUBLISH_TIMEOUT_MINUTES) with the defaults declared once in the "Resolve push settings"
-# step. Prerelease versions (the prerelease branch) still publish here, as Mike ruled 2026-11-05.
+# step. Prerelease versions (the prerelease branch) still publish here.
 #
 # Two release schemes, chosen by the setting RELEASE_SCHEME (dispatch input, then variable NUGET_RELEASE_SCHEME,
 # then the declared default allocated, since the cut-over after 1.5.5): `allocated` is the job `release` (FDW-3350 /
@@ -72,6 +72,14 @@ on:
         default: ''
       quota_retry_after_margin_seconds:
         description: 'Push only: seconds added to the retry-after nuget.org states. Empty = variable NUGET_QUOTA_RETRY_AFTER_MARGIN_SECONDS, else the declared default.'
+        type: string
+        default: ''
+      no_answer_attempts:
+        description: 'Push only: pushes allowed per package that get no answer from nuget.org (a dropped or timed-out connection), before the run fails. Empty = variable NUGET_NO_ANSWER_ATTEMPTS, else the declared default.'
+        type: string
+        default: ''
+      no_answer_wait_seconds:
+        description: 'Push only: seconds to wait before a package whose push got no answer is pushed again. Empty = variable NUGET_NO_ANSWER_WAIT_SECONDS, else the declared default.'
         type: string
         default: ''
       key_max_age_seconds:
@@ -154,6 +162,8 @@ jobs:
       quota-wait-seconds: ${{ steps.settings.outputs.quota-wait-seconds }}
       quota-backoff-factor: ${{ steps.settings.outputs.quota-backoff-factor }}
       quota-retry-after-margin-seconds: ${{ steps.settings.outputs.quota-retry-after-margin-seconds }}
+      no-answer-attempts: ${{ steps.settings.outputs.no-answer-attempts }}
+      no-answer-wait-seconds: ${{ steps.settings.outputs.no-answer-wait-seconds }}
       key-max-age-seconds: ${{ steps.settings.outputs.key-max-age-seconds }}
       publish-timeout-minutes: ${{ steps.settings.outputs.publish-timeout-minutes }}
       release-scheme: ${{ steps.settings.outputs.release-scheme }}
@@ -184,6 +194,8 @@ jobs:
           DEFAULT_QUOTA_WAIT_SECONDS: '1800'
           DEFAULT_QUOTA_BACKOFF_FACTOR: '1.5'
           DEFAULT_QUOTA_RETRY_AFTER_MARGIN_SECONDS: '5'
+          DEFAULT_NO_ANSWER_ATTEMPTS: '4'
+          DEFAULT_NO_ANSWER_WAIT_SECONDS: '15'
           DEFAULT_KEY_MAX_AGE_SECONDS: '3000'
           DEFAULT_PUBLISH_TIMEOUT_MINUTES: '345'
           DEFAULT_RELEASE_SCHEME: 'allocated'
@@ -198,6 +210,8 @@ jobs:
           INPUT_QUOTA_WAIT_SECONDS: ${{ inputs.quota_wait_seconds }}
           INPUT_QUOTA_BACKOFF_FACTOR: ${{ inputs.quota_backoff_factor }}
           INPUT_QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ inputs.quota_retry_after_margin_seconds }}
+          INPUT_NO_ANSWER_ATTEMPTS: ${{ inputs.no_answer_attempts }}
+          INPUT_NO_ANSWER_WAIT_SECONDS: ${{ inputs.no_answer_wait_seconds }}
           INPUT_KEY_MAX_AGE_SECONDS: ${{ inputs.key_max_age_seconds }}
           INPUT_PUBLISH_TIMEOUT_MINUTES: ${{ inputs.publish_timeout_minutes }}
           INPUT_RELEASE_SCHEME: ${{ inputs.release_scheme }}
@@ -212,6 +226,8 @@ jobs:
           VAR_QUOTA_WAIT_SECONDS: ${{ vars.NUGET_QUOTA_WAIT_SECONDS }}
           VAR_QUOTA_BACKOFF_FACTOR: ${{ vars.NUGET_QUOTA_BACKOFF_FACTOR }}
           VAR_QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ vars.NUGET_QUOTA_RETRY_AFTER_MARGIN_SECONDS }}
+          VAR_NO_ANSWER_ATTEMPTS: ${{ vars.NUGET_NO_ANSWER_ATTEMPTS }}
+          VAR_NO_ANSWER_WAIT_SECONDS: ${{ vars.NUGET_NO_ANSWER_WAIT_SECONDS }}
           VAR_KEY_MAX_AGE_SECONDS: ${{ vars.NUGET_KEY_MAX_AGE_SECONDS }}
           VAR_PUBLISH_TIMEOUT_MINUTES: ${{ vars.NUGET_PUBLISH_TIMEOUT_MINUTES }}
           VAR_RELEASE_SCHEME: ${{ vars.NUGET_RELEASE_SCHEME }}
@@ -254,6 +270,8 @@ jobs:
           resolve QUOTA_WAIT_SECONDS integer quota-wait-seconds
           resolve QUOTA_BACKOFF_FACTOR number quota-backoff-factor
           resolve QUOTA_RETRY_AFTER_MARGIN_SECONDS integer quota-retry-after-margin-seconds
+          resolve NO_ANSWER_ATTEMPTS integer no-answer-attempts
+          resolve NO_ANSWER_WAIT_SECONDS integer no-answer-wait-seconds
           resolve KEY_MAX_AGE_SECONDS integer key-max-age-seconds
           resolve PUBLISH_TIMEOUT_MINUTES integer publish-timeout-minutes
           resolve RELEASE_SCHEME scheme release-scheme
@@ -421,6 +439,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -445,6 +465,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -469,6 +491,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -493,6 +517,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -517,6 +543,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -541,6 +569,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -689,6 +719,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -713,6 +745,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -737,6 +771,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -761,6 +797,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -785,6 +823,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 
@@ -809,6 +849,8 @@ jobs:
           QUOTA_WAIT_SECONDS: ${{ needs.check.outputs.quota-wait-seconds }}
           QUOTA_BACKOFF_FACTOR: ${{ needs.check.outputs.quota-backoff-factor }}
           QUOTA_RETRY_AFTER_MARGIN_SECONDS: ${{ needs.check.outputs.quota-retry-after-margin-seconds }}
+          NO_ANSWER_ATTEMPTS: ${{ needs.check.outputs.no-answer-attempts }}
+          NO_ANSWER_WAIT_SECONDS: ${{ needs.check.outputs.no-answer-wait-seconds }}
           KEY_MAX_AGE_SECONDS: ${{ needs.check.outputs.key-max-age-seconds }}
         run: bash scripts/push-nuget.sh
 

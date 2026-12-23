@@ -39,6 +39,7 @@
     <ProjectReference Include="..\..\authorization\Fdw.Services.Authorization.Abstractions\Fdw.Services.Authorization.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
     <ProjectReference Include="..\..\..\workspaces\Fdw.Services.Workspaces\Fdw.Services.Workspaces.csproj" />
+    <ProjectReference Include="..\..\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
   </ItemGroup>
 
   <ItemGroup>

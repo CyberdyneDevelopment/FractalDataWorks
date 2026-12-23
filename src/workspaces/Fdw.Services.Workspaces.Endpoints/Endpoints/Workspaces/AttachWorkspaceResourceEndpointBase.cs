@@ -134,7 +134,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
 
     /// <summary>Resolves a human label for the attached resource, from the package that owns its kind.</summary>
     /// <remarks>
-    /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view and a
+    /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view, a connection and a
     /// data store have one. A registered kind whose owner states none (Pipeline and Calculation, today) refuses with <c>WorkspaceResourceKindNotAttachable</c>, which says so, rather than falling back
     /// to the raw resource id as a label: inventing a name would read as a real label rather than as the gap it is. A resource that is not there, or was retired, refuses with
     /// <c>WorkspaceChildNotFound</c>.
@@ -347,7 +347,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
         WorkspaceResourceRoutesLog.CheckingCurrentOwners(Logger, request.ResourceType, request.ResourceId, others.Count);
         if (others.Count == 0) return GenericResult<IReadOnlyList<Guid>>.Success(others);
 
-        var read = await _workspaces.GetSet(others, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
+        var read = await _workspaces.Get(others, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (read.IsFailure) return read.ToNewResult<IReadOnlyList<Guid>>();
 
         var visible = (read.Value ?? []).ToDictionary(owner => owner.Id);

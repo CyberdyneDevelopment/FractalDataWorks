@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
-using Fdw.Services.Connections.RowQuery.DateValues;
 using Fdw.Services.Connections.RowQuery.FilterNodes;
 
 namespace Fdw.Services.Connections.RowQuery;
@@ -190,14 +189,14 @@ public static class RecordRowMatcher
         if (TryCompareNumeric(left, right, out var numericEqual))
             return numericEqual;
 
+        if (TryCompareDate(left, right, out var dateEqual))
+            return dateEqual;
+
         if (TryCompareString(left, right, text, out var stringEqual))
             return stringEqual;
 
-        if (TryCompareDateTime(left, right, out var dateEqual))
-            return dateEqual;
-
         throw new InvalidOperationException(
-            $"Unsupported comparison value type '{left.GetType().Name}'/'{right.GetType().Name}' — only string, bool, Guid, numeric, DateTime and DateTimeOffset values can be compared.");
+            $"Unsupported comparison value type '{left.GetType().Name}'/'{right.GetType().Name}' — only string, bool, Guid, numeric, DateOnly, DateTime and DateTimeOffset values can be compared.");
     }
 
     private static bool TryCompareGuid(object left, object right, out bool equal)
@@ -253,17 +252,17 @@ public static class RecordRowMatcher
         return true;
     }
 
-    private static bool TryCompareDateTime(object left, object right, out bool equal)
+    // A date value compares as a date with another, or with a text that reads as one, by the filter operators' own rule. Two texts are left to
+    // TryCompareString. A date with a time zone offset beside one without throws there: RecordOffsetValidator refuses the query first (FDW-10361).
+    private static bool TryCompareDate(object left, object right, out bool equal)
     {
-        var leftIsDate = left is DateTime or DateTimeOffset;
-        var rightIsDate = right is DateTime or DateTimeOffset;
-        if (!leftIsDate || !rightIsDate)
+        if ((left is string && right is string) || FilterMomentKinds.Read(left) is null || FilterMomentKinds.Read(right) is null)
         {
             equal = false;
             return false;
         }
 
-        equal = ToDateTimeOffset(left) == ToDateTimeOffset(right);
+        equal = FilterValueComparer.AreEqual(left, right);
         return true;
     }
 
@@ -285,12 +284,4 @@ public static class RecordRowMatcher
         double real => real != 0,
         _ => Convert.ToBoolean(value, CultureInfo.InvariantCulture),
     };
-
-    private static DateTimeOffset ToDateTimeOffset(object value)
-    {
-        var reader = DateValueReaders.ByName(value.GetType().Name);
-        return ReferenceEquals(reader, DateValueReaders.NotFound)
-            ? throw new InvalidOperationException($"Unsupported date/time value type '{value.GetType().Name}'.")
-            : reader.Read(value);
-    }
 }

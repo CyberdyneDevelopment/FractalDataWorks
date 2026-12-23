@@ -77,8 +77,8 @@ public sealed class ConnectionGrantsAndAssignmentsTests
             var unsafeRecords = new Mock<IDocumentRecordConnection>();
             unsafeRecords.Setup(c => c.RecordCapabilities).Returns([]);
             Connections.Setup(c => c.Get("loose-records", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(unsafeRecords.Object));
-            Tenants.Setup(t => t.GetTenant(Rayburn, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
-            Tenants.Setup(t => t.GetTenant(Acme, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Failure(Fail("no such tenant")));
+            Tenants.Setup(t => t.Get(Rayburn, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+            Tenants.Setup(t => t.Get(Acme, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Failure(Fail("no such tenant")));
         }
 
         public ConnectionGrants GrantsService() =>

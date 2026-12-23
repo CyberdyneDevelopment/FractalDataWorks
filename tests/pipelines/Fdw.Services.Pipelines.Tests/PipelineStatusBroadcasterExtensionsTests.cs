@@ -22,7 +22,7 @@ public sealed class PipelineStatusBroadcasterExtensionsTests
     {
         var pipeline = new Mock<IPipelineImplementationConfiguration>();
         pipeline.SetupGet(p => p.Name).Returns("nfl");
-        pipeline.SetupGet(p => p.OrgId).Returns(orgId);
+        pipeline.SetupGet(p => p.OrganizationId).Returns(orgId);
         return pipeline;
     }
 

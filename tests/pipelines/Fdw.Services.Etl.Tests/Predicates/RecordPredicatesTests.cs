@@ -215,4 +215,22 @@ public sealed class RecordPredicatesTests
             ReferenceEquals(RecordOrderings.ByWord(word), RecordOrderings.NotFound).ShouldBeFalse(word);
         }
     }
+
+    // FDW-10370: no time zone is assumed, so a date that has an offset is never ordered against one that has none.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData("Joined > 2026-03-01T11:00:00", true)]
+    [InlineData("Joined > 2026-03-01T11:00:00Z", false)]
+    [InlineData("!(Joined <= 2026-03-01T11:00:00)", true)]
+    [InlineData("Age > 1 && Joined > 2026-03-01T11:00:00", true)]
+    [InlineData("Age > 99 || Joined > 2026-03-01T11:00:00", true)]
+    [InlineData("Joined != 2026-03-01T11:00:00", false)]
+    public void AConditionThatWouldMixADateWithAnOffsetAndOneWithoutIsRefused(string expression, bool refused)
+    {
+        var predicate = RecordPredicates.Parse(expression, NullLogger.Instance);
+        predicate.IsSuccess.ShouldBeTrue(predicate.CurrentMessage);
+
+        RecordPredicates.Judge(predicate.Value!, Record(), NullLogger.Instance).IsFailure.ShouldBe(refused);
+    }
 }

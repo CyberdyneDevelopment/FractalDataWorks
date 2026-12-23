@@ -10,6 +10,7 @@ using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Users.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,13 +33,13 @@ public sealed class OrganizationAdminEndpointTests
     private static readonly Guid Legal = new("44444444-0000-0000-0000-000000000009");
     private static readonly Guid Jo = new("22222222-0000-0000-0000-000000000001");
 
-    private sealed class Create(IOrganizationFounding founding, IOrganizationProvider organizations, IAdministrativeAudit audit)
+    private sealed class Create(IOrganizationFounding founding, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
         : CreateOrganizationEndpointBase(NullLogger.Instance, founding, organizations, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
-    private sealed class Update(IOrganizationWriter writer, IOrganizationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
+    private sealed class Update(IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
         : UpdateOrganizationEndpointBase(NullLogger.Instance, writer, organizations, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
@@ -63,11 +64,11 @@ public sealed class OrganizationAdminEndpointTests
         return audit;
     }
 
-    private static Mock<IOrganizationProvider> Organizations(bool isActive = true, bool isDefault = false)
+    private static Mock<IOrganizationConfigurationProvider> Organizations(bool isActive = true, bool isDefault = false)
     {
-        var organizations = new Mock<IOrganizationProvider>();
-        organizations.Setup(o => o.Get(Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(
-            new OrganizationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal", IsActive = isActive, IsDefault = isDefault }));
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
+        organizations.Setup(o => o.Get(Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
+            new OrganizationImplementationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal", IsActive = isActive, IsDefault = isDefault }));
         return organizations;
     }
 
@@ -210,14 +211,14 @@ public sealed class OrganizationAdminEndpointTests
     public async Task AnOrganizationThatDoesNotExistIsRefusedBeforeAnythingIsWritten()
     {
         var writer = new Mock<IOrganizationWriter>();
-        var organizations = new Mock<IOrganizationProvider>();
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
         var endpoint = Factory.Create<Update>(ActingIn(Tenant), writer.Object, organizations.Object, Audit().Object, Roles(true));
 
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = Guid.NewGuid(), IsActive = false }, CancellationToken.None);
 
-        endpoint.HttpContext.Response.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(404);
         writer.Verify(w => w.Update(It.IsAny<Guid>(), It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

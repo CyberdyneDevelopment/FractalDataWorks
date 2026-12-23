@@ -19,4 +19,8 @@ public interface IWorkspaceLinkedConfigurationProvider<in TImplementationConfigu
     /// <param name="implementation">The implementation of the member being deleted.</param>
     /// <returns>The kind names, as the workspace resource kinds name them; never empty.</returns>
     IReadOnlyList<string> LinkKinds(string implementation);
+
+    /// <summary>Gets the kinds of workspace link the members of every implementation can have.</summary>
+    /// <returns>The kinds; never empty.</returns>
+    IReadOnlyList<string> LinkKinds();
 }

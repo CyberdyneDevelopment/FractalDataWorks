@@ -23,6 +23,15 @@ public sealed class TenantDto
     /// <summary>Gets or sets whether the tenant is deleted. Only a list asked to include deleted tenants returns any.</summary>
     public bool IsDeleted { get; set; }
 
+    /// <summary>Gets or sets the name of the tenant's implementation: Global, Normal or System (FDW-9989).</summary>
+    public string Implementation { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets whether a user may switch into the tenant (FDW-9989).</summary>
+    public bool IsSelectable { get; set; }
+
+    /// <summary>Gets or sets whether the tenant can never be deleted (FDW-9989).</summary>
+    public bool IsPermanent { get; set; }
+
     /// <summary>Gets or sets the connection name for tenant-specific database.</summary>
     public string? ConnectionName { get; set; }
 

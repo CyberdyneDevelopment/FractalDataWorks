@@ -20,6 +20,11 @@ namespace Fdw.Services.Etl.Pipelines.Loads;
 /// the case a first run hits.
 /// </para>
 /// <para>
+/// A moment is written with its offset. <c>{{LastSuccessfulRun in America/Chicago}}</c> writes it as the date and time in that time zone, with no
+/// offset, for a column that keeps none (FDW-10370): a comparison of a date that has an offset with one that has none is refused, and nothing
+/// assumes the zone of a column. The zone is any identifier the host knows, <c>UTC</c> included.
+/// </para>
+/// <para>
 /// Why a string value is checked: the expression languages that carry references split an expression on their own
 /// operators and quotes, so a text value holding one could change what the expression means. A text value is therefore
 /// placed only when it holds letters, digits and the few separators <see cref="IsPlaceable"/> lists, and holds no logical
@@ -29,7 +34,7 @@ namespace Fdw.Services.Etl.Pipelines.Loads;
 public static class PipelineRunParameterReferences
 {
     private static readonly Regex Reference = new(
-        @"\{\{\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}\}",
+        @"\{\{\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)(\s+(?i:in)\s+(?<zone>[A-Za-z0-9_+/.\- ]+?))?\s*\}\}",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Compiled,
         TimeSpan.FromSeconds(1));
 
@@ -90,7 +95,7 @@ public static class PipelineRunParameterReferences
             if (leaveOthers && !values.ContainsKey(match.Groups["name"].Value))
                 continue;
 
-            var text = TextOf(owner, match.Groups["name"].Value, values, logger);
+            var text = TextOf(owner, match.Groups["name"].Value, match.Groups["zone"] is { Success: true } zone ? zone.Value : null, values, logger);
             if (text.IsFailure)
                 return text;
             builder.Append(expression, last, match.Index - last).Append(text.Value);
@@ -100,7 +105,7 @@ public static class PipelineRunParameterReferences
         return GenericResult<string>.Success(builder.Append(expression, last, expression.Length - last).ToString());
     }
 
-    private static IGenericResult<string> TextOf(string owner, string name, IReadOnlyDictionary<string, object?> values, ILogger logger)
+    private static IGenericResult<string> TextOf(string owner, string name, string? zone, IReadOnlyDictionary<string, object?> values, ILogger logger)
     {
         if (!values.TryGetValue(name, out var value) || value is null)
         {
@@ -108,6 +113,9 @@ public static class PipelineRunParameterReferences
                 ? PipelineRunLog.LastSuccessfulRunMissing(logger, owner)
                 : PipelineRunLog.RunParameterReferenceUnresolved(logger, owner, name));
         }
+
+        if (zone is not null)
+            return InZone(owner, name, zone, value, logger);
 
         var type = DataTypes.All().FirstOrDefault(candidate => candidate.RendersInExpressions && candidate.ClrType == value.GetType());
         if (type is null)
@@ -119,6 +127,18 @@ public static class PipelineRunParameterReferences
             ? GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(
                 logger, owner, name, "a text value holds only letters, digits, spaces and _ - . : / @ + , and no 'and', 'or' or 'not' word"))
             : GenericResult<string>.Success(text);
+    }
+
+    // The moment as the date and time in the zone, in the form a DateTime value has, without an offset.
+    private static IGenericResult<string> InZone(string owner, string name, string zone, object value, ILogger logger)
+    {
+        if (value is not DateTimeOffset moment)
+            return GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(
+                logger, owner, name, "only a DateTimeOffset value can be written in a time zone"));
+
+        return TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var found)
+            ? GenericResult<string>.Success(DataTypes.DateTime.Format(TimeZoneInfo.ConvertTime(moment, found).DateTime))
+            : GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(logger, owner, name, $"'{zone}' is not a time zone this host knows"));
     }
 
     private static bool IsPlaceable(string text)

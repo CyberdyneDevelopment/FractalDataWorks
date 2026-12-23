@@ -105,6 +105,9 @@ public sealed partial class VariationDataSetConfiguration : IDataSetVariationImp
     public Guid? OwnerUserId { get; set; }
 
     /// <inheritdoc/>
+    public Guid? OrganizationId { get; set; }
+
+    /// <inheritdoc/>
     public Guid BaseDataSetId { get; set; }
 
     /// <inheritdoc/>

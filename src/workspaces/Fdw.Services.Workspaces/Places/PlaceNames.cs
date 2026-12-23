@@ -17,7 +17,7 @@ namespace Fdw.Services.Workspaces;
 /// </summary>
 public sealed class PlaceNames : IPlaceNames
 {
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly ILogger<PlaceNames> _logger;
 
@@ -25,7 +25,7 @@ public sealed class PlaceNames : IPlaceNames
     /// <param name="organizations">Reads the organizations.</param>
     /// <param name="workspaces">Reads the workspaces.</param>
     /// <param name="logger">The logger.</param>
-    public PlaceNames(IOrganizationProvider organizations, IWorkspaceConfigurationProvider workspaces, ILogger<PlaceNames>? logger)
+    public PlaceNames(IOrganizationConfigurationProvider organizations, IWorkspaceConfigurationProvider workspaces, ILogger<PlaceNames>? logger)
     {
         _organizations = organizations;
         _workspaces = workspaces;
@@ -43,7 +43,7 @@ public sealed class PlaceNames : IPlaceNames
                 return organization.ToNewResult<string>();
             }
 
-            return organization.Value is { IsDeleted: false } found
+            return organization.Value is { } found
                 ? GenericResult<string>.Success(found.Name)
                 : GenericResult<string>.Failure(PlaceAncestryLog.OrganizationNotFound(_logger, placeId.ToString("D")));
         }

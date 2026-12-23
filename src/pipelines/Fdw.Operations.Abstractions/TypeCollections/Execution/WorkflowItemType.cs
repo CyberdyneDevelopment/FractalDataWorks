@@ -22,7 +22,8 @@ public sealed class WorkflowItemType : ExecutionItemTypeBase
             canHaveParent: false,
             canContainSelf: false,
             subjectKind: ExecutionSubjectKinds.None,
-            handsWorkOn: false)
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

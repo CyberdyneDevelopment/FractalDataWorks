@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -27,7 +28,7 @@ public sealed class PipelineOwner
 
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IOrganizationScope _scope;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineOwner"/> class.</summary>
@@ -36,7 +37,7 @@ public sealed class PipelineOwner
     /// <param name="organizations">Reads an organization.</param>
     /// <param name="logger">The logger.</param>
     public PipelineOwner(
-        IAuthenticationContextAccessor authentication, IOrganizationScope scope, IOrganizationProvider organizations, ILogger<PipelineOwner>? logger = null)
+        IAuthenticationContextAccessor authentication, IOrganizationScope scope, IOrganizationConfigurationProvider organizations, ILogger<PipelineOwner>? logger = null)
     {
         _authentication = authentication;
         _scope = scope;
@@ -69,7 +70,8 @@ public sealed class PipelineOwner
                 _logger, organizationId, tenant.Value, caller?.ActiveTenantId));
         }
 
-        var organization = await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
+        var organization = (await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(PipelineOwnerLog.OrganizationNotFound(_logger, organizationId)));
         if (organization.IsFailure)
         {
             return organization.ToNewResult<Guid>();

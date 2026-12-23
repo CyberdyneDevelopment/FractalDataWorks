@@ -67,4 +67,7 @@ public interface IExecutionItemType : ITypeOption<int, ExecutionItemTypeBase>
     /// </para>
     /// </remarks>
     bool CanContain(IExecutionItemType childType);
+
+    /// <summary>Gets the permission a caller requires to cancel, pause or resume a run of this type (FDW-9940).</summary>
+    string ChangePermission { get; }
 }

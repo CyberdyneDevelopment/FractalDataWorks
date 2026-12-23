@@ -5,9 +5,11 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Multitenancy;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -203,7 +205,7 @@ public sealed class DataOptionRuleRouteContractTests
     private sealed class ListDataOptionOwners : ListDataOptionOwnersEndpointBase
     {
         public ListDataOptionOwners()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRuleNames>(), Mock.Of<IOrganizationConfigurationProvider>(), Mock.Of<IWorkspaceConfigurationProvider>(), Mock.Of<IWorkspaceAccessPolicy>())
+            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRuleNames>(), Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(), Mock.Of<IWorkspaceConfigurationProvider>(), Mock.Of<IWorkspaceAccessPolicy>())
         {
         }
 

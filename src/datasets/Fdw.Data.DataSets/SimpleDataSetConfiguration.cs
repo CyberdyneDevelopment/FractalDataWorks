@@ -70,6 +70,9 @@ public sealed partial class SimpleDataSetConfiguration : ISimpleDataSetConfigura
     /// <summary>Gets or sets the logical id of the user who created the data set; null when it has no owner (FDW-4346).</summary>
     public Guid? OwnerUserId { get; set; }
 
+    /// <inheritdoc/>
+    public Guid? OrganizationId { get; set; }
+
     /// <summary>Gets or sets the kind of owner, a name in the DataOptionOwnerKinds collection (FDW-8784); null when it has no owner. Set with <see cref="OwnerId"/>.</summary>
     public string? OwnerKind { get; set; }
 

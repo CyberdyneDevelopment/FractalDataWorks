@@ -324,4 +324,45 @@ public class TriggerTypesTests
         next.Value.ShouldBe(new DateTimeOffset(2026, 3, 8, 7, 30, 0, TimeSpan.Zero));
         validated.IsSuccess.ShouldBeTrue(validated.CurrentMessage);
     }
+
+    // FDW-10370: an interval's start time without an offset is read in the trigger's own time zone, never in the zone of the host.
+    private static IGenericTrigger IntervalFrom(object startTime, string? timeZoneId)
+    {
+        var configuration = new Dictionary<string, object>(StringComparer.Ordinal) { [Interval.IntervalMinutesKey] = 60, [Interval.StartTimeKey] = startTime };
+        if (timeZoneId is not null)
+            configuration[Interval.TimeZoneIdKey] = timeZoneId;
+
+        var stored = new Mock<IGenericTrigger>();
+        stored.SetupGet(trigger => trigger.TriggerName).Returns("From");
+        stored.SetupGet(trigger => trigger.TriggerType).Returns("Interval");
+        stored.SetupGet(trigger => trigger.Configuration).Returns(configuration);
+        return stored.Object;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void AnIntervalWhoseStartTimeHasNoOffsetRequiresATimeZone()
+    {
+        var trigger = IntervalFrom("2099-06-01T08:00:00", timeZoneId: null);
+
+        TriggerTypes.Interval.ValidateTrigger(trigger).Messages[^1].Code.ShouldBe(TimeZoneRequiredCode);
+        TriggerTypes.Interval.GetNextRunTime(trigger, lastExecution: null).Messages[^1].Code.ShouldBe(TimeZoneRequiredCode);
+    }
+
+    [Theory]
+    [InlineData("2099-06-01T08:00:00", "America/New_York")]
+    [InlineData("2099-06-01T08:00:00-04:00", null)]
+    [InlineData("2099-06-01T12:00:00Z", null)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Scheduling")]
+    public void AnIntervalsStartTimeIsTheMomentItsOffsetOrItsTimeZoneGives(string startTime, string? timeZoneId)
+    {
+        var next = TriggerTypes.Interval.GetNextRunTime(IntervalFrom(startTime, timeZoneId), lastExecution: null);
+        var same = TriggerTypes.Interval.GetNextRunTime(IntervalFrom(new DateTimeOffset(2099, 6, 1, 8, 0, 0, TimeSpan.FromHours(-4)), timeZoneId: null), lastExecution: null);
+
+        next.IsSuccess.ShouldBeTrue(next.CurrentMessage);
+        next.Value.ShouldBe(same.Value);
+        next.Value.UtcDateTime.Date.ShouldBe(new DateTime(2099, 6, 1));
+    }
 }

@@ -64,7 +64,7 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
     {
         var records = Scope.GetRequiredService<IPipelineRunRecords>();
         var failed = EtlLog.ExecutionExceptionInBackground(NullLogger.Instance, new InvalidOperationException("the step threw"), "Chat", Run);
-        await records.Running(Run, DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        await records.Running(Run, DateTimeOffset.UtcNow, false, TestContext.Current.CancellationToken);
         await records.FailureKind(Run, GenericResult.Failure(failed), TestContext.Current.CancellationToken);
         await records.Ended(new PipelineRunEnd(Run, false, "Exception", "the step threw", 0, 0, 0, 0, DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
     }

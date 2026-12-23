@@ -207,7 +207,7 @@ internal sealed class PresentedKeyScenario
         tenant.SetupGet(t => t.Id).Returns(OwnTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(p => p.GetTenant(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        tenants.Setup(p => p.Get(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             Read("the tenant");
             return GenericResult<ITenant>.Success(tenant.Object);

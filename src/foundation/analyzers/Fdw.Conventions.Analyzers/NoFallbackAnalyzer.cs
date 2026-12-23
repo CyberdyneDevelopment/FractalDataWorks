@@ -9,8 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Fdw.Conventions.Analyzers;
 
 /// <summary>
-/// FDW055: no fallbacks. A <c>??</c> or <c>??=</c> never falls back to a value that could be a real one (Mike,
-/// 2026-11-04). It reports every coalesce except:
+/// FDW055: no fallbacks. A <c>??</c> or <c>??=</c> never falls back to a value that could be a real one. It reports every coalesce except:
 /// <list type="bullet">
 /// <item><c>?? throw</c>, a null logger (<c>NullLogger&lt;T&gt;.Instance</c>, <c>NullLogger.Instance</c>,
 /// <c>NullLoggerFactory.Instance</c>), <c>?? string.Empty</c> and <c>?? []</c>, and for a dictionary, whose interfaces
@@ -22,7 +21,7 @@ namespace Fdw.Conventions.Analyzers;
 /// <item>a field of a <c>[PlaceholderText]</c> class, or a member marked <c>[PlatformDefault]</c>;</item>
 /// <item>the same field of another instance (<c>child.X ?? parent.X</c>, <c>request.X ?? existing.X</c>): an unset
 /// setting inherits its parent's value, and an update that leaves a field out keeps the stored one;</item>
-/// <item>any coalesce in a member Mike approved with <c>[ApprovedFallback("reason")]</c>.</item>
+/// <item>any coalesce in a member approved with <c>[ApprovedFallback("reason")]</c>.</item>
 /// </list>
 /// A property initializer on a connection, schedule, scheduler or notification configuration that is a valid value (<c>= 30</c>,
 /// <c>= true</c>, <c>= "localhost"</c>) is reported too: a row states that value, and the initializer is the fallback a row that leaves it
@@ -74,7 +73,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A ?? never falls back to a value that could be a real one. Allowed: '?? throw', a null logger, '?? string.Empty', '?? []', '??=' on a field or local, a failure chain whose type is a result or message, a [PlaceholderText] constant, a [PlatformDefault] member, the same field of another instance (a parent or stored value), DBNull.Value, a static NotFound sentinel, ImmutableDictionary.Empty, and a member Mike approved with [ApprovedFallback(\"reason\")]. A default message is never allowed.");
+        description: "A ?? never falls back to a value that could be a real one. Allowed: '?? throw', a null logger, '?? string.Empty', '?? []', '??=' on a field or local, a failure chain whose type is a result or message, a [PlaceholderText] constant, a [PlatformDefault] member, the same field of another instance (a parent or stored value), DBNull.Value, a static NotFound sentinel, ImmutableDictionary.Empty, and a member approved with [ApprovedFallback(\"reason\")]. A default message is never allowed.");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];
@@ -177,7 +176,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         if (IsApproved(context, out var reason))
         {
             if (string.IsNullOrWhiteSpace(reason))
-                Report(context, "[ApprovedFallback] needs the reason Mike gave for this fallback");
+                Report(context, "[ApprovedFallback] needs the reason this fallback was approved");
             return;
         }
 
@@ -220,7 +219,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        Report(context, $"'{Shown(right)}' is a fallback value: {FailLoud}, or have Mike approve it with [ApprovedFallback(\"reason\")]");
+        Report(context, $"'{Shown(right)}' is a fallback value: {FailLoud}, or approve it with [ApprovedFallback(\"reason\")]");
     }
 
     private static IOperation Unwrap(IOperation operation)
@@ -335,7 +334,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     /// Why by name: the two sides are often different types (a request and the stored configuration, a node and its
-    /// parent's snapshot). Mike, 2026-11-04 (FDW-3580): "just fall back to the parent value in each one", and an update
+    /// parent's snapshot). A setting falls back to the parent value (FDW-3580), and an update
     /// that omits a field keeps the stored value. A different field of the same record is a substitute, not the same
     /// value, and stays reported.
     /// </remarks>

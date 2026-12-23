@@ -11,6 +11,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.UnitOfWork;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -368,6 +369,9 @@ public sealed class PipelineLoadExecutor
         var filter = Filter(unit, parameters);
         if (filter.IsFailure)
             return filter.ToNewResult<QuerySource?>();
+        var compared = StoredFilterOffsets.Check(filter.Value, source.Value.Container, _logger);
+        if (compared.IsFailure)
+            return compared.ToNewResult<QuerySource?>();
         var query = source.Value.AsQuerySource(unit.Owner, _logger, filter.Value);
         return query.IsFailure
             ? query.ToNewResult<QuerySource?>()

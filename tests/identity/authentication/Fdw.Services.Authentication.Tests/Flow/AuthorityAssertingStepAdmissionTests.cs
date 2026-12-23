@@ -35,7 +35,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
 
         public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default) => Task.FromResult(authority());
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
@@ -51,7 +51,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
 
         public IReadOnlyList<string> AuthenticationMethods => methods;
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 

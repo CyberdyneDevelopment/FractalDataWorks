@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -46,4 +47,16 @@ public static class RecordPredicates
     {
         return RecordPredicateScanner.Read(expression, logger);
     }
+
+    /// <summary>
+    /// Judges a record by a condition.
+    /// </summary>
+    /// <param name="condition">The condition.</param>
+    /// <param name="record">The record, by field name.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>Whether the record meets the condition; or the refusal of a comparison of a date that has a time zone offset with one that has none.</returns>
+    public static IGenericResult<bool> Judge(IRecordPredicate condition, IDictionary<string, object?> record, ILogger logger) =>
+        condition.Refusal(record, logger) is { } refused
+            ? refused.ToNewResult<bool>()
+            : GenericResult<bool>.Success(condition.Evaluate(record));
 }

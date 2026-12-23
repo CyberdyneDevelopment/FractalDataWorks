@@ -227,7 +227,8 @@ internal sealed class ExecutionMonitorRunSweepScenario
                 {
                     ["SubjectId"] = candidate.SubjectId, ["IsCurrent"] = candidate.IsCurrent, ["IsDeleted"] = candidate.IsDeleted,
                 },
-                filter)),
+                filter,
+                NullLogger.Instance).Value),
         ]);
     }
 }

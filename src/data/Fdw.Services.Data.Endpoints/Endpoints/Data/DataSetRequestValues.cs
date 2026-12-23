@@ -18,7 +18,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 /// <remarks>
 /// A choice the caller makes is not a default at all: a wrong guess would silently do the wrong thing, so nothing guesses and nothing is
-/// seeded for it (FDW-3823 plan revision 3; Mike, 2026-11-04: "in configuration and not hardcoded").
+/// seeded for it (FDW-3823).
 /// </remarks>
 internal sealed class DataSetRequestValues
 {

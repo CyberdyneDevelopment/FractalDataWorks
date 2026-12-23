@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Time window rule
   The time window rule fires while a run has lasted no longer than the window, and a negated rule answers the opposite.
-  Converted from TimeWindowConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no window is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); it used to answer that it does not fire.
+  Converted from TimeWindowConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no window is refused with a code (2026-11-24, FDW-7951); it used to answer that it does not fire.
 
   Background:
     Given the time window rule

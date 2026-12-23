@@ -1,7 +1,7 @@
 @FDW-7507 @P1 @DataIntegrity
 Feature: Data set builder
   A data set builder builds a data set from a name, a record type, fields, key fields and sources, and refuses to build one that is missing a part or has a flawed one.
-  Converted from DataSetConfigurationBuilderTests (40 tests: 12 are dropped because they only read back a value that was passed through the builder, 28 are converted). The seven scenarios that used to say an absent input was ignored now expect the build to be refused with a coded failure (Mike, 2026-11-24, FDW-7937); four more cover a missing element inside a list and a field-building function whose field cannot be built.
+  Converted from DataSetConfigurationBuilderTests (40 tests: 12 are dropped because they only read back a value that was passed through the builder, 28 are converted). The seven scenarios that used to say an absent input was ignored now expect the build to be refused with a coded failure (2026-11-24, FDW-7937); four more cover a missing element inside a list and a field-building function whose field cannot be built.
 
   Scenario: A data set with everything it needs is built
     Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"

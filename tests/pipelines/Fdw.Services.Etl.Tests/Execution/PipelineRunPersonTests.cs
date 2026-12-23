@@ -33,6 +33,7 @@ public sealed class PipelineRunPersonTests
     private readonly Mock<IUserPermissions> _permissions = new();
     private readonly Mock<IIssuanceEligibility> _eligibility = new();
     private readonly Mock<ITenantProvider> _tenants = new();
+    private readonly Mock<ITenantAccess> _access = new();
     private readonly Mock<ITenant> _tenant = new();
 
     public PipelineRunPersonTests()
@@ -40,12 +41,14 @@ public sealed class PipelineRunPersonTests
         _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "pipelines:execute"]));
         PersonIsEligible(true, "the account is active");
-        _tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(_tenant.Object));
+        _tenant.SetupGet(t => t.Id).Returns(Tenant);
+        _tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(_tenant.Object));
+        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IEnumerable<ITenant>>.Success([_tenant.Object]));
     }
 
     private void PersonIsEligible(bool permitted, string reason) =>
         _eligibility
-            .Setup(e => e.MayBeIssued(It.Is<Principal>(p => p.Id == Person && p.TenantId == Tenant), _tenants.Object, It.IsAny<CancellationToken>()))
+            .Setup(e => e.MayBeIssued(It.Is<Principal>(p => p.Id == Person && p.TenantId == Tenant), _access.Object, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = permitted, Reason = reason }));
 
     private static PipelineExecutionRequest Request(Guid? person) => new()
@@ -66,6 +69,7 @@ public sealed class PipelineRunPersonTests
         services.AddSingleton(_permissions.Object);
         services.AddSingleton(_eligibility.Object);
         services.AddSingleton(_tenants.Object);
+        services.AddSingleton(_access.Object);
         return services.BuildServiceProvider();
     }
 
@@ -109,6 +113,7 @@ public sealed class PipelineRunPersonTests
         services.AddSingleton(_permissions.Object);
         services.AddSingleton(_eligibility.Object);
         services.AddSingleton(_tenants.Object);
+        services.AddSingleton(_access.Object);
         services.AddSingleton<IAuthenticationContextAccessor>(accessor);
         using var provider = services.BuildServiceProvider();
         var runAs = await PipelineRequestProcessor.ResolveRunIdentity(provider, Request(Person), NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -168,7 +173,7 @@ public sealed class PipelineRunPersonTests
     {
         PersonHolds("datasets:read", "pipelines:execute");
         _eligibility
-            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _tenants.Object, It.IsAny<CancellationToken>()))
+            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Decision>.Failure(new GenericMessage("the user store is unreachable")));
         using var services = Services();
 
@@ -183,10 +188,26 @@ public sealed class PipelineRunPersonTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
+    public async Task APersonIsRefusedWhenTheTenantsCannotBeReadThoughTheyHoldEnoughInTheirOwn()
+    {
+        PersonHolds("datasets:read", "pipelines:execute");
+        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IEnumerable<ITenant>>.Failure(new GenericMessage("the tenant store is unreachable")));
+        using var services = Services();
+
+        var result = await PipelineRequestProcessor.ResolveRunIdentity(
+            services, Request(Person), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("RUNPERSON-100831");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
     public async Task APersonRunWhoseTenantCannotBeReadIsRefusedWithItsOwnCode()
     {
         PersonHolds("datasets:read", "pipelines:execute");
-        _tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>()))
+        _tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITenant>.Failure(new GenericMessage("the tenant store is unreachable")));
         using var services = Services();
 
@@ -304,7 +325,7 @@ public sealed class PipelineRunPersonTests
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("RUNPERSON-10837");
-        _eligibility.Verify(e => e.MayBeIssued(It.IsAny<Principal>(), It.IsAny<ITenantProvider>(), It.IsAny<CancellationToken>()), Times.Never);
+        _eligibility.Verify(e => e.MayBeIssued(It.IsAny<Principal>(), It.IsAny<ITenantAccess>(), It.IsAny<CancellationToken>()), Times.Never);
         _permissions.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         _roles.Verify(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }

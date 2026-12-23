@@ -148,7 +148,8 @@ internal sealed class ScheduleFailureSteps
                         {
                             ["SubjectId"] = link.Link.SubjectId, ["IsCurrent"] = link.Link.IsCurrent, ["IsDeleted"] = link.Link.IsDeleted,
                         },
-                        filter))
+                        filter,
+                        NullLogger.Instance).Value)
                 .Select(link => link.Link),
         ]);
     }

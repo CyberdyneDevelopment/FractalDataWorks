@@ -26,7 +26,8 @@ public sealed class DateTimeOffsetDataType : DataTypeBase
     public override Type ClrType => typeof(DateTimeOffset);
 
     /// <inheritdoc />
-    public override object? Parse(string text) => DataValueReader.Moment(text);
+    /// <remarks>A text without an offset is not a value of this type: it does not hold which moment it is, and no time zone is filled in (FDW-10361).</remarks>
+    public override object? Parse(string text) => DateText.WithOffset(text);
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTimeOffset)value).ToString("O", System.Globalization.CultureInfo.InvariantCulture);

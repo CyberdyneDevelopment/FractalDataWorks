@@ -21,7 +21,7 @@ namespace Fdw.Services.Etl.Flow;
 /// </remarks>
 public sealed class FlowDoWhile : IFlowStep
 {
-    private readonly Func<FlowVariables, bool> _condition;
+    private readonly Func<FlowVariables, IGenericResult<bool>> _condition;
     private readonly bool _judgedOverRound;
     private readonly int _maximum;
     private readonly IReadOnlyList<IFlowStep> _body;
@@ -33,7 +33,7 @@ public sealed class FlowDoWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowDoWhile(string name, Func<FlowVariables, bool> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowDoWhile(string name, Func<FlowVariables, IGenericResult<bool>> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
         : this(name, condition, false, maximum, body, logger)
     {
     }
@@ -45,7 +45,7 @@ public sealed class FlowDoWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowDoWhile(string name, Func<FlowVariables, bool> condition, bool judgedOverRound, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowDoWhile(string name, Func<FlowVariables, IGenericResult<bool>> condition, bool judgedOverRound, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
@@ -77,7 +77,13 @@ public sealed class FlowDoWhile : IFlowStep
                 return ran;
             }
 
-            if (!_condition(_judgedOverRound ? round.Variables : context.Variables))
+            var again = _condition(_judgedOverRound ? round.Variables : context.Variables);
+            if (again.IsFailure)
+            {
+                return again;
+            }
+
+            if (!again.Value)
             {
                 return GenericResult.Success();
             }

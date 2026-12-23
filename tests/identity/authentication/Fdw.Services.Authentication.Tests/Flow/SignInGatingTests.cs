@@ -304,7 +304,7 @@ public class SignInGatingTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object,
-            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck());
+            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new Mock<ITenantAccess>().Object, new RecordingSignIns(), new NothingEndedRecheck());
         return (runner, issuer);
     }
 
@@ -384,11 +384,11 @@ public class SignInGatingTests
         }
 
         public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+            AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("a configured step is always handed its settings");
 
         public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, string? configuration, ITenantProvider tenants, CancellationToken cancellationToken = default)
+            AuthenticationContext context, string? configuration, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
         {
             Seen.Add(configuration);
             var required = RequiredPermission(configuration).Value!;

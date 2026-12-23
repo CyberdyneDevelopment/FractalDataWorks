@@ -32,7 +32,7 @@ public sealed class PipelineDescriptionsTests
     private PipelineServiceConfigurationProvider Provider()
         => new(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "pipe", "Pipeline",
-            new UnavailablePlacement(), _writer.Object, _reader.Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, []);
+            new UnavailablePlacement(), _writer.Object, _reader.Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new UnavailableAppLinks());
 
     private sealed class Parameter(Guid id, string name, string? description) : IDescribedPipelineParameter
     {

@@ -66,7 +66,7 @@ internal sealed class FilterStageCondition
         var read = Read();
         return read.IsFailure
             ? read.ToNewResult<bool>()
-            : GenericResult<bool>.Success(read.Value!.Evaluate(record));
+            : RecordPredicates.Judge(read.Value!, record, _logger);
     }
 
     private IGenericResult<IRecordPredicate> Read()

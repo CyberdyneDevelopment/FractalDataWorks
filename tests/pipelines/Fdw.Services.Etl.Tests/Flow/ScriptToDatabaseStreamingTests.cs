@@ -19,7 +19,7 @@ using static Fdw.Services.Etl.Tests.Pipelines.Loads.LoadTestDoubles;
 namespace Fdw.Services.Etl.Tests.Flow;
 
 /// <summary>
-/// Mike's case (FDW-4903): a script that selects millions of rows, loaded into a database. The rows stream from the script to an
+/// The case of FDW-4903: a script that selects millions of rows, loaded into a database. The rows stream from the script to an
 /// insert load in the same stage, so what is in flight at any moment is what the links buffer and the batches being built and
 /// written, never the whole result, and every row is inserted once.
 /// </summary>

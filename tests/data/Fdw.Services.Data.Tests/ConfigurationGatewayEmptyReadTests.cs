@@ -134,6 +134,73 @@ public sealed class ConfigurationGatewayEmptyReadTests
     }
 
     [Theory]
+    [InlineData(MockKind, true, 1)]
+    [InlineData(MockKind, false, 2)]
+    [InlineData(NoEmptyAnswerKind, true, 2)]
+    [Trait("Priority", "P0")]
+    public async Task AnEmptyListBuiltFromReadsIsKeptAsAnEmptyReadIs(string kind, bool keeps, int expected)
+    {
+        var store = new CountingStore();
+        var gateway = store.Gateway(
+            string.Equals(kind, MockKind, StringComparison.Ordinal) ? MockConnectionType.OptionName : ProbeUnknownCallerConnectionType.OptionName,
+            caller: null,
+            keepsEmptyReads: keeps);
+        var builds = 0;
+
+        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        {
+            builds++;
+            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+        }
+
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+
+        builds.ShouldBe(expected);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AListThatHoldsSomethingIsKeptWhenTheHostKeepsNoEmptyRead()
+    {
+        var store = new CountingStore();
+        store.Rows.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = "held" });
+        var gateway = store.Gateway(MockConnectionType.OptionName, caller: null, keepsEmptyReads: false);
+        var builds = 0;
+
+        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        {
+            builds++;
+            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+        }
+
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldHaveSingleItem();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldHaveSingleItem();
+
+        builds.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AnEmptyListItsBuilderRefusesIsNotKeptEitherWay()
+    {
+        var store = new CountingStore();
+        var gateway = store.Gateway(MockConnectionType.OptionName, caller: null);
+        var builds = 0;
+
+        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        {
+            builds++;
+            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+        }
+
+        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+
+        builds.ShouldBe(2);
+    }
+
+    [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
     [Trait("Priority", "P0")]

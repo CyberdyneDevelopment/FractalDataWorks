@@ -46,8 +46,7 @@ public sealed class PipelineHubOption : RealTimeHubOptionBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// The hub's coalescing rate, 5 a second (FDW-3956, Mike: "a default value set in the service type option or collection so that in the
-    /// registration we can change it"). A host changes it with <c>ServiceTypeDefaults.Override(new PipelineHubOption(), BroadcastHz, n)</c>.
+    /// The hub's coalescing rate, 5 a second (FDW-3956). A host changes it with <c>ServiceTypeDefaults.Override(new PipelineHubOption(), BroadcastHz, n)</c>.
     /// The relay of a host that serves no hub declares how often it sends (500 ms) and how many events it holds between sends (1000) the same way
     /// (FDW-5249), and a host changes them with <c>Override</c> on <see cref="RelayFlushMilliseconds"/> and <see cref="RelayBufferCapacity"/>.
     /// </remarks>

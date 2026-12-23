@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Caching;
 using Fdw.Conventions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -23,15 +24,30 @@ namespace Fdw.Services.Connections;
 /// Keeps the disabled state of connections in <c>conn.ConnectionDisabled</c> (FDW-3951), one current row per connection.
 /// </summary>
 /// <remarks>
-/// The state is read from the store every time and never from the configuration cache: a disable written by the ETL host
-/// has to stop the API host at once, and the API caches its configuration reads while the ETL host does not. It is one
-/// indexed lookup. Disabling and enabling save a new version of the connection's row, so the history stays.
+/// <para>
+/// Every command a host runs on a connection asks for its state first.
+/// The state a command is admitted on is kept in the configuration gateway's cache for <see cref="StateKeptFor"/> and no longer: under the
+/// caller's own partition, as every read the gateway keeps is, so what one caller was told is never told to another. A disable or an enable
+/// saved through this host's gateway drops the kept state at once, and the next command reads the store. A disable written by another host
+/// (the ETL host, say) is seen here when the kept read ends, within <see cref="StateKeptFor"/> and sooner when the cache change tokens of
+/// that host are read first (FDW-4782). A read that failed is never kept: the command it was for is refused, and the next reads the store.
+/// </para>
+/// <para>
+/// A disable and an enable read the current row from the store every time, as before. Disabling and enabling save a new version of the
+/// connection's row, so the history stays.
+/// </para>
 /// </remarks>
 public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConnectionTenants
 {
     private const string PathName = "conn";
     private const string ContainerName = "ConnectionDisabled";
     private const string ConnectionContainerName = "Connection";
+
+    /// <summary>
+    /// Gets or sets how long a read of a connection's state may be given again to the same caller (FDW-3951). A deployment sets it before the
+    /// host starts. A disable on another host is seen within this time, so it stays under five seconds.
+    /// </summary>
+    public static TimeSpan StateKeptFor { get; set; } = TimeSpan.FromSeconds(4);
 
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly string _dataStoreName;
@@ -67,7 +83,7 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
             return gateway.ToNewResult<ConnectionDisabledRecord?>();
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
+        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
         if (current.IsFailure)
         {
             return current.ToNewResult<ConnectionDisabledRecord?>();
@@ -157,7 +173,7 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
                 ConnectionDisabledLog.OtherTenantsConnection(_logger, connectionId, owner.Value.TenantId, requestingTenantId));
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
+        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
         if (current.IsFailure)
         {
             return current.ToNewResult<ConnectionDisabledRecord>();
@@ -209,7 +225,7 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
             return gateway;
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
+        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
         if (current.IsFailure)
         {
             return current;
@@ -281,12 +297,14 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
 
     private DataStoreTarget Target() => new(_dataStoreName, PathName, ContainerName);
 
-    // The current row of a connection, or nothing when the connection never had one. Read for itself (useCache false).
+    // The current row of a connection, or nothing when the connection never had one: kept for StateKeptFor whether it was read for a command
+    // or read for itself by a change, so no read of the row is ever kept longer.
     private async Task<IGenericResult<ConnectionDisabledConfiguration?>> ReadCurrent(
-        IConfigurationGateway gateway, Guid connectionId, CancellationToken cancellationToken)
+        IConfigurationGateway gateway, Guid connectionId, bool useCache, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<ConnectionDisabledConfiguration>
         {
+            Metadata = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { [CachePolicy.CacheDurationKey] = StateKeptFor },
             Filter = new FilterExpression
             {
                 Root = new FilterGroup
@@ -302,7 +320,7 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
             }
         };
 
-        var rows = await gateway.Execute<IEnumerable<ConnectionDisabledConfiguration>>(command, Target(), useCache: false, cancellationToken).ConfigureAwait(false);
+        var rows = await gateway.Execute<IEnumerable<ConnectionDisabledConfiguration>>(command, Target(), useCache, cancellationToken).ConfigureAwait(false);
         return rows.IsSuccess
             ? GenericResult<ConnectionDisabledConfiguration?>.Success((rows.Value ?? []).FirstOrDefault())
             : GenericResult<ConnectionDisabledConfiguration?>.Failure(ConnectionDisabledLog.ReadFailed(_logger, connectionId, rows.FailureReason().Message));

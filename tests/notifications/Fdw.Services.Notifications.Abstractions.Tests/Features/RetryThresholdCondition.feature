@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Retry threshold rule
   The retry threshold rule fires when a run has been retried at least as often as the threshold, and a negated rule answers the opposite.
-  Converted from RetryThresholdConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no threshold is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); it used to answer that it does not fire.
+  Converted from RetryThresholdConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no threshold is refused with a code (2026-11-24, FDW-7951); it used to answer that it does not fire.
 
   Background:
     Given the retry threshold rule

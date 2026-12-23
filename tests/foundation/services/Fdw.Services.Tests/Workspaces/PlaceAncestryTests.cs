@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -32,7 +33,7 @@ public class PlaceAncestryTests
     {
         public Mock<ITenantProvider> Tenants { get; } = new();
 
-        public Mock<IOrganizationProvider> Organizations { get; } = new();
+        public Mock<IOrganizationConfigurationProvider> Organizations { get; } = new();
 
         public Mock<IWorkspaceConfigurationProvider> Workspaces { get; } = new();
 
@@ -46,16 +47,16 @@ public class PlaceAncestryTests
     }
 
     private static Fixture Holding(
-        bool tenant = true, bool organization = true, bool deletedOrganization = false, bool workspace = true, Guid? workspaceOrganization = null,
+        bool tenant = true, bool organization = true, bool workspace = true, Guid? workspaceOrganization = null,
         Guid? workspaceTenant = null)
     {
         var fixture = new Fixture();
-        fixture.Tenants.Setup(t => t.GetTenant(Tenant, It.IsAny<CancellationToken>()))
+        fixture.Tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenant ? GenericResult<ITenant>.Success(new Mock<ITenant>().Object) : GenericResult<ITenant>.Success(default!));
         fixture.Organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
             .ReturnsAsync(organization
-                ? GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Finance, TenantId = Tenant, IsDeleted = deletedOrganization })
-                : GenericResult<OrganizationConfiguration>.Success(default!));
+                ? GenericResult<IOrganizationImplementationConfiguration>.Success(new OrganizationImplementationConfiguration { Id = Finance, TenantId = Tenant })
+                : GenericResult<IOrganizationImplementationConfiguration>.Success(default!));
         var held = new Mock<IWorkspaceImplementationConfiguration>();
         held.SetupGet(w => w.OrganizationId).Returns(workspaceOrganization.GetValueOrDefault());
         held.SetupGet(w => w.TenantId).Returns(workspaceTenant);
@@ -119,9 +120,9 @@ public class PlaceAncestryTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Api")]
-    public async Task ADeletedOrganizationIsNotAPlace()
+    public async Task AnOrganizationThatDoesNotExistIsNotAPlace()
     {
-        var steps = await Holding(deletedOrganization: true).Ancestry.Get(PlaceKinds.Organization, Finance, TestContext.Current.CancellationToken);
+        var steps = await Holding(organization: false).Ancestry.Get(PlaceKinds.Organization, Finance, TestContext.Current.CancellationToken);
 
         steps.IsFailure.ShouldBeTrue();
     }
@@ -159,7 +160,7 @@ public class PlaceAncestryTests
         var steps = await fixture.Ancestry.Get(kind, Tenant, TestContext.Current.CancellationToken);
 
         steps.IsFailure.ShouldBeTrue();
-        fixture.Tenants.Verify(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Tenants.Verify(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

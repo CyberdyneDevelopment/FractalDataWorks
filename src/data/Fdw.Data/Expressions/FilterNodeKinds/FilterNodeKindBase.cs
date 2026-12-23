@@ -31,4 +31,7 @@ public abstract class FilterNodeKindBase : TypeOptionBase<FilterNodeKindBase>, I
 
     /// <inheritdoc />
     public abstract IEnumerable<string> RelatedContainers(IFilterNode node);
+
+    /// <inheritdoc />
+    public abstract IEnumerable<FilterConditionRead> Reads(IFilterNode node);
 }

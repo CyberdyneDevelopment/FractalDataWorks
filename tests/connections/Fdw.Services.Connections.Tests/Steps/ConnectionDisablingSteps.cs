@@ -40,7 +40,7 @@ internal sealed class ConnectionDisablingSteps
                 ? GenericResult<ConnectionDisabledRecord>.Failure(new Fdw.Messages.GenericMessage("write refused"))
                 : GenericResult<ConnectionDisabledRecord>.Success(new ConnectionDisabledRecord(connection, DateTimeOffset.UnixEpoch, "x", "y")));
         _tenants
-            .Setup(p => p.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _tenantUnreadable
                 ? GenericResult<ITenant>.Failure(new Fdw.Messages.GenericMessage("tenant store down"))
                 : GenericResult<ITenant>.Success(_tenant.Object));
@@ -116,7 +116,7 @@ internal sealed class ConnectionDisablingSteps
     public void OthersMayNotBeReached() => Assert.False(Disabled().MayReachOthers);
 
     [Then("the rule's tenant is not looked up")]
-    public void TheTenantIsNotLookedUp() => _tenants.Verify(p => p.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    public void TheTenantIsNotLookedUp() => _tenants.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Then("the policy fails")]
     public void ThePolicyFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsFailure);

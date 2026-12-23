@@ -40,14 +40,14 @@ public sealed class PipelineOwnerTests
             Scope.Setup(s => s.TenantOf("pipelines:write", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string _, Guid _, CancellationToken _) => ScopeAnswer ?? GenericResult<Guid>.Success(OrganizationTenant));
             Organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = id, TenantId = OrganizationTenant, IsActive = OrganizationIsActive }));
+                .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.TenantId == OrganizationTenant && o.IsActive == OrganizationIsActive)));
         }
 
         public Accessor Accessor { get; } = new();
 
         public Mock<IOrganizationScope> Scope { get; } = new();
 
-        public Mock<IOrganizationProvider> Organizations { get; } = new();
+        public Mock<IOrganizationConfigurationProvider> Organizations { get; } = new();
 
         public Guid OrganizationTenant { get; set; } = Tenant;
 
@@ -123,6 +123,20 @@ public sealed class PipelineOwnerTests
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("PIPELINEOWNER-20008");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AnOrganizationThatIsNotThereIsRefusedWithItsOwnCode()
+    {
+        var fixture = new Fixture(ActingOrg);
+        fixture.Organizations.Setup(o => o.Get(NamedOrg, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+
+        var result = await fixture.Owner.OrganizationOfNew(NamedOrg, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("PIPELINEOWNER-30006");
     }
 
     [Fact]

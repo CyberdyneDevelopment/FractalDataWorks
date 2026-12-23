@@ -48,4 +48,8 @@ public sealed class GroupFilterNodeKind : FilterNodeKindBase
     /// <inheritdoc />
     public override IEnumerable<string> RelatedContainers(IFilterNode node) =>
         ((FilterGroup)node).Nodes.SelectMany(FilterNodeKinds.RelatedContainers);
+
+    /// <inheritdoc />
+    public override IEnumerable<FilterConditionRead> Reads(IFilterNode node) =>
+        ((FilterGroup)node).Nodes.SelectMany(FilterNodeKinds.Reads);
 }

@@ -17,6 +17,7 @@ using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Users;
 using Fdw.Services.Users.Configuration;
@@ -311,7 +312,7 @@ public sealed class OwnedWorkspaceWorld
             .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
         workspaces.Setup(w => w.Get(WorkspaceId, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
-        workspaces.Setup(w => w.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+        workspaces.Setup(w => w.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([Workspace(callerIsMember)]));
         workspaces.Setup(w => w.Update(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -455,16 +456,16 @@ public sealed class OwnedWorkspaceWorld
         return retirement.Object;
     }
 
-    private static IOrganizationProvider Organizations()
+    private static IOrganizationConfigurationProvider Organizations()
     {
-        var organization = new OrganizationConfiguration { Id = OrganizationId, Name = "Acme" };
-        var organizations = new Mock<IOrganizationProvider>();
+        var organization = new OrganizationImplementationConfiguration { Id = OrganizationId, Name = "Acme" };
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(OrganizationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(organization));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization));
         organizations.Setup(o => o.GetDefault(TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(organization));
-        organizations.Setup(o => o.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<OrganizationConfiguration>>.Success([organization]));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization));
+        organizations.Setup(o => o.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>>.Success([organization]));
         return organizations.Object;
     }
 

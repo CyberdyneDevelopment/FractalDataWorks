@@ -49,6 +49,63 @@ public sealed class RecordQueryEvaluatorJoinTests
         return [.. result.Value!.Select(row => row["id"])];
     }
 
+    // FDW-10361: no time zone is assumed over a file's rows either, in a filter or in a join key.
+    private static async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Read(
+        object sold, IFilterExpression? filter, object? joinedDay = null)
+    {
+        var orders = ContainerStub.Build("orders", ("id", false), ("sold", true));
+        var days = ContainerStub.Build("days", ("day", true));
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> dayRows = [new Dictionary<string, object?>(StringComparer.Ordinal) { ["day"] = joinedDay }];
+        return await RecordQueryEvaluator.Evaluate(
+            [new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = "A", ["sold"] = sold }], orders, filter,
+            joins: joinedDay is null ? [] : [new JoinExpression { TargetContainerName = "days", JoinType = "INNER", JoinConditions = [("sold", "day")] }],
+            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(days, dayRows))),
+            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [Trait("Category", "RowQuery")]
+    [InlineData("Equal")]
+    [InlineData("In")]
+    public async Task AFilterOverADateWithAnOffsetAndOneWithoutIsRefused(string op)
+    {
+        var filter = new FilterExpression
+        {
+            Root = new FilterCondition { PropertyName = "sold", Operator = FilterOperators.ByName(op), Value = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) },
+        };
+
+        var result = await Read(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), filter);
+
+        result.Code.ShouldNotBeNull().Name.ShouldBe("DateOffsetsDiffer");
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    public async Task AFilterMatchesADateWithoutAnOffsetAsWritten()
+    {
+        var filter = new FilterExpression { Root = new FilterCondition { PropertyName = "sold", Operator = FilterOperators.ByName("Equal"), Value = "2026-01-01" } };
+
+        var result = await Read(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), filter);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    public async Task AJoinOnADateWithAnOffsetAndOneWithoutIsRefusedAndOnTwoOfAKindJoins()
+    {
+        var written = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+
+        var mixed = await Read(written, filter: null, joinedDay: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var alike = await Read(written, filter: null, joinedDay: written);
+
+        mixed.Code.ShouldNotBeNull().Name.ShouldBe("DateOffsetsDiffer");
+        alike.IsSuccess.ShouldBeTrue(alike.CurrentMessage);
+        alike.Value!.Count.ShouldBe(1);
+    }
+
     // A join whose key texts never differ in case alone keeps the same rows under either rule, so the server is not asked (FDW-8053).
     private static IInMemoryJoinPolicy NeverAsked() => new Mock<IInMemoryJoinPolicy>(MockBehavior.Strict).Object;
 

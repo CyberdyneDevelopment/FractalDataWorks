@@ -337,8 +337,8 @@ public sealed class RecursiveCascadeSaveTests
     [Trait("Category", "DataIntegrity")]
     public async Task AMoveToAnotherImplementationThatFailsAfterTheOldRowsAreRetiredRollsTheWholeUnitBack()
     {
-        // FDW-6806: a record naming another implementation than the stored one moves the member. The old implementation's rows and the domain
-        // row are retired, the domain row is written again naming the new implementation, and then the new implementation's row is refused.
+        // FDW-6806: a record naming another implementation than the stored one moves the member. The old implementation's rows are retired, the
+        // domain row is given the new implementation in place, and then the new implementation's row is refused.
         var stored = new DomainConfiguration { Id = Guid.CreateVersion7(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
         var gateway = new RecordingGateway { StoredRow = stored, RefuseImplementation = true };
         var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
@@ -348,14 +348,12 @@ public sealed class RecursiveCascadeSaveTests
         var result = await domain.Save(
             new TestRootConfiguration { Id = stored.Id }, "TestRoot", "Moved", "Root", TestContext.Current.CancellationToken);
 
-        // Every retire and the new domain row ran inside the unit before the refusal, and the unit was abandoned, so the stored member, its
+        // The retire and the move of the domain row ran inside the unit before the refusal, and the unit was abandoned, so the stored member, its
         // domain row naming "Default" and the old implementation's rows, is what the store still holds.
         result.IsSuccess.ShouldBeFalse();
-        gateway.Retires.Count.ShouldBe(2, "the old implementation's rows, then the domain row");
-        gateway.Retires[1].KeyValues.ShouldHaveSingleItem().ShouldBe(stored.Id);
-        var rewritten = gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldHaveSingleItem();
-        rewritten.Id.ShouldBe(stored.Id);
-        rewritten.Implementation.ShouldBe("Moved");
+        gateway.Retires.ShouldHaveSingleItem("the old implementation's rows; the domain row is not retired");
+        gateway.Issued.ShouldContain(name => name.StartsWith("UpdateCommand", StringComparison.Ordinal));
+        gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldBeEmpty();
         gateway.Transaction.RolledBack.ShouldBeTrue();
         gateway.Transaction.Committed.ShouldBeFalse();
     }
@@ -375,9 +373,56 @@ public sealed class RecursiveCascadeSaveTests
             new TestRootConfiguration { Id = stored.Id }, "TestRoot", "Moved", "Root", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        gateway.Retires.Count.ShouldBe(2);
-        gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldHaveSingleItem().Implementation.ShouldBe("Moved");
+        gateway.Retires.ShouldHaveSingleItem();
         gateway.SavedConfigs.OfType<TestRootConfiguration>().ShouldHaveSingleItem().Id.ShouldBe(stored.Id, "the member keeps its Id across the move");
+        gateway.Transaction.Committed.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData("Default", "Moved")]
+    [InlineData("Moved", "Default")]
+    public async Task AMoveThatChangesNoListFieldWritesNoSecondDomainRowUnderTheId(string from, string to)
+    {
+        // A domain table whose unique index on Id has no version filter refuses a second row under the Id, so the move changes the row in place.
+        var stored = new DomainConfiguration { Id = Guid.CreateVersion7(), Name = "Root", Domain = "TestRoot", Implementation = from };
+        var gateway = new RecordingGateway { StoredRow = stored };
+        var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
+        domain.Register("Default", ImplementationProvider(gateway));
+        domain.Register("Moved", ImplementationProvider(gateway));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = stored.Id }, "TestRoot", to, "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldBeEmpty();
+        gateway.Retires.ShouldHaveSingleItem().KeyValues.ShouldNotContain(stored.Id, "the domain row is not retired");
+        gateway.Issued.Count(name => name.StartsWith("UpdateCommand", StringComparison.Ordinal)).ShouldBe(1);
+        gateway.SavedConfigs.OfType<TestRootConfiguration>().ShouldHaveSingleItem().Id.ShouldBe(stored.Id);
+        gateway.Transaction.Committed.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AMoveThatAlsoRenamesWritesTheNewNameWithTheImplementationInPlace()
+    {
+        var stored = new DomainConfiguration { Id = Guid.CreateVersion7(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
+        var gateway = new RecordingGateway { StoredRow = stored, FiltersByKey = true };
+        var domain = new TestRootDomainProvider(GatewayProviderFor(gateway));
+        domain.Register("Default", ImplementationProvider(gateway));
+        domain.Register("Moved", ImplementationProvider(gateway));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = stored.Id }, "TestRoot", "Moved", "Renamed", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldBeEmpty();
+        var moved = gateway.Updates.OfType<UpdateCommand<DomainRowMove>>().ShouldHaveSingleItem().Data;
+        moved.Implementation.ShouldBe("Moved");
+        moved.Name.ShouldBe("Renamed", "a move does not drop the rename the same save asks for");
+        gateway.Updates.OfType<UpdateCommand<DomainRowRename>>().ShouldBeEmpty();
         gateway.Transaction.Committed.ShouldBeTrue();
     }
 
@@ -1401,6 +1446,8 @@ public sealed class RecursiveCascadeSaveTests
         public bool Needs(ITestRootImplementationConfiguration record) => true;
 
         public IReadOnlyList<string> LinkKinds(string implementation) => _kinds;
+
+        public IReadOnlyList<string> LinkKinds() => _kinds;
     }
 
     /// <summary>The domain provider declared hearing of removed mappings (FDW-8006): it notes what each write hands it.</summary>
@@ -1595,6 +1642,9 @@ public sealed class RecursiveCascadeSaveTests
             PlacedIn.Add((request, workspaceId));
             return Task.FromResult(PlaceInFails ? GenericResult.Failure(new GenericMessage("placing in the stated place failed")) : GenericResult.Success());
         }
+
+        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     [TypeOption(typeof(ConfigurationCommands), "TestOp")]
@@ -1643,6 +1693,9 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>The kind of every command the provider issued, reads included, in call order (FDW-8006).</summary>
         public List<string> Issued { get; } = [];
 
+        /// <summary>Gets the in-place updates sent, in order.</summary>
+        public List<IDataCommand> Updates { get; } = [];
+
         /// <summary>Answer a read of the stored member only when its Id and Name conditions select it, as a store does.</summary>
         public bool FiltersByKey { get; init; }
 
@@ -1679,7 +1732,10 @@ public sealed class RecursiveCascadeSaveTests
 
             // An in-place update of one row answers that it changed it.
             if (typeof(T) == typeof(int) && command.GetType().Name.StartsWith("UpdateCommand", StringComparison.Ordinal))
+            {
+                Updates.Add(command);
                 return Task.FromResult(GenericResult<T>.Success((T)(object)1));
+            }
 
             // A read asks for a sequence: the stored member's domain row, as a record or as its column values, or nothing when the record is new.
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))

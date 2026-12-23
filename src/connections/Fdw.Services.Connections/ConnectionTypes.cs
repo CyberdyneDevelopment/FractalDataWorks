@@ -195,8 +195,9 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 new ConnectionConfigurationProvider(
                     sp.GetService<ILogger<ConnectionConfigurationProvider>>()!,
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, "conn", "Connection",
+                    new Lazy<IConfigurationPlacement>(() => ConfigurationPlacementSource.From(sp)),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>()));
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(), ConfigurationAppLinksSource.From(sp)));
 
             builder.Services.TryAddSingleton<IConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
             // The connection domain is a cited domain (FDW-8397): an evaluation or a tag holds a connection's durable id with no foreign key, since a connection's row is versioned on write
@@ -206,6 +207,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
             // The connection list reads its page by a query on the domain table (FDW-8146).
             builder.Services.TryAddSingleton<IDomainMemberPageProvider<IConnectionImplementationConfiguration>>(
+                sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
+            builder.Services.TryAddSingleton<IScopableConfigurationProvider<IConnectionImplementationConfiguration>>(
                 sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
 
             // ConnectionGrant (FDW-1581): tenant.ConnectionGrant (domain) and tenant.ConnectionGrantConfiguration (implementation).
@@ -266,6 +269,13 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConnectionProvider>(),
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ITenantProvider>(),
                     sp.GetService<ILogger<ConnectionGrants>>()));
+            // Decides whether a caller may give a connection to an organization (FDW-10001). Scoped: it reads the caller through the scoped organization scope.
+            builder.Services.TryAddScoped<ConnectionOwner>(sp =>
+                new ConnectionOwner(
+                    sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IScopeAuthority>(),
+                    sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(),
+                    sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.IOrganizationConfigurationProvider>(),
+                    sp.GetService<ILogger<ConnectionOwner>>()));
             builder.Services.TryAddScoped<IConnectionAssignments>(sp =>
                 new ConnectionAssignments(
                     sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(),

@@ -151,7 +151,7 @@ public sealed class FederatingAuthenticationStepExtensionsTests
         public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default)
             => Task.FromResult(Named(configuration) is { } a ? GenericResult<IReadOnlyList<string>>.Success(a.Methods) : Unnamed<IReadOnlyList<string>>());
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         private static (string Name, string Issuer, string[] Methods)? Named(string? configuration)
@@ -186,7 +186,7 @@ public sealed class FederatingAuthenticationStepExtensionsTests
         public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
             => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success(["pwd"]));
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 }

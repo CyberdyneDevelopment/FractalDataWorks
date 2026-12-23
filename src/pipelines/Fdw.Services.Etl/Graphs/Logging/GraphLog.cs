@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Graphs.Logging;
 /// <summary>
 /// MessageLogging for graph pipelines (FDW-1396): the refusals made when a stored graph is turned into a flow and the run of it.
 /// Every refusal is logged and returned in the failure result.
-/// EventId range: 20950-20969.
+/// EventId range: 20950-20969, and 20370-20372.
 /// </summary>
 [MessageLoggingTypeCode("FLOW")]
 public static partial class GraphLog
@@ -27,6 +27,12 @@ public static partial class GraphLog
     [MessageLogging(EventId = 20969, Level = LogLevel.Error,
         Message = "'{owner}' takes its {setting} setting from the parameter '{parameter}', whose value cannot be {kind}")]
     public static partial IGenericMessage ParameterNotConvertible(ILogger logger, string owner, string setting, string parameter, string kind);
+
+    /// <summary>Logs a component whose kind the graph's pipeline type does not take (FDW-10371).</summary>
+    [MessageLogging(EventId = 20372, Level = LogLevel.Error,
+        Message = "Component '{component}' is of kind '{kind}', which a pipeline of type {pipelineType} does not take",
+        ClientMessage = "This type of pipeline does not take that kind of component")]
+    public static partial IGenericMessage ComponentNotAdmitted(ILogger logger, string component, string kind, string pipelineType);
 
     /// <summary>Logs a component of a kind that nothing builds a flow component for.</summary>
     [MessageLogging(EventId = 20953, Level = LogLevel.Error,
@@ -107,6 +113,11 @@ public static partial class GraphLog
     [MessageLogging(EventId = 20967, Level = LogLevel.Warning,
         Message = "The record of '{subject}' could not be written to the execution of the run: {reason}")]
     public static partial IGenericMessage ReportNotWritten(ILogger logger, string subject, string? reason);
+
+    /// <summary>Logs the records of one pass of the run's writer that could not be written together, and are written one at a time instead.</summary>
+    [MessageLogging(EventId = 20975, Level = LogLevel.Information,
+        Message = "The {count} record(s) of one pass could not be written together to the execution of the run ({reason}); they are written one at a time")]
+    public static partial IGenericMessage ReportsWrittenOneByOne(ILogger logger, int count, string? reason);
 
     /// <summary>Logs a step record that is not written because the record it belongs to was not written to the run's execution (FDW-9639).</summary>
     [MessageLogging(EventId = 71011, Level = LogLevel.Warning,

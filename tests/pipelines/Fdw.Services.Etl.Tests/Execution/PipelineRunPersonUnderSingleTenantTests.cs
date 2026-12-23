@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Claims.Abstractions;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
@@ -14,6 +15,7 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Steps;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
@@ -41,10 +43,10 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
     private static readonly Guid Stranger = Guid.Parse("66666666-0000-0000-0000-000000000002");
     private static readonly Guid GlobalMember = Guid.Parse("66666666-0000-0000-0000-000000000003");
 
-    private readonly List<TenantRow> _tenants =
+    private readonly List<TenantDomainConfiguration> _tenants =
     [
-        new TenantRow { IsCurrent = true, Id = GlobalTenant, Slug = "fdw", DisplayName = "FDW", IsActive = true, IsGlobal = true },
-        new TenantRow { IsCurrent = true, Id = Tenant, Slug = "default", DisplayName = "Default", IsActive = true },
+        new TenantDomainConfiguration { Id = GlobalTenant, Name = "FDW", Slug = "fdw", Implementation = "Global", IsActive = true },
+        new TenantDomainConfiguration { Id = Tenant, Name = "Default", Slug = "default", Implementation = "Normal", IsActive = true },
     ];
 
     private readonly List<UserTenantRow> _memberships =
@@ -53,14 +55,22 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         new UserTenantRow { UserId = GlobalMember, TenantId = GlobalTenant, IsCurrent = true },
     ];
 
+    // What each person holds in each tenant. A person who is not named holds what the run's roles carry in the tenant and in the global tenant.
+    private readonly Dictionary<(Guid Person, Guid Tenant), string[]> _held = [];
+
+    private readonly List<(bool IsSystem, Guid Tenant)> _permissionReads = [];
+    private readonly AuthenticationContextAccessor _accessor = new();
+
     // The services a host that runs person runs resolves: the SingleTenant option's tenant provider over an in-memory store, and the real account eligibility.
     private ServiceProvider Services()
     {
         var store = new Mock<IConfigurationGateway>();
-        store.Setup(g => g.Execute<IEnumerable<TenantRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<TenantRow>>.Success(Select(_tenants, command)));
         store.Setup(g => g.Execute<IEnumerable<UserTenantRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<UserTenantRow>>.Success(Select(_memberships, command)));
+        store.Setup(g => g.Execute<IEnumerable<TenantFeatureRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<TenantFeatureRow>>.Success([]));
+        store.Setup(g => g.Execute<IEnumerable<TenantRoleRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<TenantRoleRow>>.Success([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(store.Object));
 
@@ -71,17 +81,47 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         var roles = new Mock<IRoleGrants>();
         roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "datastores:write"]));
-        var permissions = new Mock<IUserPermissions>();
-        permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(["datasets:read", "datastores:write"], ["Analyst"], null)));
-
         var services = new ServiceCollection();
+        var permissions = new Mock<IUserPermissions>();
+        permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<Guid?>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string person, Guid? tenant, Guid? _, CancellationToken _) =>
+            {
+                _permissionReads.Add((_accessor.Current is { IsSystemContext: true }, tenant!.Value));
+                var held = _held.TryGetValue((Guid.Parse(person), tenant.Value), out var stated) ? stated : ["datasets:read", "datastores:write"];
+                return GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(held, held.Length == 0 ? [] : ["Analyst"], null));
+            });
+        services.AddSingleton<IAuthenticationContextAccessor>(_accessor);
+
         services.AddSingleton(roles.Object);
         services.AddSingleton(permissions.Object);
         services.AddSingleton<IIssuanceEligibility>(new UserAccountEligibility(users.Object, new AuthenticationContextAccessor()));
-        services.AddSingleton<ITenantProvider>(new ConfiguredTenantProvider(
-            gateways.Object, "PlatformConfiguration", "tenant", "Tenants", "UserTenantsConfiguration", NullLogger<ConfiguredTenantProvider>.Instance));
+        var tenants = new Mock<ITenantConfigurationProvider>();
+        tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
+            GenericResult<ITenantImplementationConfiguration>.Success(_tenants.Where(t => t.Id == id).Select(Record).SingleOrDefault()!));
+        tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success([.. _tenants.Select(Record)]));
+        tenants.Setup(t => t.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync((DomainQuery query, CancellationToken _) =>
+            GenericResult<ConfigurationPage<TenantDomainConfiguration>>.Success(
+                new ConfigurationPage<TenantDomainConfiguration>(query.Skip, query.Take, false, _ => _tenants.ToAsyncEnumerable())));
+        services.AddSingleton<ITenantProvider>(new TenantProvider(
+            tenants.Object, gateways.Object, () => new TenantTables("PlatformConfiguration", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"),
+            NullLogger<TenantProvider>.Instance));
+        services.AddSingleton<ITenantAccess>(new TenantAccess(
+            tenants.Object, Mock.Of<IOrganizationConfigurationProvider>(), gateways.Object,
+            () => new TenantTables("PlatformConfiguration", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"), NullLogger<TenantAccess>.Instance));
         return services.BuildServiceProvider();
+    }
+
+    // The whole record of a tenant, as its domain provider answers it: the implementation the domain row holds.
+    private static ITenantImplementationConfiguration Record(TenantDomainConfiguration row)
+    {
+        ITenantImplementationConfiguration record = row.Id == GlobalTenant ? new GlobalTenantConfiguration() : new NormalTenantConfiguration();
+        record.Id = row.Id;
+        record.Name = row.Name;
+        record.Slug = row.Slug;
+        record.Implementation = row.Implementation!;
+        record.IsActive = row.IsActive;
+        return record;
     }
 
     private static List<TRow> Select<TRow>(List<TRow> rows, IDataCommand command)
@@ -143,6 +183,80 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         var result = await Judge(services, Request(GlobalMember));
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AMemberOfTheGlobalTenantWhoHoldsTheRoleOnlyThereRunsInAnotherTenant()
+    {
+        _held[(GlobalMember, Tenant)] = [];
+        using var services = Services();
+        var starter = new TenantRunAuthenticationContext(Guid.NewGuid(), "starter", Tenant, [], []);
+        _accessor.Current = starter;
+
+        var result = await Judge(services, Request(GlobalMember));
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var context = result.Value.ShouldNotBeNull();
+        context.ActiveTenantId.ShouldBe(Tenant);
+        context.IsSystemContext.ShouldBeFalse();
+        context.Permissions.OrderBy(p => p, StringComparer.Ordinal).ShouldBe(["datasets:read", "datastores:write"]);
+        context.Claims.ContainsKey(ClaimDefinitions.globalTenant.Name).ShouldBeFalse();
+        _permissionReads.ShouldBe([(true, Tenant), (true, GlobalTenant)]);
+        _accessor.Current.ShouldBeSameAs(starter);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AMemberWhoLosesTheRoleInTheGlobalTenantIsRefusedAtTheNextRun()
+    {
+        _held[(GlobalMember, Tenant)] = [];
+        using var services = Services();
+        (await Judge(services, Request(GlobalMember))).IsSuccess.ShouldBeTrue();
+
+        _held[(GlobalMember, GlobalTenant)] = ["datasets:read"];
+        var next = await Judge(services, Request(GlobalMember));
+
+        next.IsFailure.ShouldBeTrue();
+        next.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("RUNPERSON-100832");
+        next.CurrentMessage.ShouldNotBeNull().ShouldContain("datastores:write");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData(false, "RUNPERSON-100833")]
+    [InlineData(true, "RUNPERSON-100832")]
+    public async Task APersonWhoLeavesTheGlobalTenantIsRefusedAtTheNextRunThoughTheRoleRowIsStillThere(bool staysInTheTenant, string code)
+    {
+        _held[(GlobalMember, Tenant)] = [];
+        if (staysInTheTenant)
+            _memberships.Add(new UserTenantRow { UserId = GlobalMember, TenantId = Tenant, IsCurrent = true });
+        using var services = Services();
+        (await Judge(services, Request(GlobalMember))).IsSuccess.ShouldBeTrue();
+
+        _memberships.Single(row => row.UserId == GlobalMember && row.TenantId == GlobalTenant).IsCurrent = false;
+        var next = await Judge(services, Request(GlobalMember));
+
+        next.IsFailure.ShouldBeTrue();
+        next.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe(code);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonWhoIsNotInTheGlobalTenantGainsNothingFromARoleRowThere()
+    {
+        _held[(Member, Tenant)] = ["datasets:read"];
+        using var services = Services();
+
+        var result = await Judge(services, Request(Member));
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("RUNPERSON-100832");
+        _permissionReads.ShouldBe([(true, Tenant)]);
     }
 
     [Fact]

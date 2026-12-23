@@ -23,8 +23,8 @@ namespace Fdw.Services.Settings;
 /// </summary>
 /// <remarks>
 /// Why on the body and before binding: an omitted member is only visible there. Once the body is bound, an unstated
-/// number or flag is a 0 or a false, indistinguishable from one the caller sent. Why a setting: Mike, "make it
-/// configurable ... as long as it is in configuration and not hardcoded". A value that is neither stated nor set refuses
+/// number or flag is a 0 or a false, indistinguishable from one the caller sent. Why a setting: a default is
+/// configuration, never code. A value that is neither stated nor set refuses
 /// the create, naming the field and the setting.
 /// </remarks>
 public static class ConfigurationCreateDefaults
@@ -81,8 +81,8 @@ public static class ConfigurationCreateDefaults
                 continue;
             }
 
-            // The type carries its tuning defaults (FDW-3823, Mike: "a default value set in the service type option or collection so
-            // that in the registration we can change it"): the host's override, else the option's declared value.
+            // The type carries its tuning defaults (FDW-3823), changeable at
+            // registration: the host's override, else the option's declared value.
             if (option is not null && ServiceTypeDefaults.TryResolve(option, property.Name, out var carried) && carried is not null)
             {
                 body[JsonNamingPolicy.CamelCase.ConvertName(property.Name)] = JsonSerializer.SerializeToNode(carried);

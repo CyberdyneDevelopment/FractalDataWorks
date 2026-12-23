@@ -67,7 +67,14 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
             return;
         }
 
-        var tenantsResult = await GetTenants(userId, isAdmin, req.IncludeInactive, ct).ConfigureAwait(false);
+        if (req.IncludeUnselectable && !isAdmin)
+        {
+            await Send.ResultAsync(TenantProblem.Of(
+                GenericResult.Failure(TenantEndpointLog.UnselectableTenantsRequirePlatformAdministrator(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var tenantsResult = await GetTenants(userId, isAdmin, req, ct).ConfigureAwait(false);
 
         // Why a failure and not an empty list: "no tenants exist", "you belong to none" and "the read
         // failed" are three different facts, and only the first two are answerable with [].
@@ -102,7 +109,7 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
 
     private async Task<IGenericResult<IEnumerable<ITenant>>> AppendDeleted(List<TenantDto> tenants, bool isAdmin, CancellationToken ct)
     {
-        var deleted = await _tenantProvider.GetDeletedTenants(ct).ConfigureAwait(false);
+        var deleted = await _tenantProvider.GetDeleted(ct).ConfigureAwait(false);
         if (deleted.IsSuccess && deleted.Value is { } found)
         {
             tenants.AddRange(found.Select(t =>
@@ -119,17 +126,23 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
     /// <summary>
     /// Gets the list of tenants. Override to customize tenant filtering.
     /// </summary>
+    /// <param name="userId">The caller's user id, when the caller states one.</param>
+    /// <param name="isAdmin">Whether the caller is a platform administrator.</param>
+    /// <param name="request">What the caller asked to be listed: inactive tenants, and (an administrator only) the tenants no one switches into.</param>
+    /// <param name="ct">The cancellation token.</param>
     protected virtual async Task<IGenericResult<IEnumerable<ITenant>>> GetTenants(
         string? userId,
         bool isAdmin,
-        bool includeInactive,
+        ListTenantsRequest request,
         CancellationToken ct)
     {
         if (isAdmin)
         {
-            return includeInactive
-                ? await _tenantProvider.GetAllTenants(ct).ConfigureAwait(false)
-                : await _tenantProvider.GetActiveTenants(ct).ConfigureAwait(false);
+            var all = await _tenantProvider.Get(ct).ConfigureAwait(false);
+            return !all.IsSuccess || all.Value is not { } tenants
+                ? all
+                : GenericResult<IEnumerable<ITenant>>.Success(tenants
+                    .Where(tenant => (request.IncludeInactive || tenant.IsActive) && (request.IncludeUnselectable || tenant.IsSelectable)).ToList());
         }
 
         if (string.IsNullOrEmpty(userId))
@@ -161,6 +174,9 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             IsDefault = defaultTenantId.HasValue && defaultTenantId.Value == tenant.Id,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),

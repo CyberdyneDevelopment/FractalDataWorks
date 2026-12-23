@@ -61,6 +61,8 @@
          EstablishSystemAuthenticationContext seam directly, without standing up the full pipeline
          execution dependency graph (IExecutionTracker, IDataGateway, etc.). -->
     <InternalsVisibleTo Include="Fdw.Services.Etl.Tests" />
+    <!-- Why: the acceptance of a run is proven against a real SQL Server there (FDW-10331). -->
+    <InternalsVisibleTo Include="Fdw.Data.MsSql.Tests" />
   </ItemGroup>
 
   <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->

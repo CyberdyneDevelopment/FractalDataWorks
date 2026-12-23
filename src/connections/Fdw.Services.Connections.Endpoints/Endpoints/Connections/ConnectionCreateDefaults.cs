@@ -22,7 +22,7 @@ namespace Fdw.Services.Connections.Endpoints;
 /// <remarks>
 /// Why on the request body and before binding: an omitted member is only visible there. Once the body is bound, an
 /// unstated port or flag is a 0 or a false, indistinguishable from one the caller sent. What the connection type implies (a port, encrypt,
-/// pooling) comes from the type option (FDW-3823, Mike: "the thing you select carries it"), which a host may change at registration; a choice
+/// pooling) comes from the type option (FDW-3823), which a host may change at registration; a choice
 /// only the caller makes ([CallerChoice]) is refused when it is left out.
 /// </remarks>
 public static class ConnectionCreateDefaults

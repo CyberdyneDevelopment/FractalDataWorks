@@ -30,7 +30,7 @@ namespace Fdw.Operations.Execution;
 /// Service for tracking execution of workflows, jobs, and other hierarchical items.
 /// Uses DataGateway to persist to the ops schema.
 /// </summary>
-public sealed partial class ExecutionTrackingService : IExecutionTracker
+public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecutionItemTransactions
 {
     private const string PathName = "ops";
     private const string ContainerNameExecutionItem = "ExecutionItem";
@@ -177,16 +177,15 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
             poco.RootExecutionItemId = poco.Id;
         }
 
-        var persistResult = await PersistNewItem(poco, cancellationToken).ConfigureAwait(false);
-        if (!persistResult.IsSuccess)
-        {
-            return persistResult.ToNewResult<IExecutionItem>();
-        }
-
-        await RecordEventInternal(
-            poco.Id, 1, "Created", null, poco.State,
-            $"Execution item '{name}' created", null, triggerSource,
+        // Why one transaction: an item is never stored without its Created event, which the insert of the event refused alone once left out.
+        var written = await WriteWithEvents(
+            poco.Id,
+            FirstSequenceNumber,
+            first => [ExecutionEventRecord.CreatePoco(poco.Id, first, CreatedEvent, null, poco.State, $"Execution item '{name}' created", null, triggerSource)],
+            (unit, token) => InsertItem(unit, poco, token),
             cancellationToken).ConfigureAwait(false);
+        if (written.IsFailure)
+            return written.ToNewResult<IExecutionItem>();
 
         OperationsLog.ExecutionItemCreated(_logger, poco.Id, name, itemType.Name);
 
@@ -222,27 +221,32 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
             return validationResult;
         }
 
-        var sequenceNumber = await GetNextSequenceNumber(executionItemId, cancellationToken).ConfigureAwait(false);
-        if (sequenceNumber.IsFailure)
-            return sequenceNumber;
-
         item.State = newState.Name;
         ApplyTimingFields(item, newState);
 
-        var updateResult = await PersistItemUpdate(item, executionItemId, TransitionSets, cancellationToken).ConfigureAwait(false);
-        if (!updateResult.IsSuccess)
-        {
-            return updateResult;
-        }
-
-        await RecordEventInternal(
-            executionItemId, sequenceNumber.Value, "StateChange",
-            currentState.Name, newState.Name, message, null, actor,
-            cancellationToken).ConfigureAwait(false);
+        var moved = await MoveRead(item, currentState, TransitionSets, message, actor, cancellationToken).ConfigureAwait(false);
+        if (moved.IsFailure)
+            return moved;
 
         OperationsLog.StateTransitionRecorded(_logger, executionItemId, currentState.Name, newState.Name);
 
         return GenericResult.Success();
+    }
+
+    // A change of an item read by its Id with its StateChange event, in one transaction (as a held item's move): the update changes the item only while it is
+    // still in the state it was read in, and the event takes the number after the newest, read once, written again after the newest when another writer took
+    // it. Why: read, number, update and insert were four separate calls, so a writer between them moved the item from under the change, and an insert
+    // refused for a taken number left the state changed without its event.
+    private async Task<IGenericResult> MoveRead(
+        ExecutionItem item, IExecutionStateType read, IReadOnlyList<string> sets, string? message, string? actor, CancellationToken cancellationToken)
+    {
+        var written = await WriteWithEvents(
+            item.Id,
+            null,
+            first => [ExecutionEventRecord.CreatePoco(item.Id, first, StateChangeEvent, read.Name, item.State, message, null, actor)],
+            (unit, token) => ChangeState(unit, item, read, sets, token),
+            cancellationToken).ConfigureAwait(false);
+        return written.IsFailure ? written : GenericResult.Success();
     }
 
     /// <inheritdoc />
@@ -266,30 +270,21 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
             return itemResult.ToNewResult<IExecutionEvent>();
         }
 
-        var sequenceNumber = await GetNextSequenceNumber(executionItemId, cancellationToken).ConfigureAwait(false);
-        if (sequenceNumber.IsFailure)
-            return sequenceNumber.ToNewResult<IExecutionEvent>();
-
-        var eventPoco = await RecordEventInternal(
+        // Why through the held write: the number read and the insert were two calls, and an insert refused for a number another writer took between them
+        // failed the event; it is now written again after the newest number.
+        ExecutionEvent? eventPoco = null;
+        var written = await WriteWithEvents(
             executionItemId,
-            sequenceNumber.Value,
-            eventType,
             null,
+            first => [eventPoco = ExecutionEventRecord.CreatePoco(executionItemId, first, eventType, null, null, message, data, actor)],
             null,
-            message,
-            data,
-            actor,
             cancellationToken).ConfigureAwait(false);
-
-        if (eventPoco == null)
-        {
-            return GenericResult<IExecutionEvent>.Failure(
-                OperationsLog.ExecutionItemPersistFailed(_logger, executionItemId, "Failed to record event"));
-        }
+        if (written.IsFailure)
+            return written.ToNewResult<IExecutionEvent>();
 
         OperationsLog.EventRecorded(_logger, executionItemId, eventType);
 
-        return GenericResult<IExecutionEvent>.Success(new ExecutionEventRecord(eventPoco));
+        return GenericResult<IExecutionEvent>.Success(new ExecutionEventRecord(eventPoco!));
     }
 
     /// <inheritdoc />
@@ -351,23 +346,21 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
             return GenericResult.Failure(OperationsLog.ExecutionItemAlreadyCompleted(_logger, executionItemId, ended.Name));
         }
 
+        var validationResult = ValidateStateTransition(executionItemId, ended, targetState);
+        if (validationResult.IsFailure)
+            return validationResult;
+
+        // Why one update of the result and the state, from the one read: the close read the item again to move its state, and wrote the result apart from it.
         item.ResultCode = resultCode;
         item.ResultMessage = resultMessage;
+        item.State = targetState.Name;
+        ApplyTimingFields(item, targetState);
 
-        var updateResult = await PersistItemUpdate(item, executionItemId, ResultSets, cancellationToken).ConfigureAwait(false);
-        if (!updateResult.IsSuccess)
-        {
-            return updateResult;
-        }
+        var moved = await MoveRead(item, ended, CloseSets, resultMessage, null, cancellationToken).ConfigureAwait(false);
+        if (moved.IsFailure)
+            return moved;
 
-        var transitionResult = await TransitionState(
-            executionItemId, targetState, resultMessage, null,
-            cancellationToken).ConfigureAwait(false);
-
-        if (!transitionResult.IsSuccess)
-        {
-            return transitionResult;
-        }
+        OperationsLog.StateTransitionRecorded(_logger, executionItemId, ended.Name, targetState.Name);
 
         if (success)
         {
@@ -1007,23 +1000,6 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
         };
     }
 
-    private async Task<IGenericResult> PersistNewItem(
-        ExecutionItem poco,
-        CancellationToken cancellationToken)
-    {
-        var insertResult = await Gateway.Execute<int>(
-            new InsertCommand<ExecutionItem>(poco),
-            TargetFor(ContainerNameExecutionItem),
-            cancellationToken).ConfigureAwait(false);
-        if (!insertResult.IsSuccess)
-        {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemPersistFailed(_logger, poco.Id, insertResult.FailureReason().Message));
-        }
-
-        return GenericResult.Success();
-    }
-
     private IGenericResult ValidateStateTransition(
         Guid executionItemId,
         IExecutionStateType currentState,
@@ -1059,37 +1035,6 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
                 item.DurationMs = (long)(item.CompletedAt.Value - item.StartedAt.Value).TotalMilliseconds;
             }
         }
-    }
-
-    private async Task<IGenericResult> PersistItemUpdate(
-        ExecutionItem item,
-        Guid executionItemId,
-        IReadOnlyList<string> sets,
-        CancellationToken cancellationToken)
-    {
-        var updateResult = await Gateway.Execute<int>(
-            new UpdateCommand<ExecutionItem>(item)
-            {
-                Sets = sets,
-                Filter = new FilterExpression
-                {
-                    Root = new FilterCondition
-                    {
-                        PropertyName = "Id",
-                        Operator = FilterOperators.ByName("Equal"),
-                        Value = executionItemId
-                    }
-                }
-            },
-            TargetFor(ContainerNameExecutionItem),
-            cancellationToken).ConfigureAwait(false);
-        if (!updateResult.IsSuccess)
-        {
-            return GenericResult.Failure(
-                OperationsLog.ExecutionItemPersistFailed(_logger, executionItemId, updateResult.FailureReason().Message));
-        }
-
-        return GenericResult.Success();
     }
 
     private async Task<IGenericResult<ExecutionItem>> GetItemInternal(
@@ -1303,34 +1248,5 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker
         }
 
         return baseMessage;
-    }
-
-    private async Task<ExecutionEvent?> RecordEventInternal(
-        Guid executionItemId,
-        int sequenceNumber,
-        string eventType,
-        string? previousState,
-        string? newState,
-        string? message,
-        IReadOnlyDictionary<string, object?>? data,
-        string? actor,
-        CancellationToken cancellationToken)
-    {
-        var eventPoco = ExecutionEventRecord.CreatePoco(
-            executionItemId,
-            sequenceNumber,
-            eventType,
-            previousState,
-            newState,
-            message,
-            data,
-            actor);
-
-        var insertResult = await Gateway.Execute<int>(
-            new InsertCommand<ExecutionEvent>(eventPoco),
-            TargetFor(ContainerNameExecutionEvent),
-            cancellationToken).ConfigureAwait(false);
-
-        return insertResult.IsSuccess ? eventPoco : null;
     }
 }

@@ -75,6 +75,8 @@ public sealed class DataSetOwnFilterReadTests
                 new DataSetSourceConfiguration
                 {
                     Name = "Orders", SourceName = "Orders", DataStoreName = "Store", PathValue = "dbo", ContainerName = "Order",
+                    // The store applies the filters it is sent: a source that does not is SourceThatDoesNotFilterTests.
+                    SupportsPredicatePushdown = true,
                     Mappings =
                     [
                         new DataSetFieldMappingConfiguration { Id = Guid.CreateVersion7(), Name = "OrderId", LogicalFieldName = "OrderId", PhysicalFieldName = "order_id" },

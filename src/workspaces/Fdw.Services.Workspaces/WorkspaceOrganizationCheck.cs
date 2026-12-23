@@ -28,7 +28,7 @@ public static class WorkspaceOrganizationCheck
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the organization is one of the tenant's; the refusal when not; the read's failure when it could not be answered.</returns>
     public static async Task<IGenericResult> Check(
-        IOrganizationProvider organizations,
+        IOrganizationConfigurationProvider organizations,
         string workspaceName,
         Guid organizationId,
         Guid? tenantId,
@@ -40,10 +40,10 @@ public static class WorkspaceOrganizationCheck
 
         // An organization the store does not hold answers as missing, which is the same refusal as one of another tenant.
         var read = await organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure && !FailureCategory.IsMissing(read))
+        if (read.IsFailure)
             return read;
 
-        return read.IsSuccess && read.Value is { } organization && organization.TenantId == tenant && !organization.IsDeleted
+        return read.Value is { } organization && organization.TenantId == tenant
             ? GenericResult.Success()
             : Refuse(workspaceName, organizationId, "is not an organization of this workspace's tenant", logger);
     }

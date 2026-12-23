@@ -9,7 +9,7 @@ namespace Fdw.Conventions;
 /// the build while their stories are open.
 /// </summary>
 /// <remarks>
-/// Why it names the story: a limit is configuration (Mike, 2026-11-04), and this mark is not an exemption but a debt with its record. The story's last step
+/// Why it names the story: a limit is configuration (FDW-7059), and this mark is not an exemption but a debt with its record. The story's last step
 /// removes the mark, and then FDW073 holds the constant to the rule. A new limit cannot use it without a filed story. A key that is not a project key and a
 /// number (<c>FDW-7103</c>) is itself reported (FDW-7059).
 /// </remarks>

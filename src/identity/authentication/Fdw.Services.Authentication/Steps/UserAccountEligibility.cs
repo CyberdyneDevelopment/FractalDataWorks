@@ -44,7 +44,7 @@ public sealed class UserAccountEligibility : IIssuanceEligibility
 
     /// <inheritdoc />
     public async Task<IGenericResult<Decision>> MayBeIssued(
-        Principal principal, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        Principal principal, ITenantAccess access, CancellationToken cancellationToken = default)
     {
         if (principal is null)
             return GenericResult<Decision>.Failure(EligibilityLog.PrincipalMissing(_logger));
@@ -72,20 +72,20 @@ public sealed class UserAccountEligibility : IIssuanceEligibility
         // Not "is this the account's home tenant": a user acts in any tenant they are a member of,
         // and a member of the global tenant may act in any tenant (FDW-825). One question, one
         // answer -- the tenant switch asks the same one before issuing.
-        var access = await tenants
+        var mayAct = await access
             .ValidateTenantAccess(principal.TenantId, principal.Id.ToString(), cancellationToken)
             .ConfigureAwait(false);
-        if (access.IsFailure)
-            return access.ToNewResult<Decision>();
+        if (mayAct.IsFailure)
+            return mayAct.ToNewResult<Decision>();
 
-        if (!access.Value)
+        if (!mayAct.Value)
             return Deny(principal.Id, "the principal may not act in the tenant the token would be issued for");
 
-        // A token for a department is issued only to a person who may act in it (FDW-1802). The tenant provider answers, as it does for the
+        // A token for a department is issued only to a person who may act in it (FDW-1802). The tenant access answers, as it does for the
         // tenant: it is handed to every run, so this check holds nothing it cannot be built with at start-up. No department stated is the
         // ordinary token.
         if (principal.OrganizationId is { } organizationId
-            && await RefusalForDepartment(principal, organizationId, tenants, cancellationToken).ConfigureAwait(false) is { } refusal)
+            && await RefusalForDepartment(principal, organizationId, access, cancellationToken).ConfigureAwait(false) is { } refusal)
             return refusal;
 
         EligibilityLog.Permitted(_logger, principal.Id);
@@ -96,15 +96,15 @@ public sealed class UserAccountEligibility : IIssuanceEligibility
 
     // Why a person may not be issued a token for a department, or null when they may.
     private async Task<IGenericResult<Decision>?> RefusalForDepartment(
-        Principal principal, Guid organizationId, ITenantProvider tenants, CancellationToken cancellationToken)
+        Principal principal, Guid organizationId, ITenantAccess access, CancellationToken cancellationToken)
     {
-        var access = await tenants
+        var mayAct = await access
             .ValidateOrganizationAccess(principal.TenantId, organizationId, principal.Id.ToString(), cancellationToken)
             .ConfigureAwait(false);
-        if (access.IsFailure)
-            return access.ToNewResult<Decision>();
+        if (mayAct.IsFailure)
+            return mayAct.ToNewResult<Decision>();
 
-        return access.Value ? null : Deny(principal.Id, "the principal may not act in the department");
+        return mayAct.Value ? null : Deny(principal.Id, "the principal may not act in the department");
     }
 
     private IGenericResult<Decision> Deny(Guid principalId, string reason)

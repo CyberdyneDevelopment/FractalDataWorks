@@ -6,7 +6,7 @@ using Fdw.Results;
 namespace Fdw.Services.Multitenancy.Abstractions;
 
 /// <summary>
-/// The write side of organizations (FDW-1758), beside the reads of <see cref="IOrganizationProvider"/>.
+/// The write side of organizations (FDW-1758), beside the reads of <see cref="IOrganizationConfigurationProvider"/>.
 /// </summary>
 /// <remarks>
 /// It writes the organization and nothing around it. Who may make one, who becomes its first administrator and which roles it starts with

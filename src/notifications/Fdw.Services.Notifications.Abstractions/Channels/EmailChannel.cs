@@ -20,7 +20,8 @@ public sealed class EmailChannel : NotificationChannelBase
             supportsBatchSend: true,
             supportsRichContent: true,
             supportsAttachments: true,
-            maxMessageLength: null)
+            maxMessageLength: null,
+            requiresRecipients: true)
     {
     }
 }

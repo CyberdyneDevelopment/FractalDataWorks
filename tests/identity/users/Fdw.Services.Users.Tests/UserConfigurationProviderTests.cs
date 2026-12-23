@@ -340,6 +340,33 @@ public class UserConfigurationProviderTests
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASaveThatRenamesAndChangesAListedFieldWritesBothInOneNewVersion()
+    {
+        // The rename wrote the name alone, so the changed e-mail was lost and the save still answered success (FDW-9987).
+        var store = ConfigurationStore.Users(User("alice", "alice@example.com"));
+        store.Implementations
+            .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var id = loaded.Id;
+        loaded.Email = "alicia@example.com";
+
+        var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "alicia", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        store.Updates.ShouldBeEmpty();
+        var domainWrites = store.Writes.Where(write => write.Target.Container == "Users").Select(write => write.Command).ToList();
+        domainWrites.Count.ShouldBe(2);
+        domainWrites[0].ShouldBeAssignableTo<IConfigurationRetireCommand>().MarkDeleted.ShouldBeFalse();
+        var written = (UserDomainConfiguration)((IDataCommandWithInput)domainWrites[1]).InputData!;
+        written.Id.ShouldBe(id);
+        written.Name.ShouldBe("alicia");
+        written.Email.ShouldBe("alicia@example.com");
+    }
+
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Users")]
     public async Task ANewUserUnderANewNameKeepsTheIdItStatesInItsDomainRowAndOnTheRecord()

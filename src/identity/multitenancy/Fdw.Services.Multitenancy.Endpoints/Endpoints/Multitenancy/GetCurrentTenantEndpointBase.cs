@@ -67,7 +67,7 @@ public abstract class GetCurrentTenantEndpointBase : EndpointWithoutRequest<Tena
             return;
         }
 
-        var tenantResult = await _tenantProvider.GetTenant(tenantId, ct).ConfigureAwait(false);
+        var tenantResult = await _tenantProvider.Get(tenantId, ct).ConfigureAwait(false);
 
         if (tenantResult.IsFailure)
         {
@@ -99,6 +99,9 @@ public abstract class GetCurrentTenantEndpointBase : EndpointWithoutRequest<Tena
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

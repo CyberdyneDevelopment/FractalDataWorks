@@ -10,8 +10,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Fdw.Conventions.Analyzers;
 
 /// <summary>
-/// FDW073: no limit written in code (FDW-7059). A limit is configuration (Mike, 2026-11-04: "if there is a question about 'should there be a max number
-/// of' or 'should there be a limit on' ... the answer is always make it configurable"). It reports a public <c>int</c> or <c>long</c> constant named
+/// FDW073: no limit written in code (FDW-7059). A limit is configuration: any maximum or limit is made configurable.
+/// It reports a public <c>int</c> or <c>long</c> constant named
 /// <c>Max</c>, <c>Maximum</c>, <c>Default</c> or <c>Limit</c> (alone or followed by a capital), except:
 /// <list type="bullet">
 /// <item>a <c>[PlatformDefault]</c> constant: the declared default a host changes at registration, where a stated configuration value wins;</item>

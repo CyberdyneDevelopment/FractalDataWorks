@@ -1,11 +1,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Collections.Attributes;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Data.Transformations;
 
-/// <summary>Text that reads as a date and time.</summary>
+/// <summary>Text that reads as a date and time: one without an offset is read in the source time zone.</summary>
 [TypeOption(typeof(TimeZoneSourceKinds), "Text")]
 [ExcludeFromCodeCoverage]
 public sealed class TextTimeZoneSourceKind : TimeZoneSourceKindBase
@@ -17,9 +17,9 @@ public sealed class TextTimeZoneSourceKind : TimeZoneSourceKindBase
     }
 
     /// <inheritdoc />
-    public override bool Holds(object value) => value is string text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    public override bool Holds(object value) => value is string text && (DateText.WithOffset(text) is not null || DateText.WithoutOffset(text) is not null);
 
     /// <inheritdoc />
-    public override DateTimeOffset InZone(object value, TimeZoneInfo timeZone) =>
-        TimeZoneInfo.ConvertTime(DateTimeOffset.Parse((string)value, CultureInfo.InvariantCulture, DateTimeStyles.None), timeZone);
+    public override DateTimeOffset? Moment(object value, TimeZoneInfo? sourceZone) =>
+        DateText.WithoutOffset((string)value) is { } written ? SourceTimeZone.Moment(written, sourceZone) : DateText.WithOffset((string)value);
 }

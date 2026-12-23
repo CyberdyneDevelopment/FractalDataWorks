@@ -95,22 +95,27 @@ public sealed class FilterTransformRunParameterTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ADateTimeWithNoKindIsReadAsUtcWhenComparedToAPointInTime()
+    public async Task ADateTimeWithNoOffsetIsRefusedAgainstAPointInTimeAndComparesWithTheOneWrittenInItsZone()
     {
-        // Arrange
+        // Arrange: 12:00 UTC is 06:00 in Chicago on this day
         var watermark = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
         var inputs = new List<IDictionary<string, object?>>
         {
-            Row("older", ("Modified", new DateTime(2026, 3, 1, 11, 0, 0, DateTimeKind.Unspecified))),
-            Row("newer", ("Modified", new DateTime(2026, 3, 1, 13, 0, 0, DateTimeKind.Unspecified))),
+            Row("older", ("Modified", new DateTime(2026, 3, 1, 5, 0, 0, DateTimeKind.Unspecified))),
+            Row("newer", ("Modified", new DateTime(2026, 3, 1, 7, 0, 0, DateTimeKind.Unspecified))),
         };
 
         // Act
-        var result = await _sut.TransformBatch(
+        var refused = await _sut.TransformBatch(
             inputs, Filter("Modified >= {{LastSuccessfulRun}}"), Context(("LastSuccessfulRun", watermark)), TestContext.Current.CancellationToken);
+        var inZone = await _sut.TransformBatch(
+            inputs, Filter("Modified >= {{LastSuccessfulRun in America/Chicago}}"), Context(("LastSuccessfulRun", watermark)), TestContext.Current.CancellationToken);
 
-        // Assert
-        Labels(result.Value!).ShouldBe(new[] { "newer" });
+        // Assert (FDW-10370)
+        refused.IsFailure.ShouldBeTrue();
+        refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Modified");
+        inZone.IsSuccess.ShouldBeTrue(inZone.CurrentMessage);
+        Labels(inZone.Value!).ShouldBe(new[] { "newer" });
     }
 
     [Fact]

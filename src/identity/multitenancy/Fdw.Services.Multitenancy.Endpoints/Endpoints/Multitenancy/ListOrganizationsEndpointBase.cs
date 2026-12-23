@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
@@ -23,12 +24,12 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// </remarks>
 public abstract class ListOrganizationsEndpointBase : CrudPageEndpointBase<OrganizationDomainConfiguration, OrganizationSummaryResponse>
 {
-    private readonly IOrganizationConfigurationProvider _organizations;
+    private readonly IDomainRecordProvider<OrganizationDomainConfiguration> _organizations;
 
     /// <summary>Initializes a new instance of the <see cref="ListOrganizationsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="organizations">Reads the page of organizations.</param>
-    protected ListOrganizationsEndpointBase(ILogger logger, IOrganizationConfigurationProvider organizations) : base(logger)
+    protected ListOrganizationsEndpointBase(ILogger logger, IDomainRecordProvider<OrganizationDomainConfiguration> organizations) : base(logger)
     {
         _organizations = organizations;
     }

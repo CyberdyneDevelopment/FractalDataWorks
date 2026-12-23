@@ -2,7 +2,7 @@
 
 A message Code (`{TypeCode}-{EventId}`) names one message. Where two declarations held one Code for different messages, a
 reader of a log or an alert keyed on that Code got the wrong one. The same message copied into several classes under one Code
-is one message and was left as it is (Mike, 2026-11-09). Only the declaration whose message is not the one the Code kept
+is one message and was left as it is. Only the declaration whose message is not the one the Code kept
 moved, and only that declaration: the other methods of its class keep their Codes. The text of every message is unchanged.
 
 - **type code**: the declaration states a TypeCode of its own (`TypeCode = new[] { ... }` on the method) and keeps its EventId.

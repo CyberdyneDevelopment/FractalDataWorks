@@ -85,7 +85,7 @@ internal sealed class DataSetListSelection
             return selected;
         }
 
-        var read = await _provider.GetSet(ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
+        var read = await _provider.Get(ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } dataSets) return read.ToNewResult<List<Guid>>();
 
         var byId = dataSets.ToDictionary(dataSet => dataSet.Id);

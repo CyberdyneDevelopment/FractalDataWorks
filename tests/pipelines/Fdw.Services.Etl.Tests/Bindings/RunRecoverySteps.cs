@@ -41,6 +41,9 @@ internal sealed class RunRecoverySteps(RunRequestStoreScenario scenario)
     [Given("the record of the run {string} is {string}, made {int} minutes ago")]
     public void TheRecordOfTheRunIs(string run, string state, int minutes) => scenario.ItemIs(scenario.IdOf(run), ExecutionStateTypes.ByName(state), minutes);
 
+    [Given("the run {string} was started by the run {string}")]
+    public void TheRunWasStartedBy(string run, string parent) => scenario.ParentIs(scenario.IdOf(run), scenario.IdOf(parent));
+
     [Given("the record of the run {string} cannot be read: {string}")]
     public void TheRecordCannotBeRead(string run, string reason)
         => scenario.Tracker.Setup(t => t.GetItem(scenario.IdOf(run), It.IsAny<CancellationToken>()))

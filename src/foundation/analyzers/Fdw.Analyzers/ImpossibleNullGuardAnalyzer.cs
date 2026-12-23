@@ -10,7 +10,7 @@ namespace Fdw.Analyzers;
 /// <summary>
 /// FDW063: an ArgumentNullException guard on a parameter that cannot be null. FDW does not throw ArgumentNullException, and
 /// nullable reference types are enabled everywhere, so a parameter declared with a non-nullable reference type already states
-/// that null is not a value it takes; the guard repeats it at run time (Mike, 2026-11-11; FDW-5184, FDW-5198).
+/// that null is not a value it takes; the guard repeats it at run time (FDW-5184, FDW-5198).
 /// </summary>
 /// <remarks>
 /// <para>

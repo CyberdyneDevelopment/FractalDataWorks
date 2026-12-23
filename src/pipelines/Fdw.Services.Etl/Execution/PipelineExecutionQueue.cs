@@ -32,6 +32,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     private int _capacity;
     private readonly IPipelineRunRequestStore _store;
     private readonly IPipelineRunStopCheck _stops;
+    private readonly PipelineRunsInHand _inHand;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -57,7 +58,13 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <param name="stops">Says whether an evaluation on waiting runs that stops new runs fires for a run that arrives (FDW-3161).</param>
     /// <param name="logger">The logger a dropped trigger is written to.</param>
     public PipelineExecutionQueue(IPipelineRunRequestStore store, IPipelineRunStopCheck stops, ILogger<PipelineExecutionQueue>? logger = null)
+        : this(store, stops, new PipelineRunsInHand(), logger)
     {
+    }
+
+    internal PipelineExecutionQueue(IPipelineRunRequestStore store, IPipelineRunStopCheck stops, PipelineRunsInHand inHand, ILogger<PipelineExecutionQueue>? logger = null)
+    {
+        _inHand = inHand;
         _store = store;
         _stops = stops;
         _logger = logger ?? NullLogger<PipelineExecutionQueue>.Instance;
@@ -90,18 +97,51 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
             return PipelineEnqueueResult.Stopped(stop.Value.Reason);
         }
 
-        var recorded = await _store.Record(request, cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (!_inHand.Begin(request.ExecutionId))
         {
-            throw new InvalidOperationException(string.Concat(recorded.CurrentMessage));
+            PipelineRunRecoveryLog.RunInHandAlready(_logger, request.ExecutionId, request.PipelineName);
+            return PipelineEnqueueResult.Accepted;
         }
 
-        if (channel.Writer.TryWrite(request))
+        var taken = false;
+        try
+        {
+            var answer = await Take(channel, request, cancellationToken).ConfigureAwait(false);
+            taken = answer.IsAccepted;
+            return answer;
+        }
+        finally
+        {
+            if (!taken)
+            {
+                _inHand.GiveBack(request.ExecutionId);
+            }
+        }
+    }
+
+    private async Task<PipelineEnqueueResult> Take(Channel<PipelineExecutionRequest> channel, PipelineExecutionRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.IsStored)
+        {
+            var recorded = await _store.Record(request, cancellationToken).ConfigureAwait(false);
+            if (recorded.IsFailure)
+            {
+                throw new InvalidOperationException(string.Concat(recorded.CurrentMessage));
+            }
+        }
+
+        if (channel.Writer.TryWrite(request.IsStored ? request : request.AsStored(request.RunMode, request.StartsOnLiveCopy)))
         {
             return PipelineEnqueueResult.Accepted;
         }
 
         PipelineRunSchedulerLog.TriggerDropped(_logger, _capacity, SettingDefinitions.MaxQueuedPipelineTriggers, request.PipelineName);
+
+        // A stored request is the caller's to take back.
+        if (request.IsStored)
+        {
+            return PipelineEnqueueResult.Full($"The queue of pipeline triggers holds {_capacity} and is full");
+        }
 
         // A trigger the queue refuses is not started later (FDW-4277): its stored request would be found at the next host start and run. One that cannot be forgotten
         // is a coded refusal the trigger closes the run's record on, which makes the stored request stale, instead of an answer that the queue is plainly full.
@@ -122,7 +162,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <param name="services">The host's services.</param>
     /// <returns>The queue, which takes no request until it is opened.</returns>
     public static PipelineExecutionQueue Create(IServiceProvider services) =>
-        new(services.GetRequiredService<IPipelineRunRequestStore>(), services.GetRequiredService<IPipelineRunStopCheck>(),
+        new(services.GetRequiredService<IPipelineRunRequestStore>(), services.GetRequiredService<IPipelineRunStopCheck>(), services.GetRequiredService<PipelineRunsInHand>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger<PipelineExecutionQueue>());
 
     /// <summary>
@@ -175,6 +215,9 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
             _capacity = capacity;
         }
     }
+
+    /// <summary>Gets the runs in hand.</summary>
+    internal PipelineRunsInHand InHand => _inHand;
 
     /// <summary>
     /// Gets the channel reader for the background service to consume from.

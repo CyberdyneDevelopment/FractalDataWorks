@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\endpoints\Fdw.Web.RestEndpoints\Fdw.Web.RestEndpoints.csproj" />
+    <ProjectReference Include="..\Fdw.Services.DataTests\Fdw.Services.DataTests.csproj" />
+    <ProjectReference Include="..\Fdw.Services.DataTests.Clients.Models\Fdw.Services.DataTests.Clients.Models.csproj" />
+    <ProjectReference Include="..\..\..\pipelines\Fdw.Operations.Endpoints\Fdw.Operations.Endpoints.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>HTTP endpoint bases that save data test suites, submit runs of them and read a run back.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
+  </PropertyGroup>
+
+</Project>

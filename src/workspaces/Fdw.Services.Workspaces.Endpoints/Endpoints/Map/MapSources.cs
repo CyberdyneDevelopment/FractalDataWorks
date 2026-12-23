@@ -146,8 +146,8 @@ internal sealed class MapSources
             yield break;
         }
 
-        // No member is not kept: a caller who could see nothing for a moment would go on seeing nothing.
-        var members = await keeper.Derive(string.Concat("map|", kind), () => ReadAll(read, ct), found => found.Count > 0, ct).ConfigureAwait(false);
+        // An estate with no member is kept as a read that found nothing is: the gateway decides, by the host's setting and the caller's session.
+        var members = await keeper.Derive(string.Concat("map|", kind), () => ReadAll(read, ct), _ => true, ct).ConfigureAwait(false);
         if (members.IsFailure)
         {
             state.Fail(members);
@@ -170,7 +170,7 @@ internal sealed class MapSources
 
         // Kept as a list of at most one, so that a store that is not there is an answer of its own and not a value that is missing.
         var held = await keeper.Derive(
-            string.Create(CultureInfo.InvariantCulture, $"map|{MapKinds.DataStore}|{levels}|{name}"), () => ReadStore(name, levels, ct), found => found.Count > 0, ct).ConfigureAwait(false);
+            string.Create(CultureInfo.InvariantCulture, $"map|{MapKinds.DataStore}|{levels}|{name}"), () => ReadStore(name, levels, ct), _ => true, ct).ConfigureAwait(false);
         return held.IsFailure
             ? held.ToNewResult<IDataStoreImplementationConfiguration>()
             : GenericResult<IDataStoreImplementationConfiguration>.Success(held.Value!.Count == 0 ? null! : held.Value[0]);

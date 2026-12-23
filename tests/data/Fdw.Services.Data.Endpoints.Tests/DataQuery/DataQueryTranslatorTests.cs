@@ -198,6 +198,8 @@ public sealed class DataQueryTranslatorTests
     [InlineData("Amount", "Decimal", "\"abc\"")]
     [InlineData("On", "DateTimeOffset", "\"not a date\"")]
     [InlineData("Units", "Int32", "\"lots\"")]
+    [InlineData("On", "DateTimeOffset", "\"2026-09-29T21:00:00\"")]
+    [InlineData("Written", "DateTime", "\"2026-09-29T21:00:00Z\"")]
     public void AValueThatIsNotOfTheDeclaredTypeIsRefusedAsDataQueryInvalidNamingTheField(string field, string typeName, string valueJson)
     {
         var translator = DataQueryTranslator.Create([Field(field, 1, typeName)], "Sales", NullLogger.Instance).Value!;

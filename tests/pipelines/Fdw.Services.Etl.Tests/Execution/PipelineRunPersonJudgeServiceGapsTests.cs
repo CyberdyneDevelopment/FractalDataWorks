@@ -39,8 +39,9 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
 
         var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
 
-        gaps.Select(g => g.Code).ShouldBe(["RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838"]);
+        gaps.Select(g => g.Code).ShouldBe(["RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838"]);
         gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(ITenantProvider), StringComparison.Ordinal));
+        gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(ITenantAccess), StringComparison.Ordinal));
         gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(IIssuanceEligibility), StringComparison.Ordinal));
         gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(IUserPermissions), StringComparison.Ordinal));
         gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(IRoleGrants), StringComparison.Ordinal));
@@ -49,24 +50,24 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void AHostThatRunsPipelinesAndRegistersOnlyTheTenantProviderIsToldTheOtherThree()
+    public void AHostThatRunsPipelinesAndRegistersOnlyTheTenantProviderIsToldTheOtherFour()
     {
         _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host(typeof(ITenantProvider));
 
         var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
 
-        gaps.Count.ShouldBe(3);
+        gaps.Count.ShouldBe(4);
         gaps.Select(g => g.Message).ShouldNotContain(m => m.Contains(nameof(ITenantProvider), StringComparison.Ordinal));
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void AHostThatRunsPipelinesAndRegistersAllFourIsNotTold()
+    public void AHostThatRunsPipelinesAndRegistersAllFiveIsNotTold()
     {
         _pipelineRuns.OperationalConnection = "OpsDb";
-        using var host = Host(typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(IUserPermissions), typeof(IRoleGrants));
+        using var host = Host(typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(ITenantAccess), typeof(IUserPermissions), typeof(IRoleGrants));
 
         PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ShouldBeEmpty();
     }

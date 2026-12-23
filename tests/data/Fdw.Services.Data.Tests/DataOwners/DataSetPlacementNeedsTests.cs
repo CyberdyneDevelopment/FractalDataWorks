@@ -21,7 +21,7 @@ public sealed class DataSetPlacementNeedsTests
             new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
             new Mock<IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
-            new Lazy<IDataStoreConfigurationProvider>(() => new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
+            new Lazy<IDataStoreConfigurationProvider>(() => new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new UnavailableAppLinks());
 
     private static SimpleDataSetConfiguration OwnedBy(string kind)
     {

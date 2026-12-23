@@ -54,18 +54,6 @@ public static partial class TenantTypesLog
         string slug);
 
     /// <summary>
-    /// Logs when a configured Tenant is registered at runtime.
-    /// </summary>
-    [MessageLogging(
-        EventId = 11003,
-        Level = LogLevel.Debug,
-        Message = "Registered configured Tenant '{name}' ({slug})")]
-    public static partial IGenericMessage RegisteredConfiguredTenant(
-        ILogger logger,
-        string name,
-        string slug);
-
-    /// <summary>
     /// Logs summary of Tenant initialization with both compile-time and configured counts.
     /// </summary>
     [MessageLogging(
@@ -87,26 +75,4 @@ public static partial class TenantTypesLog
     public static partial IGenericMessage Initialized(
         ILogger logger,
         int compileTimeCount);
-
-    /// <summary>
-    /// Returned by <see cref="Fdw.Services.Multitenancy.Abstractions.NullOrganizationProvider"/>
-    /// when org lookup is attempted but multitenancy is not enabled.
-    /// </summary>
-    [MessageLogging(
-        EventId = 60002,
-        Level = LogLevel.Debug,
-        Message = "Organization lookup not available — multitenancy is not enabled",
-        ClientMessage = "Organization lookup not available — multitenancy is not enabled")]
-    public static partial IGenericMessage OrgLookupUnavailable(ILogger logger);
-
-    /// <summary>
-    /// Returned by <see cref="Fdw.Services.Multitenancy.Abstractions.NullTenantProvider"/> when
-    /// tenant lookup is attempted. Nothing that ships registers that provider (FDW-6528).
-    /// </summary>
-    [MessageLogging(
-        EventId = 60001,
-        Level = LogLevel.Debug,
-        Message = "Tenant lookup not available — this host registers the null tenant provider, which answers no lookup",
-        ClientMessage = "Tenant lookup not available — this host registers the null tenant provider, which answers no lookup")]
-    public static partial IGenericMessage TenantLookupUnavailable(ILogger logger);
 }

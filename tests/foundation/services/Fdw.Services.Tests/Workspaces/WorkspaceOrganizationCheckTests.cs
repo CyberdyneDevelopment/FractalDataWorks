@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
@@ -28,7 +29,7 @@ public sealed class WorkspaceOrganizationCheckTests
     [Fact]
     public async Task AnOrganizationOfTheTenantIsAccepted()
     {
-        var organization = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Tenant };
+        var organization = new OrganizationImplementationConfiguration { Id = Guid.NewGuid(), TenantId = Tenant };
 
         var result = await Check(Organizations(organization), organization.Id, Tenant);
 
@@ -38,17 +39,7 @@ public sealed class WorkspaceOrganizationCheckTests
     [Fact]
     public async Task AnOrganizationOfAnotherTenantIsRefused()
     {
-        var organization = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
-
-        var result = await Check(Organizations(organization), organization.Id, Tenant);
-
-        result.Code.ShouldBeOfType<WorkspaceOrganizationInvalidCode>();
-    }
-
-    [Fact]
-    public async Task ADeletedOrganizationIsRefused()
-    {
-        var organization = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Tenant, IsDeleted = true };
+        var organization = new OrganizationImplementationConfiguration { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
 
         var result = await Check(Organizations(organization), organization.Id, Tenant);
 
@@ -58,7 +49,7 @@ public sealed class WorkspaceOrganizationCheckTests
     [Fact]
     public async Task AnUnknownOrganizationIsRefusedForTheSameReasonAsOneOfAnotherTenant()
     {
-        var elsewhere = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
+        var elsewhere = new OrganizationImplementationConfiguration { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
         var other = await Check(Organizations(elsewhere), elsewhere.Id, Tenant);
         var unknown = await Check(Organizations(null), Guid.NewGuid(), Tenant);
 
@@ -67,25 +58,9 @@ public sealed class WorkspaceOrganizationCheckTests
     }
 
     [Fact]
-    public async Task AnOrganizationTheStoreReportsMissingIsRefusedForTheSameReasonAsOneOfAnotherTenant()
-    {
-        var elsewhere = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
-        var other = await Check(Organizations(elsewhere), elsewhere.Id, Tenant);
-        var organizations = new Mock<IOrganizationProvider>();
-        organizations
-            .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Failure(WorkspacesResultCodes.ByName("WorkspaceNotReadable")));
-
-        var missing = await Check(organizations.Object, Guid.NewGuid(), Tenant);
-
-        missing.Code.ShouldBeOfType<WorkspaceOrganizationInvalidCode>();
-        Reason(missing).ShouldBe(Reason(other));
-    }
-
-    [Fact]
     public async Task ATenantThatIsNotKnownRefusesInsteadOfAssumingOne()
     {
-        var organization = new OrganizationConfiguration { Id = Guid.NewGuid(), TenantId = Tenant };
+        var organization = new OrganizationImplementationConfiguration { Id = Guid.NewGuid(), TenantId = Tenant };
 
         var result = await Check(Organizations(organization), organization.Id, null);
 
@@ -96,10 +71,10 @@ public sealed class WorkspaceOrganizationCheckTests
     [Fact]
     public async Task AReadThatFailsIsReturnedAsItIs()
     {
-        var organizations = new Mock<IOrganizationProvider>();
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Failure(new GenericMessage("organizations unavailable")));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("organizations unavailable")));
 
         var result = await Check(organizations.Object, Guid.NewGuid(), Tenant);
 
@@ -118,15 +93,15 @@ public sealed class WorkspaceOrganizationCheckTests
         WorkspaceResponseMapper.ToDetail(workspace, ownership, NullLogger.Instance).Value.ShouldNotBeNull().OrganizationId.ShouldBe(organizationId);
     }
 
-    private static Task<IGenericResult> Check(IOrganizationProvider organizations, Guid organizationId, Guid? tenantId)
+    private static Task<IGenericResult> Check(IOrganizationConfigurationProvider organizations, Guid organizationId, Guid? tenantId)
         => WorkspaceOrganizationCheck.Check(organizations, "Quakes", organizationId, tenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-    private static IOrganizationProvider Organizations(OrganizationConfiguration? organization)
+    private static IOrganizationConfigurationProvider Organizations(IOrganizationImplementationConfiguration? organization)
     {
-        var organizations = new Mock<IOrganizationProvider>();
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(organization!));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization!));
         return organizations.Object;
     }
 

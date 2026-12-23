@@ -37,9 +37,16 @@ internal sealed class FlowStageSteps(FlowReportScenario scenario)
 
     [Given("the tracker cannot open a stage: {string}")]
     public void TheTrackerCannotOpenAStage(string reason)
-        => scenario.Tracker
+    {
+        scenario.Tracker
             .Setup(t => t.CreateItem(It.IsAny<ExecutionItemStart>(), It.IsAny<HeldExecutionItem?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<HeldExecutionItem>.Failure(new GenericMessage(reason)));
+
+        // Why the write of several records too: the tracker refuses a batch whole when one of its starts is refused.
+        scenario.Tracker
+            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<HeldExecutionItem>>.Failure(new GenericMessage(reason)));
+    }
 
     [Given("the stage has started")]
     public Task TheStageHasStarted() => scenario.StageRecord();
@@ -58,6 +65,37 @@ internal sealed class FlowStageSteps(FlowReportScenario scenario)
 
     [When("the step {string} starts inside a step that never started")]
     public async Task TheStepStartsInsideAnUnknownStep(string step) => scenario.StepStage = await scenario.Start(step, FlowReportScenario.Unknown);
+
+    [When("the step {string} succeeds")]
+    public Task TheNamedStepSucceeds(string step)
+        => scenario.Reporter.StepFinished(scenario.Named[step], GenericResult.Success(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
+
+    [Then("the tracker wrote together, in one write, {int} records")]
+    public async Task TheTrackerWroteTogether(int records)
+    {
+        await scenario.Settled();
+        Assert.Equal([records], scenario.Together);
+    }
+
+    [Then("the tracker opened one stage {string} in the tenant, under the step {string}")]
+    public Task TheTrackerOpenedAStageUnderTheStep(string step, string parent) => OpenedUnder(step, () => scenario.Named[parent]);
+
+    [Then("the step {string} was completed once as succeeded")]
+    public async Task TheNamedStepWasCompleted(string step)
+    {
+        await scenario.Settled();
+        Assert.Single(scenario.Closed, closed => closed.ItemId == scenario.Named[step] && ReferenceEquals(closed.State, ExecutionStateTypes.Completed));
+    }
+
+    [Then("the tracker opened and closed no stage one write at a time after the stage started")]
+    public async Task NoStageOneAtATime()
+    {
+        await scenario.Settled();
+        scenario.Tracker.Verify(t => t.CreateItem(It.IsAny<ExecutionItemStart>(), It.IsAny<HeldExecutionItem?>(), It.IsAny<CancellationToken>()), Times.Once);
+        scenario.Tracker.Verify(
+            t => t.Close(It.IsAny<HeldExecutionItem>(), It.IsAny<IExecutionStateType>(), It.IsAny<DateTimeOffset>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 
     [When("a step that never started finishes")]
     public Task AStepThatNeverStartedFinishes()

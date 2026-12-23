@@ -118,6 +118,7 @@ public sealed class EndToEndFlowTests
             new StaticFlowProvider(flow),
             steps.Lookup,
             new Mock<ITenantProvider>().Object,
+            new Mock<ITenantAccess>().Object,
             new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
@@ -227,6 +228,7 @@ public sealed class EndToEndFlowTests
             new StaticFlowProvider(flow),
             steps.Lookup,
             new Mock<ITenantProvider>().Object,
+            new Mock<ITenantAccess>().Object,
             new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
@@ -294,7 +296,7 @@ public sealed class EndToEndFlowTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             TestAssuranceLevels.Policy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutionStore(),
-            new StaticFlowProvider(flow), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns(), new NothingEndedRecheck());
+            new StaticFlowProvider(flow), steps.Lookup, new Mock<ITenantProvider>().Object, new Mock<ITenantAccess>().Object, new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 

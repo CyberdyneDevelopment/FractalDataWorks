@@ -194,7 +194,7 @@ internal static class ConfigurationListCalls
     }
 
     // What a connection must state depends on the connection types and the secret store of the host, so the run supplies the body.
-    private static string Connection(string name, string? description)
+    internal static string Connection(string name, string? description)
     {
         var path = ScenarioHost.Required(ConnectionBodyVariable);
         var body = JsonNode.Parse(File.ReadAllText(path)) as JsonObject

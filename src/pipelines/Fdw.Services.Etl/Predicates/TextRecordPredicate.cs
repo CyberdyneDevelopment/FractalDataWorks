@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -20,4 +22,6 @@ internal sealed class TextRecordPredicate(string fieldName, IRecordTextMatch mat
 
         return match.Matches(actual, text);
     }
+
+    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => null;
 }

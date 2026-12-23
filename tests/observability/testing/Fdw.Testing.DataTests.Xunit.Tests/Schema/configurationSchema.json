@@ -1,0 +1,45 @@
+{
+  "ConfigurationSchema": {
+    "DataStores": [
+      {
+        "Name": "Shop",
+        "Implementation": "MsSql",
+        "Paths": [
+          {
+            "Name": "dbo",
+            "PathType": "DatabasePath",
+            "Containers": [
+              {
+                "Name": "Customer",
+                "TypeId": "Table",
+                "Fields": [
+                  { "Name": "RowId", "Ordinal": 0, "DataType": "int", "IsNullable": false },
+                  { "Name": "Id", "Ordinal": 1, "DataType": "uniqueidentifier", "IsNullable": false },
+                  { "Name": "Region", "Ordinal": 2, "DataType": "varchar", "IsNullable": true },
+                  { "Name": "IsCurrent", "Ordinal": 3, "DataType": "bit", "IsNullable": false }
+                ],
+                "Keys": [
+                  { "Id": "0A000000-0000-0000-0000-000000000001", "Name": "PK_Customer", "TypeId": "Physical", "KeyFields": [ { "Name": "RowId", "Ordinal": 0 } ] },
+                  { "Id": "0A000000-0000-0000-0000-000000000002", "Name": "UQ_Customer_Id", "TypeId": "Logical", "KeyFields": [ { "Name": "Id", "Ordinal": 0 } ] }
+                ]
+              },
+              {
+                "Name": "CustomerNote",
+                "TypeId": "Table",
+                "Fields": [
+                  { "Name": "CustomerRowId", "Ordinal": 0, "DataType": "int", "IsNullable": true }
+                ],
+                "Keys": [
+                  {
+                    "Id": "0A000000-0000-0000-0000-000000000003", "Name": "FK_CustomerNote_Customer", "TypeId": "Foreign",
+                    "ReferencedKeyId": "0a000000-0000-0000-0000-000000000001", "KeyFields": [ { "Name": "CustomerRowId", "Ordinal": 0 } ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

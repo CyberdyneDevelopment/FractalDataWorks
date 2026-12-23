@@ -85,6 +85,7 @@ public sealed class SimpleDataSetTypeTests
                     DataStoreName = "Store",
                     PathValue = "dbo",
                     ContainerName = "Team",
+                    SupportsPredicatePushdown = true,
                 },
             ],
         };

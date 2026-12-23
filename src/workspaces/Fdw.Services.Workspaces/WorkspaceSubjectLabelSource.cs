@@ -34,7 +34,7 @@ public sealed class WorkspaceSubjectLabelSource : IWorkspaceSubjectLabelSource
     /// <remarks>A workspace that was retired (<c>IsDeleted</c>) has no label, as a data set that was retired has none: a retired subject is not current.</remarks>
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
-        var read = await _workspaces.GetSet(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        var read = await _workspaces.Get(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
             return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
 

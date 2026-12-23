@@ -36,6 +36,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
@@ -323,7 +324,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
             .Add("decide", new ScriptedStep([ContextElements.Principal], [ContextElements.Decision], Decide));
         return new AuthenticationRunner(
             new CountingAcrPolicy(), TokenIssuer(), Sessions(), _executions, new StaticFlowProvider(flow), steps.Lookup,
-            Mock.Of<ITenantProvider>(), _signIns, Recheck());
+            Mock.Of<ITenantProvider>(), Mock.Of<ITenantAccess>(), _signIns, Recheck());
     }
 
     private AuthenticationFlow Flow(bool session)
@@ -501,7 +502,8 @@ internal sealed class OvertakenSignInScenario : IDisposable
                 [nameof(UserTokenRevocationEntry.UserId)] = row.UserId,
                 [nameof(UserTokenRevocationEntry.RevokedAt)] = row.RevokedAt,
             },
-            ((IQueryCommand)command).Filter!.Root!);
+            ((IQueryCommand)command).Filter!.Root!,
+            NullLogger.Instance).Value;
 
     /// <summary>A flow step that does what the scenario states.</summary>
     private sealed class ScriptedStep(
@@ -518,7 +520,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
         public IReadOnlyList<string> AuthenticationMethods => [];
 
         public async Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+            AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => GenericResult<StepOutcome>.Success(await behaviour(context, cancellationToken));
     }
 

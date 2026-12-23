@@ -109,6 +109,9 @@ public class ConnectionDetailDto : ResourceDetail
     /// <summary>Gets or sets the interval, in seconds, between periodic health checks, or null if no periodic interval is configured.</summary>
     public int? HealthCheckIntervalSeconds { get; set; }
 
+    /// <summary>Gets or sets the organization the connection belongs to; null when it belongs to its tenant as a whole (FDW-10001).</summary>
+    public Guid? OrganizationId { get; set; }
+
     /// <summary>
     /// Gets or sets the named default-value policy this connection resolves through
     /// <c>DefaultValues.ByName(ServiceType).ByName(...)</c>. Null means "use the framework-shipped

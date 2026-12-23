@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
@@ -649,4 +650,61 @@ public sealed class DefaultWorkspacePlacementTests
         placed.IsFailure.ShouldBeTrue();
         rig.Inserts.ShouldBeEmpty();
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task TheMembersOfAWorkspaceTheCallerMayViewAreThoseItLinksToUnderTheirKinds()
+    {
+        var team = new DataWorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team", Implementation = "DataWorkspace" };
+        var (workspaces, access) = Stated(team, GenericResult.Failure(new GenericMessage("may not change Team")));
+        access.Setup(a => a.MayView(team, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+
+        var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet", "DataView"], "Team", TestContext.Current.CancellationToken);
+
+        members.IsSuccess.ShouldBeTrue(members.CurrentMessage);
+        var links = members.Value.ShouldBeOfType<RelatedRowsFilter>();
+        links.TargetContainerName.ShouldBe("WorkspaceResource");
+        links.KeyConditions.ShouldBe([("Id", "ResourceId")]);
+        var conditions = links.TargetFilter.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToDictionary(c => c.PropertyName, StringComparer.Ordinal);
+        conditions["WorkspaceConfigurationId"].Value.ShouldBe(DefaultWorkspace);
+        conditions["IsCurrent"].Value.ShouldBe(true);
+        conditions["IsDeleted"].Value.ShouldBe(false);
+        conditions["ResourceType"].Value.ShouldBeAssignableTo<IEnumerable<object?>>().ShouldBe(["DataSet", "DataView"]);
+        access.Verify(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task TheMembersOfAWorkspaceTheCallerMayNotViewAreRefused()
+    {
+        var team = new DataWorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team", Implementation = "DataWorkspace" };
+        var (workspaces, access) = Stated(team, GenericResult.Success());
+        access.Setup(a => a.MayView(team, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("may not view Team")));
+
+        var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken);
+
+        members.IsFailure.ShouldBeTrue();
+        members.CurrentMessage.ShouldNotBeNull().ShouldContain("may not view Team");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task TheMembersOfAWorkspaceThatIsNotThereAreRefusedAsNotVisible()
+    {
+        var (workspaces, access) = Stated(null, GenericResult.Success());
+
+        var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken);
+
+        members.IsFailure.ShouldBeTrue();
+        members.Code.ShouldBeOfType<WorkspaceNotVisibleCode>();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Workspaces")]
+    public async Task APlacementBuiltWithNoScopesRefusesTheMembersOfAWorkspace()
+        => (await new Rig().Placement().InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
 }

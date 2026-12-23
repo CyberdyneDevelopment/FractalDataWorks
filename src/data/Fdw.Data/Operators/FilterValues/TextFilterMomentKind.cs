@@ -1,11 +1,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Collections.Attributes;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Data;
 
-/// <summary>Text that reads as a date and time.</summary>
+/// <summary>Text that reads as a date and time, with the offset it carries or none.</summary>
 [TypeOption(typeof(FilterMomentKinds), "Text")]
 [ExcludeFromCodeCoverage]
 public sealed class TextFilterMomentKind : FilterMomentKindBase
@@ -17,8 +17,11 @@ public sealed class TextFilterMomentKind : FilterMomentKindBase
     }
 
     /// <inheritdoc />
-    public override bool Holds(object value) => value is string text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    public override bool Holds(object value) => value is string text && (DateText.WithOffset(text) is not null || DateText.WithoutOffset(text) is not null);
 
     /// <inheritdoc />
-    public override DateTimeOffset ToMoment(object value) => DateTimeOffset.Parse((string)value, CultureInfo.InvariantCulture, DateTimeStyles.None);
+    public override FilterMoment ToMoment(object value) =>
+        DateText.WithOffset((string)value) is { } moment ? new FilterMoment(moment.UtcDateTime, CarriesOffset: true)
+            : DateText.WithoutOffset((string)value) is { } written ? new FilterMoment(written, CarriesOffset: false)
+            : throw new InvalidOperationException("The text is not a date and time; only a value this kind holds is read.");
 }

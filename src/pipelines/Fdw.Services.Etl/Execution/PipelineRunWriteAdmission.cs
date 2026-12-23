@@ -119,7 +119,7 @@ internal sealed class PipelineRunWriteAdmission
                 new TenantRunAuthenticationContext(reach.PipelineId, reach.PipelineName, actor.TenantId, roles, [.. permissions]));
         }
 
-        var tenant = await _tenants.GetTenant(actor.TenantId, ct).ConfigureAwait(false);
+        var tenant = await _tenants.Get(actor.TenantId, ct).ConfigureAwait(false);
         if (tenant.IsFailure)
             return tenant.ToNewResult<IAuthenticationContext>();
 

@@ -161,4 +161,37 @@ public abstract class TriggerTypeBase : TypeOptionBase<TriggerTypeBase>, ITypeOp
             return GenericResult<TimeZoneInfo>.Failure(SchedulingLogger.InvalidTimezoneConfiguration(logger, ex.Message, identifier));
         }
     }
+
+    /// <summary>
+    /// Gives a trigger's start time in UTC. A start time with no offset is read in the time zone the trigger states, which must exist (FDW-8150, FDW-10370): neither UTC
+    /// nor the zone of the host is assumed.
+    /// </summary>
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="startTime">The start time; one of kind Utc or Local is a moment and requires no time zone.</param>
+    /// <param name="startTimeKey">The configuration key that holds the start time.</param>
+    /// <param name="timeZoneKey">The configuration key that holds the time zone's identifier.</param>
+    /// <param name="logger">Records the refusal.</param>
+    /// <returns>The start time in UTC, or the failure that says which key is missing or cannot be read.</returns>
+    protected static IGenericResult<DateTime> StartTimeInUtc(IGenericTrigger trigger, DateTime startTime, string startTimeKey, string timeZoneKey, ILogger logger)
+    {
+        if (startTime.Kind != DateTimeKind.Unspecified)
+        {
+            return GenericResult<DateTime>.Success(startTime.ToUniversalTime());
+        }
+
+        var zone = StatedTimeZone(trigger, timeZoneKey, logger);
+        if (zone.IsFailure)
+        {
+            return zone.ToNewResult<DateTime>();
+        }
+
+        try
+        {
+            return GenericResult<DateTime>.Success(TimeZoneInfo.ConvertTimeToUtc(startTime, zone.Value!));
+        }
+        catch (ArgumentException ex)
+        {
+            return GenericResult<DateTime>.Failure(SchedulingLogger.InvalidStartTimeWithException(logger, ex, startTimeKey, ex.Message));
+        }
+    }
 }

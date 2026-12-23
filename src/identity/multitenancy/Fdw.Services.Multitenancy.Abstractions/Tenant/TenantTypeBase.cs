@@ -12,25 +12,6 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 public abstract class TenantTypeBase : TypeOptionBase<Guid, TenantTypeBase>, ITenant
 {
     /// <summary>
-    /// Initializes a new instance from configuration.
-    /// </summary>
-    protected TenantTypeBase(TenantConfiguration configuration)
-        : base(configuration.Id, configuration.Name)
-    {
-        Slug = configuration.Slug;
-        OrgPrefix = configuration.OrgPrefix;
-        IsActive = configuration.IsActive;
-        IsGlobal = configuration.IsGlobal;
-        IsSelectable = configuration.IsSelectable;
-        DisplayName = configuration.Name;
-        ConnectionName = configuration.ConnectionName;
-        Theme = configuration.Theme.ToTheme();
-        Options = configuration.Options.ToOptions();
-        AvailableRoles = configuration.AvailableRoles;
-        ConfigurationSection = $"Tenants:{configuration.Slug}";
-    }
-
-    /// <summary>
     /// Initializes a new instance with explicit values.
     /// </summary>
     protected TenantTypeBase(
@@ -39,6 +20,8 @@ public abstract class TenantTypeBase : TypeOptionBase<Guid, TenantTypeBase>, ITe
         string slug,
         ITenantTheme theme,
         bool isSelectable,
+        string implementation,
+        bool isPermanent,
         string? orgPrefix = null,
         string? connectionName = null,
         ITenantOptions? options = null,
@@ -51,12 +34,13 @@ public abstract class TenantTypeBase : TypeOptionBase<Guid, TenantTypeBase>, ITe
         IsActive = true;
         IsGlobal = isGlobal;
         IsSelectable = isSelectable;
+        Implementation = implementation;
+        IsPermanent = isPermanent;
         DisplayName = name;
         ConnectionName = connectionName;
         Theme = theme;
         Options = options ?? throw new ArgumentNullException(nameof(options));
         AvailableRoles = availableRoles ?? throw new ArgumentNullException(nameof(availableRoles));
-        ConfigurationSection = $"Tenants:{slug}";
     }
 
     /// <inheritdoc />
@@ -75,6 +59,12 @@ public abstract class TenantTypeBase : TypeOptionBase<Guid, TenantTypeBase>, ITe
     /// <inheritdoc />
     public bool IsSelectable { get; }
 
+    /// <inheritdoc/>
+    public string Implementation { get; }
+
+    /// <inheritdoc/>
+    public bool IsPermanent { get; }
+
     /// <inheritdoc />
     public new string DisplayName { get; }
 
@@ -90,6 +80,4 @@ public abstract class TenantTypeBase : TypeOptionBase<Guid, TenantTypeBase>, ITe
     /// <inheritdoc />
     public string? ConnectionName { get; }
 
-    /// <inheritdoc />
-    public string ConfigurationSection { get; }
 }

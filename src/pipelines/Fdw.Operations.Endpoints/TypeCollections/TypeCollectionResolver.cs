@@ -185,7 +185,7 @@ internal static class TypeCollectionResolver
     /// </summary>
     public static TypeCollectionValueSummaryDto ToSummary(ITypeOption typeOption)
     {
-        return WithWorkspacePromotionShape(typeOption, WithWorkspaceNoteShape(typeOption, WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
+        return WithPipelineTypeShape(typeOption, WithWorkspacePromotionShape(typeOption, WithWorkspaceNoteShape(typeOption, WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
         {
             Id = IdOf(typeOption),
             Name = typeOption.Name,
@@ -208,7 +208,16 @@ internal static class TypeCollectionResolver
             HoldsComponents = typeOption is IComponentType holder ? holder.HoldsComponents : null,
             IsDecision = typeOption is IComponentType kind ? kind is IDecisionComponentType : null,
             SummarySeparator = typeOption is IComponentType joined ? joined.SummarySeparator : null
-        })));
+        }))));
+    }
+
+    // The component types a graph pipeline type takes (FDW-10371), by the same rule its save applies; an option that is not a graph pipeline type takes none, so it stays null.
+    private static TypeCollectionValueSummaryDto WithPipelineTypeShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    {
+        if (typeOption is IGraphPipelineType pipelineType)
+            summary.AdmittedComponentTypes = [.. ComponentTypes.All().Where(pipelineType.Admits).Select(component => component.Name)];
+
+        return summary;
     }
 
     // The two facts of a workspace note kind (FDW-9047); an option that is not a note kind states neither, so both stay null.

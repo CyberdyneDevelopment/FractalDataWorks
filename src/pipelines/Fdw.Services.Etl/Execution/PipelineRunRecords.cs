@@ -56,9 +56,9 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
     }
 
     /// <inheritdoc />
-    public async Task Running(Guid executionId, DateTimeOffset startedAt, CancellationToken cancellationToken = default)
+    public async Task Running(Guid executionId, DateTimeOffset startedAt, bool isTriggered, CancellationToken cancellationToken = default)
     {
-        if (await Moved(executionId, ExecutionStateTypes.Triggered, "Pipeline execution triggered", cancellationToken).ConfigureAwait(false)
+        if ((isTriggered || await Moved(executionId, ExecutionStateTypes.Triggered, "Pipeline execution triggered", cancellationToken).ConfigureAwait(false))
             && await Moved(executionId, ExecutionStateTypes.Initialized, "Pipeline execution initializing", cancellationToken).ConfigureAwait(false)
             && await Moved(executionId, ExecutionStateTypes.Running, "Pipeline execution started", cancellationToken).ConfigureAwait(false))
         {

@@ -187,7 +187,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 // Why what the old run was given: the restarted run is a new execution, and its record says what it was given as the first one's did (FDW-9639).
                 GivenParameters = old.GivenParameters,
                 // Why the first run of the chain, not the run just cut off: a run that is itself a restart carries the chain's first run, so the claims of every step are found in one place (FDW-6139).
-                ContinuesRun = old.ContinuesRun is { } first ? first : old.ExecutionId
+                ContinuesRun = old.ContinuesRun is { } first ? first : old.ExecutionId,
+                IsStored = true
             };
             // The restarted run is a run of the Queued mode (this store keeps the Queued mode's requests); its row states where it came from like any other (FDW-6519).
             var origin = scope.ServiceProvider.GetRequiredService<IPipelineRunOrigins>().Of(old.PersonId, PipelineRunModes.ByName("Queued").Name);
@@ -504,15 +505,24 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
             }
         }
 
+        var cutOff = found.Where(pair => IsCutOff(pair.Item)).Select(pair => pair.Item.Id).ToHashSet();
+        var ended = found.Where(pair => pair.Item.ParentId is { } parent && cutOff.Contains(parent)).ToList();
+        await ForgetWithTheirParents(gateway, store, [.. ended.Select(pair => pair.Item)], cancellationToken).ConfigureAwait(false);
+
         var waiting = new List<PipelineExecutionRequest>();
         var approvals = new List<PipelineExecutionRequest>();
         var interrupted = new List<InterruptedRun>();
-        foreach (var (row, item) in found.OrderBy(pair => pair.Item.CreatedAt))
+        foreach (var (row, item) in found.Except(ended).OrderBy(pair => pair.Item.CreatedAt))
         {
             var request = PipelineRunRequestJson.Read(row.ExecutionId, row.Request, row.HeldUntil, _logger);
             if (request.IsFailure || request.Value is null)
             {
                 await CloseUnreadable(tracker, gateway, store, row.ExecutionId, request.CurrentMessage, cancellationToken).ConfigureAwait(false);
+            }
+            else if (IsAtOnce(request.Value) && !Is(item, ExecutionStateTypes.AwaitingApproval))
+            {
+                // PipelineStoredRunStarter starts or ends at-once runs.
+                continue;
             }
             else if (Is(item, ExecutionStateTypes.AwaitingApproval))
             {
@@ -538,6 +548,24 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         Is(item, ExecutionStateTypes.Scheduled) || Is(item, ExecutionStateTypes.AwaitingApproval)
         || Is(item, ExecutionStateTypes.Running) || Is(item, ExecutionStateTypes.Triggered) || Is(item, ExecutionStateTypes.Initialized)
         || Is(item, ExecutionStateTypes.Interrupted);
+
+    private static bool IsCutOff(IExecutionItem item) =>
+        IsKept(item) && !Is(item, ExecutionStateTypes.Scheduled) && !Is(item, ExecutionStateTypes.AwaitingApproval);
+
+    // The recovery of a cut-off run closes the records of the runs under it, and the run started again starts its own.
+    private async Task ForgetWithTheirParents(IDataGateway gateway, string store, IReadOnlyList<IExecutionItem> runs, CancellationToken cancellationToken)
+    {
+        foreach (var run in runs)
+        {
+            await CloseMetrics(gateway, store, run.Id, PipelineRunRecoveryLog.RunEndsWithItsParent(_logger, run.Id, run.Name).Message, cancellationToken).ConfigureAwait(false);
+            _ = await Remove(gateway, store, run.Id, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Checks whether a run is an at-once run.</summary>
+    /// <param name="request">The run's stored request.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    internal static bool IsAtOnce(PipelineExecutionRequest request) => string.Equals(request.RunMode, PipelineRunModes.ByName("AtOnce").Name, StringComparison.Ordinal);
 
     private static bool Is(IExecutionItem item, IExecutionStateType state) => string.Equals(item.State.Name, state.Name, StringComparison.Ordinal);
 

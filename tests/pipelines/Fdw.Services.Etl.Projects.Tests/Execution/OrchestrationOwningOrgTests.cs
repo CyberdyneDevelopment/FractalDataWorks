@@ -36,7 +36,7 @@ public sealed class OrchestrationOwningOrgTests
         foreach (var (id, org) in pipelines)
         {
             var configuration = new Mock<IPipelineImplementationConfiguration>();
-            configuration.SetupGet(c => c.OrgId).Returns(org);
+            configuration.SetupGet(c => c.OrganizationId).Returns(org);
             provider
                 .Setup(p => p.Get(id,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object));

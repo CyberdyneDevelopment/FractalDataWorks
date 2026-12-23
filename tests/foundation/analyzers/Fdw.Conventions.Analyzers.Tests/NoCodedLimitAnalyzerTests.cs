@@ -7,7 +7,7 @@ using VerifyCS = Microsoft.CodeAnalysis.CSharp.Testing.CSharpAnalyzerVerifier<
 namespace Fdw.Conventions.Analyzers.Tests;
 
 /// <summary>
-/// FDW073 (FDW-7059): a limit is configuration, never code (Mike, 2026-11-04). A public int or long constant named Max, Maximum, Default or Limit reports,
+/// FDW073 (FDW-7059): a limit is configuration, never code. A public int or long constant named Max, Maximum, Default or Limit reports,
 /// unless it is a declared default ([PlatformDefault]), a protocol or format fact ([FormatLimit("reason")]) or a cap with a filed story
 /// ([ConfigurationPending("FDW-n")]).
 /// </summary>

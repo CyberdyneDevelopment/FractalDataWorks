@@ -83,12 +83,14 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<ILogger<PipelineServiceConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConfigurationConnection, "pipe", "Pipeline",
                     ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(),
-                    sp.GetRequiredService<IDescriptionQueries>(), sp.GetServices<IPipelineChildRemovalRelease>()));
+                    sp.GetRequiredService<IDescriptionQueries>(), sp.GetServices<IPipelineChildRemovalRelease>(), ConfigurationAppLinksSource.From(sp)));
 
             // Also published as the concrete class because the list, lookup, query and templates bases read the domain's records
             // (IDomainRecordProvider<DomainConfiguration>), which the netstandard2.0 interface cannot declare (FDW-4638).
             builder.Services.TryAddSingleton<PipelineServiceConfigurationProvider>(
                 sp => (PipelineServiceConfigurationProvider)sp.GetRequiredService<IPipelineConfigurationProvider>());
+            builder.Services.TryAddSingleton<IScopableConfigurationProvider<IPipelineImplementationConfiguration>>(
+                sp => sp.GetRequiredService<PipelineServiceConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IPipelineConfigurationProvider>());
             // A cited domain (FDW-8979): a document link names a pipeline's durable id, and the link target check asks this provider whether it is current. One line per cited

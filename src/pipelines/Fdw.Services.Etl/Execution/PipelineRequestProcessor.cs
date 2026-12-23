@@ -98,8 +98,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             EstablishSystemAuthenticationContext(scope.ServiceProvider, request);
 
             var executionTracker = scope.ServiceProvider.GetRequiredService<IExecutionTracker>();
-            var pipelineProvider = scope.ServiceProvider
-                .GetRequiredService<IEtlPipelineProvider>();
+            var pipelineProvider = scope.ServiceProvider.GetRequiredService<IEtlPipelineProvider>();
             var dataGateways = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>();
             var broadcaster = scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>();
 
@@ -109,8 +108,9 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
 
             var orgId = await ResolveOwningOrg(scope.ServiceProvider, request, stoppingToken).ConfigureAwait(false);
 
-            var stoppedWithHost = false;
+            var keepsRequest = false;
             var claimLeftToLapse = false;
+            var begun = false;
             PipelineRunClaimHold? held = null;
             try
             {
@@ -121,12 +121,19 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 refusal = claimed.Refusal;
                 PipelineRunClaimHold.Current = held;
 
+                // Before anything is written: a stored run can have several starters, and one of them runs it (FDW-10331).
+                begun = await MayStart(scope.ServiceProvider, executionTracker, request, held).ConfigureAwait(false);
+                keepsRequest = !begun;
+                if (!begun)
+                {
+                    return;
+                }
+
                 await GivenAndRunning(recording.Records, broadcaster, request, orgId, stoppingToken).ConfigureAwait(false);
                 if (refusal is not null)
                 {
                     await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
-                        request.ExecutionId, request.PipelineName, orgId,
-                        refusal.Reason.Succeeded, refusal.Reason.Name, refusal.Message, 0, 0, 0, 0).ConfigureAwait(false);
+                        request.ExecutionId, request.PipelineName, orgId, refusal.Reason.Succeeded, refusal.Reason.Name, refusal.Message, 0, 0, 0, 0).ConfigureAwait(false);
                     return;
                 }
 
@@ -147,12 +154,18 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                     CodeOfStop(run), ReasonOfStop(run, request),
                     _completionSignaler, _logger).ConfigureAwait(false);
             }
+            // The run has not begun, so it stays stored for the next start.
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested && request.IsStored && !begun)
+            {
+                keepsRequest = true;
+                PipelineRunRecoveryLog.RunWaitsForNextStart(_logger, request.ExecutionId, request.PipelineName);
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 // Why not cancelled (FDW-3236): Cancelled means a person cancelled the run. A run the host's own stop cut off, after the time it was given
                 // (FDW-3786), is marked Interrupted with the records under it, and keeps its stored request, so the next start finds it and applies the
                 // retry or leave rule (FDW-3787). A crash leaves the run Running with the same request, and the next start treats it the same way.
-                stoppedWithHost = true;
+                keepsRequest = true;
                 PipelineRunRecoveryLog.RunStoppedWithHost(_logger, request.ExecutionId, request.PipelineName);
                 await Drain(recording).ConfigureAwait(false);
                 claimLeftToLapse = !(await InterruptRun(scope.ServiceProvider, executionTracker, broadcaster, request, orgId).ConfigureAwait(false)).Settled;
@@ -180,25 +193,58 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 }
 
                 PipelineRunClaimHold.Current = null;
-
-                // Why at the end of the run and not at its start (FDW-3236): a run that ends keeps nothing, but a run that is cut off must still have its request.
-                // A request that cannot be removed is logged by the store, and is removed when the host next reads the stored requests, since its run has ended.
-                if (!stoppedWithHost)
-                {
-                    _ = await _requests.Forget(request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
-
-                    // Why after the run has ended (FDW-3864): the rule counts the runs including this one. A test run writes no history of its own to count, so it is not judged.
-                    // Why queued only now (FDW-9639): the report reads the run's record and figures, so it follows the run's Complete and the drain that wrote it. Its own
-                    // writer is drained before the run's scope ends.
-                    if (request.TestRowsPerSource is null)
-                    {
-                        await scope.ServiceProvider.GetRequiredService<IPipelineFailureReports>()
-                            .Report(request.PipelineName, request.ExecutionId, request.TenantId, request.ScheduleName, CancellationToken.None).ConfigureAwait(false);
-                        await Drain(recording).ConfigureAwait(false);
-                    }
-                }
+                await Finish(scope.ServiceProvider, recording, request, keepsRequest).ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task Finish(IServiceProvider services, RunRecording recording, PipelineExecutionRequest request, bool keepsRequest)
+    {
+        try
+        {
+            // Why at the end of the run and not at its start (FDW-3236): a run that ends keeps nothing, but a run that is cut off must still have its request.
+            // A request that cannot be removed is logged by the store, and is removed when the host next reads the stored requests, since its run has ended.
+            if (keepsRequest)
+            {
+                return;
+            }
+
+            _ = await _requests.Forget(request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
+
+            // Why after the run has ended (FDW-3864): the rule counts the runs including this one. A test run writes no history of its own to count, so it is not judged.
+            // Why queued only now (FDW-9639): the report reads the run's record and figures, so it follows the run's Complete and the drain that wrote it. Its own
+            // writer is drained before the run's scope ends.
+            if (request.TestRowsPerSource is null)
+            {
+                await services.GetRequiredService<IPipelineFailureReports>()
+                    .Report(request.PipelineName, request.ExecutionId, request.TenantId, request.ScheduleName, CancellationToken.None).ConfigureAwait(false);
+                await Drain(recording).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // Last: from here on another starter may start the run.
+            if (request.IsStored)
+            {
+                services.GetRequiredService<PipelineRunsInHand>().Release(request.ExecutionId);
+            }
+        }
+    }
+
+    private async Task<bool> MayStart(IServiceProvider services, IExecutionTracker tracker, PipelineExecutionRequest request, PipelineRunClaimHold? held)
+    {
+        if (!request.IsStored)
+        {
+            return true;
+        }
+
+        var gate = await PipelineRunStartGate.Ask(services.GetRequiredService<ISlotRole>(), tracker, request, _logger).ConfigureAwait(false);
+        if (gate.KeepsClaim && held is not null)
+        {
+            await held.Abandon().ConfigureAwait(false);
+        }
+
+        return gate.Starts;
     }
 
     // The durable claim of a run before it starts (FDW-6939): the claiming step of the run's own scope, waiting while another run holds a key. A claim that cannot be made refuses the run.
@@ -280,7 +326,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             await records.GivenParameters(request.ExecutionId, request.PipelineName, given, stoppingToken).ConfigureAwait(false);
         }
 
-        await records.Running(request.ExecutionId, DateTimeOffset.UtcNow, stoppingToken).ConfigureAwait(false);
+        await records.Running(request.ExecutionId, DateTimeOffset.UtcNow, request.IsStored, stoppingToken).ConfigureAwait(false);
         await broadcaster.BroadcastStatusChange(
             request.PipelineName, request.ExecutionId, "Running", orgId: orgId, cancellationToken: stoppingToken).ConfigureAwait(false);
     }

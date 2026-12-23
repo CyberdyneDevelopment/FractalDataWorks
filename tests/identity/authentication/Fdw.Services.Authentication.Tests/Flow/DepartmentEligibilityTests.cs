@@ -29,7 +29,7 @@ public sealed class DepartmentEligibilityTests
     {
         public Principal Principal { get; } = new() { Id = Guid.NewGuid(), TenantId = Tenant, OrganizationId = Finance };
 
-        public Mock<ITenantProvider> Tenants { get; } = new();
+        public Mock<ITenantAccess> Tenants { get; } = new();
 
         private readonly Mock<IUserConfigurationProvider> _users = new();
 

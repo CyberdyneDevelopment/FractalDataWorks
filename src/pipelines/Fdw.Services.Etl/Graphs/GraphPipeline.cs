@@ -180,7 +180,7 @@ public sealed class GraphPipeline : EtlPipelineBase
         // fire every result policy twice.
         var findings = new RunEvaluationFindings();
         var ran = await RunToEnd(options, findings, cancellationToken).ConfigureAwait(false);
-        // Why the failure carries the findings (FDW-7477; Mike, "Failure lists them"): a rule on a result code fires mostly on a run that fails, and the caller
+        // Why the failure carries the findings (FDW-7477): a rule on a result code fires mostly on a run that fails, and the caller
         // of an Evaluate sees which fired. The failure itself is the run's, unchanged.
         if (!ran.IsSuccess)
         {

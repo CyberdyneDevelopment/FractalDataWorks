@@ -25,7 +25,7 @@ namespace Fdw.Services.Workspaces;
 /// that row came from, until none. A row that leads back to a workspace already passed is a fault in the record and fails the read.
 /// </para>
 /// <para>
-/// Source workspaces are read together with <see cref="IWorkspaceConfigurationProvider.GetSet"/>, as the caller. One that comes back absent or that
+/// Source workspaces are read together with <see cref="IWorkspaceConfigurationProvider.Get(IReadOnlyCollection{Guid}, int, ConfigurationReadOptions, CancellationToken)"/>, as the caller. One that comes back absent or that
 /// <see cref="IWorkspaceAccessPolicy.MayView"/> refuses with a hiding refusal is left out and is not said to exist; a decision that cannot be made is passed
 /// up as it was given, never read as a refusal. The cost is one view decision per source workspace and one user read per person who promoted, in sequence.
 /// </para>
@@ -176,7 +176,7 @@ public sealed class PromotionSources : IPromotionSources
         IEnumerable<Guid> sourceIds, string subject, CancellationToken cancellationToken)
     {
         var ids = sourceIds.Distinct().ToList();
-        var read = await _workspaces.GetSet(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        var read = await _workspaces.Get(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure) return read.ToNewResult<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>();
 
         var viewable = new Dictionary<Guid, IWorkspaceImplementationConfiguration>();

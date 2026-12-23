@@ -8,14 +8,13 @@ namespace Fdw.Analyzers;
 
 /// <summary>
 /// FDW059: no enums. A domain choice is a TypeCollection, and a library enum is reached through an option that carries
-/// its value; so an enum declaration and a call to <c>Enum.Parse</c> or <c>Enum.TryParse</c> are refused (Mike, 2026-11-05:
-/// enums are "expressly forbidden in fdw"; FDW-4143).
+/// its value; so an enum declaration and a call to <c>Enum.Parse</c> or <c>Enum.TryParse</c> are refused (FDW-4143).
 /// </summary>
 /// <remarks>
-/// Exempt: an enum named MessageSeverity (Mike: "replace all of those other than messageseverity"), and the TypeCollection layer:
+/// Exempt: an enum named MessageSeverity, and the TypeCollection layer:
 /// the assemblies that define the TypeCollection types and what they depend on (Fdw.Collections, Fdw.Collections.SourceGenerators,
-/// Fdw.Abstractions, Fdw.Results.Abstractions). Mike: "there should not be any enums outside of type collections", and "the packages
-/// that contain the type collection types can stay. because type collections don't exist prior to that" (FDW-5188, FDW-5194). That
+/// Fdw.Abstractions, Fdw.Results.Abstractions). There are no enums outside type collections; the packages that contain the type
+/// collection types keep theirs, because type collections do not exist before them (FDW-5188, FDW-5194). That
 /// replaces the earlier exemption of the Roslyn-side code. Using a library enum where the library is called is not reported; only
 /// declaring or parsing one is.
 /// </remarks>

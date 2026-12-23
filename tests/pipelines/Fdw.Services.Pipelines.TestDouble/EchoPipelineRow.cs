@@ -27,7 +27,7 @@ public sealed class EchoPipelineRow : IPipelineImplementationConfiguration
     public string Implementation { get; set; } = string.Empty;
 
     /// <inheritdoc />
-    public Guid? OrgId { get; set; }
+    public Guid? OrganizationId { get; set; }
 
     /// <inheritdoc />
     public string? Description { get; set; }

@@ -8,8 +8,7 @@ namespace Fdw.Conventions;
 /// <c>Fdw.Services.Settings.ConfigurationCreateDefaults</c>).
 /// </summary>
 /// <remarks>
-/// Why a setting and not an initializer: Mike, "make it configurable. I don't care what you set the default to as long
-/// as it is in configuration and not hardcoded". The property carries no value of its own; the create path reads this
+/// Why a setting and not an initializer: a default is configuration, never hardcoded. The property carries no value of its own; the create path reads this
 /// attribute and fills what the request did not state, or refuses the request when the setting is not set either.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]

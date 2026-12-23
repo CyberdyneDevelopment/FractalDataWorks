@@ -1,5 +1,6 @@
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Caching;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -76,13 +77,28 @@ public sealed class ConnectionDisabledStatesTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public async Task TheStateIsReadFromTheStoreAndNotFromTheCache()
+    public async Task TheStateACommandIsAdmittedOnIsReadThroughTheCacheAndKeptNoLongerThanTheStatesOwnTime()
     {
         var fixture = new Fixture();
 
         await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken);
 
+        fixture.ReadsThroughTheCache.ShouldBe([true]);
+        fixture.KeptFor.ShouldBe([ConnectionDisabledStates.StateKeptFor]);
+        ConnectionDisabledStates.StateKeptFor.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "CoreFramework")]
+    public async Task ADisableReadsTheCurrentRowFromTheStoreAndKeepsItNoLongerThanTheStatesOwnTime()
+    {
+        var fixture = new Fixture();
+
+        await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
+
         fixture.ReadsThroughTheCache.ShouldBe([false]);
+        fixture.KeptFor.ShouldBe([ConnectionDisabledStates.StateKeptFor]);
     }
 
     [Fact]
@@ -529,9 +545,14 @@ public sealed class ConnectionDisabledStatesTests
             gateway
                 .Setup(g => g.Execute<IEnumerable<ConnectionDisabledConfiguration>>(
                     It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IDataCommand _, DataStoreTarget _, bool useCache, CancellationToken _) =>
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, bool useCache, CancellationToken _) =>
                 {
                     ReadsThroughTheCache.Add(useCache);
+                    if (command.Metadata.TryGetValue(CachePolicy.CacheDurationKey, out var kept) && kept is TimeSpan duration)
+                    {
+                        KeptFor.Add(duration);
+                    }
+
                     return ReadFailure ?? GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Success(
                         [.. _current]);
                 });
@@ -575,6 +596,9 @@ public sealed class ConnectionDisabledStatesTests
         public List<IAuthenticationContext?> ContextsAtSave { get; } = [];
 
         public List<bool> ReadsThroughTheCache { get; } = [];
+
+        // The time each read of a current row asked the cache to keep it for.
+        public List<TimeSpan> KeptFor { get; } = [];
 
         public List<(ConnectionDisabledConfiguration Row, bool ReplacesCurrent)> Saves { get; } = [];
 

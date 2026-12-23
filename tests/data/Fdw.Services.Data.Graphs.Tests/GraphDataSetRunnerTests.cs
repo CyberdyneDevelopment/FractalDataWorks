@@ -138,7 +138,27 @@ public sealed class GraphDataSetRunnerTests
         var result = await Runner().Read(gateway.Object, OneSource(), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW5291")]
+    public async Task ASourceThatRefusesTheCallerAnswersTheRefusalAndNamesTheDataSet()
+    {
+        var gateway = new Mock<IDataGateway>();
+        gateway
+            .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage(MessageSeverity.Error, "The caller may not read 'Readings'.", "DATA-101999", "Data")));
+
+        var result = await Runner().Read(gateway.Object, OneSource(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        FailureCategory.IsForbidden(result).ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("DATA-101999");
+        result.FailureReason().Code.ShouldBe("DATA-21073");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Weather");
+        result.Details.ShouldNotBeNull().GetValue<string>("dataSet").ShouldBe("Weather");
     }
 
     [Fact]
@@ -166,7 +186,7 @@ public sealed class GraphDataSetRunnerTests
         var result = await Runner(seconds: 30).Read(Serving(() => new BlockingRecordSource()), OneSource(), cancelled.Token);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
     }
 
     [Fact]
@@ -179,6 +199,6 @@ public sealed class GraphDataSetRunnerTests
         var result = await Runner(seconds: 30).Read(Serving(() => new CancellingRecordSource(cancelled)), OneSource(), cancelled.Token);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
     }
 }

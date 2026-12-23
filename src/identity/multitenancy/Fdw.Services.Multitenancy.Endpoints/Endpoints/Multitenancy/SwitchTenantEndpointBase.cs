@@ -21,6 +21,7 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
 {
     /// <summary>Initializes a new instance of the <see cref="SwitchTenantEndpointBase"/> class.</summary>
         private readonly ITenantProvider _tenantProvider;
+    private readonly ITenantAccess _access;
 
     /// <summary>
     /// Gets the logger instance.
@@ -28,10 +29,14 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
     protected ILogger EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SwitchTenantEndpointBase"/> class.</summary>
-    protected SwitchTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider)
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenantProvider">Reads the tenant switched into.</param>
+    /// <param name="access">Answers whether the caller may act in it.</param>
+    protected SwitchTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider, ITenantAccess access)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
+        _access = access;
     }
 
 
@@ -63,7 +68,7 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
             return;
         }
 
-        var hasAccess = await _tenantProvider.ValidateTenantAccess(req.TenantId, userId, ct).ConfigureAwait(false);
+        var hasAccess = await _access.ValidateTenantAccess(req.TenantId, userId, ct).ConfigureAwait(false);
         if (!hasAccess.IsSuccess || !hasAccess.Value)
         {
             OnAccessDenied(userId, req.TenantId);
@@ -71,7 +76,7 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
             return;
         }
 
-        var tenantResult = await _tenantProvider.GetTenant(req.TenantId, ct).ConfigureAwait(false);
+        var tenantResult = await _tenantProvider.Get(req.TenantId, ct).ConfigureAwait(false);
         if (tenantResult.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenantResult, HttpContext)).ConfigureAwait(false);
@@ -131,6 +136,9 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

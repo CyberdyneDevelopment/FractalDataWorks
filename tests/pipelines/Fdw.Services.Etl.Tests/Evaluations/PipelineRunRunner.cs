@@ -199,7 +199,8 @@ internal sealed class PipelineRunRunner
                     {
                         ["SubjectId"] = link.SubjectId, ["IsCurrent"] = link.IsCurrent, ["IsDeleted"] = link.IsDeleted,
                     },
-                    filter)),
+                    filter,
+                    NullLogger.Instance).Value),
         ]);
     }
 }

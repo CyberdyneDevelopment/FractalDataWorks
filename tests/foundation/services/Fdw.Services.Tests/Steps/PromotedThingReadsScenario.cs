@@ -201,7 +201,7 @@ internal sealed class PromotedThingReadsScenario
     private IWorkspaceConfigurationProvider WorkspaceReads()
     {
         var provider = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+        provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
                     [.. _workspaces.Values.Where(w => ids.Contains(w.Id))]));

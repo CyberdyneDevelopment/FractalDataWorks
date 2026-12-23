@@ -71,7 +71,7 @@ public static class TenantOrganizations
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organizations; or the failure when the setting is not set or is below one, when the tenant has more organizations than it states, or when the read fails.</returns>
     public static async Task<IGenericResult<IReadOnlyList<OrganizationDomainConfiguration>>> OfTenant(
-        this IOrganizationConfigurationProvider organizations,
+        this IDomainRecordProvider<OrganizationDomainConfiguration> organizations,
         Guid tenantId,
         IEffectiveSettingsProvider settings,
         string readSizeSetting,

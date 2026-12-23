@@ -43,6 +43,15 @@ public abstract partial class FilterNodeKinds : TypeCollectionBase<FilterNodeKin
         return ReferenceEquals(kind, NotFound) ? [] : kind.RelatedContainers(node);
     }
 
+    /// <summary>Lists the conditions of a node, those over related rows included, each with the container it tests.</summary>
+    /// <param name="node">The node.</param>
+    /// <returns>The conditions; none for a node no kind holds, which is refused where the filter is translated.</returns>
+    public static IEnumerable<FilterConditionRead> Reads(IFilterNode node)
+    {
+        var kind = Of(node);
+        return ReferenceEquals(kind, NotFound) ? [] : kind.Reads(node);
+    }
+
     /// <summary>Finds the kind of a filter node.</summary>
     /// <param name="node">The node.</param>
     /// <returns>The first kind that holds the node: Condition, Group or RelatedRows; <c>NotFound</c> for a node of any other type.</returns>

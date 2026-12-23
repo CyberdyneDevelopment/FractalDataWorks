@@ -39,7 +39,7 @@ public sealed class DataSetFillReadsTests
             new UnavailablePlacement(), new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, _reader.Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
-            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new UnavailableAppLinks());
 
     private static SimpleDataSetConfiguration DataSet(Guid id, params Guid[] fields)
         => new()

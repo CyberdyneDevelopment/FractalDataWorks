@@ -7,10 +7,12 @@ using FastEndpoints;
 using Fdw.Data.Options;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Results;
@@ -387,7 +389,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
             .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
         _names.Setup(n => n.Owners("Workspace", It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { OwnerId })), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [OwnerId] = "Scouting" }));
-        var organizations = Mock.Of<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var organizations = Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
 
         var (status, page) = await Call<ListOwners, ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>([_names.Object, organizations, workspaces.Object, access.Object], new ListDataOptionOwnersRequest { Kind = "Workspace" }, WithPaging);
         var (refused, _) = await Call<ListOwners, ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>([_names.Object, organizations, workspaces.Object, access.Object], new ListDataOptionOwnersRequest(), WithPaging);
@@ -597,7 +599,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
 
     private sealed class ListCustodians(IDataConfigurationRuleNames names) : ListDataOptionCustodiansEndpointBase(NullLogger.Instance, names);
 
-    private sealed class ListOwners(IDataConfigurationRuleNames names, IOrganizationConfigurationProvider organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
+    private sealed class ListOwners(IDataConfigurationRuleNames names, IDomainRecordProvider<OrganizationDomainConfiguration> organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
         : ListDataOptionOwnersEndpointBase(NullLogger.Instance, names, organizations, workspaces, access);
 
     private sealed class ListPermissions(IAuthenticationContextAccessor auth) : ListDataOptionPermissionsEndpointBase(NullLogger.Instance, auth);

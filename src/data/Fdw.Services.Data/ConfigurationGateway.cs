@@ -298,15 +298,16 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     // The key a derived value is kept under: the caller's partition, then what the value is and what kind.
-    private IGenericResult<(string Key, TimeSpan Ceiling)> DerivedKeyFor(string name, string? resultType)
+    private IGenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> DerivedKeyFor(string name, string? resultType)
     {
         var scope = CallerCacheScope("Derive", name);
         if (!scope.IsSuccess)
-            return scope.ToNewResult<(string Key, TimeSpan Ceiling)>();
+            return scope.ToNewResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
 
-        return GenericResult<(string Key, TimeSpan Ceiling)>.Success((
+        return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Success((
             string.Concat(scope.Value!.Partition, "|_derived|", name, ":", resultType),
-            scope.Value.Ceiling));
+            scope.Value.Ceiling,
+            scope.Value.KeepsEmptyReads));
     }
 
     /// <inheritdoc/>
@@ -326,12 +327,13 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
         var cacheKey = key.Value.Key;
         var ceiling = key.Value.Ceiling;
+        var keepsEmpty = key.Value.KeepsEmpty;
 
         var derived = _cache!.TryGet<DerivedEntry<T>>(cacheKey, out var cached) && cached is not null
             ? cached
             : await _cache.Coalesce(
                 cacheKey,
-                () => BuildAndKeep(name, cacheKey, ceiling, build, isWorthKeeping),
+                () => BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value)),
                 cancellationToken).ConfigureAwait(false);
 
         if (!derived.IsSuccess || derived.Value is not { } entry)

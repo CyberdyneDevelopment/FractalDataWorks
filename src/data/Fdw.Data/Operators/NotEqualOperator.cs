@@ -27,4 +27,7 @@ public sealed class NotEqualOperator : FilterOperatorBase
     /// <inheritdoc />
     public override bool Matches(object? left, object? right)
         => !FilterValueComparer.AreEqual(left, right);
+
+    /// <inheritdoc />
+    public override bool MixesOffsets(object? left, object? right) => FilterValueComparer.EqualityMixesOffsets(left, right);
 }

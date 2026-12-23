@@ -22,7 +22,8 @@ public sealed class JobItemType : ExecutionItemTypeBase
             canHaveParent: true,
             canContainSelf: true,
             subjectKind: ExecutionSubjectKinds.Pipeline,
-            handsWorkOn: false)
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

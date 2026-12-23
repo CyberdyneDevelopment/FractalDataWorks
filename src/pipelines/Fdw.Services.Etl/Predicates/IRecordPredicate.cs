@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -19,5 +21,14 @@ public interface IRecordPredicate
     /// </summary>
     /// <param name="record">The record, by field name.</param>
     /// <returns><see langword="true"/> when the record meets the condition.</returns>
+    /// <remarks>Ask <see cref="Refusal"/> first: a condition that would compare two dates of which one has no time zone offset has no answer.</remarks>
     bool Evaluate(IDictionary<string, object?> record);
+
+    /// <summary>
+    /// Refuses the record when the condition would compare a date that has a time zone offset with one that has none (FDW-10370).
+    /// </summary>
+    /// <param name="record">The record, by field name.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The refusal, with the field; or null when the condition can be judged.</returns>
+    IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger);
 }

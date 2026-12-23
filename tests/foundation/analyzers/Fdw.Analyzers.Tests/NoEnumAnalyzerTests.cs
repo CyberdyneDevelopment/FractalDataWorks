@@ -6,9 +6,9 @@ using Xunit;
 namespace Fdw.Analyzers.Tests;
 
 /// <summary>
-/// FDW059 (FDW-4154, Feature FDW-4143): no enum is declared and none is parsed. Mike, 2026-11-05: enums are "expressly
-/// forbidden in fdw" and "replace all of those other than messageseverity with type collections". Mike, 2026-11-11 (FDW-5188,
-/// FDW-5194): "there should not be any enums outside of type collections"; only the TypeCollection layer, the packages that
+/// FDW059 (FDW-4154, Feature FDW-4143): no enum is declared and none is parsed. Enums are forbidden in FDW: every one but
+/// MessageSeverity is replaced with a type collection. There are no enums outside type collections (FDW-5188,
+/// FDW-5194); only the TypeCollection layer, the packages that
 /// define the TypeCollection types and what they depend on, keeps them. That replaced the Roslyn-side exemption.
 /// </summary>
 public class NoEnumAnalyzerTests

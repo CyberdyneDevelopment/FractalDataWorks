@@ -80,7 +80,7 @@ internal sealed class UnattachedRowSteps
     [When("the members are read by their ids")]
     public async Task ByIds()
     {
-        var read = await Store().Provider.GetSet(Store().Ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
+        var read = await Store().Provider.Get(Store().Ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
         _scenario.Answer = read;
         if (read.IsSuccess) _scenario.Names.AddRange(read.Value!.Select(member => member.Name).OrderBy(name => name, StringComparer.Ordinal));
     }

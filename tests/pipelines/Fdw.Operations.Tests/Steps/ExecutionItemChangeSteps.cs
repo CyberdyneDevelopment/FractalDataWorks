@@ -129,9 +129,6 @@ internal sealed class ExecutionItemChangeSteps
     [Then("the updates of the withheld job state {string}")]
     public void TheUpdatesState(string fields) => Assert.Equal(new[] { Fields(fields) }, Updates());
 
-    [Then("the updates of the withheld job state {string} then {string}")]
-    public void TheUpdatesStateInTurn(string first, string second) => Assert.Equal(new[] { Fields(first), Fields(second) }, Updates());
-
     [Then("no update of the withheld job states {string}")]
     public void NoUpdateStates(string field) => Assert.All(Updates(), sets => Assert.DoesNotContain(field, sets));
 
@@ -166,6 +163,7 @@ internal sealed class ExecutionItemChangeSteps
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _writes.Add(command))
             .ReturnsAsync(GenericResult<int>.Success(1));
+        _gateway.WritesThroughUnits();
     }
 
     private void Events(IGenericResult<IEnumerable<ExecutionEvent>> answer)

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.SqlTypes;
 using System.Text;
 using System.Text.Json;
 using Fdw.Commands.Data.Abstractions;
@@ -146,8 +147,12 @@ public abstract class MsSqlDataCommandTranslatorBase : SqlDataCommandTranslatorB
     /// </para>
     /// <para>
     /// A VARCHAR value costs an NVARCHAR column nothing, because there the value is converted and not the column. A string that holds
-    /// any other character stays NVARCHAR: a VARCHAR value is encoded in the database's code page, which may not hold it. Every other
-    /// value binds exactly as <see cref="AddParameter(SqlCommand, string, object?)"/> binds it.
+    /// any other character stays NVARCHAR: a VARCHAR value is encoded in the database's code page, which may not hold it.
+    /// </para>
+    /// <para>
+    /// A date and time that SQL Server's DATETIME cannot hold exactly is sent as DATETIME2. SqlClient sends a <see cref="DateTime"/> as DATETIME,
+    /// which rounds it to a three-hundredth of a second, and a filter would then skip the rows between the two (FDW-10361). Every other value binds
+    /// exactly as <see cref="AddParameter(SqlCommand, string, object?)"/> binds it.
     /// </para>
     /// </remarks>
     protected static void AddFilterParameter(SqlCommand command, string name, object? value)
@@ -155,6 +160,12 @@ public abstract class MsSqlDataCommandTranslatorBase : SqlDataCommandTranslatorB
         if (value is string text && Ascii.IsValid(text))
         {
             AddParameter(command, name, text, SqlDbType.VarChar);
+            return;
+        }
+
+        if (value is DateTime moment && !IsExactDateTime(moment))
+        {
+            AddParameter(command, name, moment, SqlDbType.DateTime2);
             return;
         }
 
@@ -177,4 +188,8 @@ public abstract class MsSqlDataCommandTranslatorBase : SqlDataCommandTranslatorB
         };
         command.Parameters.Add(param);
     }
+
+    // Whether the DATETIME type holds the moment without rounding it, and within its years (1753 to 9999).
+    private static bool IsExactDateTime(DateTime moment) =>
+        moment >= SqlDateTime.MinValue.Value && moment <= SqlDateTime.MaxValue.Value && new SqlDateTime(moment).Value == moment;
 }

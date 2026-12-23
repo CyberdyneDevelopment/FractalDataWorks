@@ -41,7 +41,7 @@ public sealed class ConnectionDescriptionsTests
     private ConnectionConfigurationProvider Connections()
         => new(
             NullLogger<ConnectionConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "conn", "Connection",
-            _writer.Object, _queries.Object);
+            new Lazy<IConfigurationPlacement>(() => new UnavailablePlacement()), _writer.Object, _queries.Object, new UnavailableAppLinks());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -114,7 +114,7 @@ public sealed class ConnectionDescriptionsTests
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
         var provider = new ConnectionConfigurationProvider(
-            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", _writer.Object, _queries.Object);
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), _writer.Object, _queries.Object, new Fdw.Services.Configuration.UnavailableAppLinks());
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
         return provider;
     }

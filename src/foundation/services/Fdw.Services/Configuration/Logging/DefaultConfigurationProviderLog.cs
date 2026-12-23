@@ -329,6 +329,23 @@ public static partial class DefaultConfigurationProviderLog
         Message = "{kind} '{name}' is deleted on a host that registers no placement: the host keeps no workspace links, so none is taken away")]
     public static partial IGenericMessage UnplacementNotKept(ILogger logger, string kind, string name);
 
+    /// <summary>A member was to be put in an app, or an app's members were asked for, on a host that has no apps (FDW-10000).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="app">The app that was asked for.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 21713, Level = LogLevel.Error,
+        Message = "The app '{app}' was not used: this host has no apps. Reference Fdw.Services.Apps in the host to put things in an app")]
+    public static partial IGenericMessage AppLinksUnavailable(ILogger logger, string app);
+
+    /// <summary>A member is deleted on a host that has no apps: it keeps no app links, so it has none to take away (FDW-10000).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="kind">What the member is.</param>
+    /// <param name="name">The member's name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11714, Level = LogLevel.Trace,
+        Message = "{kind} '{name}' is deleted on a host that has no apps: it keeps no app links, so none is taken away")]
+    public static partial IGenericMessage AppLinksNotKept(ILogger logger, string kind, string name);
+
     /// <summary>A member being deleted had its placement taken away, in the unit of work that deletes it (FDW-8470).</summary>
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="typeName">The domain's implementation contract.</param>
@@ -1014,6 +1031,25 @@ public static partial class DefaultConfigurationProviderLog
     [MessageLogging(EventId = 61036, Level = LogLevel.Error,
         Message = "A stored {typeName} cannot be reread inside a unit of work: its provider cannot state versions, or it fills or prepares its records from other stores, which such a read does not do")]
     public static partial IGenericMessage StoredReadNotSupported(ILogger logger, string typeName);
+
+    /// <summary>Traces a read of a domain's deleted members (FDW-9987).</summary>
+    [MessageLogging(EventId = 11059, Level = LogLevel.Trace, Message = "Read {count} deleted {typeName} member(s)")]
+    public static partial IGenericMessage DeletedMembersRead(ILogger logger, string typeName, int count);
+
+    /// <summary>Records that a deleted member was brought back (FDW-9987).</summary>
+    [MessageLogging(EventId = 11060, Level = LogLevel.Information, Message = "Restored {typeName} '{name}' ({id})")]
+    public static partial IGenericMessage MemberRestored(ILogger logger, string typeName, string name, Guid id);
+
+    /// <summary>Reports a restore of a member that is not deleted, or that never was one (FDW-9987).</summary>
+    [MessageLogging(EventId = 31063, Level = LogLevel.Warning,
+        Message = "No deleted {typeName} '{key}' was found, so there is nothing to restore",
+        ClientMessage = "No deleted {typeName} '{key}' was found, so there is nothing to restore")]
+    public static partial IGenericMessage RestoreTargetNotFound(ILogger logger, string typeName, string key);
+
+    /// <summary>Reports a deleted domain row whose implementation row was not deleted with it (FDW-9987).</summary>
+    [MessageLogging(EventId = 61037, Level = LogLevel.Error,
+        Message = "The deleted {typeName} '{name}' ({id}) has no deleted implementation row, so its record cannot be read")]
+    public static partial IGenericMessage DeletedRecordMissing(ILogger logger, string typeName, string name, Guid id);
 
     /// <summary>Reports a write that cannot cascade to an owner's children because the owner type has no mapper.</summary>
     [MessageLogging(EventId = 61033, Level = LogLevel.Error,

@@ -93,7 +93,7 @@ public abstract class ListWorkspaceResourceOwnersEndpointBase
         }
 
         // One level down: viewing is decided from a workspace's members. Read as the caller, so one it cannot see is absent from the set.
-        var workspaces = await _workspaces.GetSet(
+        var workspaces = await _workspaces.Get(
             [.. rows.Select(r => r.WorkspaceId).Distinct()], ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (workspaces.IsFailure) return workspaces.ToNewResult<List<WorkspaceResourceOwnerDto>>();
 

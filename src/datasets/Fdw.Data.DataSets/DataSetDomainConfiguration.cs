@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Data;
@@ -17,11 +18,15 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// </remarks>
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
-public partial class DataSetDomainConfiguration : DomainConfiguration
+public partial class DataSetDomainConfiguration : DomainConfiguration, IOrganizationOwnedDomainConfiguration
 {
     /// <summary>Gets or sets the name a person reads the data set by; null when it has none.</summary>
     public string? DisplayName { get; set; }
 
     /// <summary>Gets or sets the short name a person may read the data set by, at most 20 characters; null when it has none.</summary>
     public string? Abbreviation { get; set; }
+
+    /// <summary>Gets or sets the organization that owns the data set; null when a user or a workspace owns it, or it has no owner (FDW-9999).</summary>
+    /// <remarks>The last column of the row. It follows the owner: <see cref="DataSetOwners"/> writes both. A data set of a workspace has none, because a workspace can move to another organization.</remarks>
+    public Guid? OrganizationId { get; set; }
 }

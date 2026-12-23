@@ -55,7 +55,7 @@ public class ApiKeyAuthenticationHandlerTests
         var userId = Guid.NewGuid();
         var result = await Authenticate(
             $"Bearer {AgentKey}",
-            agentKey: Valid(userId, "mike - claude code", 42),
+            agentKey: Valid(userId, "alex - claude code", 42),
             permissions: ["connections:read", "datasets:read"]);
 
         result.Succeeded.ShouldBeTrue();
@@ -65,7 +65,7 @@ public class ApiKeyAuthenticationHandlerTests
         // predicate downstream must keep seeing them.
         claims.ShouldContain(c => c.Type == ClaimDefinitions.sub.Name && c.Value == userId.ToString());
         claims.ShouldContain(c => c.Type == ClaimDefinitions.agent.Name && c.Value == "true");
-        claims.ShouldContain(c => c.Type == ClaimDefinitions.agentLabel.Name && c.Value == "mike - claude code");
+        claims.ShouldContain(c => c.Type == ClaimDefinitions.agentLabel.Name && c.Value == "alex - claude code");
         claims.ShouldContain(c => c.Type == ClaimDefinitions.agentKeyId.Name && c.Value == "42");
 
         claims.Count(c => c.Type == ClaimDefinitions.perm.Name).ShouldBe(2);
@@ -276,7 +276,7 @@ public class ApiKeyAuthenticationHandlerTests
         result.Succeeded.ShouldBeFalse();
     }
 
-    // Mike, 2026-10-25 (ask 4f445b8c): an API key or personal access token request is a sign-in, recorded in the log of sign-ins.
+    // Ask 4f445b8c: an API key or personal access token request is a sign-in, recorded in the log of sign-ins.
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
@@ -471,7 +471,7 @@ public class ApiKeyAuthenticationHandlerTests
         tenant.SetupGet(t => t.Id).Returns(OwnersDefaultTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
         var tenantProvider = new Mock<ITenantProvider>();
-        tenantProvider.Setup(p => p.GetTenant(OwnersDefaultTenant, It.IsAny<CancellationToken>()))
+        tenantProvider.Setup(p => p.Get(OwnersDefaultTenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
         services.AddSingleton(tenantProvider.Object);
 

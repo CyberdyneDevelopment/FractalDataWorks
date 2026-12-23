@@ -78,7 +78,7 @@ public sealed class DataSetSampleDescriptionsTests
             writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
-            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new Fdw.Services.Configuration.UnavailableAppLinks());
         var request = new DataSetSampleRequest { Name = "Orders", SampleName = "happy-path", Description = "The rows people mean" };
 
         var written = await DataSetSampleWriter.Upsert(

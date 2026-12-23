@@ -49,7 +49,7 @@ CREATE TABLE conn.PostgreSqlConnectionConfiguration
         ,HealthCheckEnabled  BIT                NOT NULL
         ,HealthCheckOnStartup BIT               NOT NULL
         ,HealthCheckIntervalSeconds INT         NULL
-        ,CONSTRAINT FK_PostgreSqlConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.Connection(RowId)
+        ,CONSTRAINT FK_PostgreSqlConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.[Connection](RowId)
         ,CONSTRAINT PK_PostgreSqlConnectionConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
 GO

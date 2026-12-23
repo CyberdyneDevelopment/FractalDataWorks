@@ -87,6 +87,7 @@ public static class PipelineExecutionRegistration
         // request of every run it accepts into it.
         services.TryAddSingleton<IPipelineRunRequestStore, PipelineRunRequestStore>();
         services.TryAddSingleton<IPipelineTriggerKeys, PipelineTriggerKeys>();
+        RegisterRunAcceptance(services);
 
         // The evaluations on waiting runs (FDW-3161, FDW-3975): one monitor is the observer the scheduler tells, the check a trigger asks before it takes a run (the gate asks
         // the evaluator which HoldNewRuns rules hold), and the loop that has the evaluator judge the evaluations attached to pipelines, schedules and the server.
@@ -120,8 +121,9 @@ public static class PipelineExecutionRegistration
 
         // What the host holds of each run it has queued, so cancelling, pausing and resuming an execution reaches the run (FDW-2950).
         services.TryAddSingleton<PipelineRunControl>();
-        services.TryAddSingleton<Fdw.Operations.Abstractions.Execution.IExecutionRunControl>(
-            provider => provider.GetRequiredService<PipelineRunControl>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Fdw.Operations.Abstractions.Execution.IExecutionRunHolder, PipelineRunControl>(
+            provider => provider.GetRequiredService<PipelineRunControl>()));
+        services.TryAddSingleton<Fdw.Operations.Abstractions.Execution.IExecutionRunControl, Fdw.Operations.Execution.ExecutionRunControl>();
 
         // How the StopRun escalation of an evaluation stops a run this host holds (FDW-3865).
         services.TryAddSingleton<Fdw.Operations.Abstractions.Evaluations.IRunStopper>(
@@ -194,6 +196,13 @@ public static class PipelineExecutionRegistration
             provider.GetService<ILogger<PipelineRunRecords>>()));
         BufferedPipelineFailureReports.Register(services, BufferScopes.Run, reports, provider => new PipelineFailureReports(
             provider.GetRequiredService<PipelineFailureReporter>()));
+    }
+
+    private static void RegisterRunAcceptance(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<PipelineRunsInHand>();
+        services.TryAddScoped<IPipelineRunAcceptance, PipelineRunAcceptance>();
     }
 
     // The starter, in a method of its own so the registration of the queue stays within the method length the build allows.
@@ -299,6 +308,10 @@ public static class PipelineExecutionRegistration
         if (runs.HostsAtOnceRuns)
         {
             services.AddHostedService<PipelineAtOnceRecoveryService>();
+
+            // After the executor, which marks the runs it took up at start as in hand.
+            services.TryAddSingleton<PipelineStoredRunStarter>();
+            services.AddHostedService<PipelineStoredRunStartService>();
         }
     }
 

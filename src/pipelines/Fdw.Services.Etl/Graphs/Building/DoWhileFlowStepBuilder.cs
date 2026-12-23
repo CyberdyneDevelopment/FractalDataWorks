@@ -28,7 +28,7 @@ public sealed class DoWhileFlowStepBuilder : FlowStepBuilderBase
         if (DecisionTests.TestOutputOf(component) is { } testOutput)
         {
             return FlowFired.Parse(testOutput) is { } signal
-                ? GenericResult<IFlowStep>.Success(new FlowDoWhile(component.Name, variables => FlowFired.Has(variables, signal), true, maximum, body, context.Logger))
+                ? GenericResult<IFlowStep>.Success(new FlowDoWhile(component.Name, variables => GenericResult<bool>.Success(FlowFired.Has(variables, signal)), true, maximum, body, context.Logger))
                 : GenericResult<IFlowStep>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the test '{testOutput}' is not a decision output inside the loop"));
         }
 

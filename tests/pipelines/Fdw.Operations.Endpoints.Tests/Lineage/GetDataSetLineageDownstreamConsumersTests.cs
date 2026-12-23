@@ -73,10 +73,10 @@ public class GetDataSetLineageDownstreamConsumersTests
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway
-            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(
+            .Setup(g => g.Execute<IEnumerable<PipelineDomainConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(pipelines
-                .Select(p => new DomainConfiguration { Id = p.Id, Name = p.Name, Domain = "Pipeline", Implementation = "Graph" })
+            .ReturnsAsync(GenericResult<IEnumerable<PipelineDomainConfiguration>>.Success(pipelines
+                .Select(p => new PipelineDomainConfiguration { Id = p.Id, Name = p.Name, Domain = "Pipeline", Implementation = "Graph" })
                 .ToList()));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
@@ -105,7 +105,7 @@ public class GetDataSetLineageDownstreamConsumersTests
 
         var provider = new PipelineServiceConfigurationProvider(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "pipe", "Pipeline", new Fdw.Services.Configuration.UnavailablePlacement(),
-            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, []);
+            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new Fdw.Services.Configuration.UnavailableAppLinks());
         provider.Register("Graph", implementations.Object);
 
         // A data set read fills its descriptions from the descriptions table (FDW-6208); this store holds none.
@@ -120,7 +120,7 @@ public class GetDataSetLineageDownstreamConsumersTests
             new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, descriptions.Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
-            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object));
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new Fdw.Services.Configuration.UnavailableAppLinks());
 
         // Calculation consumers are read through the composed calculations; this store holds none.
         var calculations = new Mock<ICalculationConfigurationProvider>();

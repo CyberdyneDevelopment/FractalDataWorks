@@ -13,7 +13,7 @@ internal sealed class NullOrgContext : IOrgContext
     public static readonly NullOrgContext Instance = new();
 
     /// <inheritdoc />
-    public OrganizationConfiguration? CurrentOrg => null;
+    public IOrganizationImplementationConfiguration? CurrentOrg => null;
 
     /// <inheritdoc />
     public Guid? OrgId => null;

@@ -92,7 +92,7 @@ public sealed class ConnectionDisabler : IConnectionDisabler
             return GenericResult<bool>.Success(false);
         }
 
-        var tenant = await _tenants.GetTenant(firing.Subject.TenantId, cancellationToken).ConfigureAwait(false);
+        var tenant = await _tenants.Get(firing.Subject.TenantId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure || tenant.Value is null)
         {
             return GenericResult<bool>.Failure(

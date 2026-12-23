@@ -25,6 +25,25 @@ public sealed class LoadFilterExpressionsTests
         return result.Value!.Root.ShouldBeOfType<FilterGroup>();
     }
 
+    // A load reaches a container, where a dot parts the container from its column (FDW-10305).
+    [Theory]
+    [InlineData("team.abbreviation == 'ZZ'")]
+    [InlineData("team.abbreviation == null")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ParseRefusesADottedNameUnlessTheCallerKnowsTheField(string text)
+    {
+        var refused = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
+        refused.IsFailure.ShouldBeTrue();
+        refused.CurrentMessage.ShouldNotBeNull().ShouldContain("'team.abbreviation' is not a field name");
+
+        LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.name" }, NullLogger.Instance).IsFailure.ShouldBeTrue();
+
+        var read = LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.abbreviation" }, NullLogger.Instance);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("team.abbreviation");
+    }
+
     [Theory]
     [InlineData("Amount > 5", "Amount", "GreaterThan", 5L)]
     [InlineData("Amount >= 5", "Amount", "GreaterThanOrEqual", 5L)]
@@ -64,6 +83,21 @@ public sealed class LoadFilterExpressionsTests
         // Assert
         rate.Value.ShouldBe(1.5m);
         moment.Value.ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    [InlineData("SoldOn == 2026-01-01")]
+    [InlineData("SoldOn == 2026-01-01T00:00:00")]
+    public void ParseFillsInNoTimeZoneForADateWithoutAnOffset(string text)
+    {
+        // Act
+        var written = Condition(text).Value.ShouldBeOfType<DateTime>();
+
+        // Assert
+        written.ShouldBe(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified));
+        written.Kind.ShouldBe(DateTimeKind.Unspecified);
     }
 
     [Fact]

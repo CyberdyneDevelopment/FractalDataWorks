@@ -8,7 +8,7 @@ namespace Fdw.Conventions;
 /// holds. FDW073 accepts a <c>Max*</c>, <c>Maximum*</c>, <c>Default*</c> or <c>Limit*</c> constant that carries this attribute.
 /// </summary>
 /// <remarks>
-/// Why a reason is required: a limit is configuration (Mike, 2026-11-04), so a number written in code needs the record of why no host could choose another.
+/// Why a reason is required: a limit is configuration, so a number written in code needs the record of why no host could choose another.
 /// The reason names the protocol or format and what in it fixes the number. An empty reason is itself reported (FDW-7059).
 /// </remarks>
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]

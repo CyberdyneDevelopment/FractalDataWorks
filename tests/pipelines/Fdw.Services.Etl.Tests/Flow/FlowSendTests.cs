@@ -45,18 +45,18 @@ public sealed class FlowSendTests
     {
         var notifier = new FakeRuleNotifier([]);
 
-        var ran = await Step(notifier).Run(Context("Mike"), TestContext.Current.CancellationToken);
+        var ran = await Step(notifier).Run(Context("Alex"), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         var sent = notifier.Sent.ShouldHaveSingleItem();
         sent.RuleName.ShouldBe("replies");
-        sent.Subject.ShouldBe("Hello Mike");
+        sent.Subject.ShouldBe("Hello Alex");
         sent.Message.ShouldBe("It is sunny");
         sent.PipelineId.ShouldBe(Run.PipelineId);
         sent.CorrelationId.ShouldBe(Run.ExecutionId.ToString());
         var payload = sent.Payload.ShouldNotBeNull();
         payload.TypeName.ShouldBe("Reply");
-        payload.Fields["text"].ShouldBe("It is sunny for Mike");
+        payload.Fields["text"].ShouldBe("It is sunny for Alex");
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class FlowSendTests
     {
         var notifier = new FakeRuleNotifier([]);
 
-        var ran = await Step(notifier, payloadType: null).Run(Context("Mike"), TestContext.Current.CancellationToken);
+        var ran = await Step(notifier, payloadType: null).Run(Context("Alex"), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         notifier.Sent.ShouldHaveSingleItem().Payload.ShouldBeNull();
@@ -78,7 +78,7 @@ public sealed class FlowSendTests
         var notifier = new FakeRuleNotifier([]);
         notifier.FailingRules.Add("replies");
 
-        var ran = await Step(notifier).Run(Context("Mike"), TestContext.Current.CancellationToken);
+        var ran = await Step(notifier).Run(Context("Alex"), TestContext.Current.CancellationToken);
 
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldNotBeNull().ShouldContain("'replies'");

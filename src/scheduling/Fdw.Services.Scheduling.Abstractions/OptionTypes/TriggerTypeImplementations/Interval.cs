@@ -77,7 +77,8 @@ public sealed class Interval : TriggerTypeBase
     /// </summary>
     /// <remarks>
     /// Optional start time for the first execution. If not provided, the first execution
-    /// will be one interval after the trigger is created. Should be a DateTime value.
+    /// will be one interval after the trigger is created. Should be a DateTime value. One with no
+    /// offset is read in the trigger's time zone (<see cref="TimeZoneIdKey"/>), which it then requires.
     /// </remarks>
     public const string StartTimeKey = "StartTime";
 
@@ -85,8 +86,8 @@ public sealed class Interval : TriggerTypeBase
     /// Configuration key for the timezone identifier.
     /// </summary>
     /// <remarks>
-    /// Accepted so a stored trigger that carries it keeps working, but it has no effect on an interval: the next run is
-    /// the last run (or the start time) plus the minutes in UTC, and the identifier is neither read nor checked.
+    /// Read only for a start time that has no offset (FDW-10370). It has no effect on the interval itself: the next run is
+    /// the last run (or the start time) plus the minutes in UTC, and without such a start time the identifier is neither read nor checked.
     /// </remarks>
     public const string TimeZoneIdKey = "TimeZoneId";
 
@@ -160,12 +161,15 @@ public sealed class Interval : TriggerTypeBase
         // Validate start time if provided
         if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
             startTimeObj != null &&
-            !TryConvertToDateTime(startTimeObj, out var _))
+            !TryConvertToDateTime(startTimeObj, out _))
         {
             return GenericResult.Failure(SchedulingLogger.InvalidStartTime(_logger, StartTimeKey));
         }
 
-        return GenericResult.Success();
+        return TryConvertToDateTime(startTimeObj, out var startTime)
+            && StartTimeInUtc(trigger, startTime, StartTimeKey, TimeZoneIdKey, _logger) is { IsFailure: true } refused
+                ? refused
+                : GenericResult.Success();
     }
 
     /// <summary>
@@ -204,7 +208,13 @@ public sealed class Interval : TriggerTypeBase
         else if (trigger.Configuration.TryGetValue(StartTimeKey, out var startTimeObj) &&
                  TryConvertToDateTime(startTimeObj, out var startTime))
         {
-            referenceTime = startTime.Kind == DateTimeKind.Utc ? startTime : startTime.ToUniversalTime();
+            var startInUtc = StartTimeInUtc(trigger, startTime, StartTimeKey, TimeZoneIdKey, _logger);
+            if (startInUtc.IsFailure)
+            {
+                return startInUtc.ToNewResult<DateTimeOffset>();
+            }
+
+            referenceTime = startInUtc.Value;
         }
         else
         {

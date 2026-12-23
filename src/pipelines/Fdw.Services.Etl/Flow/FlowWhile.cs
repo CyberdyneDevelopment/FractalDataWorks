@@ -19,7 +19,7 @@ namespace Fdw.Services.Etl.Flow;
 /// </remarks>
 public sealed class FlowWhile : IFlowStep
 {
-    private readonly Func<FlowVariables, bool> _test;
+    private readonly Func<FlowVariables, IGenericResult<bool>> _test;
     private readonly IFlowStep? _decisions;
     private readonly int _maximum;
     private readonly IReadOnlyList<IFlowStep> _body;
@@ -32,7 +32,7 @@ public sealed class FlowWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowWhile(string name, Func<FlowVariables, bool> test, IFlowStep? decisions, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowWhile(string name, Func<FlowVariables, IGenericResult<bool>> test, IFlowStep? decisions, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
@@ -89,11 +89,11 @@ public sealed class FlowWhile : IFlowStep
     {
         if (_decisions is null)
         {
-            return GenericResult<bool>.Success(_test(context.Variables));
+            return _test(context.Variables);
         }
 
         var scope = context.CreateChild();
         var ran = await _decisions.Run(scope, cancellationToken).ConfigureAwait(false);
-        return ran.IsFailure ? ran.ToNewResult<bool>() : GenericResult<bool>.Success(_test(scope.Variables));
+        return ran.IsFailure ? ran.ToNewResult<bool>() : _test(scope.Variables);
     }
 }

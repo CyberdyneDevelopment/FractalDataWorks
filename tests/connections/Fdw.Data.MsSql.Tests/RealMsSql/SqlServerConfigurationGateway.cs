@@ -40,6 +40,9 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     /// <summary>Gets or sets a value indicating whether a statement is translated with the connection's setting, as a connection does.</summary>
     internal bool BindsSettings { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether a statement sent outside a unit is kept, as a host keeps it (FDW-9996); a test's read leaves it off.</summary>
+    internal bool KeepsSingleStatements { get; set; }
+
     /// <summary>Gets the statements sent to SQL Server, in order.</summary>
     internal List<string> Statements { get; } = [];
 
@@ -83,7 +86,11 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     {
         await using var unit = await Begin(cancellationToken);
         var answer = await unit.Execute<T>(command, target, cancellationToken);
-        await unit.Rollback(cancellationToken);
+        if (KeepsSingleStatements)
+            await unit.Commit(cancellationToken);
+        else
+            await unit.Rollback(cancellationToken);
+
         return answer;
     }
 

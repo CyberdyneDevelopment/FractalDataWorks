@@ -25,12 +25,17 @@ public sealed class ConnectionConfigurationProvider
       IConnectionConfigurationProvider,
       IConfigurationWriteObserver<IConnectionImplementationConfiguration>,
       IConfigurationOwnText<IConnectionImplementationConfiguration>,
-      IReferencedConfigurationProvider<IConnectionImplementationConfiguration>
+      IReferencedConfigurationProvider<IConnectionImplementationConfiguration>,
+      IAppLinkedConfigurationProvider<IConnectionImplementationConfiguration>,
+      IPlacedConfigurationProvider<IConnectionImplementationConfiguration>,
+      IStatedPlacementConfigurationProvider<IConnectionImplementationConfiguration>,
+      IOrganizationOwnedConfigurationProvider<IConnectionImplementationConfiguration>
 {
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionQueries _queries;
+    private readonly Lazy<IConfigurationPlacement> _placement;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -38,21 +43,49 @@ public sealed class ConnectionConfigurationProvider
     /// <param name="dataStoreName">The connection this domain's configuration rows are read from and written to.</param>
     /// <param name="pathName">The schema its rows live in -- passed by its registration.</param>
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
+    /// <param name="placement">The workspace links of the connections, asked for at the first use: a host reads connections before it can build it.</param>
     /// <param name="writer">Writes each connection's description in the unit of the connection's save (FDW-6208).</param>
     /// <param name="queries">Lets a list search the descriptions of the connections and read each one's own with its row (FDW-8146).</param>
+    /// <param name="appLinks">Which apps each connection is in; a deleted one is taken out of them in the unit that deletes it (FDW-10000).</param>
     public ConnectionConfigurationProvider(
         ILogger<ConnectionConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
         string dataStoreName,
         string pathName,
         string containerName,
+        Lazy<IConfigurationPlacement> placement,
         IDescriptionWriter writer,
-        IDescriptionQueries queries)
+        IDescriptionQueries queries,
+        IConfigurationAppLinks appLinks)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
+        _placement = placement;
         _writer = writer;
         _queries = queries;
+        AppLinks = appLinks;
     }
+
+    /// <inheritdoc />
+    public IConfigurationPlacement Placement => _placement.Value;
+
+    /// <inheritdoc />
+    public string PlacementKind => ConnectionResourceKind.KindName;
+
+    /// <inheritdoc />
+    /// <remarks>A connection is put in a workspace only when its write states one.</remarks>
+    public bool Needs(IConnectionImplementationConfiguration record) => false;
+
+    /// <inheritdoc />
+    public string StatedPlacementKind(IConnectionImplementationConfiguration record) => PlacementKind;
+
+    /// <inheritdoc />
+    public bool TakesStatedPlace(IConnectionImplementationConfiguration record) => true;
+
+    /// <inheritdoc />
+    public string AppLinkKind => "Connection";
+
+    /// <inheritdoc />
+    public IConfigurationAppLinks AppLinks { get; }
 
     /// <inheritdoc />
     public IReadOnlyList<string> SearchedFields { get; } = [nameof(ConnectionDomainConfiguration.Name), nameof(ConnectionDomainConfiguration.Environment)];
@@ -78,4 +111,13 @@ public sealed class ConnectionConfigurationProvider
     /// <remarks>A connection's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+
+    /// <inheritdoc/>
+    public bool GiveTo(IConnectionImplementationConfiguration record, Guid organizationId)
+    {
+        if (record.OrganizationId is null)
+            record.OrganizationId = organizationId;
+
+        return record.OrganizationId == organizationId;
+    }
 }

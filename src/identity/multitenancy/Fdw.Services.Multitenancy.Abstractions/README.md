@@ -11,13 +11,13 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `IMutableOrgContext` | interface | Mutable org context for setting the current organization during request processing. Set by… |
 | `IMutableTenantContext` | interface | Mutable tenant context for setting the current tenant. |
 | `IOrgContext` | interface | Provides access to the current organization context. Scoped per-request. Resolved after tenant context… |
-| `IOrganizationProvider` | interface | Provides access to organization records backed by tenant.Organization. |
+| `IOrganizationConfigurationProvider` | interface | Supplies the configured organizations: a member whole, found by its id, its name or its slug. |
 | `IRequestTenantInfo` | interface | Provides access to the current tenant context from HTTP request. |
 | `ITenant` | interface | Represents a tenant in a multi-tenant system. Tenants are registered via configuration and can have… |
 | `ITenantContext` | interface | Provides access to the current tenant context. Scoped per-request in web scenarios. |
 | `ITenantOptions` | interface | Represents custom options/settings for a tenant. |
-| `ITenantProvider` | interface | Provides tenant resolution and management. |
-| `ITenantResolutionContext` | interface | Context for tenant resolution from requests. |
+| `ITenantAccess` | interface | Answers whether a person may act in a tenant, or in an organization of a tenant. |
+| `ITenantProvider` | interface | Reads whole tenants (record, theme, features, roles, implementation) through the tenant domain. |
 | `ITenantTheme` | interface | Represents theme configuration for a tenant. |
 
 ## Base types (1)
@@ -30,17 +30,13 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `ConfiguredTenant` | class | Dynamic tenant created from configuration at runtime. |
 | `CreateTenantRequest` | class | Data transfer object for creating a new tenant. |
 | `MutableOrgContext` | class | Request-scoped org context implementation. Registered as a scoped service; OrgResolutionMiddleware calls… |
 | `MutableTenantContext` | class | Request-scoped tenant context implementation. |
-| `NullOrganizationProvider` | class | Null-object implementation of . Registered when multitenancy is disabled. All queries return failure so… |
-| `NullTenantProvider` | class | Null-object implementation of the tenant provider: every operation fails with a coded "not available". Nothing that ships registers it (FDW-6528). |
-| `OrganizationConfiguration` | class | Configuration for an organization within a tenant. Maps to tenant.Organization. Each tenant has one or… |
+| `IOrganizationImplementationConfiguration` | interface | The contract every organization implementation carries: the organization's own fields. |
 | `SetDefaultTenantResponse` | class | Response confirming the new default tenant. |
 | `SwitchTenantRequest` | class | Request to switch the current user's active tenant. |
 | `SwitchTenantResponse` | class | Response for tenant switch operation. |
-| `TenantConfiguration` | class | Configuration for a tenant, bindable from appsettings.json. Add new tenants by adding sections under… |
 | `TenantDetailPayload` | class | Represents detailed information about a tenant. |
 
 ## Installation

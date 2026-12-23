@@ -97,8 +97,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     /// <param name="request">The request.</param>
     /// <returns>The stated choices; a choice the negotiated format needs and the request leaves out refuses the stream before it starts.</returns>
     /// <remarks>
-    /// Why the request (FDW-3823): an export has no container to state them, and a choice is never defaulted. Mike: "why in the fuck
-    /// would you make a selection that is a default". The caller, the console, sends them.
+    /// Why the request (FDW-3823): an export has no container to state them, and a choice is never defaulted. The caller, the console, sends them.
     /// </remarks>
     protected abstract IReadOnlyDictionary<string, object> FormatChoices(TRequest request);
 
@@ -427,8 +426,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
 
     // The format the request names, by ?format= or the Accept header; the coded message of the refusal when it names none (400) or one no
     // writer serves (406). Why no format of the endpoint's own (FDW-3823): the format is the caller's choice, and an
-    // endpoint that served one when the caller named none made that selection for it. Mike: "why in the fuck would you make a
-    // selection that is a default".
+    // endpoint that served one when the caller named none made that selection for it.
     private (IRecordWriterType? Format, IGenericMessage? Refusal) ResolveFormat(string resource)
     {
         var named = HttpContext.Request.Query["format"].ToString();

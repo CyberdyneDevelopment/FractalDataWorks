@@ -47,7 +47,7 @@ public sealed class DataConfigurationRuleRegistrationTests
         typeof(IAdministrativeAudit),
         typeof(IAuthenticationContextAccessor),
         typeof(IUserNames),
-        typeof(IOrganizationProvider),
+        typeof(IOrganizationConfigurationProvider),
         typeof(IDataSetConfigurationProvider),
         typeof(IDataStoreProvider),
     ];

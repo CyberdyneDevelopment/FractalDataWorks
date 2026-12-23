@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Abstractions.DataOptionRows;
@@ -157,6 +158,9 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataViewSubjectLabelSource>(
                 sp => new DataViewSubjectLabelSource(() => sp.GetRequiredService<IDataSetVariationConfigurationProvider>(), sp.GetService<ILogger<DataViewSubjectLabelSource>>())));
             DataSetSubjectLabelLog.DataViewRegistered(loggerFactory?.CreateLogger<DataViewSubjectLabelSource>() ?? NullLogger<DataViewSubjectLabelSource>.Instance);
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, ConnectionSubjectLabelSource>(
+                sp => new ConnectionSubjectLabelSource(() => sp.GetRequiredService<ConnectionConfigurationProvider>(), sp.GetService<ILogger<ConnectionSubjectLabelSource>>())));
+            DataSetSubjectLabelLog.ConnectionRegistered(loggerFactory?.CreateLogger<ConnectionSubjectLabelSource>() ?? NullLogger<ConnectionSubjectLabelSource>.Instance);
 
             // FDW-6967: the owner of a path or a container of a shared store, and whose scope decides a write of one. Scoped: it reads the caller.
             builder.Services.TryAddScoped<IDataStoreItemOwnership, DataStoreItemOwnership>();

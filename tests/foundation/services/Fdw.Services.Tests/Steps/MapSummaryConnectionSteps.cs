@@ -98,8 +98,8 @@ internal sealed class MapSummaryConnectionSteps
         gateways.Setup(p => p.Get(StoreName)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
 
         return new ConnectionConfigurationProvider(
-            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, StoreName, SchemaName, TableName,
-            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionQueries>().Object);
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, StoreName, SchemaName, TableName, new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()),
+            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionQueries>().Object, new Fdw.Services.Configuration.UnavailableAppLinks());
     }
 
     private IEnumerable<ConnectionDomainConfiguration> Rows()

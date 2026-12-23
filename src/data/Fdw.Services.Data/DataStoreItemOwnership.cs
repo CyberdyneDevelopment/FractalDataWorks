@@ -55,7 +55,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
     private readonly IWorkspaceResourceOwners _owners;
     private readonly IFrameworkAuthorizationService _authorization;
     private readonly IAuthenticationContextAccessor _accessor;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly DataStoreRecordedWriteAudit _recorded;
     private readonly DataStoreNonMemberWriteSetting _nonMembers;
     private readonly ILogger<DataStoreItemOwnership> _logger;
@@ -78,7 +78,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         IWorkspaceResourceOwners owners,
         IFrameworkAuthorizationService authorization,
         IAuthenticationContextAccessor accessor,
-        IOrganizationProvider organizations,
+        IOrganizationConfigurationProvider organizations,
         IAdministrativeAudit audit,
         IInheritedSettings settings,
         ILogger<DataStoreItemOwnership>? logger = null)
@@ -444,7 +444,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
             return await _access.WriteStandings([], cancellationToken).ConfigureAwait(false);
 
         // One level down: the standing is read from a workspace's members.
-        var workspaces = await _workspaces.GetSet(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        var workspaces = await _workspaces.Get(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return workspaces.IsFailure
             ? workspaces.ToNewResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>()
             : await _access.WriteStandings(workspaces.Value!, cancellationToken).ConfigureAwait(false);
@@ -659,7 +659,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>> workspaces;
         using (new SystemAuthenticationContextScope(_accessor, tenantId))
         {
-            workspaces = await _workspaces.GetSet(
+            workspaces = await _workspaces.Get(
                 [.. rows.Select(row => row.WorkspaceId).Distinct()], ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         }
 
@@ -690,10 +690,11 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
     private async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> OrganizationNames(
         IReadOnlyCollection<Guid> organizationIds, Guid tenantId, CancellationToken cancellationToken)
     {
-        IGenericResult<IReadOnlyList<OrganizationConfiguration>> read;
+        IGenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>> read;
         using (new SystemAuthenticationContextScope(_accessor, tenantId))
         {
-            read = await _organizations.GetSet(organizationIds, cancellationToken).ConfigureAwait(false);
+            read = await _organizations.Get(
+                organizationIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         }
 
         return read.IsFailure
