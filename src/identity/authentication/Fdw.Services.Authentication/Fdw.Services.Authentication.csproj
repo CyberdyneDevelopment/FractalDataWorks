@@ -54,6 +54,7 @@
 
 
     <ProjectReference Include="..\..\users\Fdw.Services.Users.Abstractions\Fdw.Services.Users.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\secrets\credentials\Fdw.Services.TokenManagers\Fdw.Services.TokenManagers.csproj" />
 
 
     <ProjectReference Include="..\..\multitenancy\Fdw.Services.Multitenancy.Abstractions\Fdw.Services.Multitenancy.Abstractions.csproj" />

@@ -237,7 +237,9 @@ Feature: What a tracked run's flow reports to its execution record
   Scenario: A full queue makes a step wait for room, and loses nothing
     Given the run's queue holds 1 record
     And the tracker holds each event until it is let go
-    When the destination "dst" commits "100, 200, 300" rows in turn, without waiting
+    When the destination "dst" commits "100" rows in turn, without waiting
+    And the writer is writing it
+    And the destination "dst" commits "200, 300" rows in turn, without waiting
     Then the last report waits for room
     When the tracker lets the events go
     Then the destination's commits were recorded in the order "100, 200, 300"
@@ -264,6 +266,27 @@ Feature: What a tracked run's flow reports to its execution record
     Then the end of the run found 2 records not written
     And the writer logged that 2 records were not written
     And the writer logged "DrainGaveUp" once, at Warning
+
+  @FDW-9639
+  Scenario: Records that wait together are one write of the tracker, and a step that starts and ends in it is written once, already ended
+    Given the stage has started
+    And the tracker holds each event until it is let go
+    When the destination "dst" commits "100" rows in turn, without waiting
+    And the writer is writing it
+    And the step "a" starts at the top of the run
+    And the step "b" starts inside the last step
+    And the step "b" succeeds
+    And the step "a" succeeds
+    And the stage's step succeeds
+    And the tracker lets the events go
+    Then the tracker wrote together, in one write, 3 records
+    And the tracker opened one stage "a" in the tenant, under the run
+    And the tracker opened one stage "b" in the tenant, under the step "a"
+    And the step "b" was completed once as succeeded
+    And the step "a" was completed once as succeeded
+    And the stage was completed once as succeeded with the code "Completed"
+    And the tracker opened and closed no stage one write at a time after the stage started
+    And the destination's commits were recorded in the order "100"
 
   @FDW-9639
   Scenario: A cancelled run still records its steps Cancelled

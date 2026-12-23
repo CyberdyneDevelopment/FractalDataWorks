@@ -24,11 +24,9 @@ public abstract class CancelExecutionEndpointBase : ExecutionRunStateEndpointBas
     public override void Configure()
     {
         Post("/executions/{Id}/cancel");
+        // No policy on the route: the right to change a run is the run's type's, so the handler checks it once it has read the run (FDW-9940).
 #if DEVELOP
         AllowAnonymous();
-#else
-        // Why execute, not read: stopping or resuming a run changes it; a read permission never may.
-        Policies("pipelines:execute");
 #endif
         Summary(s =>
         {

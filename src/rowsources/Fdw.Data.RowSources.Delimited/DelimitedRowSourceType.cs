@@ -61,7 +61,7 @@ public sealed class DelimitedRowSourceType : RecordSourceTypeBase
             Separator = choices.Text("Separator"),
             ContainsQuotedFields = choices.Flag("ContainsQuotedFields"),
             Trim = choices.Flag("Trim"),
-            Columns = ContainerRowMetadata.FieldNames(container),
+            Columns = choices.Columns(ContainerRowMetadata.FieldNames(container), "field"),
             BufferSize = BufferSize,
         });
     }

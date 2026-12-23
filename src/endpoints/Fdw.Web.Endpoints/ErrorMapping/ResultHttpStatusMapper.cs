@@ -97,7 +97,7 @@ public static class ResultHttpStatusMapper
             httpContext));
     }
 
-    // Why a code that opted in, in any category: a refusal says why (Mike, 2026-10-16, FDW-1566), and a code that formats a
+    // Why a code that opted in, in any category: a refusal says why (FDW-1566), and a code that formats a
     // client message says its text was written for the caller. Every other failure answers with its category's generic
     // text, because its message was written for the log. The details are the result's own, so the code must be the
     // result's own code and not one found further down its chain. A code that wrote nothing leaves it to the latest message

@@ -26,7 +26,8 @@ public sealed class StageItemType : ExecutionItemTypeBase
             canHaveParent: true,
             canContainSelf: true,
             subjectKind: ExecutionSubjectKinds.None,
-            handsWorkOn: false)
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

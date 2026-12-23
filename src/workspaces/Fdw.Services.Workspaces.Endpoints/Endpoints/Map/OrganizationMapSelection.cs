@@ -51,7 +51,7 @@ internal sealed class OrganizationMapSelection : MapSelection
 
         await foreach (var pipeline in all.WithCancellation(ct).ConfigureAwait(false))
         {
-            if (pipeline.OrgId != _organizationId) continue;
+            if (pipeline.OrganizationId != _organizationId) continue;
 
             // Why whole: the data sets that bring a graph pipeline's data sets into the scope are named in its steps.
             var whole = await sources.Whole(pipeline, ct).ConfigureAwait(false);

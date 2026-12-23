@@ -298,15 +298,16 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     // The key a derived value is kept under: the caller's partition, then what the value is and what kind.
-    private IGenericResult<(string Key, TimeSpan Ceiling)> DerivedKeyFor(string name, string? resultType)
+    private IGenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> DerivedKeyFor(string name, string? resultType)
     {
         var scope = CallerCacheScope("Derive", name);
         if (!scope.IsSuccess)
-            return scope.ToNewResult<(string Key, TimeSpan Ceiling)>();
+            return scope.ToNewResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
 
-        return GenericResult<(string Key, TimeSpan Ceiling)>.Success((
+        return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Success((
             string.Concat(scope.Value!.Partition, "|_derived|", name, ":", resultType),
-            scope.Value.Ceiling));
+            scope.Value.Ceiling,
+            scope.Value.KeepsEmptyReads));
     }
 
     /// <inheritdoc/>
@@ -326,12 +327,13 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
         var cacheKey = key.Value.Key;
         var ceiling = key.Value.Ceiling;
+        var keepsEmpty = key.Value.KeepsEmpty;
 
         var derived = _cache!.TryGet<DerivedEntry<T>>(cacheKey, out var cached) && cached is not null
             ? cached
             : await _cache.Coalesce(
                 cacheKey,
-                () => BuildAndKeep(name, cacheKey, ceiling, build, isWorthKeeping),
+                () => BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value)),
                 cancellationToken).ConfigureAwait(false);
 
         if (!derived.IsSuccess || derived.Value is not { } entry)
@@ -796,10 +798,21 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Only this gateway's own connection is opened: any other name is refused, and so is a command for another declared store, whose
+    /// container this gateway could resolve but would run on the wrong connection. A commit drops the kept reads of the tables written,
+    /// here and in the other processes, as a write outside a transaction does (FDW-10424).
+    /// </remarks>
     public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
         string connectionName,
         CancellationToken cancellationToken = default)
     {
+        if (!string.Equals(connectionName, ConnectionName, StringComparison.OrdinalIgnoreCase))
+        {
+            return GenericResult<IDataGatewayTransaction>.Failure(
+                ConfigurationGatewayLog.TransactionOnAnotherConnection(_logger, ConnectionName, connectionName));
+        }
+
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value is null)
             return connectionResult.ToNewResult<IDataGatewayTransaction>();
@@ -823,7 +836,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             connectionName,
             (target, ct) => Task.FromResult(ResolveContainerResult(target)),
             _logger,
-            enforceConnectionMatch: false);
+            Invalidated);
 
         return GenericResult<IDataGatewayTransaction>.Success(scope);
     }

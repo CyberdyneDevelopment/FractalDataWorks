@@ -19,7 +19,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// Generic base endpoint for listing data sets, a page at a time. <c>?category=</c> names a category of the DataSet tree and lists the
 /// data sets under it and under every category below it (FDW-1473). <c>?kind=Simple,Variation</c> keeps the kinds named (a variation is a data
 /// set of kind Variation, FDW-3638); the two together keep what both say. <c>?tag=</c> keeps the data sets that carry every tag named, with or
-/// without the others (FDW-3816). <c>?description=false</c> leaves out the text of each data set: the summaries carry no description, the page says it left
+/// without the others (FDW-3816). <c>?organizationId=</c> keeps the data sets of one organization and <c>?app=</c> those in one app (FDW-10001); <c>?workspace=</c> keeps those one workspace has a link to (FDW-10412). <c>?description=false</c> leaves out the text of each data set: the summaries carry no description, the page says it left
 /// it out (<c>leftOut</c>) and the read does not fetch the texts (FDW-6124); absent, or true, answers the description as before.
 /// </summary>
 public abstract class ListDataSetsEndpointBase
@@ -27,6 +27,9 @@ public abstract class ListDataSetsEndpointBase
 {
     // The query parameter that says whether the page carries each data set's description; it is also the name of the member the page says it left out.
     private const string DescriptionParameter = "description";
+
+    // A variation is linked to a workspace as a data view.
+    private static readonly string[] s_workspaceKinds = ["DataSet", "DataView"];
 
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly IDataSetRecordProvider _records;
@@ -67,11 +70,14 @@ public abstract class ListDataSetsEndpointBase
     protected override bool Searchable => true;
 
     /// <inheritdoc />
+    protected override bool Scoped => true;
+
+    /// <inheritdoc />
     protected override string EndpointDescription =>
         "Streams one page of data sets. ?q= finds text in the name, the display name, the abbreviation, the description and the descriptions of the fields, " +
         "aggregates, joins and samples, as ?match= says and as far as the DescriptionSearchReach setting reaches; ?id= keeps those ids; " +
         "?category= keeps the data sets under a category and the categories below it; ?kind= keeps the data set types named; ?tag= keeps the data sets that carry every tag " +
-        "named; ?description=false leaves out each data set's description text and the read of it, and leftOut says so; " +
+        "named; ?organizationId= keeps the data sets of one organization; ?app= keeps the data sets in one app, by its name or slug; ?workspace= keeps the data sets and data views in one workspace, by its name; ?description=false leaves out each data set's description text and the read of it, and leftOut says so; " +
         "?total=true adds how many data sets the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
@@ -115,14 +121,14 @@ public abstract class ListDataSetsEndpointBase
         return await Listed(paging, tree.Value, asked, selection.Value, options, ct).ConfigureAwait(false);
     }
 
-    // With no id, search, category, kind or tag asked for, the provider pages the list itself. Otherwise the ids, kinds, tags and search narrow one query on
+    // With no id, search, category, kind, tag, organization, app or workspace asked for, the provider pages the list itself. Otherwise all but the category narrow one query on
     // the domain table, which reads no text; the category, which sits on the implementation tables, narrows what it selects; only the page shown is composed
     // (FDW-8332), so a data set off the page, damaged or not, is never read with its text.
     private async Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Listed(
         PaginatedListRequest paging, CategoryTree tree, IReadOnlyList<string> kinds, TagSelection tagged, ConfigurationReadOptions options, CancellationToken ct)
     {
         var requested = HttpContext.Request.Query["category"].ToString();
-        if (!DataSetListSearch.Asks(Search) && string.IsNullOrWhiteSpace(requested) && kinds.Count == 0 && !tagged.Applies)
+        if (!DataSetListSearch.Asks(Search) && string.IsNullOrWhiteSpace(requested) && kinds.Count == 0 && !tagged.Applies && !Scope.Applies)
         {
             return await _dataSetProvider.Get(paging.Skip, paging.Take, ConfigurationLevels.RecordOnly, options, ct).ConfigureAwait(false);
         }
@@ -134,8 +140,15 @@ public abstract class ListDataSetsEndpointBase
         }
 
         var query = kinds.Count > 0 ? RequestedDataSetKinds.Narrow(DataSetListSearch.Query(Search), kinds) : DataSetListSearch.Query(Search);
+        var kept = await Scope.Narrow(
+            tagged.Narrow(query.Filter, nameof(DataSetDomainConfiguration.Id)), "DataSet", s_workspaceKinds, HttpContext.RequestServices, ct).ConfigureAwait(false);
+        if (kept.IsFailure)
+        {
+            return kept.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+        }
+
         return await new DataSetListSelection(_dataSetProvider, _records, Logger).Page(
-            new DomainQuery(tagged.Narrow(query.Filter, nameof(DataSetDomainConfiguration.Id)), query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search),
+            new DomainQuery(kept.Value, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search),
             categoryIds.Value,
             paging.Skip,
             paging.Take,

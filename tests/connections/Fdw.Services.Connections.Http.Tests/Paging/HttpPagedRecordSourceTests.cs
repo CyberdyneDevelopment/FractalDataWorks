@@ -177,6 +177,35 @@ public sealed class HttpPagedRecordSourceTests
         results[0].IsFailure.ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Integrity")]
+    public async Task AContainerThatDeclaresNoFieldsIsRefusedBeforeAnyRequest()
+    {
+        var remote = new CappedRemote(23, Cap, "OffsetLimit");
+        var container = new Mock<IStorageContainer>();
+        container.Setup(c => c.Name).Returns("teams");
+        using var client = new HttpClient(remote) { BaseAddress = new Uri("http://remote.test/api/") };
+        await using var source = new HttpPagedRecordSource(
+            client,
+            new HttpRequestMessage(HttpMethod.Get, new Uri("items?filter=open", UriKind.Relative)),
+            Protocol(),
+            container.Object,
+            [],
+            Plan("OffsetLimit", SettingsFor("OffsetLimit"), HttpReadWindow.All),
+            NullLogger.Instance);
+
+        var results = new List<IGenericResult<DataRecord>>();
+        await foreach (var result in source.Read(TestContext.Current.CancellationToken))
+            results.Add(result);
+
+        results.Count.ShouldBe(1);
+        results[0].IsFailure.ShouldBeTrue();
+        results[0].CurrentMessage!.ShouldContain("'teams'");
+        results[0].CurrentMessage!.ShouldContain("declare its fields");
+        remote.Requests.ShouldBeEmpty();
+    }
+
     private static readonly IReadOnlyList<IDataField> Fields = [Field("id")];
 
     private static Dictionary<string, string?> SettingsFor(string style) => style switch

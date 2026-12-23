@@ -115,7 +115,7 @@ internal static class DomainListCalls
 
     // The scenario organization, found by the slug FDW_SCENARIO_ORGANIZATION states, as the lists person (who holds organizations:read): a seeded
     // organization's id is made anew by each rebuild of the database, its slug is not. Found once for the run.
-    private static async Task<Guid> OrganizationId(ScenarioState state, CancellationToken cancellationToken)
+    internal static async Task<Guid> OrganizationId(ScenarioState state, CancellationToken cancellationToken)
     {
         if (s_organization is { } known)
             return known;

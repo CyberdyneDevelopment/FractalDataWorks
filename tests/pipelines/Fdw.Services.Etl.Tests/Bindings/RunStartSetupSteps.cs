@@ -114,5 +114,5 @@ internal sealed class RunStartSetupSteps(RunStarterScenario scenario)
             .ReturnsAsync(answer);
 
     private static GraphPipelineConfiguration Pipeline(string name, Guid? organization, IReadOnlyList<PipelineParameterConfiguration> declared)
-        => new() { Id = RunStarterScenario.PipelineIdentity, Name = name, OrgId = organization, Parameters = [.. declared] };
+        => new() { Id = RunStarterScenario.PipelineIdentity, Name = name, OrganizationId = organization, Parameters = [.. declared] };
 }

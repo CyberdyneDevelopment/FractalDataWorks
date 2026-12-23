@@ -42,7 +42,7 @@ public sealed class RoslynWorkspaceConnectionType
 {
 
     /// <summary>
-    /// Gets the tuning defaults this type carries (FDW-3823, Mike: "the thing you select carries it"), ModeName Snapshot: a configuration that states its own
+    /// Gets the tuning defaults this type carries (FDW-3823), ModeName Snapshot: a configuration that states its own
     /// value uses it, and a host can change one at registration with ServiceTypeDefaults.Override. What the caller chooses (where it connects,
     /// which schema, how it authenticates, whether it trusts a certificate) has no default.
     /// </summary>

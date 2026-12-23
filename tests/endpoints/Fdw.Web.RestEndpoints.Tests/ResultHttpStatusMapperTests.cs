@@ -371,7 +371,7 @@ public class ResultHttpStatusMapperTests
         response.Detail.ShouldBe("The request was invalid");
     }
 
-    // A refusal says why in every category (Mike, 2026-10-16, FDW-1566): a code that formats a client message wrote that
+    // A refusal says why in every category (FDW-1566): a code that formats a client message wrote that
     // text for the caller, so it is the detail whatever the category. FDW-1046 had held it to Validation until audited; the
     // audit found two such codes outside it, both written for the caller.
     [Theory]

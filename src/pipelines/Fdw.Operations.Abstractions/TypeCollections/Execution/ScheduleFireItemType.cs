@@ -28,7 +28,8 @@ public sealed class ScheduleFireItemType : ExecutionItemTypeBase
             canHaveParent: false,
             canContainSelf: false,
             subjectKind: ExecutionSubjectKinds.Schedule,
-            handsWorkOn: true)
+            handsWorkOn: true,
+            changePermission: "pipelines:execute")
     {
     }
 }

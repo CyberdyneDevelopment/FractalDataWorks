@@ -320,12 +320,13 @@ public sealed class StoredChangeRefusalTests
     {
         var referenced = Key("Physical", "RowId");
         var owner = Key("Foreign", "TestRootDomainRowId", referenced.KeyFields[0].LocalField);
-        var implementation = Container(implementationContainer, physicalKey ? [Key("Physical", "RowId"), owner] : [owner], []);
-        var domain = Container("TestRootDomain", [referenced, Key("Logical", "Id")], [new ReferencingKeyBinding(owner, implementation)]);
-        IDataContainer[] containers = [domain, implementation];
-
+        // A container knows its path, as in a real store: a read names the path from the container it reads.
         var path = new Mock<IDataNodePath>();
         path.Setup(p => p.Name).Returns("pipe");
+        var implementation = Container(implementationContainer, physicalKey ? [Key("Physical", "RowId"), owner] : [owner], [], path.Object);
+        var domain = Container("TestRootDomain", [referenced, Key("Logical", "Id")], [new ReferencingKeyBinding(owner, implementation)], path.Object);
+        IDataContainer[] containers = [domain, implementation];
+
         path.Setup(p => p.Containers).Returns(containers);
         path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
             Array.Find(containers, container => string.Equals(container.Name, name, StringComparison.Ordinal)) is { } found
@@ -339,10 +340,11 @@ public sealed class StoredChangeRefusalTests
     }
 
     private static IDataContainer Container(
-        string name, IReadOnlyList<IContainerKey> keys, IReadOnlyList<ReferencingKeyBinding> referencing)
+        string name, IReadOnlyList<IContainerKey> keys, IReadOnlyList<ReferencingKeyBinding> referencing, IDataNodePath parent)
     {
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
+        container.Setup(c => c.Parent).Returns(parent);
         container.Setup(c => c.Keys).Returns(keys);
         container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
         return container.Object;
@@ -394,6 +396,12 @@ public sealed class StoredChangeRefusalTests
 
         public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
             => GetStored(id, cancellationToken);
+
+        public Task<IGenericResult<IReadOnlyList<ITestDualConfigImplementationConfiguration>>> GetDeleted(CancellationToken cancellationToken)
+            => GetStoredDeleted(cancellationToken);
+
+        public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken)
+            => RestoreStored(id, cancellationToken);
 
         public Task<IGenericResult<Guid?>> PlatformOwnedId(string name, CancellationToken cancellationToken)
             => PlatformOwnedMemberId(name, cancellationToken);

@@ -45,5 +45,6 @@ public sealed class TextReaderValueKind : ReaderValueKindBase
 
     /// <inheritdoc />
     public override DateTimeOffset ToDateTimeOffset(object value, string column) =>
-        DateTimeOffset.Parse((string)value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        DateMoment.Of(value)
+            ?? throw new InvalidCastException($"Cannot convert value of type '{value.GetType().Name}' to DateTimeOffset for column '{column}': it has no time zone offset.");
 }

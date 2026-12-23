@@ -28,9 +28,10 @@ internal interface IPipelineRunRecords
     /// <summary>Records that the run is running: Triggered, Initialized and Running in that order, each only after the one before it was recorded, and then the moment it started on its metrics row.</summary>
     /// <param name="executionId">The run.</param>
     /// <param name="startedAt">The moment the run reached Running, taken when the run made the call.</param>
+    /// <param name="isTriggered">Whether the run is Triggered already.</param>
     /// <param name="cancellationToken">Ends the caller's wait for room in the queue.</param>
     /// <returns>A task that completes when the record is queued.</returns>
-    Task Running(Guid executionId, DateTimeOffset startedAt, CancellationToken cancellationToken = default);
+    Task Running(Guid executionId, DateTimeOffset startedAt, bool isTriggered, CancellationToken cancellationToken = default);
 
     /// <summary>Records the kind of a failure on the run (FDW-3862), which an evaluation counts.</summary>
     /// <param name="executionId">The run.</param>

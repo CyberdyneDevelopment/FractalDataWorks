@@ -22,9 +22,9 @@ public static partial class RunPersonLog
         Message = "Run '{executionId}' of pipeline '{pipeline}' was cancelled before its identity was resolved")]
     public static partial IGenericMessage RunIdentityCancelled(ILogger logger, Guid executionId, string pipeline);
 
-    /// <summary>Logs a person's run on a host that registers no eligibility check or tenant provider: the person cannot be judged, so the run is refused.</summary>
+    /// <summary>Logs a person's run on a host that registers no eligibility check or tenant access: the person cannot be judged, so the run is refused.</summary>
     [MessageLogging(EventId = 60836, Level = LogLevel.Critical,
-        Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: it acts as person '{personId}', and this host registers no IIssuanceEligibility or ITenantProvider to judge them")]
+        Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: it acts as person '{personId}', and this host registers no IIssuanceEligibility or ITenantAccess to judge them")]
     public static partial IGenericMessage RunPersonCannotBeJudged(ILogger logger, Guid? executionId, string pipeline, Guid personId);
 
     /// <summary>

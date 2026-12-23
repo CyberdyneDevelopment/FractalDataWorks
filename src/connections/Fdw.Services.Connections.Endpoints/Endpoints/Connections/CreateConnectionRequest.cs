@@ -15,6 +15,12 @@ public class CreateConnectionRequest : ResourceCreateRequest
     [Required]
     public string ServiceType { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets the organization the connection belongs to; the caller must hold <c>connections:write</c> for it. A request that leaves it out makes a connection of the tenant as a
+    /// whole, which every organization of the tenant can use (FDW-10001).
+    /// </summary>
+    public Guid? OrganizationId { get; set; }
+
     /// <summary>Gets or sets the server hostname or IP address.</summary>
     [Required]
     public string Server { get; set; } = string.Empty;

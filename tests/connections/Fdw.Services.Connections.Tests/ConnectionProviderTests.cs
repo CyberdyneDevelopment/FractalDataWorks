@@ -96,6 +96,9 @@ public class ConnectionProviderTests
         /// <inheritdoc/>
         public Guid? SecretReferenceStatedBy { get; set; }
 
+        /// <inheritdoc/>
+        public Guid? OrganizationId { get; set; }
+
         public bool HealthCheckEnabled { get; set; }
 
         public bool HealthCheckOnStartup { get; set; }

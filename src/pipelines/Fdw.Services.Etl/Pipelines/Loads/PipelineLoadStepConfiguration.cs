@@ -1,3 +1,4 @@
+using Fdw.Data;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -163,10 +164,12 @@ public sealed class PipelineLoadStepConfiguration
     /// <summary>
     /// Gets or sets the key, compare and write column lists, each ordered by role and ordinal..
     /// </summary>
+    [NotStored]
     public IList<PipelineLoadColumnConfiguration> Columns { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the value sources of the step (the parameters, on an Execute step).
     /// </summary>
+    [NotStored]
     public IList<PipelineLoadValueSourceConfiguration> ValueSources { get; set; } = [];
 }

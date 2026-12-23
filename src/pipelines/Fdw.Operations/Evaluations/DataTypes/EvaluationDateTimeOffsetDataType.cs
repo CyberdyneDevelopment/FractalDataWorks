@@ -1,11 +1,10 @@
-using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Fdw.Collections.Attributes;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Operations.Evaluations;
 
-/// <summary>A moment with its offset.</summary>
+/// <summary>A moment with its offset. A text without an offset is not one.</summary>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(EvaluationDataTypes), "DateTimeOffset")]
 public sealed class EvaluationDateTimeOffsetDataType : EvaluationDataTypeBase
@@ -17,5 +16,5 @@ public sealed class EvaluationDateTimeOffsetDataType : EvaluationDataTypeBase
     }
 
     /// <inheritdoc />
-    public override object? Read(string text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var moment) ? moment : null;
+    public override object? Read(string text) => DateText.WithOffset(text);
 }

@@ -5,6 +5,7 @@ using Fdw.Operations.Configuration;
 using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Query;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reqnroll;
 
 namespace Fdw.Operations.Tests.Steps;
@@ -117,7 +118,8 @@ internal sealed class RuleCriteriaSteps
     private bool Matches(int failures, int rejected, int minutes) =>
         InMemoryQuery.Matches(
             new Dictionary<string, object?>(StringComparer.Ordinal) { ["consecutiveFailures"] = (long)failures, ["rejected"] = (long)rejected, ["runTime"] = TimeSpan.FromMinutes(minutes) },
-            Criteria());
+            Criteria(),
+            NullLogger.Instance).Value;
 
     [Then("the criteria are refused")]
     public void TheCriteriaAreRefused() => Assert.True(Assert.IsAssignableFrom<IGenericResult<IFilterNode>>(_read).IsFailure);

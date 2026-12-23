@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Threading.Tasks;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Reqnroll;
 
 namespace Fdw.Services.Etl.Tests.Bindings;
@@ -25,6 +26,9 @@ internal sealed class StartWorkSteps(StandbyCopyScenario scenario)
 
     [Then("the start work was done")]
     public void ThenDone() => scenario.Started.ShouldNotBeNull().IsSuccess.ShouldBeTrue();
+
+    [Then("the first sweep was made as the system")]
+    public void ThenSweptAsTheSystem() => scenario.SweptAs.ShouldBeOfType<SystemAuthenticationContext>();
 
     [Then("the start work failed and its first message is {string}")]
     public void ThenFailed(string code)

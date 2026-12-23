@@ -33,6 +33,7 @@ public sealed class GrantedRunPersonTests
     private readonly Mock<IUserPermissions> _permissions = new();
     private readonly Mock<IIssuanceEligibility> _eligibility = new();
     private readonly Mock<ITenantProvider> _tenants = new();
+    private readonly Mock<ITenantAccess> _access = new();
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
@@ -44,10 +45,11 @@ public sealed class GrantedRunPersonTests
         _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "pipelines:execute"]));
         _eligibility
-            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _tenants.Object, It.IsAny<CancellationToken>()))
+            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = true, Reason = "the account is active" }));
         _permissions.Setup(p => p.Get(Person.ToString(), Tenant, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(["datasets:read", "pipelines:execute"], ["Analyst"], null)));
+        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IEnumerable<ITenant>>.Success([]));
         GrantIs(new RunGrant { Id = Grant, PersonId = Person, ExpiresAt = Now.AddDays(1), Permissions = ["datasets:read", "pipelines:execute"] });
     }
 
@@ -61,6 +63,7 @@ public sealed class GrantedRunPersonTests
         services.AddSingleton(_permissions.Object);
         services.AddSingleton(_eligibility.Object);
         services.AddSingleton(_tenants.Object);
+        services.AddSingleton(_access.Object);
         return new GrantedRunPerson(_grants.Object, services.BuildServiceProvider(), new FixedClock(Now), NullLogger<GrantedRunPerson>.Instance);
     }
 
@@ -122,7 +125,7 @@ public sealed class GrantedRunPersonTests
     public async Task APersonWhoMayNoLongerActRefusesTheStartWithTheCodeARunThatStartsUses()
     {
         _eligibility
-            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _tenants.Object, It.IsAny<CancellationToken>()))
+            .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = false, Reason = "the account is disabled" }));
 
         var result = await Sut().Judge(Start(), TestContext.Current.CancellationToken);

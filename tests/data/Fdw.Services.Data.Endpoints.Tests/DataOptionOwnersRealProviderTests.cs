@@ -15,6 +15,7 @@ using Fdw.Services.Data.Logging;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
@@ -28,9 +29,8 @@ using Xunit;
 namespace Fdw.Services.Data.Endpoints.Tests;
 
 /// <summary>
-/// FDW-6717: the data option owner picker lists each kind of owner through the REAL providers. The organization domain lists fields of its own (its tenant, slug and
-/// flags) that live on its domain record and that its implementation does not carry, so the composing read of the whole organization fails with
-/// ListFieldNotOnImplementation; the domain serves a page of domain records for exactly this. Stand-ins for the providers answered either way and hid it.
+/// FDW-6717: the data option owner picker lists each kind of owner through the REAL providers. An organization's tenant, slug and flags are fields of its domain
+/// record, and the picker reads a page of those records, never each organization whole. Stand-ins for the providers answered either way and hid which was read.
 /// </summary>
 public sealed class DataOptionOwnersRealProviderTests
 {
@@ -52,7 +52,7 @@ public sealed class DataOptionOwnersRealProviderTests
         return store;
     }
 
-    // An organization as its table holds it: the list fields are on the domain record, and the implementation carries none of them.
+    // An organization as its table holds it: the list fields are on the domain record.
     private static OrganizationDomainConfiguration Organization(Guid id, string name, string slug, Guid? tenant = null)
         => new() { Id = id, Name = name, TenantId = tenant ?? Tenant, Slug = slug, IsActive = true };
 
@@ -92,7 +92,7 @@ public sealed class DataOptionOwnersRealProviderTests
     };
 
     private static async Task<(int Status, PaginatedResponse<DataOptionOwnerChoicePayload>? Body)> Call(
-        IDataConfigurationRuleNames names, IOrganizationConfigurationProvider organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string kind,
+        IDataConfigurationRuleNames names, IDomainRecordProvider<OrganizationDomainConfiguration> organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string kind,
         Action<Microsoft.AspNetCore.Http.DefaultHttpContext>? context = null)
     {
         var endpoint = Factory.Create<ListOwners>(context ?? (http => WithPaging(http)), names, organizations, workspaces, access);
@@ -142,18 +142,18 @@ public sealed class DataOptionOwnersRealProviderTests
         _names.Setup(n => n.Owners("Workspace", It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, IEnumerable<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, string>>.Success(ids.ToDictionary(id => id, _ => "Scouting")));
 
-        var (status, page) = await Call(_names.Object, Mock.Of<IOrganizationConfigurationProvider>(MockBehavior.Strict), workspaces.Provider, access.Object, "Workspace");
+        var (status, page) = await Call(_names.Object, Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict), workspaces.Provider, access.Object, "Workspace");
 
         status.ShouldBe(200);
         page.ShouldNotBeNull().Items.ShouldHaveSingleItem().Id.ShouldBe(Scouting);
     }
 
     // The stand-in provider answers the domain page and states what it was asked, so what the route asks of it is checked and not assumed.
-    private static Mock<IOrganizationConfigurationProvider> PageOf(bool hasMore, out List<DomainQuery> asked, params OrganizationDomainConfiguration[] rows)
+    private static Mock<IDomainRecordProvider<OrganizationDomainConfiguration>> PageOf(bool hasMore, out List<DomainQuery> asked, params OrganizationDomainConfiguration[] rows)
     {
         var queries = new List<DomainQuery>();
         asked = queries;
-        var provider = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        var provider = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         provider
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback((DomainQuery query, CancellationToken _) => queries.Add(query))
@@ -192,7 +192,7 @@ public sealed class DataOptionOwnersRealProviderTests
     public async Task AReadSizeThatIsNotSetRefusesTheOrganizationListAndNeverReadsTheProvider()
     {
         var (status, _) = await Call(
-            _names.Object, Mock.Of<IOrganizationConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceAccessPolicy>(MockBehavior.Strict), "Organization",
+            _names.Object, Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict), Mock.Of<IWorkspaceConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceAccessPolicy>(MockBehavior.Strict), "Organization",
             AsTenant(Tenant, ownerReadSize: null));
 
         status.ShouldBeInRange(400, 599);
@@ -202,7 +202,7 @@ public sealed class DataOptionOwnersRealProviderTests
     public async Task ACallerWhoseTokenNamesNoTenantIsRefusedAndNoOrganizationIsRead()
     {
         var (status, _) = await Call(
-            _names.Object, Mock.Of<IOrganizationConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceAccessPolicy>(MockBehavior.Strict), "Organization");
+            _names.Object, Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict), Mock.Of<IWorkspaceConfigurationProvider>(MockBehavior.Strict), Mock.Of<IWorkspaceAccessPolicy>(MockBehavior.Strict), "Organization");
 
         status.ShouldBeInRange(400, 599);
     }
@@ -230,7 +230,7 @@ public sealed class DataOptionOwnersRealProviderTests
         status.ShouldBeInRange(400, 599);
     }
 
-    private sealed class ListOwners(IDataConfigurationRuleNames names, IOrganizationConfigurationProvider organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
+    private sealed class ListOwners(IDataConfigurationRuleNames names, IDomainRecordProvider<OrganizationDomainConfiguration> organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
         : ListDataOptionOwnersEndpointBase(NullLogger.Instance, names, organizations, workspaces, access);
 
     private sealed class PagingSettings(int? ownerReadSize) : IEffectiveSettingsProvider

@@ -342,7 +342,7 @@ public class GenericResult : IGenericResult
 
     // A failed result always says why: every reader takes FailureReason() from it, so a failure built without a
     // message carries the named UnstatedFailure, added here where it is made, instead of each reader inventing one.
-    // Not a throw: a result factory runs in endpoints and host phases, which must never throw (Mike, ee99604a, FDW-3580).
+    // Not a throw: a result factory runs in endpoints and host phases, which must never throw (ee99604a, FDW-3580).
     private void RequireMessageOnFailure()
     {
         if (!IsSuccess && _messages is not { Count: > 0 })

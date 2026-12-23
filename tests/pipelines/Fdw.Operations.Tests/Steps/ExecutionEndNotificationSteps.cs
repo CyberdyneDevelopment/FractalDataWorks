@@ -140,6 +140,7 @@ internal sealed class ExecutionEndNotificationSteps
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<int>.Success(1));
+        _gateway.WritesThroughUnits();
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionEvent>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<ExecutionEvent>>.Success([]));

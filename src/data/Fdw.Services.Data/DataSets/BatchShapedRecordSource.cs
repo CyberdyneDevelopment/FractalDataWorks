@@ -82,7 +82,10 @@ internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _cursor.DisposeAsync();
 
-    private static Dictionary<string, object?> Row(DataRecord record)
+    /// <summary>A record as the row a data set shapes: its values by field name, without regard to case.</summary>
+    /// <param name="record">The record.</param>
+    /// <returns>The row.</returns>
+    internal static Dictionary<string, object?> Row(DataRecord record)
     {
         var row = new Dictionary<string, object?>(record.FieldCount, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < record.FieldCount; i++)

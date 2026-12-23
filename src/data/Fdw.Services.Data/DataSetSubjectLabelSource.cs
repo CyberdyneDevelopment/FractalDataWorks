@@ -42,12 +42,12 @@ public sealed class DataSetSubjectLabelSource : IWorkspaceSubjectLabelSource
 
     /// <inheritdoc />
     /// <remarks>
-    /// One read for all the data sets of a list (<c>GetSet</c> reads them a key chunk at a time). A data set that was retired has no domain row, so it is
+    /// One read for all the data sets of a list (the provider reads them a key chunk at a time). A data set that was retired has no domain row, so it is
     /// absent from the answer, as a retired workspace is.
     /// </remarks>
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
-        var read = await _dataSets().GetSet(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        var read = await _dataSets().Get(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
             return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
 

@@ -4,9 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
@@ -21,7 +23,7 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizationRequest, OrganizationSummaryResponse>
 {
     private readonly IOrganizationWriter _writer;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IAdministrativeAudit _audit;
     private readonly ISystemRoleConfiguration _systemRoles;
 
@@ -30,7 +32,7 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
 
     /// <summary>Initializes a new instance of the <see cref="UpdateOrganizationEndpointBase"/> class.</summary>
     protected UpdateOrganizationEndpointBase(
-        ILogger logger, IOrganizationWriter writer, IOrganizationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+        ILogger logger, IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _writer = writer;
@@ -52,7 +54,8 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     /// <inheritdoc />
     public override async Task HandleAsync(UpdateOrganizationRequest req, CancellationToken ct)
     {
-        var before = await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false);
+        var before = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
         if (before.IsFailure || before.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(before, HttpContext)).ConfigureAwait(false);
@@ -77,7 +80,7 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     }
 
     // The parts of the request that change the organization, as (kind, old, new); a part equal to what the organization has is not a change.
-    private static List<(string Kind, string? Old, string New)> Changes(OrganizationConfiguration before, UpdateOrganizationRequest req)
+    private static List<(string Kind, string? Old, string New)> Changes(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req)
     {
         var changes = new List<(string, string?, string)>();
         if (req.Name is { } name && !string.Equals(name, before.Name, StringComparison.Ordinal))
@@ -88,7 +91,7 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     }
 
     // Records each change, then answers with the organization as the rest of the system reads it now.
-    private async Task Answer(OrganizationConfiguration before, UpdateOrganizationRequest req, CancellationToken ct)
+    private async Task Answer(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req, CancellationToken ct)
     {
         var changes = Changes(before, req);
         foreach (var (kind, oldValue, newValue) in changes)
@@ -103,7 +106,8 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
         }
 
         OrganizationAdminEndpointLog.OrganizationChanged(EndpointLogger, req.OrganizationId, string.Join(", ", changes.ConvertAll(change => change.Kind)));
-        var after = await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false);
+        var after = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
         if (after.IsFailure || after.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(after, HttpContext)).ConfigureAwait(false);

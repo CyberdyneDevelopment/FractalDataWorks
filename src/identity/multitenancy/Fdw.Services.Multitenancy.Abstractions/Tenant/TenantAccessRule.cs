@@ -6,7 +6,7 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 
 /// <summary>
 /// The one answer to "may this person act in this tenant" (FDW-825, FDW-6528): the tenant must exist and be active, and the person must be a member of it or a member
-/// of the global tenant, which may act as any tenant. Every tenant provider that answers <see cref="ITenantProvider.ValidateTenantAccess"/> from stored rows asks it, so
+/// of the global tenant, which may act as any tenant. Everything that answers <see cref="ITenantAccess.ValidateTenantAccess"/> from stored rows asks it, so
 /// two providers cannot give two answers over the same rows.
 /// </summary>
 /// <remarks>

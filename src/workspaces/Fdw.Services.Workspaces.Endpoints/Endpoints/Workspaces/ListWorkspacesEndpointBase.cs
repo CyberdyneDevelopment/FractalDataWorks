@@ -135,7 +135,7 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
 
     protected override async Task<IGenericResult<WorkspaceSummaryResponse>> ToSummary(IWorkspaceImplementationConfiguration item, CancellationToken ct)
     {
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), item, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), item, Logger, ct).ConfigureAwait(false);
         return ownership.IsFailure
             ? ownership.ToNewResult<WorkspaceSummaryResponse>()
             : WorkspaceResponseMapper.ToSummary(item, ownership.Value!, Logger);

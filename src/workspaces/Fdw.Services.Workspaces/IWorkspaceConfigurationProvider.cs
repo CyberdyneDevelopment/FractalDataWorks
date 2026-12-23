@@ -16,7 +16,7 @@ namespace Fdw.Services.Workspaces;
 /// <remarks>
 /// A caller that wants one workspace's members reads the workspace and walks it, rather than asking a provider for a
 /// filtered slice — the aggregate the provider returns is already navigable. A caller that needs several workspaces reads them
-/// in one set (<see cref="GetSet"/>), never one at a time.
+/// in one set (<see cref="Get(IReadOnlyCollection{Guid}, int, ConfigurationReadOptions, CancellationToken)"/>), never one at a time.
 /// </remarks>
 public interface IWorkspaceConfigurationProvider
 
@@ -42,6 +42,6 @@ public interface IWorkspaceConfigurationProvider
     /// <param name="options">Whether the members another domain supplies are filled.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The workspaces found, read as the caller: one the caller cannot see, or that is not there, is absent.</returns>
-    Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> GetSet(
+    Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Get(
         IReadOnlyCollection<Guid> ids, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default);
 }

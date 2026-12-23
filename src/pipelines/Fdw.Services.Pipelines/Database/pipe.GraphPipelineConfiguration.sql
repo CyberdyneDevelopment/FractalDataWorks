@@ -20,7 +20,6 @@ CREATE TABLE pipe.GraphPipelineConfiguration
         -- why is an event on that run). Both NULL otherwise; a save by a person never carries them, so it clears them.
         ,DisabledByFailureRuleAt                DATETIMEOFFSET         NULL
         ,DisabledByFailureRuleRunId             UNIQUEIDENTIFIER       NULL
-        ,OrgId                                  UNIQUEIDENTIFIER       NULL
         ,TenantId                              UNIQUEIDENTIFIER      NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
         ,VisibilityGroupId                     UNIQUEIDENTIFIER      NULL
         ,IsCurrent                             BIT                   NOT NULL DEFAULT 1
@@ -72,10 +71,6 @@ GO
 
 CREATE INDEX IX_GraphPipelineConfiguration_PipelineRowId
     ON pipe.GraphPipelineConfiguration(PipelineRowId);
-GO
-
-CREATE INDEX IX_GraphPipelineConfiguration_OrgId
-    ON pipe.GraphPipelineConfiguration(OrgId);
 GO
 
 CREATE INDEX IX_GraphPipelineConfiguration_TenantId

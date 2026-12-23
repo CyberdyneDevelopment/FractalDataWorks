@@ -164,11 +164,12 @@ public static class SqlConversions
         _ => null,
     };
 
+    // T-SQL gives a value without an offset the offset +00:00, whatever the time zone of the server.
     private static object? ToOffset(object value) => value switch
     {
         DateTimeOffset offset => offset,
         DateTime moment => new DateTimeOffset(DateTime.SpecifyKind(moment, DateTimeKind.Unspecified), TimeSpan.Zero),
-        string text when DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
+        string text when DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) => parsed,
         _ => null,
     };
 

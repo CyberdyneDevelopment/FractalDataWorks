@@ -119,8 +119,8 @@ public sealed class PipelineRunClaimSettingsHolderTests
         var gateway = new Mock<IDataGateway>().Object;
         var claims = new Mock<IPipelineRunClaimService>().Object;
 
-        var keyHolds = Should.NotThrow(() => new PipelineKeyHoldService(gateway, "OpsDb", holder));
-        var claimService = Should.NotThrow(() => new PipelineRunClaimService(gateway, "OpsDb", holder));
+        var keyHolds = Should.NotThrow(() => new PipelineKeyHoldService(gateway, "OpsDb", holder, RunReach.System()));
+        var claimService = Should.NotThrow(() => new PipelineRunClaimService(gateway, "OpsDb", holder, RunReach.System()));
         var claiming = Should.NotThrow(() => new PipelineRunClaiming(
             new Mock<IPipelineConfigurationProvider>().Object, new Mock<IEffectiveSettingsProvider>().Object, claims, holder,
             new Mock<IHostEnvironment>().Object, new Mock<ISlotRole>().Object, TimeProvider.System));

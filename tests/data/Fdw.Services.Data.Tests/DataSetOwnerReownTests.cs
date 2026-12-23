@@ -98,7 +98,7 @@ public sealed class DataSetOwnerReownTests
         NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "data", "DataSet", placement,
         writer, new Mock<IDescriptionReader>().Object, new Mock<IDescriptionQueries>().Object,
         new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>().Object,
-        new Lazy<IDataStoreConfigurationProvider>(() => new Mock<IDataStoreConfigurationProvider>().Object));
+        new Lazy<IDataStoreConfigurationProvider>(() => new Mock<IDataStoreConfigurationProvider>().Object), new UnavailableAppLinks());
 
     // The unit is passed through to the placement and never written to here: it only has to be a real one.
     private static async Task<IGenericResult> Written(RecordingPlacement placement, DataSetOwner owner)
@@ -157,5 +157,8 @@ public sealed class DataSetOwnerReownTests
 
         public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
             => Task.FromResult(GenericResult.Success());
+
+        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 }

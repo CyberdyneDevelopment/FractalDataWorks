@@ -31,6 +31,7 @@ public sealed class HttpPagingStatusTests
         ("HTTP-61014", HostSetup, logger => HttpPagingLog.PagingDefaultNotDeclared(logger, "remote", "OffsetLimit", "PagingPageSize")),
         ("HTTP-21015", CallerCorrectable, logger => HttpPagingLog.PagingWindowNotAddressable(logger, "remote", "PageNumber", 7, "the skip is not a multiple of the page size")),
         ("HTTP-61016", HostSetup, logger => HttpPagingLog.PagingStyleNotForProtocol(logger, "remote", "OffsetLimit", "Soap")),
+        ("HTTP-61017", HostSetup, logger => HttpPagingLog.ContainerFieldsNotDeclared(logger, "remote", "teams")),
         ("HTTP-21017", CallerCorrectable, logger => HttpPagingLog.PagingSkipNegative(logger, "remote", -1)),
         ("HTTP-21018", CallerCorrectable, logger => HttpPagingLog.PagingTakeTooSmall(logger, "remote", 0, 1)),
         ("HTTP-21019", CallerCorrectable, logger => HttpPagingLog.PagingPropertyNotExpected(logger, "remote", "SingleResponse", "PagingPageSize")),

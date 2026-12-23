@@ -97,6 +97,7 @@ public abstract class UpdateConnectionEndpointBase : CrudUpdateEndpointBase<Upda
 
         // Read before the merge, which may change the instance: the stamp is the stored one, never what the request body carries (FDW-9302).
         var storedStatedBy = existingConnection.SecretReferenceStatedBy;
+        var storedOrganization = existingConnection.OrganizationId;
 
         var merged = connectionType.EndpointBehavior.Merge(ConnectionRequestBody.ForUpdate(request), existingConnection, Logger);
         if (merged.IsFailure) return merged.ToNewResult<ConnectionDetailDto>();
@@ -120,6 +121,9 @@ public abstract class UpdateConnectionEndpointBase : CrudUpdateEndpointBase<Upda
         updatedConnection.Name = existingConnection.Name;
         updatedConnection.Domain = existingConnection.Domain;
         updatedConnection.Implementation = existingConnection.Implementation;
+
+        // The organization is the stored one whatever the body carried (FDW-9999); PATCH /connections/{Name}/organization changes it (SetConnectionOrganizationEndpointBase).
+        updatedConnection.OrganizationId = storedOrganization;
 
         ApplyHealthCheckSettings(request, updatedConnection);
 

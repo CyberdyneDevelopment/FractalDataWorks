@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Configuration.Logging;
 using Microsoft.Extensions.Logging;
@@ -55,4 +57,8 @@ public sealed class UnavailablePlacement : IConfigurationPlacement
     /// <remarks>A host with no placement has no place to write a stated one in: refused as a placement is, never made with no place.</remarks>
     public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.PlacementUnavailable(_logger, request.Kind, request.Name)));
+
+    /// <inheritdoc/>
+    public Task<IGenericResult<IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult<IFilterNode>>(GenericResult<IFilterNode>.Failure(ConfigurationScopeLog.WorkspacesUnavailable(_logger, workspace)));
 }

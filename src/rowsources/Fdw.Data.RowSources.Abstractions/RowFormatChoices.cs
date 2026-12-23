@@ -12,7 +12,7 @@ namespace Fdw.Data.RowSources.Abstractions;
 /// Reads the choices a row format makes from what states them: a container's metadata, or an export request's format values (FDW-3823).
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-04: "why in the fuck would you make a selection that is a default". A separator, a header, an element name or a flag a
+/// A selection has no default. A separator, a header, an element name or a flag a
 /// format reads with is a choice, and a wrong guess at one silently reads or writes the wrong rows, so each is required where it is stated
 /// and nothing stands in for one that is missing. The reader reads each in turn, stops after the first that is missing or unusable, and
 /// <see cref="Result{T}"/> returns that failure, naming the owner, the format and the key, in place of the options.
@@ -85,6 +85,19 @@ public sealed class RowFormatChoices
     /// <returns>The text, or null when it is not stated.</returns>
     public string? OptionalText(string key)
         => _stated.TryGetValue(key, out var value) && value is string text && text.Length > 0 ? text : null;
+
+    /// <summary>Takes the declared columns of a format that has no column names of its own (FDW-10451).</summary>
+    /// <typeparam name="T">The column's type.</typeparam>
+    /// <param name="declared">The columns.</param>
+    /// <param name="required">What a column requires, for the failure.</param>
+    /// <returns>The columns; with none, <see cref="Result{T}"/> returns the failure in place of the options.</returns>
+    public List<T> Columns<T>(List<T> declared, string required)
+    {
+        if (_failure is null && declared is not { Count: > 0 })
+            _failure = RowSourceLog.FieldsNotDeclared(NullLogger.Instance, _owner, _format, required);
+
+        return declared;
+    }
 
     /// <summary>Returns the options built from the choices, or the first failure in their place.</summary>
     /// <typeparam name="T">The options' type.</typeparam>

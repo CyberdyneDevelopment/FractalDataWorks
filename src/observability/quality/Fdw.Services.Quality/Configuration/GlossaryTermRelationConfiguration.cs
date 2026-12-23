@@ -12,7 +12,7 @@ namespace Fdw.Services.Quality.Configuration;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration( ServiceCategory = "Catalog")]
-public sealed partial class GlossaryTermRelationConfiguration
+public sealed partial class GlossaryTermRelationConfiguration : IGenericConfiguration
 {
     /// <summary>
     /// Gets or sets the unique identifier.

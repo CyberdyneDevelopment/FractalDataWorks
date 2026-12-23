@@ -114,8 +114,9 @@ public interface IDomainConfigurationProvider
 public interface IDomainConfigurationProvider<TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
-    /// <summary>Gets a configured member by name.</summary>
-    /// <param name="name">The member's name.</param>
+    /// <summary>Gets a configured member by name, or by slug where the domain's record carries one.</summary>
+    /// <param name="name">The member's name, or its slug when the domain's record is an <see cref="ISluggedDomainConfiguration"/>.</param>
+    /// <remarks>Every read by text matches the same way. A text that finds more than one member is refused. A write matches the name only.</remarks>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The implementation configured for that member; a failure when the read failed; a success with no value when the member is not there. A caller tells the three apart with <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.</returns>
     Task<IGenericResult<TImplementationConfiguration>> Get(string name, CancellationToken ct = default);

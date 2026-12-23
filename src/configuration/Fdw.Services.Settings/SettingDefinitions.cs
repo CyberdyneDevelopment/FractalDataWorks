@@ -490,6 +490,9 @@ public static class SettingDefinitions
     /// <remarks>Required, as <see cref="PipelineRunClaimLeaseSeconds"/> is. A renewal not shorter than the lease would let the claim lapse before it is renewed.</remarks>
     public const string PipelineRunClaimRenewalSeconds = "PipelineRunClaimRenewalSeconds";
 
+    /// <summary>Seconds a slot copy is live before it starts the runs the other copy accepted and did not start (FDW-10331). Int32, positive. Unset: no takeover, and an error is logged.</summary>
+    public const string PipelineRunSlotTakeoverSeconds = "PipelineRunSlotTakeoverSeconds";
+
     /// <summary>
     /// How often, in seconds, a run that is waiting for its claim asks again (FDW-6629). DataType: Int32. Must be positive.
     /// </summary>
@@ -783,6 +786,7 @@ public static class SettingDefinitions
             [PipelineStopGraceSeconds] = new("Int32", "How long, in seconds, a stopping ETL host lets the pipeline runs in flight go on before it stops them and marks each Interrupted. Not set or not positive: the host does not start. Read at host start. The service unit's stop timeout must be longer than twice this."),
             [PipelineRunClaimLeaseSeconds] = new("Int32", "How long, in seconds, the claim of a pipeline run is leased before it lapses unless its holder renews it. Not set or not positive: the claim service does not start."),
             [PipelineRunClaimRenewalSeconds] = new("Int32", "How often, in seconds, the holder of a pipeline run's claim renews it; less than the lease. Not set or not usable: the claim service does not start."),
+            [PipelineRunSlotTakeoverSeconds] = new("Int32", "How long, in seconds, a copy of an A/B slot app is live before it takes over the pipeline runs the other copy accepted and did not start; longer than a swap takes to bring its databases up to date. Not set or not positive: no run is taken over, and the host says so."),
             [PipelineRunClaimWaitingPollSeconds] = new("Int32", "How often, in seconds, a pipeline run that waits for its claim asks again. Not set or not positive: the claim service does not start."),
             [PipelineRunClaimLockTimeoutMilliseconds] = new("Int32", "How long, in milliseconds, a call of a claim procedure waits for the claim lock before it fails. Not set or negative: the claim service does not start."),
             [RunStreamRetentionSeconds] = new("Int32", "How long the ETL host keeps the pieces a run gave the person it is for, in seconds. Older pieces are removed as the next step starts. Required: a piece is not written while it is not set."),

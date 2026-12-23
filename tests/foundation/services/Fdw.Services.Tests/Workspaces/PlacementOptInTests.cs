@@ -1,4 +1,6 @@
 using System;
+using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -89,5 +91,34 @@ public sealed class PlacementOptInTests
         var services = new ServiceCollection().AddSingleton(registered).BuildServiceProvider();
 
         ConfigurationPlacementSource.From(services).ShouldBeSameAs(registered);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public void TheConnectionProviderPlacesAConnectionOnlyWhereItIsStated()
+    {
+        var provider = new ConnectionConfigurationProvider(
+            NullLogger<ConnectionConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "conn", "Connection",
+            new Lazy<IConfigurationPlacement>(Placing), new Mock<IDescriptionWriter>(MockBehavior.Strict).Object,
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new UnavailableAppLinks());
+        var connection = Mock.Of<IConnectionImplementationConfiguration>();
+
+        WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
+        provider.PlacementKind.ShouldBe("Connection");
+        provider.Needs(connection).ShouldBeFalse();
+        provider.TakesStatedPlace(connection).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AHostWithNoPlacementRefusesTheMembersOfAWorkspace()
+    {
+        var members = await ConfigurationPlacementSource.From(new ServiceCollection().BuildServiceProvider())
+            .InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken);
+
+        members.IsFailure.ShouldBeTrue();
+        members.Messages.Select(message => message.Code).ShouldContain("SERVICES-91731");
     }
 }

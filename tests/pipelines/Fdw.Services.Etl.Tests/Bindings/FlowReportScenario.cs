@@ -67,6 +67,9 @@ internal sealed class FlowReportScenario : IDisposable
         Tracker
             .Setup(t => t.RecordEvents(It.IsAny<HeldExecutionItem>(), It.IsAny<IReadOnlyList<ExecutionEventEntry>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((HeldExecutionItem item, IReadOnlyList<ExecutionEventEntry> entries, CancellationToken _) => Recorded(item, entries));
+        Tracker
+            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<ExecutionItemWrite> writes, CancellationToken _) => WrittenTogether(writes));
     }
 
     /// <summary>Gets the tracker the reporter opens, closes and records on.</summary>
@@ -77,6 +80,12 @@ internal sealed class FlowReportScenario : IDisposable
 
     /// <summary>Gets how many events each batch the reporter recorded held, in order.</summary>
     public List<int> Batches { get; } = [];
+
+    /// <summary>Gets how many records each write of several the reporter made held (<see cref="IExecutionTracker.Write"/>), in order.</summary>
+    public List<int> Together { get; } = [];
+
+    /// <summary>Gets the id the run made for each step it started, by the step's name.</summary>
+    public Dictionary<string, Guid> Named { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets every stage the reporter asked the tracker to create, in order.</summary>
     public List<OpenedFlowStage> Opened { get; } = [];
@@ -160,15 +169,23 @@ internal sealed class FlowReportScenario : IDisposable
     public async Task<Guid> Start(string step, Guid? parent)
     {
         var id = Guid.CreateVersion7();
+        Named[step] = id;
         await Reporter.StepStarting(id, step, parent, TestContext.Current.CancellationToken);
         return id;
     }
 
-    /// <summary>Makes the tracker hold each batch of events it is asked to record until <see cref="LetEventsGo"/>.</summary>
+    /// <summary>
+    /// Makes the tracker hold each batch of events it is asked to record, and each write of several records, until <see cref="LetEventsGo"/>.
+    /// </summary>
     public void HoldEvents()
-        => Tracker
+    {
+        Tracker
             .Setup(t => t.RecordEvents(It.IsAny<HeldExecutionItem>(), It.IsAny<IReadOnlyList<ExecutionEventEntry>>(), It.IsAny<CancellationToken>()))
             .Returns<HeldExecutionItem, IReadOnlyList<ExecutionEventEntry>, CancellationToken>(HeldBatch);
+        Tracker
+            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<CancellationToken>()))
+            .Returns<IReadOnlyList<ExecutionItemWrite>, CancellationToken>(HeldTogether);
+    }
 
     /// <summary>Lets the events the tracker holds be recorded, and waits for the reports that waited for room.</summary>
     /// <returns>A task that completes when every report a step made without waiting has been queued.</returns>
@@ -210,11 +227,47 @@ internal sealed class FlowReportScenario : IDisposable
         return new HeldExecutionItem(item.Object, Tenant, nextSequence);
     }
 
+    // A write of several records, kept as its creates, event batches and closes would be, one after another, in the order of the writes.
+    private IGenericResult<IReadOnlyList<HeldExecutionItem>> WrittenTogether(IReadOnlyList<ExecutionItemWrite> writes)
+    {
+        Together.Add(writes.Count);
+        Dictionary<Guid, HeldExecutionItem> written = [];
+        foreach (var write in writes)
+        {
+            var item = write.Item;
+            if (write.Start is { } start)
+            {
+                Opened.Add(new OpenedFlowStage(start, write.Parent ?? written[write.ParentInBatch!.Value]));
+                item = Held(start.Id, start.ItemType, start.StartingState, 3);
+            }
+
+            if (write.Events.Count > 0)
+                _ = Recorded(item!, write.Events);
+
+            if (write.End is { } end)
+            {
+                Closed.Add(new ClosedFlowStage(write.Id, end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage));
+                item = Held(write.Id, item!.Item.ItemType, end.FinalState, item.NextSequence + 1);
+            }
+
+            written[write.Id] = item!;
+        }
+
+        return GenericResult<IReadOnlyList<HeldExecutionItem>>.Success([.. writes.Select(write => written[write.Id])]);
+    }
+
     private IGenericResult<HeldExecutionItem> Recorded(HeldExecutionItem item, IReadOnlyList<ExecutionEventEntry> entries)
     {
         Events.AddRange(entries.Select(entry => new RecordedFlowEvent(item.Item.Id, entry.EventType, entry.Message, entry.Data)));
         Batches.Add(entries.Count);
         return GenericResult<HeldExecutionItem>.Success(item);
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> HeldTogether(IReadOnlyList<ExecutionItemWrite> writes, CancellationToken cancellationToken)
+    {
+        _firstHeld.TrySetResult();
+        await _letGo.Task.WaitAsync(cancellationToken);
+        return WrittenTogether(writes);
     }
 
     private async Task<IGenericResult<HeldExecutionItem>> HeldBatch(HeldExecutionItem item, IReadOnlyList<ExecutionEventEntry> entries, CancellationToken cancellationToken)

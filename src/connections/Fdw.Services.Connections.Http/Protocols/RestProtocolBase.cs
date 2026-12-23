@@ -86,16 +86,8 @@ public abstract class RestProtocolBase : HttpProtocolBase
         {
             // The container travels on the context, so the paging it states for itself is the paging its request is written in (FDW-5562).
             context = context with { Container = container };
-            if (RefuseUnlistedCommandType(command, context.LoggerFactory.CreateLogger<RestProtocolBase>()) is { } unlisted)
-                return unlisted;
-
-            // A request reads one resource: a gathered join or a condition on related rows would be sent as though it were not stated (FDW-8143).
-            if (ReadsBeyondOneResource(command) is { } other)
-            {
-                return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedRelatedRead"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                    ResultDetails.Create("Protocol", Name, "Container", other));
-            }
+            if (Refused(command, container, context.LoggerFactory.CreateLogger<RestProtocolBase>()) is { } refused)
+                return refused;
 
             var method = GetHttpMethod(command, container, context);
             var pathResult = GetRequestPath(command, container, context);
@@ -296,6 +288,23 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// nested group rather than refusing it).
     /// </remarks>
     protected virtual bool SupportsNestedGroups => true;
+
+    // The refusal of a command no REST request can carry, before one is built; null when it can be sent.
+    private IGenericResult<HttpRequestMessage>? Refused(IDataCommand command, IStorageContainer container, ILogger logger)
+    {
+        if (RefuseUnlistedCommandType(command, logger) is { } unlisted)
+            return unlisted;
+
+        // A request reads one resource: a gathered join or a condition on related rows would be sent as though it were not stated (FDW-8143).
+        if (ReadsBeyondOneResource(command) is { } other)
+        {
+            return GenericResult<HttpRequestMessage>.Failure(
+                HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
+        }
+
+        // The filter goes in the address of a GET and nowhere else, so a write that has one would reach the whole resource (FDW-10328).
+        return RefuseUnsentWriteRows(command, container, logger);
+    }
 
     // The first other container a command reads, through its joins if it is a query or through its filter.
     private static string? ReadsBeyondOneResource(IDataCommand command) =>

@@ -24,4 +24,10 @@ public sealed record PipelineStartOpened(Guid ExecutionId, IReadOnlyDictionary<s
     /// person. Only the server's trigger states it, in the process that judged the grant.
     /// </summary>
     public bool ActsAsGrantedPerson { get; init; }
+
+    /// <summary>Gets whether the run and its request are stored already (FDW-10331).</summary>
+    public bool IsStored { get; init; }
+
+    /// <summary>Gets whether only the live slot copy starts the run (FDW-10331).</summary>
+    public bool StartsOnLiveCopy { get; init; }
 }

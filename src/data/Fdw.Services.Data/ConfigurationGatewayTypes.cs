@@ -174,6 +174,11 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
             if (declared.IsFailure)
                 return declared.ToNewResult<IHostApplicationBuilder>();
 
+            // The purposes the declared connections serve (FDW-10425): one that is listed wrongly stops the host.
+            var purposes = ConnectionPurposeDeclaration.Check(schema, builder.Environment.ApplicationName, schemaLogger);
+            if (purposes.IsFailure)
+                return purposes.ToNewResult<IHostApplicationBuilder>();
+
             // Whether this copy of the app may do its background work (FDW-5846): a host on an A/B slot reads its role file on
             // every pass; one that is on a slot and cannot say which role it has does not start.
             var role = SlotRole.Create(schemaLogger);
@@ -242,13 +247,15 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
             // The declared connections themselves, for platform plumbing that needs one by name -- the credential
             // vault over AuthDb. Same source and factory resolution as the gateways above, so a connection the host
             // declares is reachable without a ConfigurationDb row, and one it does not declare is refused (FDW-1084).
-            builder.Services.TryAddSingleton<IDeclaredConnectionProvider>(sp =>
+            builder.Services.TryAddSingleton(sp =>
                 new DeclaredConnectionProvider(
                     sp.GetRequiredService<ConfigurationSchema>(),
                     sp,
                     schemaSecretManagers,
                     loggerFactory,
                     sp.GetService<ILogger<DeclaredConnectionProvider>>()));
+            builder.Services.TryAddSingleton<IDeclaredConnectionProvider>(sp => sp.GetRequiredService<DeclaredConnectionProvider>());
+            builder.Services.TryAddSingleton<IDeclaredDocumentRecordConnectionProvider>(sp => sp.GetRequiredService<DeclaredConnectionProvider>());
 
             // Endpoint bases take IConfigurationGateway directly rather than the provider -- this is
             // the bare, unnamed instance for ConfigurationConnection. Resolved now, from a snapshot,

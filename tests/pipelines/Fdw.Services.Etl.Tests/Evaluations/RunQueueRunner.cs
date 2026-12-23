@@ -122,7 +122,8 @@ internal sealed class RunQueueRunner
                         {
                             ["SubjectId"] = link.Link.SubjectId, ["IsCurrent"] = link.Link.IsCurrent, ["IsDeleted"] = link.Link.IsDeleted,
                         },
-                        filter))
+                        filter,
+                        NullLogger.Instance).Value)
                 .Select(link => link.Link),
         ]);
     }

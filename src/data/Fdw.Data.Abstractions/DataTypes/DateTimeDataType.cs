@@ -25,7 +25,8 @@ public sealed class DateTimeDataType : DataTypeBase
     public override Type ClrType => typeof(DateTime);
 
     /// <inheritdoc />
-    public override object? Parse(string text) => DataValueReader.Moment(text) is { } held ? held.UtcDateTime : null;
+    /// <remarks>A text with an offset is the UTC time of that moment, of kind Utc. A text without one is the date and time as written, of no kind.</remarks>
+    public override object? Parse(string text) => DateText.WithOffset(text) is { } moment ? moment.UtcDateTime : DateText.WithoutOffset(text);
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTime)value).ToString("O", System.Globalization.CultureInfo.InvariantCulture);

@@ -21,10 +21,11 @@ public sealed class OrganizationFounding : IOrganizationFounding
     private readonly IOrganizationWriter _organizations;
     private readonly IDefaultWorkspaceFounding _defaultWorkspaces;
     private readonly IWorkspaceFoundingPolicy _policy;
-    private readonly IOrganizationProvider _provider;
+    private readonly IOrganizationConfigurationProvider _provider;
     private readonly IOrganizationBootstrap _bootstrap;
     private readonly IUserConfigurationProvider _users;
     private readonly ITenantProvider _tenants;
+    private readonly ITenantAccess _access;
     private readonly ILogger<OrganizationFounding> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OrganizationFounding"/> class.</summary>
@@ -34,16 +35,18 @@ public sealed class OrganizationFounding : IOrganizationFounding
     /// <param name="provider">Reads the organization whose roles are copied.</param>
     /// <param name="bootstrap">Copies the roles and gives the first administrator theirs.</param>
     /// <param name="users">Finds the first administrator's account.</param>
-    /// <param name="tenants">Answers whether the first administrator may act in the tenant.</param>
+    /// <param name="tenants">Reads the tenant the organization is made in.</param>
+    /// <param name="access">Answers whether the first administrator may act in the tenant.</param>
     /// <param name="logger">The logger.</param>
     public OrganizationFounding(
         IOrganizationWriter organizations,
         IDefaultWorkspaceFounding defaultWorkspaces,
         IWorkspaceFoundingPolicy policy,
-        IOrganizationProvider provider,
+        IOrganizationConfigurationProvider provider,
         IOrganizationBootstrap bootstrap,
         IUserConfigurationProvider users,
         ITenantProvider tenants,
+        ITenantAccess access,
         ILogger<OrganizationFounding>? logger)
     {
         _organizations = organizations;
@@ -53,6 +56,7 @@ public sealed class OrganizationFounding : IOrganizationFounding
         _bootstrap = bootstrap;
         _users = users;
         _tenants = tenants;
+        _access = access;
         _logger = logger ?? NullLogger<OrganizationFounding>.Instance;
     }
 
@@ -128,19 +132,21 @@ public sealed class OrganizationFounding : IOrganizationFounding
 
         // Why the tenant provider and not a lookup of the membership by name: it is the platform's one answer to "may this person act in this
         // tenant", the one sign-in and the tenant switch use, so a membership seeded under another name, or the global tenant's members, count.
-        var access = await _tenants.ValidateTenantAccess(tenantId, administratorId.ToString(), cancellationToken).ConfigureAwait(false);
+        var access = await _access.ValidateTenantAccess(tenantId, administratorId.ToString(), cancellationToken).ConfigureAwait(false);
         if (!access.IsSuccess || !access.Value)
         {
             return GenericResult.Failure(OrganizationFoundingLog.AdministratorNotInTenant(_logger, administratorId, tenantId));
         }
 
-        var template = await _provider.Get(copyRolesFrom, cancellationToken).ConfigureAwait(false);
-        if (!template.IsSuccess || template.Value is null)
+        // As for the administrator: a failed read keeps its own code, and only an organization that is not there answers TemplateNotFound.
+        var template = (await _provider.Get(copyRolesFrom, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationFoundingLog.TemplateNotFound(_logger, copyRolesFrom)));
+        if (template.IsFailure)
         {
-            return GenericResult.Failure(OrganizationFoundingLog.TemplateNotFound(_logger, copyRolesFrom));
+            return template;
         }
 
-        return template.Value.TenantId == tenantId
+        return template.Value!.TenantId == tenantId
             ? GenericResult.Success()
             : GenericResult.Failure(OrganizationFoundingLog.TemplateInOtherTenant(_logger, tenantId, copyRolesFrom));
     }
@@ -156,7 +162,7 @@ public sealed class OrganizationFounding : IOrganizationFounding
             return GenericResult<NewDefaultWorkspace?>.Success(null);
         }
 
-        var tenant = await _tenants.GetTenant(organization.TenantId, cancellationToken).ConfigureAwait(false);
+        var tenant = await _tenants.Get(organization.TenantId, cancellationToken).ConfigureAwait(false);
         if (!tenant.IsSuccess || tenant.Value is not { } owner)
         {
             return GenericResult<NewDefaultWorkspace?>.Failure(OrganizationFoundingLog.DefaultWorkspaceNotMade(_logger, organizationId, tenant.CurrentMessage));

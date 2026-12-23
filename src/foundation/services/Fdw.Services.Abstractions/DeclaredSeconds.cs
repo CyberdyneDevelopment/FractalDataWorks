@@ -12,9 +12,8 @@ namespace Fdw.ServiceTypes;
 /// in the Register phase of the type that declares it, and its value goes to the factory that type registers.
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-10: "connection and command timeouts should ALL be done in configuration. the default values should be set in the connection type
-/// option (so that it can be over written in the program.cs PlatformServices.... convention) and it should be configurable on the connection
-/// instead of being hard coded". So a timeout a configuration may leave out is declared in the type's <see cref="IDeclaresDefaults.DeclaredDefaults"/>,
+/// Connection and command timeouts are all configuration, never hardcoded: the default is set in the connection type option, the host can
+/// overwrite it from its PlatformServices registration in Program.cs, and the connection can configure it. So a timeout a configuration may leave out is declared in the type's <see cref="IDeclaresDefaults.DeclaredDefaults"/>,
 /// a host changes it with <see cref="ServiceTypeDefaults.Override"/> (or <see cref="ServiceTypeDefaults.OverrideForCategory"/> for every type of a
 /// category) before Register, and the value a configuration states wins over both. The configuration property carries
 /// <see cref="Fdw.Conventions.ResolvedAtUseAttribute"/>, so a create that leaves it out stores nothing and the default reaches it at use.

@@ -545,20 +545,47 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
     internal async Task<IGenericResult<TConfiguration?>> ReadStored(
         Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
-        var mapper = PocoMapperCollection.ByName(typeof(TConfiguration).Name);
-        if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<TConfiguration?>.Failure(
-                DefaultConfigurationProviderLog.DetachMapperMissing(_logger, typeof(TConfiguration).Name));
-
-        // Compose reads children through the gateway, so they could be old; a save would write them back over newer ones.
-        if (mapper.CascadeChildren.Count > 0)
-            return GenericResult<TConfiguration?>.Failure(
-                DefaultConfigurationProviderLog.StoredReadNeedsNoCollections(_logger, typeof(TConfiguration).Name));
+        var whole = ReadWholeInUnit();
+        if (whole.IsFailure) return whole.ToNewResult<TConfiguration?>();
 
         var rows = await Read(domainId, null, ConfigurationLevels.RecordOnly, cancellationToken, unit).ConfigureAwait(false);
         return rows.IsFailure
             ? rows.ToNewResult<TConfiguration?>()
             : GenericResult<TConfiguration?>.Success(rows.Value?.FirstOrDefault());
+    }
+
+    /// <summary>Reads the record a member had when it was deleted, in the unit. One that holds child collections is refused (FDW-9987).</summary>
+    internal async Task<IGenericResult<TConfiguration?>> ReadDeleted(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        var whole = ReadWholeInUnit();
+        if (whole.IsFailure) return whole.ToNewResult<TConfiguration?>();
+
+        var join = DomainJoin();
+        if (join.IsFailure) return join.ToNewResult<TConfiguration?>();
+        var (foreignKey, domainContainer, joinColumn, keyColumn) = join.Value!;
+
+        var rows = await unit.Read<IEnumerable<TConfiguration>>(
+            _commands.GetDeletedByParentJoin(DataStoreName, PathName, foreignKey, domainContainer, joinColumn, keyColumn, domainId),
+            Target,
+            cancellationToken).ConfigureAwait(false);
+        return rows.IsFailure
+            ? rows.ToNewResult<TConfiguration?>()
+            : GenericResult<TConfiguration?>.Success(rows.Value?.FirstOrDefault());
+    }
+
+    // Whether a record read in a unit is the whole record: only one that holds no child collections is.
+    private IGenericResult ReadWholeInUnit()
+    {
+        var mapper = PocoMapperCollection.ByName(typeof(TConfiguration).Name);
+        if (mapper == PocoMapperCollection.NotFound)
+            return GenericResult.Failure(
+                DefaultConfigurationProviderLog.DetachMapperMissing(_logger, typeof(TConfiguration).Name));
+
+        // Compose reads children through the gateway, so they could be old; a save would write them back over newer ones.
+        return mapper.CascadeChildren.Count > 0
+            ? GenericResult.Failure(DefaultConfigurationProviderLog.StoredReadNeedsNoCollections(_logger, typeof(TConfiguration).Name))
+            : GenericResult.Success();
     }
 
     private async Task<IGenericResult> Retire(
@@ -771,6 +798,15 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
         var found = await ReadStored(domainId, unit, cancellationToken).ConfigureAwait(false);
+        return found.IsSuccess
+            ? GenericResult<TContract?>.Success(found.Value)
+            : found.ToNewResult<TContract?>();
+    }
+
+    async Task<IGenericResult<TContract?>> IConfigurationVersionParticipant<TContract>.ReadDeleted(
+        Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        var found = await ReadDeleted(domainId, unit, cancellationToken).ConfigureAwait(false);
         return found.IsSuccess
             ? GenericResult<TContract?>.Success(found.Value)
             : found.ToNewResult<TContract?>();

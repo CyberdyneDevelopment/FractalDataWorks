@@ -65,6 +65,8 @@ public sealed class DataTypeConversionTests
     [InlineData("Guid", "not-a-guid")]
     [InlineData("DateTimeOffset", "garbage")]
     [InlineData("DateTimeOffset", "")]
+    [InlineData("DateTimeOffset", "2026-10-01T12:00:00")]
+    [InlineData("DateTimeOffset", "2026-10-01")]
     [InlineData("Time", "noon")]
     public void ConvertRefusesTextThatIsNotAValueOfTheType(string typeName, string text)
     {
@@ -109,15 +111,30 @@ public sealed class DataTypeConversionTests
     }
 
     [Fact]
-    public void ConvertKeepsTheOffsetATextStatesAndReadsATextWithoutOneAsUtc()
+    public void ConvertKeepsTheOffsetOfATextAndFillsInNoneForATextWithoutOne()
     {
         var offset = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00+02:00", NullLogger.Instance);
-        var utc = DataTypeNamed("DateTimeOffset").Convert("2026-10-01T12:00:00", NullLogger.Instance);
-        var date = DataTypeNamed("DateTimeOffset").Convert("2026-10-01", NullLogger.Instance);
+        var written = (DateTime)DataTypeNamed("DateTime").Convert("2026-10-01T12:00:00", NullLogger.Instance).Value!;
+        var moment = (DateTime)DataTypeNamed("DateTime").Convert("2026-10-01T12:00:00+02:00", NullLogger.Instance).Value!;
 
         ((DateTimeOffset)offset.Value!).Offset.ShouldBe(TimeSpan.FromHours(2));
-        utc.Value.ShouldBe(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
-        date.Value.ShouldBe(new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero));
+        written.ShouldBe(new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Unspecified));
+        written.Kind.ShouldBe(DateTimeKind.Unspecified);
+        moment.ShouldBe(new DateTime(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc));
+        moment.Kind.ShouldBe(DateTimeKind.Utc);
+    }
+
+    [Theory]
+    [InlineData("2026-10-01")]
+    [InlineData("2026-10-01T23:59:59Z")]
+    [InlineData("2026-10-01T23:00:00-05:00")]
+    [InlineData("2026-10-01T01:00:00+05:00")]
+    public void DateIsTheDayAsWrittenWhateverTheOffsetAndTheHostsTimeZone(string text)
+    {
+        var day = (DateTime)DataTypeNamed("Date").Convert(text, NullLogger.Instance).Value!;
+
+        day.ShouldBe(new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Unspecified));
+        day.Kind.ShouldBe(DateTimeKind.Unspecified);
     }
 
     [Fact]

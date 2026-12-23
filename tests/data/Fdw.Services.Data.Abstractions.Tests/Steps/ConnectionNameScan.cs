@@ -44,13 +44,13 @@ internal static partial class ConnectionNameScan
     [GeneratedRegex(@"\b(Platform|Server|Auth)Connection\.Name\s*=(?![=>])|set\s*=>\s*\w+\.ConfigurationConnection\s*=", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex WritableHolder();
 
-    private static IEnumerable<string> SourceFiles() =>
+    public static IEnumerable<string> SourceFiles() =>
         Directory.EnumerateFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", System.StringComparison.Ordinal) && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", System.StringComparison.Ordinal));
 
-    private static bool IsCode(string line) => !Regex.IsMatch(line, @"^\s*//");
+    public static bool IsCode(string line) => !Regex.IsMatch(line, @"^\s*//");
 
-    private static string SourceRoot()
+    public static string SourceRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)

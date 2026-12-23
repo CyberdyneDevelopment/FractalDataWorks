@@ -19,5 +19,5 @@ public abstract class TimeZoneSourceKindBase : TypeOptionBase<TimeZoneSourceKind
     public abstract bool Holds(object value);
 
     /// <inheritdoc />
-    public abstract DateTimeOffset InZone(object value, TimeZoneInfo timeZone);
+    public abstract DateTimeOffset? Moment(object value, TimeZoneInfo? sourceZone);
 }

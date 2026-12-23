@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Value rule
   The value rule compares the actual value of a field with a comparison value by an operator, and a negated rule answers the opposite. The number operators compare two numbers as numbers and two texts as text, and refuse a number against a text.
-  Converted from ValueConditionTests (24 of 25 tests; the test that only read back the rule's name, icon and color is not converted). A value rule with a missing input is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); the four old tests said it does not fire. An operator the rule does not know is refused too, and the number operators compare by type (Mike, 2026-11-27, FDW-7951); the two old tests said an unknown operator does not fire and that a number operator compares anything that is not a number as text.
+  Converted from ValueConditionTests (24 of 25 tests; the test that only read back the rule's name, icon and color is not converted). A value rule with a missing input is refused with a code (2026-11-24, FDW-7951); the four old tests said it does not fire. An operator the rule does not know is refused too, and the number operators compare by type (2026-11-27, FDW-7951); the two old tests said an unknown operator does not fire and that a number operator compares anything that is not a number as text.
 
   Background:
     Given the value rule

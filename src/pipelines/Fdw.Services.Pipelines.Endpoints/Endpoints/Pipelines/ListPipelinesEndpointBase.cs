@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Web.RestEndpoints.Crud;
@@ -54,9 +55,13 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
     protected override bool Searchable => true;
 
     /// <inheritdoc />
+    protected override bool Scoped => true;
+
+    /// <inheritdoc />
     protected override string EndpointDescription =>
         "Streams one page of pipelines in name order. ?q= finds text in the name, the description and the descriptions of the parameters, as far as the " +
-        "DescriptionSearchReach setting reaches; ?tag= keeps the pipelines that carry every tag stated; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+        "DescriptionSearchReach setting reaches; ?tag= keeps the pipelines that carry every tag stated; ?organizationId= keeps the pipelines of one organization; " +
+        "?app= keeps the pipelines in one app, by its name or slug; ?workspace= keeps the pipelines in one workspace, by its name; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
     /// <remarks><c>?tag=</c> keeps the pipelines that carry every tag stated (FDW-3816), in the query that searches, pages and counts them (FDW-8145).</remarks>
@@ -67,8 +72,13 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
         if (selection.IsFailure || selection.Value is null)
             return selection.ToNewResult<ConfigurationPage<DomainConfiguration>>();
 
-        var kept = selection.Value.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id));
-        return await _configProvider.Get(new DomainQuery(kept, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false);
+        var kept = await Scope.Narrow(
+            selection.Value.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)), _configProvider.AppLinkKind, HttpContext.RequestServices, ct).ConfigureAwait(false);
+        if (kept.IsFailure)
+            return kept.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+
+        return PlainRecords.Of(await _configProvider.Get(
+            new DomainQuery(kept.Value, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false), ct);
     }
 
     /// <summary>Leaves out pipelines with no name.</summary>

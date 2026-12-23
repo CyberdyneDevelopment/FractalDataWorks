@@ -36,6 +36,6 @@ public static class OwningOrg
         var read = await provider.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return read.IsFailure
             ? read.ToNewResult<Guid?>()
-            : GenericResult<Guid?>.Success(read.Value?.OrgId);
+            : GenericResult<Guid?>.Success(read.Value?.OrganizationId);
     }
 }

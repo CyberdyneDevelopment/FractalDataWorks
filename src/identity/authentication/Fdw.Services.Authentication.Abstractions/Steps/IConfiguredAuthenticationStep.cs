@@ -35,11 +35,13 @@ public interface IConfiguredAuthenticationStep : IAuthenticationStep
     /// <see cref="ValidateConfiguration"/> when the flow loaded.
     /// </param>
     /// <param name="tenants">This request's tenant provider; see <see cref="IAuthenticationStep.Execute"/>.</param>
+    /// <param name="access">This request's tenant access; see <see cref="IAuthenticationStep.Execute"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The step's outcome.</returns>
     Task<IGenericResult<StepOutcome>> Execute(
         AuthenticationContext context,
         string? configuration,
         ITenantProvider tenants,
+        ITenantAccess access,
         CancellationToken cancellationToken = default);
 }

@@ -72,7 +72,7 @@ namespace Fdw.Services.Etl.Graphs;
 /// </para>
 /// </remarks>
 public abstract class GraphPipelineTypeBase<TIn, TOut>
-    : PipelineTypeBase<IPipeline<TIn, TOut>, IServiceFactory<IPipeline<TIn, TOut>, GraphPipelineConfiguration>, GraphPipelineConfiguration>
+    : PipelineTypeBase<IPipeline<TIn, TOut>, IServiceFactory<IPipeline<TIn, TOut>, GraphPipelineConfiguration>, GraphPipelineConfiguration>, IGraphPipelineType
 {
     /// <summary>
     /// The key of how often, in seconds, a destination writes the rows it has committed to the run's record (FDW-4957); 0 writes after every
@@ -84,6 +84,10 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <inheritdoc />
     /// <remarks>A graph pipeline with no components is abstract (FDW-8724): it states what it reads and writes and has no steps to run.</remarks>
     public override bool IsAbstract(IPipelineImplementationConfiguration pipeline) => pipeline is IGraphPipelineConfiguration { Components.Count: 0 };
+
+    /// <inheritdoc />
+    /// <remarks>A graph pipeline type takes every component but a maintenance step (FDW-10371); a type that takes other components overrides this.</remarks>
+    public virtual bool Admits(IComponentType componentType) => componentType is not IMaintenanceComponentType;
 
     /// <summary>
     /// The key of how many unmatched keys an update or delete destination's report carries (FDW-4988); 0 carries none, only the count, because keys are values

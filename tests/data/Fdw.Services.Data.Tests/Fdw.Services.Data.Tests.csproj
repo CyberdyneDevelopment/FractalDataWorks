@@ -33,6 +33,9 @@
     <ProjectReference Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data.Etl\Fdw.Services.Data.Etl.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
   </ItemGroup>
 
   <ItemGroup>

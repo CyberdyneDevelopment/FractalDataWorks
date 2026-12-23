@@ -158,7 +158,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
                 ResultDetails.Create("name", request.Name));
         }
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), stored.Value, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), stored.Value, Logger, ct).ConfigureAwait(false);
         return ownership.IsFailure
             ? ownership.ToNewResult<WorkspaceDetailResponse>()
             : WorkspaceResponseMapper.ToDetail(stored.Value, ownership.Value!, Logger);
@@ -169,7 +169,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
     // with none, or a caller acting in no tenant, is a failure and not a guess.
     private async Task<IGenericResult<Guid>> ResolveOrganization(CreateWorkspaceRequest request, Guid? activeTenantId, CancellationToken ct)
     {
-        var organizations = Resolve<IOrganizationProvider>();
+        var organizations = Resolve<IOrganizationConfigurationProvider>();
         if (request.OrganizationId is { } named)
         {
             var inTenant = await WorkspaceOrganizationCheck.Check(organizations, request.Name, named, activeTenantId, Logger, ct).ConfigureAwait(false);

@@ -64,7 +64,7 @@ internal sealed class GraphReadJoinTextCaseSteps
     {
         var read = _scenario.Read.ShouldNotBeNull();
         read.IsFailure.ShouldBeTrue();
-        read.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        read.FailureReason().Code.ShouldBe("DATA-21073");
         read.CurrentMessage.ShouldNotBeNull().ShouldContain(reason);
     }
 

@@ -28,7 +28,7 @@ public class KeptMapSourcesTests
     public async Task TheMembersOfEverythingAreReadOnceForTwoWalks()
     {
         var stores = Stores(Store("Warehouse"), Store("Landing"));
-        var gateways = Gateways(new KeepingGateway());
+        var gateways = Gateways(new KeepingGateway(keepsEmpty: true));
 
         // Two requests: each has sources of its own, over one gateway.
         var first = await Walk(Sources(stores).KeptBy(gateways));
@@ -71,7 +71,7 @@ public class KeptMapSourcesTests
         stores.SetupSequence(s => s.Get(0, MapSources.PageSize, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
             .ReturnsAsync(failure.ToNewResult<ConfigurationPage<IDataStoreImplementationConfiguration>>())
             .ReturnsAsync(Page(Store("Warehouse")));
-        var gateways = Gateways(new KeepingGateway());
+        var gateways = Gateways(new KeepingGateway(keepsEmpty: true));
 
         var first = await Walk(Sources(stores).KeptBy(gateways));
         var second = await Walk(Sources(stores).KeptBy(gateways));
@@ -82,26 +82,48 @@ public class KeptMapSourcesTests
         second.State.Outcome.IsSuccess.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task AStoreReadByNameIsKeptAndOneThatIsNotThereIsReadAgain()
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task AnEstateWithNoMemberIsKeptWhenTheGatewayKeepsAnEmptyRead(bool keepsEmpty, int reads)
+    {
+        var stores = Stores();
+        var gateways = Gateways(new KeepingGateway(keepsEmpty));
+
+        var first = await Walk(Sources(stores).KeptBy(gateways));
+        var second = await Walk(Sources(stores).KeptBy(gateways));
+
+        first.Names.ShouldBeEmpty();
+        first.State.Outcome.IsSuccess.ShouldBeTrue();
+        second.Names.ShouldBeEmpty();
+        second.State.Outcome.IsSuccess.ShouldBeTrue();
+        stores.Verify(s => s.Get(0, MapSources.PageSize, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()), Times.Exactly(reads));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task AStoreReadByNameIsKeptAndOneThatIsNotThereIsKeptWhenTheGatewayKeepsAnEmptyRead(bool keepsEmpty, int reads)
     {
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get("Warehouse", 2, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(Store("Warehouse")));
         stores.Setup(s => s.Get("Gone", 2, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(null!));
-        var sources = Sources(stores).KeptBy(Gateways(new KeepingGateway()));
+        var sources = Sources(stores).KeptBy(Gateways(new KeepingGateway(keepsEmpty)));
         var ct = TestContext.Current.CancellationToken;
 
         (await sources.Store("Warehouse", 2, ct)).Value.ShouldNotBeNull().Name.ShouldBe("Warehouse");
         (await sources.Store("Warehouse", 2, ct)).Value.ShouldNotBeNull().Name.ShouldBe("Warehouse");
         var gone = await sources.Store("Gone", 2, ct);
-        _ = await sources.Store("Gone", 2, ct);
+        var goneAgain = await sources.Store("Gone", 2, ct);
 
         gone.IsSuccess.ShouldBeTrue();
         gone.Value.ShouldBeNull();
+        goneAgain.IsSuccess.ShouldBeTrue();
+        goneAgain.Value.ShouldBeNull();
         stores.Verify(s => s.Get("Warehouse", 2, It.IsAny<CancellationToken>()), Times.Once);
-        stores.Verify(s => s.Get("Gone", 2, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        stores.Verify(s => s.Get("Gone", 2, It.IsAny<CancellationToken>()), Times.Exactly(reads));
     }
 
     private static async Task<(List<string> Names, MapState State)> Walk(MapSources sources)
@@ -142,8 +164,9 @@ public class KeptMapSourcesTests
         return gateways.Object;
     }
 
-    // Keeps what it is asked to, as the gateway does: never a failure, nor a value that is not worth keeping. No test here reads through it.
-    private sealed class KeepingGateway : IConfigurationGateway, IDerivedConfigurationCache
+    // Keeps what it is asked to, as the gateway does: never a failure, nor a value that is not worth keeping, and a list with nothing in it only when it
+    // keeps an empty read. No test here reads through it.
+    private sealed class KeepingGateway(bool keepsEmpty) : IConfigurationGateway, IDerivedConfigurationCache
     {
         private readonly Dictionary<(string Name, Type Kind), object> _kept = [];
 
@@ -157,7 +180,7 @@ public class KeptMapSourcesTests
             if (_kept.TryGetValue((name, typeof(T)), out var kept)) return (IGenericResult<T>)kept;
 
             var built = await build();
-            if (built.IsSuccess && isWorthKeeping(built.Value!)) _kept[(name, typeof(T))] = built;
+            if (built.IsSuccess && (keepsEmpty || built.Value is not IEnumerable<object> list || list.Any()) && isWorthKeeping(built.Value!)) _kept[(name, typeof(T))] = built;
             return built;
         }
 

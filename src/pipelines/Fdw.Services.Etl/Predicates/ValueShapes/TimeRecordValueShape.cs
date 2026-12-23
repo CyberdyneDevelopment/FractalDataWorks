@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Data;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -19,11 +20,10 @@ public sealed class TimeRecordValueShape : RecordValueShapeBase
     public override bool Matches(object value) => value is DateTime;
 
     /// <inheritdoc />
-    /// <remarks>A DateTime that states no kind is read as UTC, the same rule the DateTimeOffset parameter type applies to a text without an offset.</remarks>
-    public override bool TryMoment(object value, out DateTimeOffset moment)
+    /// <remarks>A DateTime of no kind carries no offset, and none is assumed for it (FDW-10370).</remarks>
+    public override bool TryMoment(object value, out FilterMoment moment)
     {
-        var time = (DateTime)value;
-        moment = new DateTimeOffset(time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time);
+        moment = FilterMomentKinds.OfValue(value).ToMoment(value);
         return true;
     }
 }

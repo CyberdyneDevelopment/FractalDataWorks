@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Fdw.Testing.DataTests\Fdw.Testing.DataTests.csproj" />
+    <ProjectReference Include="..\Fdw.Testing.DataTests.Abstractions\Fdw.Testing.DataTests.Abstractions.csproj" />
+    <ProjectReference Include="..\Fdw.Testing.Results.Abstractions\Fdw.Testing.Results.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
+    <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.Messages\Fdw.Messages.csproj" />
+    <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.MessageLogging.Abstractions\Fdw.MessageLogging.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.MessageLogging.SourceGenerators\Fdw.MessageLogging.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <!-- Built first, for FdwPackDataTestGenerator below; a project reference to this project states the generator itself -->
+    <ProjectReference Include="..\Fdw.Testing.DataTests.SourceGenerators\Fdw.Testing.DataTests.SourceGenerators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <!-- The generator and what it loads go in this package's analyzers folder, so a project that references the package gets its tests (FDW-9952). A project
+       reference drops from the nuspec, so the files are packed here. The pack runs for this project's framework, which the generator does not share, so that
+       property is not handed on. -->
+  <Target Name="FdwPackDataTestGenerator">
+    <MSBuild Projects="..\Fdw.Testing.DataTests.SourceGenerators\Fdw.Testing.DataTests.SourceGenerators.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_FdwDataTestGenerator" />
+    </MSBuild>
+    <ItemGroup>
+      <_FdwDataTestGeneratorFile Include="@(_FdwDataTestGenerator);@(_FdwDataTestGenerator->'%(RootDir)%(Directory)Gherkin.dll');@(_FdwDataTestGenerator->'%(RootDir)%(Directory)Cucumber.Messages.dll')" />
+      <TfmSpecificPackageFile Include="@(_FdwDataTestGeneratorFile)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_FdwDataTestGeneratorFile.FullPath)')" Text="FDW-9952: %(_FdwDataTestGeneratorFile.FullPath) is not built, so the package would give its consumer no tests." />
+  </Target>
+
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);FdwPackDataTestGenerator</TargetsForTfmSpecificContentInPackage>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- An Exe: after a test project compiles, the package's build target runs this assembly to read every listed feature's steps -->
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
+    <PackageDescription>Data tests (FDW-9694): a test project references this package and lists .feature files as AdditionalFiles, and gets one xUnit test per scenario, run through the same interpreter as FDW-9688. An unread step is a build error. Cucumber Messages are written for each feature.</PackageDescription>
+  </PropertyGroup>
+
+</Project>

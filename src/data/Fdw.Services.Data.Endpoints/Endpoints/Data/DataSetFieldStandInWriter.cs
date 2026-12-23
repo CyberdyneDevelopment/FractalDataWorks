@@ -125,6 +125,7 @@ internal static class DataSetFieldStandInWriter
         var updateCommand = new UpdateCommand<DataSetFieldStandInConfiguration>(current)
         {
             Sets = [nameof(current.IsCurrent), nameof(current.IsDeleted), nameof(current.ModifyDate)],
+            SeeksRows = true,
             Filter = new FilterExpression
             {
                 Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = current.Id }

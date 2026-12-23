@@ -86,7 +86,7 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                 new PipelineOwner(
                     sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
                     sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(),
-                    sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.IOrganizationProvider>(),
+                    sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.IOrganizationConfigurationProvider>(),
                     sp.GetService<ILogger<PipelineOwner>>()));
 
             // A stored SQL script is its own domain with one implementation, Sql (FDW-1442). It is registered beside the

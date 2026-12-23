@@ -55,7 +55,7 @@ public sealed class PreAuthenticationReadContextTests
                 Id = principal.Id, TenantId = Guid.NewGuid(), IsActive = active,
             });
         });
-        var tenants = new Mock<ITenantProvider>();
+        var tenants = new Mock<ITenantAccess>();
         tenants.Setup(p => p.ValidateTenantAccess(tenantId, principal.Id.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<bool>.Success(!notAMember));
 

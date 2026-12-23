@@ -16,6 +16,10 @@ namespace Fdw.Services.Etl.Abstractions.Execution;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public sealed class PipelineExecutionRequest
 {
+    private bool _isStored;
+    private string? _runMode;
+    private bool _startsOnLiveCopy;
+
     /// <summary>
     /// Gets the execution tracking ID created by IExecutionTracker before enqueue.
     /// </summary>
@@ -140,4 +144,26 @@ public sealed class PipelineExecutionRequest
     /// </summary>
     /// <remarks>Why on the request: the start's scope ends before the run's, and only the run's scope drains a writer of the run, so the record rides here to the run.</remarks>
     public IReadOnlyDictionary<string, object?>? GivenParameters { get; init; }
+
+    /// <summary>Gets whether the run and its request are stored already (FDW-10331).</summary>
+    public bool IsStored { get => _isStored; init => _isStored = value; }
+
+    /// <summary>Gets the run mode; none for a request the queue stored.</summary>
+    public string? RunMode { get => _runMode; init => _runMode = value; }
+
+    /// <summary>Gets whether only the live slot copy starts the run (FDW-10331).</summary>
+    public bool StartsOnLiveCopy { get => _startsOnLiveCopy; init => _startsOnLiveCopy = value; }
+
+    /// <summary>Copies the request, marked as stored.</summary>
+    /// <param name="runMode">The run mode.</param>
+    /// <param name="startsOnLiveCopy">Whether only the live slot copy starts the run.</param>
+    /// <returns>The copy.</returns>
+    public PipelineExecutionRequest AsStored(string? runMode, bool startsOnLiveCopy)
+    {
+        var stored = (PipelineExecutionRequest)MemberwiseClone();
+        stored._isStored = true;
+        stored._runMode = runMode;
+        stored._startsOnLiveCopy = startsOnLiveCopy;
+        return stored;
+    }
 }

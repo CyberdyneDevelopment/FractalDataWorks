@@ -25,7 +25,8 @@ namespace Fdw.Services.Etl.Execution;
 /// <para>
 /// The person is judged now, not when the run was accepted. Their account must still be one a token may be issued to in the run's tenant
 /// (<see cref="IIssuanceEligibility"/>, the check sign-in uses: not deleted, not disabled, not locked out, a member of the tenant), because
-/// <see cref="IUserPermissions.Get"/> answers a disabled person with their full grants. Their permissions are then read live, and every permission the
+/// <see cref="IUserPermissions.Get"/> answers a disabled person with their full grants. Their permissions are then read live, by the rule a token of theirs for that
+/// tenant is issued by (<see cref="SessionAuthorization.Held"/>, which adds what a current member of the global tenant holds there), and every permission the
 /// run's roles carry (<see cref="IRoleGrants.Get"/>) must be covered by the person's own (<see cref="PermissionCoverage"/>, the rule <c>ActingGrant</c>
 /// applies to a session acting with a role). A person who fails any of these is refused, never run as nobody.
 /// </para>
@@ -56,7 +57,7 @@ internal static class PipelineRunPerson
             return [];
 
         var registered = services.GetRequiredService<IServiceProviderIsService>();
-        return [.. new[] { typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(IUserPermissions), typeof(IRoleGrants) }
+        return [.. new[] { typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(ITenantAccess), typeof(IUserPermissions), typeof(IRoleGrants) }
             .Where(service => !registered.IsService(service))
             .Select(service => RunPersonLog.JudgeServiceNotRegistered(logger, service.Name))];
     }
@@ -76,7 +77,7 @@ internal static class PipelineRunPerson
         if (carried.IsFailure || carried.Value is not { } permissions)
             return carried.ToNewResult<IAuthenticationContext>();
 
-        var tenant = await services.GetRequiredService<ITenantProvider>().GetTenant(tenantId, cancellationToken).ConfigureAwait(false);
+        var tenant = await services.GetRequiredService<ITenantProvider>().Get(tenantId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure || tenant.Value is not { } read)
         {
             return GenericResult<IAuthenticationContext>.Failure(RunPersonLog.RunPersonTenantUnreadable(
@@ -101,25 +102,25 @@ internal static class PipelineRunPerson
     public static async Task<IGenericResult<IReadOnlyCollection<string>>> Judge(
         IServiceProvider services, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
     {
-        if (services.GetService<IIssuanceEligibility>() is not { } eligibility || services.GetService<ITenantProvider>() is not { } tenants)
+        if (services.GetService<IIssuanceEligibility>() is not { } eligibility || services.GetService<ITenantAccess>() is not { } access)
         {
             return GenericResult<IReadOnlyCollection<string>>.Failure(
                 RunPersonLog.RunPersonCannotBeJudged(logger, subject.ExecutionId, subject.PipelineName, personId));
         }
 
-        var eligible = await Eligible(eligibility, tenants, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
+        var eligible = await Eligible(eligibility, access, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
         return eligible.IsFailure
             ? eligible.ToNewResult<IReadOnlyCollection<string>>()
-            : await Carried(services, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
+            : await Carried(services, access, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
     }
 
     // The sign-in check: the account still exists, is active, is not locked out and is a member of the run's tenant. A deny is a refusal naming its reason
     // (RunPersonIneligible); a check that cannot be read is a refusal of its own (RunPersonEligibilityUnreadable).
     private static async Task<IGenericResult> Eligible(
-        IIssuanceEligibility eligibility, ITenantProvider tenants, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger,
+        IIssuanceEligibility eligibility, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger,
         CancellationToken cancellationToken)
     {
-        var decision = await eligibility.MayBeIssued(new Principal { Id = personId, TenantId = tenantId }, tenants, cancellationToken).ConfigureAwait(false);
+        var decision = await eligibility.MayBeIssued(new Principal { Id = personId, TenantId = tenantId }, access, cancellationToken).ConfigureAwait(false);
         if (decision.IsFailure || decision.Value is not { } judged)
         {
             return GenericResult.Failure(RunPersonLog.RunPersonEligibilityUnreadable(
@@ -131,12 +132,22 @@ internal static class PipelineRunPerson
             : GenericResult.Failure(RunPersonLog.RunPersonIneligible(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, judged.Reason));
     }
 
+    // What the person's own session in the tenant would hold now. Read as the system, as the sign-in reads it: the start of a run is judged in the session of whoever starts it, and the row
+    // policy of the tenants hides the global tenant from a session in another tenant.
+    private static async Task<IGenericResult<EffectiveAuthorization>> Held(
+        IServiceProvider services, ITenantAccess access, Guid personId, Guid tenantId, CancellationToken cancellationToken)
+    {
+        using var system = services.GetService<IAuthenticationContextAccessor>() is { } accessor ? new SystemAuthenticationContextScope(accessor) : null;
+        return await SessionAuthorization.Held(
+            services.GetRequiredService<IUserPermissions>(), services.GetRequiredService<ITenantProvider>(), access, personId, tenantId, organizationId: null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     // The permissions the run's roles carry, each of which the person must hold now.
     private static async Task<IGenericResult<IReadOnlyCollection<string>>> Carried(
-        IServiceProvider services, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
+        IServiceProvider services, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
     {
-        var held = await services.GetRequiredService<IUserPermissions>()
-            .Get(personId.ToString(), tenantId, orgId: null, cancellationToken).ConfigureAwait(false);
+        var held = await Held(services, access, personId, tenantId, cancellationToken).ConfigureAwait(false);
         if (held.IsFailure || held.Value is not { } authorization)
         {
             return GenericResult<IReadOnlyCollection<string>>.Failure(RunPersonLog.RunPersonNotPermitted(

@@ -6,7 +6,7 @@ using Fdw.ServiceTypes;
 namespace Fdw.Data.Abstractions;
 
 /// <summary>
-/// Declares whether a join run in memory ignores case when it matches text (FDW-8053; Mike, 2026-11-27: each server configures this).
+/// Declares whether a join run in memory ignores case when it matches text (FDW-8053): each server configures this.
 /// </summary>
 /// <remarks>
 /// The field is also the name of a Boolean setting (<c>SettingDefinitions</c>): a server setting row states the value and wins; where there is no row the value declared here

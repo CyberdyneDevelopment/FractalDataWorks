@@ -44,6 +44,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
     private readonly PipelineRunControl _control;
     private readonly PipelineAtOnceRuns _runs;
     private readonly IEffectiveSettingsProvider _settings;
+    private readonly PipelineRunsInHand _inHand;
     private readonly IExecutionCompletionSignaler? _signaler;
     private readonly ILogger _logger;
 
@@ -57,6 +58,8 @@ internal sealed class AtOnceRunner : IPipelineRunner
     /// <param name="runs">Holds the run for the host and gives it the token the host's stop cancels.</param>
     /// <param name="settings">The settings the ceilings on the limits are read from.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
+    /// <param name="acceptance">Stores the runs.</param>
+    /// <param name="inHand">The runs in hand.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it (optional).</param>
     /// <param name="logger">The logger.</param>
     public AtOnceRunner(
@@ -69,16 +72,19 @@ internal sealed class AtOnceRunner : IPipelineRunner
         PipelineAtOnceRuns runs,
         IEffectiveSettingsProvider settings,
         IHostPipelineRuns pipelineRuns,
+        IPipelineRunAcceptance acceptance,
+        PipelineRunsInHand inHand,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<AtOnceRunner>? logger = null)
     {
         _logger = (ILogger?)logger ?? NullLogger.Instance;
-        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, signaler, RunMode.Name, _logger);
+        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, acceptance, signaler, RunMode.Name, _logger);
         _broadcaster = broadcaster;
         _processor = processor;
         _control = control;
         _runs = runs;
         _settings = settings;
+        _inHand = inHand;
         _signaler = signaler;
     }
 
@@ -92,18 +98,34 @@ internal sealed class AtOnceRunner : IPipelineRunner
         if (limits.IsFailure || limits.Value is not { } stated)
             return limits.ToNewResult<Guid>();
 
-        var opened = await Open(start, pipeline, cancellationToken).ConfigureAwait(false);
+        var opened = await Open(start, pipeline, stated, cancellationToken).ConfigureAwait(false);
         if (opened.IsFailure || opened.Value is not { } run)
             return opened.ToNewResult<Guid>();
 
-        var request = PipelineRunOpening.RequestOf(start, pipeline, run.ExecutionId, run.Values, stated.TimeoutSeconds, stated.MaxSteps, run.Given, stated.Limits);
-        await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered", cancellationToken: cancellationToken).ConfigureAwait(false);
+        using (run)
+        {
+            if (run.Request is not { } request)
+                return GenericResult<Guid>.Success(run.ExecutionId);
 
-        var handle = _control.Register(run.ExecutionId, _runs.Stopping);
-        var held = _runs.HoldLimits(run.ExecutionId, stated.Limits);
+            Keep(start, run.ExecutionId);
+            await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered", cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            return Run(start, pipeline, stated, request);
+        }
+    }
+
+    private IGenericResult<Guid> Run(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, PipelineExecutionRequest request)
+    {
+        if (request.IsStored && !_inHand.Begin(request.ExecutionId))
+        {
+            PipelineRunRecoveryLog.RunInHandAlready(_logger, request.ExecutionId, pipeline.Name);
+            return GenericResult<Guid>.Success(request.ExecutionId);
+        }
+
+        var handle = _control.Register(request.ExecutionId, _runs.Stopping);
+        var held = _runs.HoldLimits(request.ExecutionId, stated.Limits);
         _runs.Run(() => RunAndRelease(request, handle, held));
-        PipelineRunStartLog.AtOnceRunStarted(_logger, pipeline.Name, run.ExecutionId, start.TriggerSource);
-        return GenericResult<Guid>.Success(run.ExecutionId);
+        PipelineRunStartLog.AtOnceRunStarted(_logger, pipeline.Name, request.ExecutionId, start.TriggerSource);
+        return GenericResult<Guid>.Success(request.ExecutionId);
     }
 
     /// <inheritdoc />
@@ -168,28 +190,29 @@ internal sealed class AtOnceRunner : IPipelineRunner
     }
 
     // The run's record, as every run's is opened; a caller that opened it already (the trigger does) is run as it prepared it, with no second record.
-    private async Task<IGenericResult<OpenedRun>> Open(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
+    private async Task<IGenericResult<PipelineRunAccepted>> Open(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, CancellationToken ct)
     {
         if (start.AwaitCompletion && _signaler is null)
-            return GenericResult<OpenedRun>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
+            return GenericResult<PipelineRunAccepted>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
 
         if (start.Opened is { } given)
         {
-            Keep(start, given.ExecutionId);
-            return GenericResult<OpenedRun>.Success(new OpenedRun(given.ExecutionId, given.ResolvedParameters, null));
+            return GenericResult<PipelineRunAccepted>.Success(
+                new PipelineRunAccepted(given.ExecutionId, RequestOf(start, pipeline, stated, given.ExecutionId, given.ResolvedParameters, null), null));
         }
 
         var planned = await _opening.Plan(start, pipeline, ct).ConfigureAwait(false);
-        if (planned.IsFailure || planned.Value is not { } plan)
-            return planned.ToNewResult<OpenedRun>();
-
-        var executionId = await _opening.Open(start, plan, ct).ConfigureAwait(false);
-        if (executionId.IsFailure)
-            return executionId.ToNewResult<OpenedRun>();
-
-        Keep(start, executionId.Value);
-        return GenericResult<OpenedRun>.Success(new OpenedRun(executionId.Value, plan.Values, PipelineRunOpening.GivenParameters(start, plan)));
+        return planned.IsFailure || planned.Value is not { } plan
+            ? planned.ToNewResult<PipelineRunAccepted>()
+            : await _opening.Open(
+                start, plan, id => RequestOf(start, pipeline, stated, id, plan.Values, PipelineRunOpening.GivenParameters(start, plan)), ct).ConfigureAwait(false);
     }
+
+    // What the run was given rides on its request to the run's own records writer (FDW-9639); a run its caller opened has its caller's record.
+    private static PipelineExecutionRequest RequestOf(
+        PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, Guid executionId, IReadOnlyDictionary<string, object?>? values,
+        IReadOnlyDictionary<string, object?>? given)
+        => PipelineRunOpening.RequestOf(start, pipeline, executionId, values, stated.TimeoutSeconds, stated.MaxSteps, given, stated.Limits);
 
     // Keeps the run's completion for a caller that awaits it; the caller then awaits, so it is released.
     private void Keep(PipelineStart start, Guid executionId)
@@ -208,7 +231,4 @@ internal sealed class AtOnceRunner : IPipelineRunner
     }
 
     private sealed record StatedLimits(int TimeoutSeconds, int MaxSteps, PipelineRunTimeAndStepLimits Limits);
-
-    // What the run was given rides on its request to the run's own records writer (FDW-9639); a run its caller opened has its caller's record.
-    private sealed record OpenedRun(Guid ExecutionId, IReadOnlyDictionary<string, object?>? Values, IReadOnlyDictionary<string, object?>? Given);
 }

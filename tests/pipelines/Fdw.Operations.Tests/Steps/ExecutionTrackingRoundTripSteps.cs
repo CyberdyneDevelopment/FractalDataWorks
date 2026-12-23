@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
@@ -42,7 +43,10 @@ internal sealed class ExecutionTrackingRoundTripSteps
     private int _attempts;
     private HeldExecutionItem? _heldJob;
     private HeldExecutionItem? _heldStage;
-    private IGenericResult<HeldExecutionItem>? _answer;
+    private IGenericResult? _answer;
+
+    // The stages a table of records names, by name; "load" is the held stage once it is created.
+    private readonly Dictionary<string, Guid> _stages = new(StringComparer.Ordinal);
 
     [Given("the store holds a running job of tenant A")]
     public void TheStoreHoldsARunningJob()
@@ -60,8 +64,9 @@ internal sealed class ExecutionTrackingRoundTripSteps
     public async Task TheSystemHoldsTheJob()
     {
         _store.Recount();
-        _answer = await Tracker().Hold(_job!.Id, TestContext.Current.CancellationToken);
-        _heldJob = Assert.IsType<HeldExecutionItem>(_answer.Value);
+        var held = await Tracker().Hold(_job!.Id, TestContext.Current.CancellationToken);
+        _answer = held;
+        _heldJob = Assert.IsType<HeldExecutionItem>(held.Value);
     }
 
     [Given("a stage {string} is created Running under the held job")]
@@ -77,7 +82,7 @@ internal sealed class ExecutionTrackingRoundTripSteps
     [Given("another writer moved the stage to {string}")]
     public void AnotherWriterMovedTheStage(string state) => _store.Items[_heldStage!.Item.Id].State = state;
 
-    [Given("another writer gets ahead of the next {int} event inserts")]
+    [Given("another writer gets ahead of the next {int} event insert(s)")]
     public void AnotherWriterGetsAhead(int inserts) => _store.RivalInserts = inserts;
 
     [When("the held stage is closed {string} with the code {string}")]
@@ -92,16 +97,146 @@ internal sealed class ExecutionTrackingRoundTripSteps
     [When("{int} event(s) is/are recorded on the held stage")]
     public async Task EventsAreRecordedOnTheStage(int count)
     {
-        _answer = await Record(_heldStage!, count);
-        _heldStage = _answer.IsSuccess ? _answer.Value : _heldStage;
+        var recorded = await Record(_heldStage!, count);
+        _answer = recorded;
+        _heldStage = recorded.IsSuccess ? recorded.Value : _heldStage;
     }
 
     [When("{int} events are recorded on the held job")]
     public async Task EventsAreRecordedOnTheJob(int count)
     {
-        _answer = await Record(_heldJob!, count);
-        _heldJob = _answer.IsSuccess ? _answer.Value : _heldJob;
+        var recorded = await Record(_heldJob!, count);
+        _answer = recorded;
+        _heldJob = recorded.IsSuccess ? recorded.Value : _heldJob;
     }
+
+    [Given("another writer moves the job to {string} right after the tracker reads it")]
+    public void AnotherWriterMovesTheJobAfterTheRead(string state) => _store.AfterNextItemRead = () => _store.Items[_job!.Id].State = state;
+
+    [When("the system moves the job to {string} by its Id")]
+    public async Task TheSystemMovesTheJobByItsId(string state)
+    {
+        _store.Recount();
+        _answer = await Tracker().TransitionState(_job!.Id, ExecutionStateTypes.ByName(state), "moved", "Ops", TestContext.Current.CancellationToken);
+    }
+
+    [When("the system ends the job {string} by its Id with the code {string}")]
+    public async Task TheSystemEndsTheJobByItsId(string state, string code)
+    {
+        _store.Recount();
+        _answer = await Tracker().Close(_job!.Id, ExecutionStateTypes.ByName(state), code, "the run ended", TestContext.Current.CancellationToken);
+    }
+
+    [When("the system records the event {string} on the job by its Id")]
+    public async Task TheSystemRecordsAnEventByItsId(string type)
+    {
+        _store.Recount();
+        _answer = await Tracker().RecordEvent(_job!.Id, type, "noted", null, "Ops", TestContext.Current.CancellationToken);
+    }
+
+    [When("the system creates a workflow {string} of tenant A by type and name")]
+    public async Task TheSystemCreatesAWorkflow(string name)
+    {
+        _store.Recount();
+        var created = await Tracker().CreateItem(ExecutionItemTypes.Workflow, name, TenantA, null, null, cancellationToken: TestContext.Current.CancellationToken);
+        _answer = created;
+        if (created.IsSuccess)
+            _stages[name] = created.Value!.Id;
+    }
+
+    [When("these records are written in one batch:")]
+    public async Task TheseRecordsAreWrittenInOneBatch(DataTable records)
+    {
+        _store.Recount();
+        List<ExecutionItemWrite> writes = [];
+        foreach (var row in records.Rows)
+        {
+            var stage = row["stage"];
+            ExecutionItemWrite write;
+            if (row["record"] == "starts")
+            {
+                var start = StartOf(stage);
+                write = row["under"] == "the job" ? ExecutionItemWrite.Starting(start, _heldJob) : ExecutionItemWrite.StartingUnder(start, _stages[row["under"]]);
+            }
+            else
+            {
+                write = ExecutionItemWrite.Changing(_heldStage!);
+            }
+
+            writes.Add(write with { Events = Entries(int.Parse(row["events"], CultureInfo.InvariantCulture)), End = EndOf(row["ends"]) });
+        }
+
+        _answer = await Tracker().Write(writes, TestContext.Current.CancellationToken);
+    }
+
+    [When("these records are written one at a time:")]
+    public async Task TheseRecordsAreWrittenOneAtATime(DataTable records)
+    {
+        _store.Recount();
+        Dictionary<string, HeldExecutionItem> held = new(StringComparer.Ordinal) { ["load"] = _heldStage!, ["the job"] = _heldJob! };
+        foreach (var row in records.Rows)
+        {
+            var stage = row["stage"];
+            if (row["record"] == "starts")
+                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().CreateItem(StartOf(stage), held[row["under"]], TestContext.Current.CancellationToken)).Value);
+
+            if (int.Parse(row["events"], CultureInfo.InvariantCulture) is var count and > 0)
+                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().RecordEvents(held[stage], Entries(count), TestContext.Current.CancellationToken)).Value);
+
+            var end = EndOf(row["ends"])!;
+            held[stage] = Assert.IsType<HeldExecutionItem>(
+                (await Tracker().Close(held[stage], end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, TestContext.Current.CancellationToken)).Value);
+        }
+    }
+
+    [Then("the job is stored {string}")]
+    public void TheJobIsStored(string state) => Assert.Equal(state, _store.Items[_job!.Id].State);
+
+    [Then("the job is stored {string} with the code {string} and an end time")]
+    public void TheJobIsStoredEnded(string state, string code)
+    {
+        var job = _store.Items[_job!.Id];
+        Assert.Equal(state, job.State);
+        Assert.Equal(code, job.ResultCode);
+        Assert.Equal("the run ended", job.ResultMessage);
+        Assert.NotNull(job.CompletedAt);
+        Assert.Equal(TenantA, job.TenantId);
+    }
+
+    [Then("the job's events are {string}, numbered from {int}")]
+    public void TheJobsEventsAre(string types, int first) => EventsAre(_job!.Id, types, first);
+
+    [Then("the job holds no event")]
+    public void TheJobHoldsNoEvent() => Assert.DoesNotContain(_store.Events, e => e.ExecutionItemId == _job!.Id);
+
+    [Then("the workflow {string} is stored with the events {string}, numbered from {int}")]
+    public void TheWorkflowIsStored(string name, string types, int first)
+    {
+        var workflow = _store.Items[_stages[name]];
+        Assert.Equal(TenantA, workflow.TenantId);
+        Assert.Equal(workflow.Id, workflow.RootExecutionItemId);
+        EventsAre(workflow.Id, types, first);
+    }
+
+    [Then("the stage {string} is stored {string} under {string} with the events {string}, numbered from {int}")]
+    public void TheNamedStageIsStored(string name, string state, string under, string types, int first)
+    {
+        var stage = _store.Items[_stages[name]];
+        Assert.Equal(state, stage.State);
+        Assert.Equal(state, stage.ResultCode);
+        Assert.NotNull(stage.StartedAt);
+        Assert.NotNull(stage.CompletedAt);
+        Assert.Equal(under == "the job" ? _job!.Id : _stages[under], stage.ParentExecutionItemId);
+        Assert.Equal(_job!.RootExecutionItemId, stage.RootExecutionItemId);
+        Assert.Equal(TenantA, stage.TenantId);
+        EventsAre(stage.Id, types, first);
+    }
+
+    [Then("no stage {string} is stored")]
+    public void NoStageIsStored(string name) => Assert.DoesNotContain(_store.Items.Values, item => string.Equals(item.Name, name, StringComparison.Ordinal));
+
+    [Then(@"^the last insert held (\d+) events$")]
+    public void TheLastInsertHeldEvents(int count) => Assert.Equal(count, _store.EventInserts[^1].Count);
 
     [Then("the tracker answers a success")]
     public void TheAnswerIsASuccess() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
@@ -214,18 +349,42 @@ internal sealed class ExecutionTrackingRoundTripSteps
         Assert.Equal(value, resolved.Value);
     }
 
+    private static IReadOnlyList<ExecutionEventEntry> Entries(int count)
+        => [.. Enumerable.Range(1, count).Select(n => new ExecutionEventEntry("Step", $"Step {n}", null, "Flow"))];
+
+    private static ExecutionItemEnd? EndOf(string state)
+        => string.IsNullOrEmpty(state) ? null : new ExecutionItemEnd(ExecutionStateTypes.ByName(state), DateTimeOffset.UtcNow, state, "the step ended");
+
+    private ExecutionItemStart StartOf(string stage)
+    {
+        var id = Guid.CreateVersion7();
+        _stages[stage] = id;
+        return new ExecutionItemStart(id, ExecutionItemTypes.Stage, stage, ExecutionStateTypes.Running) { Actor = "Flow" };
+    }
+
+    private void EventsAre(Guid item, string types, int first)
+    {
+        var events = _store.Events.Where(e => e.ExecutionItemId == item).OrderBy(e => e.SequenceNumber).ToList();
+        Assert.Equal(types.Split(',', StringSplitOptions.TrimEntries), events.Select(e => e.EventType));
+        Assert.Equal(Enumerable.Range(first, events.Count), events.Select(e => e.SequenceNumber));
+    }
+
     private async Task Close(string state, string code, DateTimeOffset completedAt)
     {
         _store.Recount();
-        _answer = await Tracker().Close(_heldStage!, ExecutionStateTypes.ByName(state), completedAt, code, "the step ended", TestContext.Current.CancellationToken);
-        _heldStage = _answer.IsSuccess ? _answer.Value : _heldStage;
+        var closed = await Tracker().Close(_heldStage!, ExecutionStateTypes.ByName(state), completedAt, code, "the step ended", TestContext.Current.CancellationToken);
+        _answer = closed;
+        _heldStage = closed.IsSuccess ? closed.Value : _heldStage;
     }
 
     private async Task Create(Guid id, string name, IExecutionStateType state)
     {
         _store.Recount();
-        _answer = await Tracker().CreateItem(new ExecutionItemStart(id, ExecutionItemTypes.Stage, name, state) { Actor = "Flow" }, _heldJob, TestContext.Current.CancellationToken);
-        _heldStage = _answer.IsSuccess ? _answer.Value : null;
+        var created = await Tracker().CreateItem(new ExecutionItemStart(id, ExecutionItemTypes.Stage, name, state) { Actor = "Flow" }, _heldJob, TestContext.Current.CancellationToken);
+        _answer = created;
+        _heldStage = created.IsSuccess ? created.Value : null;
+        if (_heldStage is not null)
+            _stages[name] = id;
     }
 
     private Task<IGenericResult<HeldExecutionItem>> Record(HeldExecutionItem item, int count)

@@ -92,7 +92,7 @@ public sealed class EscalationRecipientAdmissionTests
     public async Task AWebhookRecipientIsJudgedByItsAddressAndNeverByItsDomain()
     {
         var allowed = await Admit(Policy(true, ("https://hooks.example.com/services/T1", "Webhook")), Addresses("https://hooks.example.com/services/T1").Object, Domains().Object);
-        var refused = await Admit(Policy(true, ("http://10.20.30.40:8080/api", "Webhook")), Addresses().Object, Domains().Object);
+        var refused = await Admit(Policy(true, ("http://10.20.30.41:8080/api", "Webhook")), Addresses().Object, Domains().Object);
 
         allowed.IsSuccess.ShouldBeTrue();
         refused.IsFailure.ShouldBeTrue();

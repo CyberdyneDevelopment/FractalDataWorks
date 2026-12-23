@@ -100,13 +100,13 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
 
         // Why the stored organization is carried over (FDW-4362): the payload never states which organization owns the pipeline (a caller cannot assign one), and the graph is
         // rebuilt from the payload alone, so without this every save through the API cleared the owner that the run events and the organization's map are keyed on.
-        graph.Value.OrgId = stored.OrgId;
+        graph.Value.OrganizationId = stored.OrganizationId;
 
         // Why: a graph write states no component id, so a component that stays takes the stored one by its name, and what refers to it stays on it (FDW-8120).
         GraphComponentIdentity.Keep(stored, graph.Value);
 
         // An update cannot move a pipeline to another organization (FDW-4573): naming the one it already belongs to, or none, is fine.
-        var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, stored.OrgId, request.OrgId);
+        var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, stored.OrganizationId, request.OrgId);
         if (unchanged.IsFailure)
         {
             return unchanged.ToNewResult<GraphPayload>();

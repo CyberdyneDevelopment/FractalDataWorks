@@ -31,7 +31,7 @@ CREATE TABLE conn.HttpConnectionConfiguration
         ,HealthCheckEnabled BIT                NOT NULL
         ,HealthCheckOnStartup BIT              NOT NULL
         ,HealthCheckIntervalSeconds INT        NULL
-        ,CONSTRAINT FK_HttpConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.Connection(RowId)
+        ,CONSTRAINT FK_HttpConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.[Connection](RowId)
         ,CONSTRAINT PK_HttpConnectionConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
 GO

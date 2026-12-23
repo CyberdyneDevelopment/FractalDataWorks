@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Data;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -19,9 +20,9 @@ public sealed class OffsetRecordValueShape : RecordValueShapeBase
     public override bool Matches(object value) => value is DateTimeOffset;
 
     /// <inheritdoc />
-    public override bool TryMoment(object value, out DateTimeOffset moment)
+    public override bool TryMoment(object value, out FilterMoment moment)
     {
-        moment = (DateTimeOffset)value;
+        moment = FilterMomentKinds.OfValue(value).ToMoment(value);
         return true;
     }
 }

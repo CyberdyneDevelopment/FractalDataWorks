@@ -14,13 +14,13 @@ namespace Fdw.Services.Workspaces;
 /// </summary>
 public sealed class OrganizationPlaceParentSource : IPlaceParentSource
 {
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly ILogger<OrganizationPlaceParentSource> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OrganizationPlaceParentSource"/> class.</summary>
     /// <param name="organizations">Reads the organizations.</param>
     /// <param name="logger">The logger.</param>
-    public OrganizationPlaceParentSource(IOrganizationProvider organizations, ILogger<OrganizationPlaceParentSource>? logger)
+    public OrganizationPlaceParentSource(IOrganizationConfigurationProvider organizations, ILogger<OrganizationPlaceParentSource>? logger)
     {
         _organizations = organizations;
         _logger = logger ?? NullLogger<OrganizationPlaceParentSource>.Instance;
@@ -36,7 +36,7 @@ public sealed class OrganizationPlaceParentSource : IPlaceParentSource
         if (organization.IsFailure)
             return organization.ToNewResult<PlaceRef?>();
 
-        return organization.Value is { IsDeleted: false } found
+        return organization.Value is { } found
             ? GenericResult<PlaceRef?>.Success(new PlaceRef(PlaceKinds.Tenant, found.TenantId))
             : GenericResult<PlaceRef?>.Failure(PlaceAncestryLog.OrganizationNotFound(_logger, placeId.ToString("D")));
     }

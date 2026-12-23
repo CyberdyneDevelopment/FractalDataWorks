@@ -27,4 +27,7 @@ public sealed class LessThanOperator : FilterOperatorBase
     /// <inheritdoc />
     public override bool Matches(object? left, object? right)
         => FilterValueComparer.Compare(left, right) < 0;
+
+    /// <inheritdoc />
+    public override bool MixesOffsets(object? left, object? right) => FilterValueComparer.MixesOffsets(left, right);
 }

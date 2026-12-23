@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Configuration;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
+using Fdw.Messages;
+using Fdw.Results;
+using Fdw.Services.Configuration.Logging;
+using Fdw.Services.Results;
+using Fdw.Services.Data.Abstractions;
+
+namespace Fdw.Services.Configuration;
+
+// The provider limited to a scope, and what it asks of the domain's provider (FDW-10410).
+public abstract partial class DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>
+    : IScopableConfigurationProvider<TImplementationConfiguration>
+{
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IScopedConfigurationProvider<TImplementationConfiguration>>> Within(ConfigurationScopeBase scope, CancellationToken cancellationToken = default)
+    {
+        var members = await scope.Members(this, cancellationToken).ConfigureAwait(false);
+        if (members.IsFailure || members.Value is not { } condition) return members.ToNewResult<IScopedConfigurationProvider<TImplementationConfiguration>>();
+
+        ConfigurationScopeLog.Limited(_logger, typeof(TImplementationConfiguration).Name, scope.Name);
+        return GenericResult<IScopedConfigurationProvider<TImplementationConfiguration>>.Success(
+            new ScopedConfigurationProvider<TImplementationConfiguration, TDomain>(this, scope, condition));
+    }
+
+    /// <summary>The condition of the member with an id.</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <returns>The condition.</returns>
+    internal IFilterNode Identified(Guid id) => Equal(_commands.IdColumnName, id);
+
+    /// <summary>The condition of a member with a name, or with a slug where the domain record has one.</summary>
+    /// <param name="nameOrSlug">The name or slug.</param>
+    /// <returns>The condition.</returns>
+    internal IFilterNode NamedOrSlugged(string nameOrSlug)
+        => typeof(ISluggedDomainConfiguration).IsAssignableFrom(typeof(TDomain))
+            ? new FilterGroup
+            {
+                Operator = LogicalOperator.Or,
+                Nodes = [Equal(_commands.NameColumnName, nameOrSlug), Equal(nameof(ISluggedDomainConfiguration.Slug), nameOrSlug)],
+            }
+            : Equal(_commands.NameColumnName, nameOrSlug);
+
+    /// <summary>Writes a member in a unit of its own that is held to a scope.</summary>
+    /// <param name="bounds">The scope.</param>
+    /// <param name="record">The member.</param>
+    /// <param name="domain">The domain.</param>
+    /// <param name="implementationName">The implementation.</param>
+    /// <param name="name">The member's name.</param>
+    /// <param name="mayCreate">Whether the write may make the member.</param>
+    /// <param name="mayReplace">Whether the write may change the member.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Success, or why nothing was written.</returns>
+    internal Task<IGenericResult> WriteWithin(
+        ConfigurationUnitBounds bounds, TImplementationConfiguration record, string domain, string implementationName, string name, bool mayCreate, bool mayReplace,
+        CancellationToken cancellationToken)
+        => WriteInOwnUnit(record, domain, implementationName, name, mayCreate, mayReplace, bounds, cancellationToken);
+
+    /// <summary>Deletes a member in a unit of its own that is held to a scope.</summary>
+    /// <param name="bounds">The scope.</param>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Success, or why nothing was deleted.</returns>
+    internal Task<IGenericResult> DeleteWithin(ConfigurationUnitBounds bounds, Guid id, CancellationToken cancellationToken)
+        => DeleteInOwnUnit(id, bounds, cancellationToken);
+
+    /// <summary>The refusal of a delete that found no member.</summary>
+    /// <param name="key">What was asked for.</param>
+    /// <returns>The message.</returns>
+    internal IGenericMessage NothingToDelete(string key) => DefaultConfigurationProviderLog.DeleteTargetNotFound(_logger, typeof(TImplementationConfiguration).Name, key);
+
+    /// <summary>The refusal of a key that more than one member has.</summary>
+    /// <param name="key">What was asked for.</param>
+    /// <param name="ids">The members found.</param>
+    /// <returns>The failure.</returns>
+    internal IGenericResult Ambiguous(string key, IReadOnlyList<Guid> ids)
+        => GenericResult.Failure(
+            ServicesResultCodes.ByName("ConfigurationNameAmbiguous"), _logger,
+            ResultDetails.Create("type", typeof(TImplementationConfiguration).Name, "name", key, "count", ids.Count)
+                .With("ids", string.Join(", ", ids.Select(id => id.ToString("D", CultureInfo.InvariantCulture)))));
+
+    // Refuses a write of a member that is not in the scope its unit is held to. Asked once the member is claimed, before any of its rows is written.
+    private async Task<IGenericResult> InBounds(Guid id, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (BoundsOf(unit) is not { } bounds) return GenericResult.Success();
+
+        var inside = await IsInside(id, bounds, unit, ct).ConfigureAwait(false);
+        if (inside.IsFailure) return inside;
+
+        return inside.Value
+            ? GenericResult.Success()
+            : GenericResult.Failure(ConfigurationScopeLog.OutsideScope(_logger, typeof(TImplementationConfiguration).Name, id, bounds.Scope.Name));
+    }
+
+    // Refuses a write that left its member outside the scope its unit is held to, so the unit is rolled back.
+    private async Task<IGenericResult> StaysInBounds(Guid id, string name, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (BoundsOf(unit) is not { } bounds) return GenericResult.Success();
+
+        var inside = await IsInside(id, bounds, unit, ct).ConfigureAwait(false);
+        if (inside.IsFailure) return inside;
+
+        return inside.Value
+            ? GenericResult.Success()
+            : GenericResult.Failure(ConfigurationScopeLog.LeavesScope(_logger, typeof(TImplementationConfiguration).Name, name, bounds.Scope.Name));
+    }
+
+    // Puts a member the unit made in the scope the unit is held to.
+    private Task<IGenericResult> PutInBounds(TImplementationConfiguration record, string action, ConfigurationWriteScope unit, CancellationToken ct)
+        => BoundsOf(unit) is { } bounds && string.Equals(action, MintedAction, StringComparison.Ordinal)
+            ? bounds.Scope.Put(this, record, unit, ct)
+            : Task.FromResult(GenericResult.Success());
+
+    private ConfigurationUnitBounds? BoundsOf(ConfigurationWriteScope unit) => unit.Bounds is { } bounds && ReferenceEquals(bounds.Domain, this) ? bounds : null;
+
+    // Read on the unit, so it sees what the unit wrote.
+    private async Task<IGenericResult<bool>> IsInside(Guid id, ConfigurationUnitBounds bounds, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var keys = KeyFields();
+        if (keys.IsFailure || keys.Value is not { } keyFields) return keys.ToNewResult<bool>();
+
+        var asked = new DomainQuery(default(IFilterExpression).Within(Identified(id)).Within(bounds.Members), null, 0, 1, includeTotal: false, null);
+        var rows = await unit.Read<IEnumerable<TDomain>>(_commands.Get(DataStoreName, PathName, asked, keyFields), Target, ct).ConfigureAwait(false);
+        return rows.IsFailure ? rows.ToNewResult<bool>() : GenericResult<bool>.Success(rows.Value?.Any() is true);
+    }
+}

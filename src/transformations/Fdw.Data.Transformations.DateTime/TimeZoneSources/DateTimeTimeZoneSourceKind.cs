@@ -4,7 +4,7 @@ using Fdw.Collections.Attributes;
 
 namespace Fdw.Data.Transformations;
 
-/// <summary>A date and time: one of unspecified kind is read as UTC.</summary>
+/// <summary>A date and time: one of unspecified kind has no offset and is read in the source time zone.</summary>
 [TypeOption(typeof(TimeZoneSourceKinds), "DateTime")]
 [ExcludeFromCodeCoverage]
 public sealed class DateTimeTimeZoneSourceKind : TimeZoneSourceKindBase
@@ -19,13 +19,8 @@ public sealed class DateTimeTimeZoneSourceKind : TimeZoneSourceKindBase
     public override bool Holds(object value) => value is DateTime;
 
     /// <inheritdoc />
-    public override DateTimeOffset InZone(object value, TimeZoneInfo timeZone)
-    {
-        var input = (DateTime)value;
-        var utc = input.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(input, DateTimeKind.Utc)
-            : input.ToUniversalTime();
-        var converted = TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone);
-        return new DateTimeOffset(converted, timeZone.GetUtcOffset(converted));
-    }
+    public override DateTimeOffset? Moment(object value, TimeZoneInfo? sourceZone) =>
+        (DateTime)value is { Kind: DateTimeKind.Unspecified } written
+            ? SourceTimeZone.Moment(written, sourceZone)
+            : new DateTimeOffset((DateTime)value);
 }

@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// MessageLogging for keeping the requests of accepted pipeline runs and taking them up again after a restart (FDW-3216).
-/// EventId range: 22116-22136, 22710-22719 (FDW-3787, FDW-3786) and 22721-22722 (FDW-4084).
+/// EventId range: 22116-22136, 22710-22719 (FDW-3787, FDW-3786) 22721-22722 (FDW-4084), 22730, 22737-22740 and 22742-22747 (FDW-10331).
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUN")]
 public static partial class PipelineRunRecoveryLog
@@ -225,4 +225,64 @@ public static partial class PipelineRunRecoveryLog
     [MessageLogging(EventId = 21802, Level = LogLevel.Error,
         Message = "Giving up an interrupted run needs the reason, and the reason given is empty")]
     public static partial IGenericMessage GiveUpReasonRequired(ILogger logger);
+
+    /// <summary>Logs a stored run left to the live copy.</summary>
+    [MessageLogging(EventId = 22730, Level = LogLevel.Information,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' is left stored: this copy is not the live one, and the live copy starts it")]
+    public static partial IGenericMessage RunLeftForLiveCopy(ILogger logger, Guid executionId, string pipeline);
+
+    /// <summary>Logs a stored run that could not be moved to Triggered.</summary>
+    [MessageLogging(EventId = 22737, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' could not be moved to Triggered, so it is not started now and stays stored: {reason}")]
+    public static partial IGenericMessage RunNotMovedYet(ILogger logger, Guid executionId, string pipeline, string? reason);
+
+    /// <summary>Logs a run that was started elsewhere.</summary>
+    [MessageLogging(EventId = 22738, Level = LogLevel.Information,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' is '{state}' already, so another starter has it and it is not run again here")]
+    public static partial IGenericMessage RunStartedElsewhere(ILogger logger, Guid executionId, string pipeline, string state);
+
+    /// <summary>Logs a run that is in hand already.</summary>
+    [MessageLogging(EventId = 22739, Level = LogLevel.Information,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' is queued or running here already, so this start adds nothing")]
+    public static partial IGenericMessage RunInHandAlready(ILogger logger, Guid executionId, string pipeline);
+
+    /// <summary>Logs the start of a stored run.</summary>
+    [MessageLogging(EventId = 22740, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' was accepted and not started, so it is started from its stored request")]
+    public static partial IGenericMessage StoredRunStarted(ILogger logger, Guid executionId, string pipeline);
+
+    /// <summary>Logs a stored run that could not be started.</summary>
+    [MessageLogging(EventId = 22742, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' could not be started from its stored request and is tried again at the next pass: {reason}")]
+    public static partial IGenericMessage StoredRunNotStarted(ILogger logger, Guid executionId, string pipeline, string? reason);
+
+    /// <summary>Logs that the stored runs could not be read.</summary>
+    [MessageLogging(EventId = 22743, Level = LogLevel.Error,
+        Message = "The stored runs could not be read, so none is started in this pass: {reason}")]
+    public static partial IGenericMessage StoredRunsNotRead(ILogger logger, string? reason);
+
+    /// <summary>Logs a run taken over from the other slot.</summary>
+    [MessageLogging(EventId = 22744, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' was accepted on slot '{acceptedSlot}' and not started; slot '{slot}' is live and takes it over")]
+    public static partial IGenericMessage RunTakenOver(ILogger logger, Guid executionId, string pipeline, string acceptedSlot, string slot);
+
+    /// <summary>Logs that the takeover time is not set.</summary>
+    [MessageLogging(EventId = 22745, Level = LogLevel.Error,
+        Message = "The setting '{setting}' is not set to a positive number of seconds, so the runs the other slot accepted and did not start are not taken over")]
+    public static partial IGenericMessage SlotTakeoverNotSet(ILogger logger, string setting);
+
+    /// <summary>Logs a run that could not be taken back.</summary>
+    [MessageLogging(EventId = 22746, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' cannot be taken back: it is '{state}' and no longer waiting to start")]
+    public static partial IGenericMessage RunNotTakenBack(ILogger logger, Guid executionId, string state);
+
+    /// <summary>Logs a stored run left for the next start.</summary>
+    [MessageLogging(EventId = 22747, Level = LogLevel.Information,
+        Message = "Run '{executionId}' of pipeline '{pipeline}' had not begun when the host stopped: it stays stored and is started from its stored request")]
+    public static partial IGenericMessage RunWaitsForNextStart(ILogger logger, Guid executionId, string pipeline);
+
+    /// <summary>Logs a run that ends with the cut-off run that started it.</summary>
+    [MessageLogging(EventId = 22748, Level = LogLevel.Information,
+        Message = "Run '{executionId}' ('{name}') ends with the run that started it, which was cut off when the host stopped")]
+    public static partial IGenericMessage RunEndsWithItsParent(ILogger logger, Guid executionId, string name);
 }

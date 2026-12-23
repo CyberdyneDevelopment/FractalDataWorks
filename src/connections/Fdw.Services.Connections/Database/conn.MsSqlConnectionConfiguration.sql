@@ -70,7 +70,7 @@ CREATE TABLE conn.MsSqlConnectionConfiguration
         ,HealthCheckEnabled               BIT                NOT NULL
         ,HealthCheckOnStartup             BIT                NOT NULL
         ,HealthCheckIntervalSeconds       INT                NULL
-        ,CONSTRAINT FK_MsSqlConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.Connection(RowId)
+        ,CONSTRAINT FK_MsSqlConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.[Connection](RowId)
         ,CONSTRAINT PK_MsSqlConnectionConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
 GO

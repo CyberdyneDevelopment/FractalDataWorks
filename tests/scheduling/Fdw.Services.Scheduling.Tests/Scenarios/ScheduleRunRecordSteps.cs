@@ -83,8 +83,12 @@ internal sealed class ScheduleRunRecordSteps
     public void NoCachedReadWasInvalidated() => _gateway.Verify(g => g.InvalidateCachedResults(It.IsAny<DataStoreTarget>()), Times.Never);
 
     [Then("the count written is {int}")]
-    public void TheCountWrittenIs(int count) =>
-        Assert.Equal(count, Assert.IsType<UpdateCommand<ScheduleUpdateRecord>>(_command).Data.ConsecutiveFailures);
+    public void TheCountWrittenIs(int count)
+    {
+        var update = Assert.IsType<UpdateCommand<ScheduleUpdateRecord>>(_command);
+        Assert.True(update.SeeksRows);
+        Assert.Equal(count, update.Data.ConsecutiveFailures);
+    }
 
     [Then("the fire reported is the schedule's with {int} failed fires in a row, not started, due and run when it was")]
     public void TheFailedFireReported(int failures) => Assert.Equal(new ScheduleFireReport(ScheduleId, "Nightly", Tenant, Due, Ran, false, failures), _fire);

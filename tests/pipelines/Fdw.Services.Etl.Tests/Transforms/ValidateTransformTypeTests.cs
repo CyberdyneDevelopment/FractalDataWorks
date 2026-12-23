@@ -359,4 +359,21 @@ public sealed class ValidateTransformTypeTests
 
         public string? FilterExpression { get; set; }
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACheckThatComparesADateWithAnOffsetWithOneThatHasNoneFailsTheStageAndRejectsNoRecord()
+    {
+        var context = Context();
+        var record = new Dictionary<string, object?> { ["Label"] = "a", ["Modified"] = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Unspecified) };
+        var stage = Stage("Reject", ("Recent", "Modified > 2026-03-01T00:00:00Z"));
+
+        var batch = await _sut.TransformBatch([record], stage, context, TestContext.Current.CancellationToken);
+        var single = await _sut.Transform(record, stage, context, TestContext.Current.CancellationToken);
+
+        batch.IsFailure.ShouldBeTrue();
+        single.IsFailure.ShouldBeTrue();
+        context.Errors.ShouldBeEmpty();
+    }
 }

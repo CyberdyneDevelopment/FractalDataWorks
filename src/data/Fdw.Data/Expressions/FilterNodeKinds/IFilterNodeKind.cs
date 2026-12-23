@@ -34,4 +34,9 @@ public interface IFilterNodeKind : ITypeOption<int, FilterNodeKindBase>
     /// <param name="node">A node this kind <see cref="Holds"/>.</param>
     /// <returns>The container names; none for a node that reads only the filtered container.</returns>
     IEnumerable<string> RelatedContainers(IFilterNode node);
+
+    /// <summary>Lists the conditions of a node, those over related rows included, each with the container it tests.</summary>
+    /// <param name="node">A node this kind <see cref="Holds"/>.</param>
+    /// <returns>The conditions, in order.</returns>
+    IEnumerable<FilterConditionRead> Reads(IFilterNode node);
 }

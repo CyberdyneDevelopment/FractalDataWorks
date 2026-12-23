@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
@@ -31,8 +33,7 @@ namespace Fdw.Services.Workspaces;
 /// so, and the failure takes the thing with it. With the setting <c>FoundingMakesDefaultWorkspace</c> off (FDW-4600) no organization has a
 /// default workspace to name: nothing is placed and nothing is refused for the lack of one (a kind that is not a workspace resource kind
 /// is still refused, as it is the request's own fault). The default organization is read from <c>tenant.Organization</c> in the same unit of work,
-/// not through <c>IOrganizationProvider</c>: which provider a host registers follows its multitenancy option, and a single-tenant host (the ETL
-/// host and the scheduler) registers one that knows no organization, so a placement that asked it would refuse every create on those hosts. The
+/// not through <c>IOrganizationConfigurationProvider</c>, whose reads are not part of that unit. The
 /// row is inserted under the workspace's current configuration row without re-saving the workspace, so making a thousand data sets does not
 /// rewrite the workspace a thousand times.
 /// </remarks>
@@ -173,22 +174,59 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
         return await Insert(request, caller.Value.UserId, foreignKey, unit, cancellationToken).ConfigureAwait(false);
     }
 
-    // The workspace a write states, read by its name as the caller and judged by the access policy, in a scope of its own (the policy is scoped). Its Id, or the refusal.
-    private async Task<IGenericResult<Guid>> StatedWorkspace(PlacementRequest request, string place, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public async Task<IGenericResult<IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+    {
+        var viewed = await Judged(
+            workspace, (access, read) => access.MayView(read, cancellationToken), () => DefaultWorkspaceLog.WorkspaceReadUnavailable(_logger, workspace), cancellationToken)
+            .ConfigureAwait(false);
+        return viewed.IsFailure
+            ? viewed.ToNewResult<IFilterNode>()
+            : GenericResult<IFilterNode>.Success(new RelatedRowsFilter
+            {
+                TargetContainerName = ResourceContainer,
+                KeyConditions = [(nameof(WorkspaceResourceConfiguration.Id), nameof(WorkspaceResourceConfiguration.ResourceId))],
+                TargetFilter = new FilterGroup
+                {
+                    Operator = LogicalOperator.And,
+                    Nodes =
+                    [
+                        Condition("IsCurrent", "Equal", true),
+                        Condition("IsDeleted", "Equal", false),
+                        Condition("WorkspaceConfigurationId", "Equal", viewed.Value),
+                        Condition(nameof(WorkspaceResourceConfiguration.ResourceType), "In", kinds.Cast<object?>().ToList()),
+                    ],
+                },
+            });
+    }
+
+    private static FilterCondition Condition(string column, string comparison, object value)
+        => new() { PropertyName = column, Operator = FilterOperators.ByName(comparison), Value = value };
+
+    // The workspace a write states, which the caller must be allowed to add to. Its Id, or the refusal.
+    private Task<IGenericResult<Guid>> StatedWorkspace(PlacementRequest request, string place, CancellationToken cancellationToken)
+        => Judged(
+            place, (access, workspace) => access.MayWrite(workspace, cancellationToken),
+            () => DefaultWorkspaceLog.StatedPlacementUnavailable(_logger, request.Name, request.Kind, place), cancellationToken);
+
+    // A workspace read by its name as the caller and judged by the access policy, in a scope of its own (the policy is scoped). Its Id, or the refusal.
+    private async Task<IGenericResult<Guid>> Judged(
+        string place, Func<IWorkspaceAccessPolicy, IWorkspaceImplementationConfiguration, Task<IGenericResult>> judge, Func<IGenericMessage> unavailable,
+        CancellationToken cancellationToken)
     {
         if (_scopes is null)
-            return GenericResult<Guid>.Failure(DefaultWorkspaceLog.StatedPlacementUnavailable(_logger, request.Name, request.Kind, place));
+            return GenericResult<Guid>.Failure(unavailable());
 
         using var scope = _scopes.CreateScope();
         if (scope.ServiceProvider.GetService<IWorkspaceConfigurationProvider>() is not { } workspaces
             || scope.ServiceProvider.GetService<IWorkspaceAccessPolicy>() is not { } access)
-            return GenericResult<Guid>.Failure(DefaultWorkspaceLog.StatedPlacementUnavailable(_logger, request.Name, request.Kind, place));
+            return GenericResult<Guid>.Failure(unavailable());
 
         var read = await workspaces.Get(place, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure) return read.ToNewResult<Guid>();
         if (read.Value is not { } workspace) return WorkspaceAccessRefusals.Absent<Guid>(place, _logger);
 
-        var permitted = await access.MayWrite(workspace, cancellationToken).ConfigureAwait(false);
+        var permitted = await judge(access, workspace).ConfigureAwait(false);
         return permitted.IsFailure ? permitted.ToNewResult<Guid>() : GenericResult<Guid>.Success(workspace.Id);
     }
 

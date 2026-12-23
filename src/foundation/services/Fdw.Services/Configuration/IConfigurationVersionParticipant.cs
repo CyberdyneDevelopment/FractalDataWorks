@@ -35,6 +35,16 @@ internal interface IConfigurationVersionParticipant<TContract> : IConfigurationS
     /// </returns>
     Task<IGenericResult<TContract?>> ReadStored(Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken);
 
+    /// <summary>Reads, in the unit, the record a member had when it was deleted (FDW-9987).</summary>
+    /// <param name="domainId">The member's durable id.</param>
+    /// <param name="unit">The unit of work.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// The record; null when no deleted record has the id. A record that holds child collections is refused: a child deleted before its
+    /// member was cannot be told from one deleted with it.
+    /// </returns>
+    Task<IGenericResult<TContract?>> ReadDeleted(Guid domainId, ConfigurationWriteScope unit, CancellationToken cancellationToken);
+
     /// <summary>Retires one version of the record, and fails when that version is no longer the current one.</summary>
     /// <param name="domain">The domain container.</param>
     /// <param name="domainKeyValues">The domain row's key values.</param>

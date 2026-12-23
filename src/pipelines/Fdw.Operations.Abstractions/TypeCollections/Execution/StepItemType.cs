@@ -22,7 +22,8 @@ public sealed class StepItemType : ExecutionItemTypeBase
             canHaveParent: true,
             canContainSelf: false,
             subjectKind: ExecutionSubjectKinds.None,
-            handsWorkOn: false)
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

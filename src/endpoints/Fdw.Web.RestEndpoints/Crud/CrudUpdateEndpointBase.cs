@@ -82,7 +82,7 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
     /// <inheritdoc/>
     public override void Configure()
     {
-        // PATCH, always: an update names what changes, and the API takes no PUT (Mike, 2026-11-05: "we always always always use post and patch definitely not put"; FDW058).
+        // PATCH, always: an update names what changes, and the API takes no PUT (FDW058).
         Verbs(FastEndpoints.Http.PATCH);
         Routes(Route);
 #if DEVELOP

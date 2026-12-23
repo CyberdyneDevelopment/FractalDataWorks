@@ -52,7 +52,7 @@ public sealed class PipelineExecutionQueueTests
         settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
         var context = accessor ?? new Mock<IAuthenticationContextAccessor>();
         context.SetupProperty(a => a.Current);
-        return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).AddSingleton(Store().Object).AddSingleton(Stops()).BuildServiceProvider();
+        return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).AddSingleton(Store().Object).AddSingleton(Stops()).AddSingleton<PipelineRunsInHand>().BuildServiceProvider();
     }
 
     [Fact]

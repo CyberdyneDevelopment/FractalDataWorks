@@ -85,6 +85,7 @@ public sealed class DataSetProvider
         // domain's platform service provider, and reads through it.
         services.TryAddSingleton<IDataSetConfigurationProvider>(sp => sp.GetRequiredService<DataSetConfigurationProvider>());
         services.TryAddSingleton<IDataSetRecordProvider>(sp => sp.GetRequiredService<DataSetConfigurationProvider>());
+        services.TryAddSingleton<IScopableConfigurationProvider<IDataSetImplementationConfiguration>>(sp => sp.GetRequiredService<DataSetConfigurationProvider>());
 
         // The data set domain is a cited domain: an evaluation, a tag or a variation holds a data set's durable id, and the citation check asks this provider
         // whether it exists (FDW-6221). One line per cited domain, written in this two-type form: TryAddEnumerable tells entries apart by their implementation type, so

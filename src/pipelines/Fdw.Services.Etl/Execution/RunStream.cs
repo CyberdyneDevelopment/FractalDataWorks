@@ -46,6 +46,7 @@ public sealed class RunStream : IRunStream
     private readonly IExecutionTracker _tracker;
     private readonly IPipelineStatusBroadcaster? _broadcaster;
     private readonly IHostPipelineRuns _pipelineRuns;
+    private readonly RunTenantReach _reach;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunStream"/> class.</summary>
@@ -55,10 +56,12 @@ public sealed class RunStream : IRunStream
     /// <param name="time">The clock a piece is stamped with.</param>
     /// <param name="tracker">Reads a run's execution item, which states the run it restarts.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="broadcaster">Pushes each piece written to the hub group of its person, through the relay on a host that serves no hub (FDW-6140); a host with none keeps the pieces and the person reads them from the stream.</param>
     public RunStream(
-        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, IHostPipelineRuns pipelineRuns, ILogger<RunStream>? logger = null,
+        IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, IHostPipelineRuns pipelineRuns, RunTenantReach reach,
+        ILogger<RunStream>? logger = null,
         IPipelineStatusBroadcaster? broadcaster = null)
     {
         _broadcaster = broadcaster;
@@ -68,6 +71,7 @@ public sealed class RunStream : IRunStream
         _time = time;
         _tracker = tracker;
         _pipelineRuns = pipelineRuns;
+        _reach = reach;
         _logger = logger ?? NullLogger<RunStream>.Instance;
     }
 
@@ -105,6 +109,12 @@ public sealed class RunStream : IRunStream
             return GenericResult.Failure(RunStreamLog.NoStore(_logger));
         }
 
+        var reached = await _reach.ToChange(identity.TenantId, "the write of a run's stream", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+        {
+            return reached;
+        }
+
         var kept = await RetentionOf(identity, cancellationToken).ConfigureAwait(false);
         if (kept.IsFailure)
         {
@@ -113,13 +123,15 @@ public sealed class RunStream : IRunStream
 
         var retention = kept.Value;
 
-        var gateway = _gateways.ByName(DataGatewayNames.Main);
+        var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         var now = _time.GetUtcNow();
         if (string.Equals(kind, RunStreamKinds.StepStarted, StringComparison.Ordinal))
         {
+            // Only the run's tenant: the retention is that tenant's setting.
             // Why swept as a step starts: a step is not a hot path, and the table needs no sweeper of its own to stay within what the setting keeps.
             var swept = await gateway.Execute<int>(
-                Delete.From(ContainerName).DataStore(store).Path(PathName).Where("CreatedAt", FilterOperators.ByName("LessThan"), now.AddSeconds(-retention)).Build(), cancellationToken).ConfigureAwait(false);
+                Delete.From(ContainerName).DataStore(store).Path(PathName)
+                    .Where("TenantId", identity.TenantId).Where("CreatedAt", FilterOperators.ByName("LessThan"), now.AddSeconds(-retention)).Build(), cancellationToken).ConfigureAwait(false);
             if (swept.IsFailure)
             {
                 return GenericResult.Failure(RunStreamLog.NotWritten(_logger, kind, identity.ExecutionId, LoadFailureText.Of(swept)));
@@ -191,15 +203,16 @@ public sealed class RunStream : IRunStream
             return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NoStore(_logger));
         }
 
-        var sized = await _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId, null, cancellationToken).ConfigureAwait(false);
-        if (sized.IsFailure || sized.Value is not { } sizedStated)
+        var reached = await _reach.ToRead(tenantId, "the read of a run's stream", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
         {
-            return sized.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return reached.ToNewResult<IReadOnlyList<RunStreamPiece>>();
         }
 
-        if (!sizedStated.TryGetValue(out var page) || page <= 0)
+        var sized = await PageSize(tenantId, take, cancellationToken).ConfigureAwait(false);
+        if (sized.IsFailure)
         {
-            return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
+            return sized.ToNewResult<IReadOnlyList<RunStreamPiece>>();
         }
 
         var first = await FirstOfChain(tenantId, executionId, cancellationToken).ConfigureAwait(false);
@@ -209,13 +222,13 @@ public sealed class RunStream : IRunStream
         }
 
         var claimRootId = first.Value;
-        var read = await _gateways.ByName(DataGatewayNames.Main).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(
+        var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(
             Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
                 .Where(r => r.TenantId).Equal(tenantId)
                 .Where(r => r.ClaimRootId).Equal(claimRootId)
                 .Where(r => r.RowId).GreaterThan(afterSequence)
                 .OrderBy(r => r.RowId)
-                .Paging(0, take is { } asked && asked > 0 && asked < page ? asked : page)
+                .Paging(0, sized.Value)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is null)
@@ -235,6 +248,23 @@ public sealed class RunStream : IRunStream
 
         return GenericResult<IReadOnlyList<RunStreamPiece>>.Success(
             [.. rows.Select(row => new RunStreamPiece(row.RowId, row.ExecutionId, row.Kind, row.StepName, row.Text, row.CreatedAt))]);
+    }
+
+    // How many pieces one read gives: the tenant's page size, or fewer when the caller asks for fewer.
+    private async Task<IGenericResult<int>> PageSize(Guid tenantId, int? take, CancellationToken cancellationToken)
+    {
+        var sized = await _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId, null, cancellationToken).ConfigureAwait(false);
+        if (sized.IsFailure || sized.Value is not { } stated)
+        {
+            return sized.ToNewResult<int>();
+        }
+
+        if (!stated.TryGetValue(out var page) || page <= 0)
+        {
+            return GenericResult<int>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
+        }
+
+        return GenericResult<int>.Success(take is { } asked && asked > 0 && asked < page ? asked : page);
     }
 
     // Each restart's execution item states the run it restarts, so the walk goes back until an item states none. A run of another tenant answers the not-found of an unknown one, also to a caller whose tracker

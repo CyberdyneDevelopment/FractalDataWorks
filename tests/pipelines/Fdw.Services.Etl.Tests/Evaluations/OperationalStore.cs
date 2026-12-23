@@ -6,6 +6,7 @@ using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Query;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Evaluations;
 
@@ -60,7 +61,7 @@ internal sealed class OperationalStore
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken _) => Task.FromResult(writes[Held(target, target.Container)](command)));
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(p => p.ByName(DataGatewayNames.Main)).Returns(gateway.Object);
+        gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
         return gateways.Object;
     }
 
@@ -96,7 +97,7 @@ internal sealed class OperationalStore
         {
             var filter = Assert.IsType<QueryCommand<TRow>>(command).Filter?.Root;
             Assert.NotNull(filter);
-            return GenericResult<IEnumerable<TRow>>.Success([.. Rows.Where(row => InMemoryQuery.Matches(Values(row), filter)).Select(Copy)]);
+            return GenericResult<IEnumerable<TRow>>.Success([.. Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).Value).Select(Copy)]);
         }
 
         public IGenericResult<int> Write(IDataCommand command) =>
@@ -123,7 +124,7 @@ internal sealed class OperationalStore
             var filter = command.Filter?.Root;
             Assert.NotNull(filter);
             var sets = Assert.IsAssignableFrom<IReadOnlyList<string>>(command.Sets);
-            var matched = Rows.Where(row => InMemoryQuery.Matches(Values(row), filter)).ToList();
+            var matched = Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).Value).ToList();
             foreach (var property in sets.Select(set => Assert.IsAssignableFrom<System.Reflection.PropertyInfo>(typeof(TRow).GetProperty(set))))
             {
                 matched.ForEach(row => property.SetValue(row, property.GetValue(command.Data)));

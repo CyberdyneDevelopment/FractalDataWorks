@@ -1,3 +1,4 @@
+using System;
 using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
@@ -138,4 +139,16 @@ public static partial class ConnectionEndpointLog
     /// <summary>Logs that the request failed: A reason is required to enable a connection.</summary>
     [MessageLogging(EventId = 21006, Level = LogLevel.Warning, Message = "A reason is required to enable a connection", ClientMessage = "A reason is required to enable a connection")]
     public static partial IGenericMessage EnableConnectionAReasonIsRequiredTo(ILogger logger);
+
+    /// <summary>Logs a request to give a connection to an organization that does not state where it goes, or states two places (FDW-10001).</summary>
+    [MessageLogging(EventId = 21008, Level = LogLevel.Warning,
+        Message = "Connection '{connectionName}' was not moved: the request must state either 'organizationId', or 'wholeTenant' as true, and not both",
+        ClientMessage = "State either 'organizationId', or 'wholeTenant' as true, and not both")]
+    public static partial IGenericMessage ConnectionOrganizationNotStated(ILogger logger, string connectionName);
+
+    /// <summary>Logs a connection made for an organization by a caller who acts in no tenant (FDW-10001).</summary>
+    [MessageLogging(EventId = 21009, Level = LogLevel.Warning,
+        Message = "Connection '{connectionName}' was not made in organization {organizationId}: the caller acts in no tenant",
+        ClientMessage = "A connection can only be made in an organization of the tenant you act in")]
+    public static partial IGenericMessage ConnectionOrganizationWithoutTenant(ILogger logger, string connectionName, Guid organizationId);
 }

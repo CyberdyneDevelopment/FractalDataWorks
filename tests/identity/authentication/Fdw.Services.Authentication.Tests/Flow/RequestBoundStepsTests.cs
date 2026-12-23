@@ -40,7 +40,7 @@ public sealed class RequestBoundStepsTests
 
         public IAuthenticationStep BindToRequest(object services) => new NeedsRequest { Held = (Carrier)services };
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
@@ -54,7 +54,7 @@ public sealed class RequestBoundStepsTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 

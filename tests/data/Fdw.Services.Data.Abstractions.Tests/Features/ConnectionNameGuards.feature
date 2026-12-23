@@ -14,3 +14,13 @@ Feature: Connection names are declared by the host
   Scenario: No connection name holder or domain collection has a writable name
     When the source files are scanned for writable connection names
     Then no connection name holder or domain collection has a writable name
+
+  @FDW-10434
+  Scenario: Only services that check the caller's tenant ask for the gateway of the host's own services
+    When the source files are scanned for the gateway of the host's own services
+    Then only the listed services ask for it
+
+  @FDW-10434
+  Scenario: No caller chooses a data gateway
+    When the source files are scanned for data gateway names
+    Then every data gateway is asked for by a constant

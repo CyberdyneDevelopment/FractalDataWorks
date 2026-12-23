@@ -175,7 +175,7 @@ public static class SqlValues
         converted = text;
         if (type == typeof(DateTime) && DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var moment))
             converted = moment;
-        else if (type == typeof(DateTimeOffset) && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var offset))
+        else if (type == typeof(DateTimeOffset) && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var offset))
             converted = offset;
         else if (type == typeof(Guid) && Guid.TryParse(trimmed, out var id))
             converted = id;

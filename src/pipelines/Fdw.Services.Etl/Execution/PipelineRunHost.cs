@@ -20,10 +20,19 @@ internal static class PipelineRunHost
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The Id, or a failure naming the host and why its row could not be used.</returns>
-    public static async Task<IGenericResult<Guid>> IdOf(IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+    public static Task<IGenericResult<Guid>> IdOf(IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+        => IdOf(services.GetRequiredService<IHostEnvironment>(), services.GetRequiredService<IHostConfigurationProvider>(), logger, cancellationToken);
+
+    /// <summary>Reads the Id of this host's Host row.</summary>
+    /// <param name="environment">The host environment.</param>
+    /// <param name="hosts">The host configurations.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The Id, or the failure.</returns>
+    public static async Task<IGenericResult<Guid>> IdOf(IHostEnvironment environment, IHostConfigurationProvider hosts, ILogger logger, CancellationToken cancellationToken)
     {
-        var name = services.GetRequiredService<IHostEnvironment>().ApplicationName;
-        var host = await services.GetRequiredService<IHostConfigurationProvider>().Get(name, cancellationToken).ConfigureAwait(false);
+        var name = environment.ApplicationName;
+        var host = await hosts.Get(name, cancellationToken).ConfigureAwait(false);
         if (host.IsFailure)
         {
             return GenericResult<Guid>.Failure(PipelineRunRecoveryLog.HostRowUnavailable(logger, name, host.CurrentMessage));

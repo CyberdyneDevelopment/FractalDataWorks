@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Etl.Execution.Claims;
@@ -137,6 +138,8 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
+            // The sweep has no caller: a declared operational store refuses one that is not the system (FDW-10434).
+            using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
             var swept = await scope.ServiceProvider.GetRequiredService<IPipelineRunClaimService>().Renew(
                 [], scope.ServiceProvider.GetRequiredService<IHostEnvironment>().ApplicationName, scope.ServiceProvider.GetRequiredService<ISlotRole>().SlotName, cancellationToken).ConfigureAwait(false);
             if (swept.IsFailure)

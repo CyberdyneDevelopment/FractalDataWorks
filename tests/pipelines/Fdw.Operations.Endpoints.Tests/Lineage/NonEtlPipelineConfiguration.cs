@@ -22,7 +22,7 @@ internal sealed class NonEtlPipelineConfiguration : IPipelineImplementationConfi
     public string Implementation { get; set; } = string.Empty;
 
     /// <inheritdoc/>
-    public Guid? OrgId { get; set; }
+    public Guid? OrganizationId { get; set; }
 
     public string? Description { get; set; }
 

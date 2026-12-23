@@ -50,6 +50,7 @@ internal sealed class RunRequestStoreScenario
     private static readonly DateTimeOffset Created = new(2026, 10, 29, 20, 0, 0, TimeSpan.Zero);
 
     private readonly Dictionary<string, PipelineExecutionRequest> _runs = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, Mock<IExecutionItem>> _items = [];
     private readonly List<EtlPipelineRunRequestKey> _otherKeys = [];
     private string _hostName = string.Empty;
     private PipelineRunRequestStore? _store;
@@ -92,7 +93,7 @@ internal sealed class RunRequestStoreScenario
     {
         _hostName = hostName;
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(Gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(Gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var environment = new Mock<IHostEnvironment>();
@@ -202,8 +203,12 @@ internal sealed class RunRequestStoreScenario
         item.SetupGet(i => i.Id).Returns(id);
         item.SetupGet(i => i.State).Returns(state);
         item.SetupGet(i => i.CreatedAt).Returns(Created.AddMinutes(-minutesOld));
+        _items[id] = item;
         Tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
     }
+
+    /// <summary>Sets the parent of the run's record.</summary>
+    public void ParentIs(Guid id, Guid parent) => _items[id].SetupGet(i => i.ParentId).Returns(parent);
 
     /// <summary>No unstarted record is listed.</summary>
     public void NoUnstartedRecordsWithoutRow() => Tracker

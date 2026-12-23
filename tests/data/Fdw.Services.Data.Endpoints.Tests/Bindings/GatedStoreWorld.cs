@@ -149,7 +149,7 @@ public sealed class GatedStoreWorld
 
     private DataStoreItemOwnership Ownership() => new(
         _stores.Object, _workspaces.Object, _access.Object, _owners.Object, new Mock<IFrameworkAuthorizationService>(MockBehavior.Strict).Object,
-        new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object, new Mock<IOrganizationProvider>(MockBehavior.Strict).Object,
+        new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object, new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict).Object,
         new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, new Mock<IInheritedSettings>(MockBehavior.Strict).Object);
 
     public sealed class UpdateRoute(IDataStoreConfigurationProvider stores, IConnectionConfigurationProvider connections)

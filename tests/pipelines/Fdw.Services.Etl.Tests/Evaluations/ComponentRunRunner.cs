@@ -121,7 +121,8 @@ internal sealed class ComponentRunRunner
                     {
                         ["SubjectId"] = link.SubjectId, ["IsCurrent"] = link.IsCurrent, ["IsDeleted"] = link.IsDeleted,
                     },
-                    filter)),
+                    filter,
+                    NullLogger.Instance).Value),
         ]);
     }
 }

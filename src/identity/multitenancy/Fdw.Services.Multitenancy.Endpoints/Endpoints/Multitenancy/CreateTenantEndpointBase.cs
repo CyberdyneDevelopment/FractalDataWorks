@@ -77,15 +77,15 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
             return;
         }
 
-        // Whether people can switch into the tenant is the caller's choice; there is no default (FDW-3823).
-        if (req.IsSelectable is not { } isSelectable)
+        // What the tenant is, is the caller's choice; there is no default (FDW-3823, FDW-9987).
+        if (string.IsNullOrWhiteSpace(req.Implementation))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.CreateTenantIsselectableIsRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.CreateTenantImplementationIsRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var founded = await _founding
-            .Found(new NewTenant(req.Name, req.Slug, req.OrgPrefix, req.ConnectionName, isSelectable, req.OrganizationSlug), administratorId, req.AdministratorRole, ct)
+            .Found(new NewTenant(req.Name, req.Slug, req.OrgPrefix, req.ConnectionName, req.Implementation, req.OrganizationSlug), administratorId, req.AdministratorRole, ct)
             .ConfigureAwait(false);
         if (founded.IsFailure)
         {
@@ -111,7 +111,7 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
     {
         // A tenant that was made is recorded whatever the caller does; a dropped request must not leave a made tenant unaudited (FDW-5271).
         var audited = await TenantChangeAudit.Record(_audit, "TenantMade", tenantId, null,
-            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'", CancellationToken.None).ConfigureAwait(false);
+            $"Slug='{req.Slug}'; Name='{req.Name}'; Implementation='{req.Implementation}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'", CancellationToken.None).ConfigureAwait(false);
         if (audited.IsFailure)
         {
             TenantEndpointLog.ChangeNotAudited(EndpointLogger, tenantId, audited.CurrentMessage);
@@ -119,7 +119,7 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
             return;
         }
 
-        var tenant = await _tenants.GetTenant(tenantId, ct).ConfigureAwait(false);
+        var tenant = await _tenants.Get(tenantId, ct).ConfigureAwait(false);
         if (!tenant.IsSuccess || tenant.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(tenant, HttpContext)).ConfigureAwait(false);

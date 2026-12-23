@@ -227,7 +227,8 @@ internal sealed class AudienceSignInScenario : IDisposable
                 [nameof(UserTokenRevocationEntry.UserId)] = row.UserId,
                 [nameof(UserTokenRevocationEntry.RevokedAt)] = row.RevokedAt,
             },
-            ((IQueryCommand)command).Filter!.Root!);
+            ((IQueryCommand)command).Filter!.Root!,
+            NullLogger.Instance).Value;
 
     private IUserConfigurationProvider Users()
     {
@@ -250,7 +251,7 @@ internal sealed class AudienceSignInScenario : IDisposable
     private static ITenantProvider Tenants()
     {
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Id == id)));
         return tenants.Object;
     }

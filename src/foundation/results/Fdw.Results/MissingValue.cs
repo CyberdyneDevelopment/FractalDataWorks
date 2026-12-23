@@ -8,7 +8,7 @@ namespace Fdw.Results;
 /// <remarks>
 /// Why named: a reader guarding <c>!result.IsSuccess || result.Value is null</c> used to report <c>CurrentMessage ?? "..."</c>,
 /// a default message for the success-without-value half. That half is the producer's defect, and this message says so with a
-/// code the logs can find, as <see cref="UnstatedFailure"/> does for a failure without a message (Mike, ee99604a).
+/// code the logs can find, as <see cref="UnstatedFailure"/> does for a failure without a message (ee99604a).
 /// </remarks>
 public static class MissingValue
 {

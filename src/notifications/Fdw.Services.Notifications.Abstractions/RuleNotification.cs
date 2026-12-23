@@ -40,4 +40,10 @@ public sealed class RuleNotification
     /// every other service is sent the words.
     /// </summary>
     public NotificationPayload? Payload { get; init; }
+
+    /// <summary>
+    /// Gets the recipients the caller names for this one notification, such as the owner of the thing it is about. They are sent to with the
+    /// recipients stored on the rule; none when the rule's own recipients are all it reaches.
+    /// </summary>
+    public IReadOnlyList<string> Recipients { get; init; } = [];
 }

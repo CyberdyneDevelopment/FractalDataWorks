@@ -144,5 +144,8 @@ internal sealed class DeleteAndPlacementSteps
 
         public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
             => Task.FromResult(GenericResult.Success());
+
+        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 }

@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Messages;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.Multitenancy.Logging;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -20,7 +21,7 @@ namespace Fdw.Services.Multitenancy;
 
 /// <summary>
 /// Multitenancy option for hosts that resolve no tenant from a request (the ETL host, the scheduler). Registers the always-on request-scoped contexts and
-/// <see cref="ConfiguredTenantProvider"/>/<see cref="ConfiguredOrganizationProvider"/>, which answer tenant and organization facts from the configuration database
+/// <see cref="TenantProvider"/>/<see cref="OrganizationConfigurationProvider"/>, which answer tenant and organization facts from the configuration database
 /// (<c>tenant.Tenants</c>, <c>tenant.UserTenantsConfiguration</c>, <c>tenant.Organization</c>), so the check that a person may act in a tenant, and that a tenant
 /// is the global one, can be made (FDW-6528). It resolves no tenant per request: <see cref="EnablesTenantResolution"/> is false.
 /// </summary>
@@ -41,7 +42,6 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
         displayName: "Single Tenant",
         description: "Answers tenant and organization facts from the configuration database and resolves no tenant from a request")
     {
-
         Registration((builder, loggerFactory) =>
         {
 
@@ -49,16 +49,12 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
 
             // A real read (FDW-6528): a run started for a person is judged by whether that person is a current member of the tenant it acts in and whether the tenant
             // is the global one, and the null provider answered "unavailable" to both, so every such run was refused on the ETL host and the scheduler.
-            builder.Services.AddScoped<ITenantProvider>(sp => new ConfiguredTenantProvider(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(),
-                MultitenancyTypes.ConfigurationConnection, TenantPath, TenantsContainer, UserTenantsContainer,
-                sp.GetService<ILogger<ConfiguredTenantProvider>>()));
-            // A real read, not the null provider (FDW-4573): this host resolves no tenant per request, but a pipeline is made in an organization, and the check that the
-            // organization exists, belongs to a tenant and is active has to find it. The SQL multitenancy type registers its own provider for hosts that resolve tenants.
-            builder.Services.TryAddSingleton<IOrganizationProvider>(sp => new ConfiguredOrganizationProvider(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(),
-                MultitenancyTypes.ConfigurationConnection, TenantPath, OrganizationContainer,
-                sp.GetService<ILogger<ConfiguredOrganizationProvider>>()));
+            RegisterTenants(
+                builder.Services,
+                _ => new ConfigurationPlace(MultitenancyTypes.ConfigurationConnection, TenantPath),
+                _ => new TenantTables(MultitenancyTypes.ConfigurationConnection, TenantPath, TenantFeaturesContainer, TenantRolesContainer, UserTenantsContainer));
+            // The check that a pipeline's organization exists, belongs to a tenant and is active reads it here (FDW-4573).
+            RegisterOrganizations(builder.Services, _ => new ConfigurationPlace(MultitenancyTypes.ConfigurationConnection, TenantPath));
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
@@ -75,7 +71,11 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
                 .SelectMany(path => path.Containers)
                 .Select(container => container.Name)
                 .ToList();
-            List<IGenericMessage> gaps = [.. new[] { TenantsContainer, UserTenantsContainer, OrganizationContainer }
+            List<IGenericMessage> gaps = [.. new[]
+                {
+                    TenantsContainer, GlobalTenantsContainer, NormalTenantsContainer, SystemTenantsContainer,
+                    TenantFeaturesContainer, TenantRolesContainer, UserTenantsContainer, OrganizationsContainer, OrganizationImplementationContainer
+                }
                 .Where(name => !declared.Contains(name, StringComparer.OrdinalIgnoreCase))
                 .Select(name => TenantLookupLog.ContainerNotDeclared(logger, MultitenancyTypes.ConfigurationConnection, TenantPath, name))];
             return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
@@ -83,9 +83,9 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
     }
 
     private const string TenantPath = "tenant";
-    private const string TenantsContainer = "Tenants";
     private const string UserTenantsContainer = "UserTenantsConfiguration";
-    private const string OrganizationContainer = "Organization";
+    private const string TenantFeaturesContainer = "TenantFeatures";
+    private const string TenantRolesContainer = "TenantRoles";
 
     /// <inheritdoc/>
     public override bool EnablesTenantResolution => false;

@@ -13,8 +13,8 @@ namespace Fdw.Services.Settings;
 /// assumed in code, so one that has neither is a failure naming the owner, the field and the setting.
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-04: "I don't care what you set the default to as long as it is in configuration and not hardcoded", and "it should probably be
-/// set in the configuration provider somehow so you don't have scope issues". A create path calls this for each value its request may leave
+/// A default is in configuration, never hardcoded, and is read through the configuration provider so that the scope chain applies.
+/// A create path calls this for each value its request may leave
 /// out, so the stored row always states the value it was given.
 /// </remarks>
 public static class InstanceDefault
@@ -74,8 +74,7 @@ public static class InstanceDefault
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a failure naming the owner, the field and the server-wide setting when none is there.</returns>
     /// <remarks>
-    /// Mike, 2026-11-04: "clearly you should have a default server value ... connection type should override those for each connection type or
-    /// maybe service type". A type that needs its own value gets a row named <c>{setting}.{typeName}</c>; every other type reads the server's.
+    /// There is a server-wide default value, and a type can override it. A type that needs its own value gets a row named <c>{setting}.{typeName}</c>; every other type reads the server's.
     /// </remarks>
     public static async Task<IGenericResult<T>> ResolveForType<T>(
         T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName, string field,

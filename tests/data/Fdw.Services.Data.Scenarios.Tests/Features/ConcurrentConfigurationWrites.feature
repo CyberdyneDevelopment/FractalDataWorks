@@ -16,6 +16,7 @@ Feature: Configuration writes made at the same time neither deadlock nor lose a 
   - Do updates of one data set sent at once each answer 200 or 409, with at least one 200 each round, and leave the data set as one of the 200s wrote it?
   - Do display name updates of one data set sent at once, each of which writes a new version of its domain row, refuse every loser with 409 SERVICES-42025
     and leave the data set, under its own id, as one of the 200s wrote it?
+  - Do kind changes of different data sets sent at once each answer 200, with no deadlock on data.DataSet (FDW-10448)?
   - Does an update and a delete of one data set sent at once leave it whole: either deleted and not read, or kept and read?
 
   Background:
@@ -51,6 +52,12 @@ Feature: Configuration writes made at the same time neither deadlock nor lose a 
     Then no answer was 503 and none carried MSSQL-81000
     And every delete answered 200, 204 or 409 and every update answered 200, 404 or 409
     And each data set whose delete answered 200 or 204 reads as not found, and each other one reads as found
+
+  # A change of kind writes the data set's domain row in place. Before FDW-10448 that UPDATE scanned data.DataSet and locked other data sets' rows.
+  Scenario: Kind changes of different data sets sent at the same moment do not wait on each other's rows
+    When 10 rounds each make 4 data sets of one source in the source, then add a second source to each at the same moment, then read them
+    Then no answer was 503 and none carried MSSQL-81000
+    And every kind change answered 200 and its data set reads as a "Compound" data set
 
   # A data set's domain row (data.DataSet) carries two list fields, DisplayName and Abbreviation: DataSetDomainConfiguration's properties beyond
   # DomainConfiguration's. An update that changes one writes a new version of the domain row (CurrentDomainRow): it retires the implementation rows under the

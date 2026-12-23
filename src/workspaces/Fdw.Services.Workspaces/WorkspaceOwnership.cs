@@ -9,4 +9,4 @@ namespace Fdw.Services.Workspaces;
 /// <param name="DefaultFor">
 /// The organization whose <c>DefaultWorkspaceId</c> names this workspace; <see langword="null"/> when none does.
 /// </param>
-public sealed record WorkspaceOwnership(System.Guid TenantId, OrganizationConfiguration? DefaultFor);
+public sealed record WorkspaceOwnership(System.Guid TenantId, IOrganizationImplementationConfiguration? DefaultFor);

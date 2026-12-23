@@ -87,6 +87,7 @@ public static class PipelineExecutionRegistration
         // request of every run it accepts into it.
         services.TryAddSingleton<IPipelineRunRequestStore, PipelineRunRequestStore>();
         services.TryAddSingleton<IPipelineTriggerKeys, PipelineTriggerKeys>();
+        RegisterRunAcceptance(services);
 
         // The evaluations on waiting runs (FDW-3161, FDW-3975): one monitor is the observer the scheduler tells, the check a trigger asks before it takes a run (the gate asks
         // the evaluator which HoldNewRuns rules hold), and the loop that has the evaluator judge the evaluations attached to pipelines, schedules and the server.
@@ -120,8 +121,9 @@ public static class PipelineExecutionRegistration
 
         // What the host holds of each run it has queued, so cancelling, pausing and resuming an execution reaches the run (FDW-2950).
         services.TryAddSingleton<PipelineRunControl>();
-        services.TryAddSingleton<Fdw.Operations.Abstractions.Execution.IExecutionRunControl>(
-            provider => provider.GetRequiredService<PipelineRunControl>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Fdw.Operations.Abstractions.Execution.IExecutionRunHolder, PipelineRunControl>(
+            provider => provider.GetRequiredService<PipelineRunControl>()));
+        services.TryAddSingleton<Fdw.Operations.Abstractions.Execution.IExecutionRunControl, Fdw.Operations.Execution.ExecutionRunControl>();
 
         // How the StopRun escalation of an evaluation stops a run this host holds (FDW-3865).
         services.TryAddSingleton<Fdw.Operations.Abstractions.Evaluations.IRunStopper>(
@@ -196,6 +198,13 @@ public static class PipelineExecutionRegistration
             provider.GetRequiredService<PipelineFailureReporter>()));
     }
 
+    private static void RegisterRunAcceptance(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<PipelineRunsInHand>();
+        services.TryAddScoped<IPipelineRunAcceptance, PipelineRunAcceptance>();
+    }
+
     // The starter, in a method of its own so the registration of the queue stays within the method length the build allows.
     private static void RegisterRunStarter(IServiceCollection services)
     {
@@ -218,6 +227,8 @@ public static class PipelineExecutionRegistration
     // (FDW-6135), the stored grants (FDW-6144), the outputs (FDW-6136), who a schedule acts as (FDW-6144), the pieces a run gives its person (FDW-6140) and the claims of steps (FDW-6139).
     private static void RegisterRunServices(IServiceCollection services)
     {
+        services.TryAddScoped<RunTenantReach>();
+
         // The pipelines a tenant and a person are offered (FDW-6135), the pipeline's own configuration read and written through the platform's configuration gateway: the one
         // service answers the starter's reads and the routes that list, add and remove offers.
         services.TryAddScoped<PipelineOffers>();
@@ -267,15 +278,18 @@ public static class PipelineExecutionRegistration
         // hold routes read them too.
         // No registration hands out the numbers themselves: a factory that reads the holder's Settings when the container resolves it fails when a route's endpoint is built while the host maps its
         // routes, before the hosted service has read the settings at start (hs876, FDW-9172). A service takes the holder and reads Settings when it is used.
+        services.TryAddScoped<RunTenantReach>();
         services.TryAddScoped<IPipelineKeyHolds>(provider => new PipelineKeyHoldService(
-            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
+            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
             runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+            provider.GetRequiredService<RunTenantReach>(),
             provider.GetService<ILogger<PipelineKeyHoldService>>()));
         services.TryAddScoped<IPipelineRunClaimService>(provider => new PipelineRunClaimService(
-            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
+            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
             runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+            provider.GetRequiredService<RunTenantReach>(),
             provider.GetService<ILogger<PipelineRunClaimService>>(),
             provider.GetService<IPipelineLapsedClaims>()));
 
@@ -299,6 +313,10 @@ public static class PipelineExecutionRegistration
         if (runs.HostsAtOnceRuns)
         {
             services.AddHostedService<PipelineAtOnceRecoveryService>();
+
+            // After the executor, which marks the runs it took up at start as in hand.
+            services.TryAddSingleton<PipelineStoredRunStarter>();
+            services.AddHostedService<PipelineStoredRunStartService>();
         }
     }
 

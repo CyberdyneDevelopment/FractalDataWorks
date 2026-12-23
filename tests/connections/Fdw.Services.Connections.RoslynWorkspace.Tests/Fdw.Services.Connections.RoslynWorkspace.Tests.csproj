@@ -28,6 +28,7 @@
          as a transitive dep. Pinning here resolves the MSB3277 version conflict with net10.0. -->
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.RoslynWorkspace\Fdw.Services.Connections.RoslynWorkspace.csproj" />

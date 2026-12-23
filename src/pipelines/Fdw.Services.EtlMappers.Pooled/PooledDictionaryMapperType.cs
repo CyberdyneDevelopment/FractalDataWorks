@@ -35,8 +35,7 @@ public sealed class PooledDictionaryMapperType
 
     /// <inheritdoc />
     /// <remarks>
-    /// The values a configuration of this mapper takes for a field it leaves out (FDW-3956, Mike: "a default value set in the service type
-    /// option or collection so that in the registration we can change it"). A host changes one with <c>ServiceTypeDefaults.Override</c>.
+    /// The values a configuration of this mapper takes for a field it leaves out (FDW-3956). A host changes one with <c>ServiceTypeDefaults.Override</c>.
     /// </remarks>
     public override IReadOnlyDictionary<string, object> DeclaredDefaults
         => _declaredDefaults ??= ServiceTypeDefaults.With(base.DeclaredDefaults, (nameof(PooledDictionaryMapperConfiguration.EnablePooling), true), (nameof(PooledDictionaryMapperConfiguration.MaxPoolSize), 1000), (nameof(PooledDictionaryMapperConfiguration.MaxDictionarySize), 100));

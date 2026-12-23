@@ -41,7 +41,7 @@ public sealed class PipelineComponentsPublisherTests
     private static IGenericResult<IPipelineImplementationConfiguration> Owned(Guid? orgId)
     {
         var configuration = new Mock<IPipelineImplementationConfiguration>();
-        configuration.SetupGet(c => c.OrgId).Returns(orgId);
+        configuration.SetupGet(c => c.OrganizationId).Returns(orgId);
         return GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object);
     }
 

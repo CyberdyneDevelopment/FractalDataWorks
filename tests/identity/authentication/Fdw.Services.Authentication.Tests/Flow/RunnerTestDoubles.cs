@@ -30,7 +30,7 @@ internal sealed class HostileStep : IAuthenticationStep
     public Func<AuthenticationContext, StepOutcome> Behaviour { get; init; } = _ => new StepOutcome.NotApplicable("nothing configured");
 
     public Task<IGenericResult<StepOutcome>> Execute(
-        AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
         => Task.FromResult(GenericResult<StepOutcome>.Success(Behaviour(context)));
 }
 

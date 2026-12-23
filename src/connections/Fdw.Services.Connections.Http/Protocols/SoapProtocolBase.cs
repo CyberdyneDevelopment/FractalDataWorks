@@ -84,6 +84,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     {
         try
         {
+            // The body holds the operation and the input, never a write's filter (FDW-10328).
+            if (RefuseUnsentWriteRows(command, container, context.LoggerFactory.CreateLogger<SoapProtocolBase>()) is { } unsent)
+                return unsent;
+
             // Step 1: Build the SOAP body content (service-specific)
             var bodyResult = await BuildSoapBody(command, container, context, cancellationToken).ConfigureAwait(false);
             if (!bodyResult.IsSuccess)
@@ -195,7 +199,8 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// Builds the SOAP body content for the request.
     /// </summary>
     /// <remarks>
-    /// Override this method to build service-specific body content.
+    /// Override this method to build service-specific body content. One that puts a write's filter in the body also overrides
+    /// <see cref="HttpProtocolBase.SendsWriteRows"/>; until it does, a write with a filter is refused before this is called.
     /// For example, ERCOT would build its RequestMessage XML here.
     /// </remarks>
     /// <param name="command">The data command being translated.</param>

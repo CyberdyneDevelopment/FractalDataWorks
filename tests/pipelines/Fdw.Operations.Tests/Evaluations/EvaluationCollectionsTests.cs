@@ -27,4 +27,13 @@ public sealed class EvaluationCollectionsTests
         kinds.Select(kind => kind.PathName + "." + kind.ContainerName).Distinct(StringComparer.Ordinal).Count().ShouldBe(kinds.Count);
         Assert.All(EvaluationTypes.All().Values, type => Assert.Contains(kinds, type.CanAttachAt));
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AMomentSettingWithoutAnOffsetIsNotOne()
+    {
+        EvaluationDataTypes.ByName("DateTimeOffset").Read("2026-08-26T10:00:00").ShouldBeNull();
+        EvaluationDataTypes.ByName("DateTimeOffset").Read("2026-08-26T10:00:00Z").ShouldBe(new DateTimeOffset(2026, 8, 26, 10, 0, 0, TimeSpan.Zero));
+    }
 }

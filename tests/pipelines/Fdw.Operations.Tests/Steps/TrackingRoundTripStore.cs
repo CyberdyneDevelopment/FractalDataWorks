@@ -76,6 +76,9 @@ internal sealed class TrackingRoundTripStore
     /// <summary>Gets or sets how many event inserts still to come another writer gets ahead of: before each, it writes an event at the first number the insert takes.</summary>
     public int RivalInserts { get; set; }
 
+    /// <summary>Gets or sets what another writer does to the store right after the tracker's next read of an item, between that read and the tracker's write.</summary>
+    public Action? AfterNextItemRead { get; set; }
+
     /// <summary>Forgets the calls counted so far.</summary>
     public void Recount() => (Reads, Begun, Writes, Commits) = (0, 0, 0, 0);
 
@@ -83,7 +86,11 @@ internal sealed class TrackingRoundTripStore
     {
         Reads++;
         var id = (Guid)Equal(((QueryCommand<ExecutionItem>)command).Filter, nameof(ExecutionItem.Id))!;
-        return GenericResult<IEnumerable<ExecutionItem>>.Success(Items.TryGetValue(id, out var item) ? [Copy(item)] : []);
+        IEnumerable<ExecutionItem> read = Items.TryGetValue(id, out var item) ? [Copy(item)] : [];
+        var rival = AfterNextItemRead;
+        AfterNextItemRead = null;
+        rival?.Invoke();
+        return GenericResult<IEnumerable<ExecutionItem>>.Success(read);
     }
 
     private IGenericResult<IEnumerable<ExecutionEvent>> ReadNewestEvent(IDataCommand command)

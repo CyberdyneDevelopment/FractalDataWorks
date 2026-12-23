@@ -85,7 +85,7 @@ internal sealed class LoadingGateway
             });
 
         var provider = new Mock<IDataGatewayProvider>();
-        provider.Setup(p => p.ByName("Main")).Returns(gateway.Object);
+        provider.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
         Provider = provider.Object;
     }
 

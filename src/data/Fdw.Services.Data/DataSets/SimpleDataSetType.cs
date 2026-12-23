@@ -32,6 +32,10 @@ namespace Fdw.Services.Data;
 /// dataset's authored <c>Implementation</c> is <c>"Simple"</c>. The type option is a module-init
 /// singleton with a parameterless constructor and no DI — it is stateless and reads everything it needs
 /// for one execution from the <see cref="DataSetExecutionContext"/>.
+/// <para>
+/// A source that does not filter (<see cref="DataSetSourceConfiguration.SupportsPredicatePushdown"/> is off) is asked without the filter, and its rows are
+/// filtered here (FDW-10312). A write is not judged by the setting: whether a write's filter can be kept is the connection's to say, and one that cannot refuses it.
+/// </para>
 /// </remarks>
 [TypeOption(typeof(DataSetTypes), "Simple")]
 public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
@@ -118,20 +122,15 @@ public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
         if (plan is null)
             return answer;
 
-        var resolved = await ResolveSource(context, plan.Source, cancellationToken).ConfigureAwait(false);
-        if (resolved.IsFailure)
-            return resolved.ToNewResult<IRecordSource<DataRecord>?>();
-
-        var (container, connection) = resolved.Value;
-        if (connection is not IRecordSourceConnection cursorConnection)
-            return GenericResult<IRecordSource<DataRecord>?>.Success(null);
-
-        var opened = await cursorConnection.OpenRecordSource(plan.Query, container, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is not { } cursor)
+        var opened = await OpenRows(context, plan, cancellationToken).ConfigureAwait(false);
+        if (opened.IsFailure)
             return opened.ToNewResult<IRecordSource<DataRecord>?>();
 
+        if (opened.Value is not { } source)
+            return GenericResult<IRecordSource<DataRecord>?>.Success(null);
+
         DataGatewayLogger.ExecutingSimpleDataSet(context.Logger, context.Config.Name);
-        IRecordSource<DataRecord> narrowed = StableRead.ReturnedFieldNames(plan.Query, container) is { Count: > 0 } returned ? new NarrowedRecordSource(cursor, returned) : cursor;
+        IRecordSource<DataRecord> narrowed = source.Returned.Count > 0 ? new NarrowedRecordSource(source.Rows, source.Returned) : source.Rows;
         return GenericResult<IRecordSource<DataRecord>?>.Success(new BatchShapedRecordSource(
             StableRead.DataSetSchema(context.Config),
             narrowed,
@@ -165,16 +164,55 @@ public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
         if (filter.ErrorResult is { } filterError)
             return (filterError.ToNewResult<IRecordSource<DataRecord>?>(), null);
 
-        var query = new QueryCommand<Dictionary<string, object?>>
-        {
-            Filter = filter.TranslatedFilter,
-            Ordering = PredicatePushdownAnalyzer.TranslateOrderingToPhysical((command as IQueryCommand)?.Ordering, fieldMappings),
-        };
-        return (GenericResult<IRecordSource<DataRecord>?>.Success(null), new StreamPlan(sourceConfig, fieldMappings, query));
+        var ordering = PredicatePushdownAnalyzer.TranslateOrderingToPhysical((command as IQueryCommand)?.Ordering, fieldMappings);
+        return (
+            GenericResult<IRecordSource<DataRecord>?>.Success(null),
+            FiltersHere(sourceConfig, filter.TranslatedFilter)
+                ? new StreamPlan(sourceConfig, fieldMappings, EveryField(ordering), filter.TranslatedFilter!.Root)
+                : new StreamPlan(sourceConfig, fieldMappings, new QueryCommand<Dictionary<string, object?>> { Filter = filter.TranslatedFilter, Ordering = ordering }, null));
     }
 
-    // The one source a stream reads, its field mappings, and the query it is asked.
-    private sealed record StreamPlan(DataSetSourceConfiguration Source, IReadOnlyDictionary<string, string>? Mappings, QueryCommand<Dictionary<string, object?>> Query);
+    // The one source a stream reads, its field mappings, the query it is asked, and the filter its rows are cut by here because the source does not filter.
+    private sealed record StreamPlan(
+        DataSetSourceConfiguration Source, IReadOnlyDictionary<string, string>? Mappings, QueryCommand<Dictionary<string, object?>> Query, IFilterNode? FilterHere);
+
+    // A source's open rows, under its own names, and the fields a read of it returns (none stated: all of them).
+    private sealed record SourceRows(IRecordSource<DataRecord> Rows, List<string> Returned);
+
+    // Whether the rows of this read are filtered here: there is a filter, and the source does not take one (FDW-10312).
+    private static bool FiltersHere(DataSetSourceConfiguration source, IFilterExpression? filter) =>
+        !source.SupportsPredicatePushdown && filter is { Root: not null };
+
+    // What a source that does not filter is asked: every field, because a cursor gives a field its statement did not select as null, and a filter or an
+    // order on it would then be judged on nothing. The fields a read does not return are cut off again after both.
+    private static QueryCommand<Dictionary<string, object?>> EveryField(IOrderingExpression? ordering) => new()
+    {
+        Ordering = ordering,
+        IncludeMetadata = true,
+        IncludeDescriptions = true,
+        IncludeKeys = true,
+        IncludePrivileged = true,
+    };
+
+    // Opens the one source's rows, filtered here when the plan says so; null when its connection opens no cursor.
+    private static async Task<IGenericResult<SourceRows?>> OpenRows(DataSetExecutionContext context, StreamPlan plan, CancellationToken cancellationToken)
+    {
+        var resolved = await ResolveSource(context, plan.Source, cancellationToken).ConfigureAwait(false);
+        if (resolved.IsFailure)
+            return resolved.ToNewResult<SourceRows?>();
+
+        var (container, connection) = resolved.Value;
+        if (connection is not IRecordSourceConnection cursorConnection)
+            return GenericResult<SourceRows?>.Success(null);
+
+        var opened = await cursorConnection.OpenRecordSource(plan.Query, container, cancellationToken).ConfigureAwait(false);
+        if (opened.IsFailure || opened.Value is not { } cursor)
+            return opened.ToNewResult<SourceRows?>();
+
+        return GenericResult<SourceRows?>.Success(new SourceRows(
+            plan.FilterHere is { } filter ? new FilteredRecordSource(cursor, filter, context.Config.Name, context.Logger) : cursor,
+            StableRead.ReturnedFieldNames(new QueryCommand<Dictionary<string, object?>>(), container)));
+    }
 
     private static async Task<IGenericResult<T>> ExecuteRead<T>(
         DataSetExecutionContext ctx, IDataCommand command, DataSetSourceConfiguration sourceConfig, CancellationToken ct)
@@ -205,11 +243,97 @@ public sealed class SimpleDataSetType : DataSetTypeBase, IStreamingDataSetType
             return ordering.ToNewResult<T>();
 
         var sourceQuery = SourceQuery<T>(command, ordering.Value, filterResult.TranslatedFilter, fieldMappings, plan.Aggregation, plan.GroupMappings);
+        if (FiltersHere(sourceConfig, sourceQuery.Filter))
+            return await ReadFilteredHere(ctx, sourceQuery, fieldMappings, sourceConfig, ct).ConfigureAwait(false);
+
         var result = await ExecuteSourceQuery<T>(ctx, sourceQuery, sourceConfig, ct).ConfigureAwait(false);
 
         return result.IsFailure
             ? result
             : await ShapeRead(ctx, result, fieldMappings, sourceConfig, plan.Aggregation, plan.GroupMappings, ct).ConfigureAwait(false);
+    }
+
+    // A read of a source that does not filter (FDW-10312): its rows come through the connection's cursor, which reads all of them, and are filtered, ordered
+    // and paged here, so a page is a page of the rows the filter keeps. A grouped read is refused: the source would group rows the filter leaves out.
+    private static async Task<IGenericResult<T>> ReadFilteredHere<T>(
+        DataSetExecutionContext ctx,
+        QueryCommand<T> read,
+        IReadOnlyDictionary<string, string>? fieldMappings,
+        DataSetSourceConfiguration sourceConfig,
+        CancellationToken ct)
+    {
+        if (read.Aggregation is not null)
+        {
+            return GenericResult<T>.Failure(
+                DataServiceResultCodes.ByName("DataSetNotGroupable"), ctx.Logger,
+                ResultDetails.Create("dataSet", ctx.Config.Name, "reason", $"its source '{sourceConfig.SourceName}' does not filter rows, so it would group rows the filter leaves out"));
+        }
+
+        var opened = await OpenRows(ctx, new StreamPlan(sourceConfig, fieldMappings, EveryField(ordering: null), read.Filter!.Root), ct).ConfigureAwait(false);
+        if (opened.IsFailure)
+            return opened.ToNewResult<T>();
+
+        if (opened.Value is not { } source)
+        {
+            return GenericResult<T>.Failure(
+                DataServiceResultCodes.ByName("DataSetNotFilterable"), ctx.Logger,
+                ResultDetails.Create("dataSet", ctx.Config.Name, "reason", $"its source '{sourceConfig.SourceName}' does not filter rows, and its connection cannot stream them to be filtered here"));
+        }
+
+        var kept = await KeptRows(ctx, source.Rows, ct).ConfigureAwait(false);
+        if (kept.IsFailure || kept.Value is not { } matching)
+            return kept.ToNewResult<T>();
+
+        var cut = GraphReadShape.Apply(matching, filter: null, read, ctx.Logger);
+        if (cut.IsFailure || cut.Value is not { } page)
+            return cut.ToNewResult<T>();
+
+        var shaped = await ShapeRows<IEnumerable<Dictionary<string, object?>>>(
+            ctx,
+            GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(OnlyReturned(page, source.Returned)),
+            fieldMappings, sourceConfig, ct).ConfigureAwait(false);
+        return shaped.IsFailure || shaped.Value is not { } rows
+            ? shaped.ToNewResult<T>()
+            : DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, [.. rows]);
+    }
+
+    // The rows a filter kept, held to be ordered and paged. They stay under the cap an unpaged read of a data set has; one row more fails the read, never cuts it.
+    private static async Task<IGenericResult<List<Dictionary<string, object?>>>> KeptRows(
+        DataSetExecutionContext ctx, IRecordSource<DataRecord> rows, CancellationToken ct)
+    {
+        await using (rows.ConfigureAwait(false))
+        {
+            var cap = DataGatewayServiceTypes.UnpagedDataSetRowCap;
+            if (cap < 1)
+                return GenericResult<List<Dictionary<string, object?>>>.Failure(
+                    DataServiceResultCodes.ByName("UnpagedDataSetRowCapInvalid"), ctx.Logger, ResultDetails.Create("rowCap", cap));
+
+            var kept = new List<Dictionary<string, object?>>();
+            await foreach (var record in rows.Read(ct).ConfigureAwait(false))
+            {
+                if (record.IsFailure)
+                    return record.ToNewResult<List<Dictionary<string, object?>>>();
+
+                if (kept.Count == cap)
+                    return GenericResult<List<Dictionary<string, object?>>>.Failure(
+                        DataServiceResultCodes.ByName("UnpagedDataSetOverRowCap"), ctx.Logger,
+                        ResultDetails.Create("dataSet", ctx.Config.Name, "rowCount", $"at least {cap + 1}", "rowCap", cap));
+
+                kept.Add(BatchShapedRecordSource.Row(record.Value));
+            }
+
+            return GenericResult<List<Dictionary<string, object?>>>.Success(kept);
+        }
+    }
+
+    // The rows with the fields a read of the source returns and no other; every field when it states none.
+    private static List<Dictionary<string, object?>> OnlyReturned(List<Dictionary<string, object?>> rows, List<string> returned)
+    {
+        if (returned.Count == 0)
+            return rows;
+
+        var kept = new HashSet<string>(returned, StringComparer.OrdinalIgnoreCase);
+        return rows.ConvertAll(row => new Dictionary<string, object?>(row.Where(value => kept.Contains(value.Key)), StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>The query the source is asked: the caller's filter, order and page in the store's names, plus the aggregation.</summary>

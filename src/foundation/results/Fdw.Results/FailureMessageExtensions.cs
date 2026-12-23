@@ -97,7 +97,7 @@ public static class FailureMessageExtensions
         }
 
         // Why UnstatedFailure: GenericResult never fails without a message, but another IGenericResult implementer can, and a
-        // reader on a failure path must not throw (Mike, ee99604a).
+        // reader on a failure path must not throw (ee99604a).
         return result.Messages.Count > 0
             ? result.Messages[result.Messages.Count - 1]
             : UnstatedFailure.Message();

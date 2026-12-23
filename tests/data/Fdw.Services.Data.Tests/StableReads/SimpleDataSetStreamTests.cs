@@ -69,7 +69,7 @@ public sealed class SimpleDataSetStreamTests
     }
 
     // A Simple data set "Teams" whose one field, Name, is the source's team_name; the source's connection opens the cursor given, or none.
-    private static (DataSetExecutionContext Context, Func<IDataCommand?> Asked) Context(IDataConnection plain, IRecordSource<DataRecord>? cursor)
+    internal static (DataSetExecutionContext Context, Func<IDataCommand?> Asked) Context(IDataConnection plain, IRecordSource<DataRecord>? cursor)
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);

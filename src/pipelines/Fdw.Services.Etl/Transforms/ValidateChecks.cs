@@ -6,6 +6,7 @@ using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Etl.Predicates;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Transforms;
 
@@ -68,8 +69,14 @@ internal sealed class ValidateChecks
     }
 
     /// <summary>
+    /// Refuses a record a check cannot judge: the check would compare a date that has a time zone offset with one that has none.
+    /// </summary>
+    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) =>
+        _checks.Select(check => check.Predicate.Refusal(record, logger)).FirstOrDefault(refused => refused is not null);
+
+    /// <summary>
     /// Asks the checks in order and returns the name of the first the record fails, or <see langword="null"/> when it
-    /// passes them all.
+    /// passes them all. Ask <see cref="Refusal"/> first.
     /// </summary>
     public string? FirstFailed(IDictionary<string, object?> record)
     {

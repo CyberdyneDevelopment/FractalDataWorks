@@ -169,4 +169,13 @@ public static partial class DefaultWorkspaceLog
         Message = "{kind} '{name}' was not made: its write states workspace '{workspace}', and this host's placement cannot read a workspace or ask who may add to it (no service scope, workspace provider or access policy)",
         ClientMessage = "{name} was not made: this server cannot place it in a stated workspace.")]
     public static partial IGenericMessage StatedPlacementUnavailable(ILogger logger, string name, string kind, string workspace);
+
+    /// <summary>Logs that a provider was not limited to a workspace, because this host cannot read one or ask who may view it.</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="workspace">The workspace, by name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 91717, Level = LogLevel.Error,
+        Message = "No provider can be limited to workspace '{workspace}': this host's placement cannot read a workspace or ask who may view it (no service scope, workspace provider or access policy)",
+        ClientMessage = "This server cannot read workspace '{workspace}'")]
+    public static partial IGenericMessage WorkspaceReadUnavailable(ILogger logger, string workspace);
 }

@@ -50,6 +50,9 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     /// </summary>
     internal ConfigurationChildRemovals? Removals { get; set; }
 
+    /// <summary>The scope one domain's writes in this unit stay in (FDW-10410); null when they are held to none.</summary>
+    internal ConfigurationUnitBounds? Bounds { get; set; }
+
     /// <summary>Records that a domain row was written new in this unit, so no row of its implementation can hang from its keys yet (FDW-9458).</summary>
     /// <param name="keys">The key values the domain row's write returned.</param>
     internal void RecordNewRow(IReadOnlyDictionary<string, object?> keys) => _newRows.Add(keys);

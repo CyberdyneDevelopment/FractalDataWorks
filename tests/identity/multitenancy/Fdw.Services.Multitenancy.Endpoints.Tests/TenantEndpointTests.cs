@@ -75,7 +75,7 @@ public sealed class TenantEndpointTests
     private static Mock<ITenantProvider> Tenants(ITenant tenant)
     {
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant));
+        tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant));
         return tenants;
     }
 
@@ -103,7 +103,7 @@ public sealed class TenantEndpointTests
 
     private static CreateTenantRequest Request(string administrator = "22222222-0000-0000-0000-000000000001") => new()
     {
-        Name = "Beta", Slug = "beta", IsSelectable = true, OrganizationSlug = "main", FirstAdministrator = administrator, AdministratorRole = "Admin",
+        Name = "Beta", Slug = "beta", Implementation = "Normal", OrganizationSlug = "main", FirstAdministrator = administrator, AdministratorRole = "Admin",
     };
 
     private static Mock<ITenantFounding> Founding(IGenericResult<Guid> outcome)
@@ -226,7 +226,7 @@ public sealed class TenantEndpointTests
     {
         var writer = new Mock<ITenantWriter>();
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Failure(MissingRow()));
+        tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Failure(MissingRow()));
         var endpoint = Factory.Create<UpdateTenant>(Caller(), writer.Object, tenants.Object, Audit().Object, Roles(true).Object);
 
         await endpoint.HandleAsync(new UpdateTenantRequest { Id = TenantId, Name = "Beta Corp" }, CancellationToken.None);

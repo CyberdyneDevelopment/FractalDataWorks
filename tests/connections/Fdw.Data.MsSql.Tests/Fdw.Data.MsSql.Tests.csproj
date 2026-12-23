@@ -16,6 +16,11 @@
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
     <ProjectReference Include="..\..\..\src\identity\users\Fdw.Services.Users\Fdw.Services.Users.csproj" />
+    <ProjectReference Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Fdw.Services.DataTests.csproj" />
+    <ProjectReference Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Fdw.Services.Quality.csproj" />
+    <ProjectReference Include="..\..\..\src\apps\Fdw.Services.Apps\Fdw.Services.Apps.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Sqlite\Fdw.Services.Connections.Sqlite.csproj" />
+    <ProjectReference Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy\Fdw.Services.Multitenancy.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Reqnroll.xunit.v3" />
@@ -27,5 +32,119 @@
     <!-- The users tables RealMsSqlUserChangeTests creates are the ones the users domain ships (FDW-8366). -->
     <None Include="..\..\..\src\identity\users\Fdw.Services.Users\Database\usr.Users.sql" Link="UsersTables\usr.Users.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\identity\users\Fdw.Services.Users\Database\usr.UsersConfiguration.sql" Link="UsersTables\usr.UsersConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The data test suite tables RealMsSqlDataTestSuiteTests creates are the ones its package ships (FDW-9687). -->
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.sql" Link="DataTestTables\testing.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestSuite.sql" Link="DataTestTables\testing.DataTestSuite.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestSuiteConfiguration.sql" Link="DataTestTables\testing.DataTestSuiteConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestSuiteTag.sql" Link="DataTestTables\testing.DataTestSuiteTag.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestCase.sql" Link="DataTestTables\testing.DataTestCase.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Its row security, and what that reads, so the policy of the package is proven and not only the tables. -->
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.sql" Link="DataTestTables\security.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.sql" Link="DataTestTables\tenant.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.UserTenantsConfiguration.sql" Link="DataTestTables\tenant.UserTenantsConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.VisibilityGroup.sql" Link="DataTestTables\security.VisibilityGroup.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.TenantOrgAccess.sql" Link="DataTestTables\tenant.TenantOrgAccess.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.fn_TenantFilter.sql" Link="DataTestTables\security.fn_TenantFilter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.fn_TenantWriteFilter.sql" Link="DataTestTables\security.fn_TenantWriteFilter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\security.TestingPolicy.sql" Link="DataTestTables\security.TestingPolicy.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The app tables RealMsSqlAppTests creates are the ones their package ships, with their row security (FDW-9993). -->
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.sql" Link="AppTables\app.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.App.sql" Link="AppTables\app.App.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.AppConfiguration.sql" Link="AppTables\app.AppConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.AppService.sql" Link="AppTables\app.AppService.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.TenantApp.sql" Link="AppTables\app.TenantApp.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.OrganizationAppRemoval.sql" Link="AppTables\app.OrganizationAppRemoval.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.AppResource.sql" Link="AppTables\app.AppResource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\security.AppPolicy.sql" Link="AppTables\security.AppPolicy.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tenant tables RealMsSqlTenantTests writes, and the three that hold a tenant's row id, are the ones their packages ship (FDW-9987). -->
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.Tenants.sql" Link="TenantTables\tenant.Tenants.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.GlobalTenantConfiguration.sql" Link="TenantTables\tenant.GlobalTenantConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.NormalTenantConfiguration.sql" Link="TenantTables\tenant.NormalTenantConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.SystemTenantConfiguration.sql" Link="TenantTables\tenant.SystemTenantConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.fn_SharedWriteFilter.sql" Link="TenantTables\security.fn_SharedWriteFilter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.MultitenancyDatabasePolicy.sql" Link="TenantTables\security.MultitenancyDatabasePolicy.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\sched.sql" Link="TenantTables\sched.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\settings.sql" Link="TenantTables\settings.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Database\authz.sql" Link="TenantTables\authz.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Database\authz.Role.sql" Link="TenantTables\authz.Role.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Database\authz.RoleConfiguration.sql" Link="TenantTables\authz.RoleConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\scheduling\Fdw.Services.Scheduling\Database\sched.Schedule.sql" Link="TenantTables\sched.Schedule.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\configuration\Fdw.Services.Settings\Database\settings.RoleSetting.sql" Link="TenantTables\settings.RoleSetting.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\configuration\Fdw.Services.Settings\Database\settings.RoleSettingConfiguration.sql" Link="TenantTables\settings.RoleSettingConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The organization tables ship from reference-servicetypes, so the project holds a copy for its tests. -->
+    <None Update="RealMsSql\Tables\tenant.Organization.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="RealMsSql\Tables\tenant.OrganizationConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tables whose lists RealMsSqlMemberScopeTests narrows are the ones their packages ship (FDW-9999). -->
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\data.sql" Link="ScopedTables\data.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\pipe.sql" Link="ScopedTables\pipe.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\conn.sql" Link="ScopedTables\conn.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSet.sql" Link="ScopedTables\data.DataSet.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.Pipeline.sql" Link="ScopedTables\pipe.Pipeline.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.Connection.sql" Link="ScopedTables\conn.Connection.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.SqliteConnectionConfiguration.sql" Link="ScopedTables\conn.SqliteConnectionConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.SqliteConnectionProperty.sql" Link="ScopedTables\conn.SqliteConnectionProperty.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tables RealMsSqlScopedProviderTests writes a data set and a pipeline to are the ones their packages ship (FDW-10410). -->
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.Transformation.sql" Link="ScopedTables\transform.Transformation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Descriptions\Database\catalog.Description.sql" Link="ScopedTables\catalog.Description.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.CompoundDataSetConfiguration.sql" Link="ScopedTables\data.CompoundDataSetConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.FederatedDataSetConfiguration.sql" Link="ScopedTables\data.FederatedDataSetConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.SimpleDataSetConfiguration.sql" Link="ScopedTables\data.SimpleDataSetConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetAggregate.sql" Link="ScopedTables\data.DataSetAggregate.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetField.sql" Link="ScopedTables\data.DataSetField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetFilter.sql" Link="ScopedTables\data.DataSetFilter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetKeyField.sql" Link="ScopedTables\data.DataSetKeyField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetSource.sql" Link="ScopedTables\data.DataSetSource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetFieldMapping.sql" Link="ScopedTables\data.DataSetFieldMapping.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.DataSetFieldValueMap.sql" Link="ScopedTables\data.DataSetFieldValueMap.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.GraphPipelineConfiguration.sql" Link="ScopedTables\pipe.GraphPipelineConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponent.sql" Link="ScopedTables\pipe.PipelineComponent.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineDroppedOutput.sql" Link="ScopedTables\pipe.PipelineDroppedOutput.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineIntendedFlow.sql" Link="ScopedTables\pipe.PipelineIntendedFlow.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineLink.sql" Link="ScopedTables\pipe.PipelineLink.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineOutput.sql" Link="ScopedTables\pipe.PipelineOutput.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineParameter.sql" Link="ScopedTables\pipe.PipelineParameter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineVariable.sql" Link="ScopedTables\pipe.PipelineVariable.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentColumn.sql" Link="ScopedTables\pipe.PipelineComponentColumn.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentField.sql" Link="ScopedTables\pipe.PipelineComponentField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentParameter.sql" Link="ScopedTables\pipe.PipelineComponentParameter.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentSetting.sql" Link="ScopedTables\pipe.PipelineComponentSetting.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentSettingBinding.sql" Link="ScopedTables\pipe.PipelineComponentSettingBinding.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentSplitOutput.sql" Link="ScopedTables\pipe.PipelineComponentSplitOutput.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentValueSource.sql" Link="ScopedTables\pipe.PipelineComponentValueSource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Pipelines\Database\pipe.PipelineComponentValueSourceColumn.sql" Link="ScopedTables\pipe.PipelineComponentValueSourceColumn.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineComponentFieldTransformation.sql" Link="ScopedTables\pipe.PipelineComponentFieldTransformation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransform.sql" Link="ScopedTables\pipe.PipelineTransform.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformAggregation.sql" Link="ScopedTables\pipe.PipelineTransformAggregation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformCalculation.sql" Link="ScopedTables\pipe.PipelineTransformCalculation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformCheck.sql" Link="ScopedTables\pipe.PipelineTransformCheck.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformComputeInput.sql" Link="ScopedTables\pipe.PipelineTransformComputeInput.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformComputeOutput.sql" Link="ScopedTables\pipe.PipelineTransformComputeOutput.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformComputeScalar.sql" Link="ScopedTables\pipe.PipelineTransformComputeScalar.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformComputeTable.sql" Link="ScopedTables\pipe.PipelineTransformComputeTable.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformGroupByField.sql" Link="ScopedTables\pipe.PipelineTransformGroupByField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformLookup.sql" Link="ScopedTables\pipe.PipelineTransformLookup.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformSortField.sql" Link="ScopedTables\pipe.PipelineTransformSortField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.sql" Link="ScopedTables\transform.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\catalog.sql" Link="ScopedTables\catalog.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.sql" Link="ScopedTables\app.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.TenantApp.sql" Link="ScopedTables\app.TenantApp.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.AppResource.sql" Link="ScopedTables\app.AppResource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\workspace.sql" Link="ScopedTables\workspace.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.Workspace.sql" Link="ScopedTables\workspace.Workspace.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.DataWorkspaceConfiguration.sql" Link="ScopedTables\workspace.DataWorkspaceConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.WorkspaceResource.sql" Link="ScopedTables\workspace.WorkspaceResource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The catalog tables of the quality package and their row security (FDW-9918). -->
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\catalog.sql" Link="CatalogTables\catalog.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.DataSetAnnotation.sql" Link="CatalogTables\catalog.DataSetAnnotation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.DataSetAnnotationConfiguration.sql" Link="CatalogTables\catalog.DataSetAnnotationConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.DataSetAnnotationFieldBusinessName.sql" Link="CatalogTables\catalog.DataSetAnnotationFieldBusinessName.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.DataSetAnnotationFieldDescription.sql" Link="CatalogTables\catalog.DataSetAnnotationFieldDescription.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTerm.sql" Link="CatalogTables\catalog.GlossaryTerm.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTermConfiguration.sql" Link="CatalogTables\catalog.GlossaryTermConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTermRelation.sql" Link="CatalogTables\catalog.GlossaryTermRelation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTermLinkedDataSet.sql" Link="CatalogTables\catalog.GlossaryTermLinkedDataSet.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTermVersion.sql" Link="CatalogTables\catalog.GlossaryTermVersion.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.GlossaryTermVersionConfiguration.sql" Link="CatalogTables\catalog.GlossaryTermVersionConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\security.QualityPolicy.sql" Link="CatalogTables\security.QualityPolicy.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

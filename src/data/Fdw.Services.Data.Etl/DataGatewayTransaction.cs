@@ -22,21 +22,18 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
     private readonly string _connectionName;
     private readonly Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> _resolveContainer;
     private readonly ILogger _logger;
-    private readonly bool _enforceConnectionMatch;
     private bool _disposed;
 
     internal DataGatewayTransaction(
         IDataConnectionTransaction connectionTransaction,
         string connectionName,
         Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> resolveContainer,
-        ILogger logger,
-        bool enforceConnectionMatch = true)
+        ILogger logger)
     {
         _connectionTransaction = connectionTransaction;
         _connectionName = connectionName;
         _resolveContainer = resolveContainer;
         _logger = logger;
-        _enforceConnectionMatch = enforceConnectionMatch;
     }
 
     /// <inheritdoc />
@@ -51,8 +48,7 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
         if (_disposed)
             return GenericResult<T>.Failure(DataGatewayLogger.BeginTransactionFailed(_logger, _connectionName, "Transaction scope is disposed."));
 
-        if (_enforceConnectionMatch &&
-            !string.Equals(target.DataStore, _connectionName, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(target.DataStore, _connectionName, StringComparison.OrdinalIgnoreCase))
         {
             return GenericResult<T>.Failure(
                 DataGatewayLogger.TransactionConnectionMismatch(_logger, _connectionName, target.DataStore));

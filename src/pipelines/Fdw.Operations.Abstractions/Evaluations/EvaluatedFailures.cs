@@ -3,7 +3,7 @@ using Fdw.Results;
 namespace Fdw.Operations.Abstractions.Evaluations;
 
 /// <summary>
-/// The failure of an <c>Evaluate</c> (FDW-7477; Mike, 2026-11-27: "Failure lists them"): the run's own failure, with its code, messages, chain and details
+/// The failure of an <c>Evaluate</c> (FDW-7477): the run's own failure, with its code, messages, chain and details
 /// unchanged, and what its evaluations came to added to the details.
 /// </summary>
 public static class EvaluatedFailures

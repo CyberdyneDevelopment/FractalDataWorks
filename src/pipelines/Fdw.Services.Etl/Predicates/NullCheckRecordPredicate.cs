@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -10,4 +12,6 @@ internal sealed class NullCheckRecordPredicate(string fieldName, bool wantsNull)
         var holdsSomething = record.TryGetValue(fieldName, out var value) && value is not null;
         return wantsNull ? !holdsSomething : holdsSomething;
     }
+
+    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => null;
 }

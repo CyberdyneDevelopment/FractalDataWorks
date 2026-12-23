@@ -53,7 +53,7 @@ public sealed class XlsxRowWriterType : RecordWriterTypeBase
         var choices = new RowFormatChoices(stated, owner, Format);
         return choices.Result<RowWriterOptions>(new XlsxRowWriterOptions
         {
-            Columns = [.. columns],
+            Columns = choices.Columns<string>([.. columns], "field"),
             SheetName = choices.Text("SheetName"),
             BufferSize = BufferSize,
             RowsPerSheet = RowsPerSheet,

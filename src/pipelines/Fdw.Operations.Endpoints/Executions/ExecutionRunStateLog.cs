@@ -29,4 +29,10 @@ public static partial class ExecutionRunStateLog
         Message = "Execution {executionId} cannot be told to {verb}: it is already {state}",
         ClientMessage = "The execution cannot be told to {verb}: it is already {state}")]
     public static partial IGenericMessage AlreadyFinished(ILogger logger, Guid executionId, string verb, string state);
+
+    /// <summary>The caller does not hold the permission the run's type requires for a change (FDW-9940).</summary>
+    [MessageLogging(EventId = 101050, Level = LogLevel.Warning,
+        Message = "Permission denied for userId='{userId}': execution {executionId} is told to {verb} only with the permission '{requiredPermission}'",
+        ClientMessage = "To {verb} this execution you require the permission '{requiredPermission}'.")]
+    public static partial IGenericMessage PermissionRequired(ILogger logger, string userId, Guid executionId, string verb, string requiredPermission);
 }

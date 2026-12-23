@@ -70,7 +70,7 @@ public sealed class GraphDataSetContributionTests
         var result = await Runner(new ServiceCollection()).Read(ServingRows(3), Graph(), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
         var details = result.Details.ShouldNotBeNull();
         details.GetValue<string>("dataSet").ShouldBe("Weather");
         var reason = details.GetValue<string>("reason").ShouldNotBeNull();
@@ -89,7 +89,7 @@ public sealed class GraphDataSetContributionTests
         var result = await Runner(services).Read(ServingRows(3), Graph(), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
         var details = result.Details.ShouldNotBeNull();
         details.GetValue<string>("dataSet").ShouldBe("Weather");
         details.GetValue<string>("reason").ShouldNotBeNull().ShouldContain(nameof(IUnregisteredService));

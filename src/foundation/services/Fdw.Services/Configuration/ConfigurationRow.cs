@@ -57,12 +57,14 @@ public sealed class ConfigurationRow
     /// <summary>Reads a date-and-time column.</summary>
     /// <param name="column">The column's name.</param>
     /// <returns>The moment, or nothing when the column is null.</returns>
+    /// <remarks>The platform writes its own date columns in UTC, so a column that keeps no offset is read as UTC, whatever the zone of the host.</remarks>
     /// <exception cref="InvalidOperationException">The column holds text that is not a moment.</exception>
     public DateTimeOffset? Moment(string column)
         => Value(column) switch
         {
             null => null,
             DateTimeOffset moment => moment,
+            DateTime { Kind: DateTimeKind.Unspecified } moment => new DateTimeOffset(moment, TimeSpan.Zero),
             DateTime moment => new DateTimeOffset(moment),
             var other => DateTimeOffset.TryParse(Convert.ToString(other, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
                 ? parsed

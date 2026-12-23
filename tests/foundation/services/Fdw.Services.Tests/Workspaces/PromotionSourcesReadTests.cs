@@ -37,7 +37,7 @@ public sealed class PromotionSourcesReadTests
             .ReturnsAsync(GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success(records));
 
         var workspaceReads = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
-        workspaceReads.Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+        workspaceReads.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. workspaces.Where(w => ids.Contains(w.Id))]));
 

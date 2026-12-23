@@ -7,6 +7,8 @@ using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs.Building;
+using Fdw.Services.Etl.Graphs.Logging;
+using Fdw.Services.Pipelines;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Graphs;
@@ -60,11 +62,23 @@ public static class GraphShapeValidator
         problems.AddRange(IntendedFlowProblems(graph));
         if (graph.Components.Count > 0)
         {
+            problems.AddRange(AdmissionProblems(graph, logger));
             problems.AddRange(StructureProblems(graph, end, logger));
         }
 
         return problems;
     }
+
+    // The components the graph's pipeline type does not take (FDW-10371), those in the body of a loop included. Why here: the save, the draft and the run all judge a graph by
+    // this check, so a row changed outside a save does not run one either. A type that is not stated or not registered, and a component of an unknown kind, are refused by
+    // the checks that own them.
+    private static IEnumerable<GraphProblem> AdmissionProblems(GraphPipelineConfiguration graph, ILogger logger) =>
+        PipelineTypes.ByName(graph.Implementation) is IGraphPipelineType type
+            ? graph.Components
+                .Where(component => ComponentTypes.ByName(component.ComponentType) is var kind && !ReferenceEquals(kind, ComponentTypes.NotFound) && !type.Admits(kind))
+                .Select(component => new GraphProblem(
+                    ["components", component.Name], GraphLog.ComponentNotAdmitted(logger, component.Name, component.ComponentType, graph.Implementation).Message))
+            : [];
 
     // What an abstract pipeline plans to read and write (FDW-8724): each flow by its own rules, and none beside components, since a built pipeline's graph is what
     // it reads and writes. The save that gives a pipeline its components carries no flows.

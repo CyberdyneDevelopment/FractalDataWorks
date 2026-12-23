@@ -104,7 +104,7 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
 
     private async Task<IGenericResult<Guid>> Global(CancellationToken cancellationToken)
     {
-        var all = await _tenants.GetAllTenants(cancellationToken).ConfigureAwait(false);
+        var all = await _tenants.Get(cancellationToken).ConfigureAwait(false);
         if (!all.IsSuccess || all.Value is null)
             return UpstreamFailure.Of(all, PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage)).ToNewResult<Guid>();
 

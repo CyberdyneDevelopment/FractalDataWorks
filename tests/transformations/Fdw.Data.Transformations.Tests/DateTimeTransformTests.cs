@@ -170,4 +170,46 @@ public sealed class DateTimeTransformTests
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldNotBeNull();
     }
+
+    // FDW-10370: neither UTC nor the zone of the host is assumed for a value without an offset.
+    [Fact]
+    public async Task AValueWithoutAnOffsetIsRefusedUntilTheSourceTimeZoneIsGiven()
+    {
+        var written = new DateTime(2026, 8, 26, 10, 0, 0, DateTimeKind.Unspecified);
+        var parsed = await new ParseDateTimeOffsetFieldTransformer().Transform("2026-08-26T10:00:00", TransformTestContext.With(), TestContext.Current.CancellationToken);
+        var moved = await new TimezoneFieldTransformer().Transform(written, TransformTestContext.With(("zone", "UTC")), TestContext.Current.CancellationToken);
+        var movedText = await new TimezoneFieldTransformer().Transform("2026-08-26T10:00:00", TransformTestContext.With(("zone", "UTC")), TestContext.Current.CancellationToken);
+
+        parsed.IsFailure.ShouldBeTrue();
+        parsed.CurrentMessage.ShouldNotBeNull().ShouldContain("sourceZone");
+        moved.IsFailure.ShouldBeTrue();
+        movedText.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AValueWithoutAnOffsetIsReadInTheSourceTimeZone()
+    {
+        // August is daylight time in Eastern, UTC-4.
+        var moment = new DateTimeOffset(2026, 8, 26, 14, 0, 0, TimeSpan.Zero);
+        var parsed = await new ParseDateTimeOffsetFieldTransformer().Transform(
+            "2026-08-26T10:00:00", TransformTestContext.With(("sourceZone", "Eastern")), TestContext.Current.CancellationToken);
+        var moved = await new TimezoneFieldTransformer().Transform(
+            new DateTime(2026, 8, 26, 10, 0, 0, DateTimeKind.Unspecified), TransformTestContext.With(("zone", "UTC"), ("sourceZone", "Eastern")), TestContext.Current.CancellationToken);
+
+        parsed.Value.ShouldBeOfType<DateTimeOffset>().ShouldBe(moment);
+        moved.Value.ShouldBeOfType<DateTimeOffset>().ShouldBe(moment);
+    }
+
+    [Fact]
+    public async Task ATimeTheSourceTimeZoneSkipsIsRefusedAndATextThatIsNoDateIsNull()
+    {
+        // 02:30 does not exist in Eastern on 2026-03-08.
+        var skipped = await new ParseDateTimeOffsetFieldTransformer().Transform(
+            "2026-03-08T02:30:00", TransformTestContext.With(("sourceZone", "Eastern")), TestContext.Current.CancellationToken);
+        var noDate = await new ParseDateTimeOffsetFieldTransformer().Transform("soon", TransformTestContext.With(), TestContext.Current.CancellationToken);
+
+        skipped.IsFailure.ShouldBeTrue();
+        noDate.IsSuccess.ShouldBeTrue();
+        noDate.Value.ShouldBeNull();
+    }
 }

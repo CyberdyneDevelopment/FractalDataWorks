@@ -161,4 +161,10 @@ public sealed class TypeCollectionValueSummaryDto
     /// offers to promote only the resources of a kind whose value is true.
     /// </summary>
     public bool? CanBePromoted { get; set; }
+
+    /// <summary>
+    /// Gets or sets the names of the component types a pipeline of this type takes (FDW-10371); null for an option that is not a graph pipeline type. A save refuses
+    /// any other component, so a console's palette offers only these.
+    /// </summary>
+    public IReadOnlyList<string>? AdmittedComponentTypes { get; set; }
 }

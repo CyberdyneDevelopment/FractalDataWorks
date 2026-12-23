@@ -22,5 +22,7 @@ public sealed class MomentReaderValueKind : ReaderValueKindBase
     public override DateTime ToDateTime(object value) => (DateTime)value;
 
     /// <inheritdoc />
-    public override DateTimeOffset ToDateTimeOffset(object value, string column) => new((DateTime)value);
+    public override DateTimeOffset ToDateTimeOffset(object value, string column) =>
+        DateMoment.Of(value)
+            ?? throw new InvalidCastException($"Cannot convert value of type '{value.GetType().Name}' to DateTimeOffset for column '{column}': it has no time zone offset.");
 }

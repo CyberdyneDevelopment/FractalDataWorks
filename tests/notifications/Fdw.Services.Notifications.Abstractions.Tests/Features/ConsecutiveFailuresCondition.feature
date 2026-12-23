@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Consecutive failures rule
   The consecutive failures rule fires when a run has failed at least as many times in a row as the threshold, and a negated rule answers the opposite.
-  Converted from ConsecutiveFailuresConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no threshold is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); it used to answer that it does not fire.
+  Converted from ConsecutiveFailuresConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no threshold is refused with a code (2026-11-24, FDW-7951); it used to answer that it does not fire.
 
   Background:
     Given the consecutive failures rule

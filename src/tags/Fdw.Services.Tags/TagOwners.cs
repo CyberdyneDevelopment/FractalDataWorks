@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Tags.Abstractions;
 using Fdw.Services.Tags.Results;
@@ -20,7 +22,7 @@ namespace Fdw.Services.Tags;
 public sealed class TagOwners : ITagOwners
 {
     private readonly ITenantContext _tenant;
-    private readonly IOrganizationConfigurationProvider _organizations;
+    private readonly IDomainRecordProvider<OrganizationDomainConfiguration> _organizations;
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly ILogger _logger;
@@ -33,7 +35,7 @@ public sealed class TagOwners : ITagOwners
     /// <param name="logger">The logger.</param>
     public TagOwners(
         ITenantContext tenant,
-        IOrganizationConfigurationProvider organizations,
+        IDomainRecordProvider<OrganizationDomainConfiguration> organizations,
         IWorkspaceConfigurationProvider workspaces,
         IEffectiveSettingsProvider settings,
         ILogger<TagOwners>? logger = null)

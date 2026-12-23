@@ -65,7 +65,8 @@ public interface IAuthenticationStep
     /// calls this is the one place in the chain genuinely Scoped itself -- a step is a singleton for
     /// the process's life, so it must use this parameter rather than resolve or cache one of its own.
     /// </param>
+    /// <param name="access">This request's tenant access, scoped for the same reason as <paramref name="tenants"/>: whether a person may act in a tenant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     Task<IGenericResult<StepOutcome>> Execute(
-        AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default);
+        AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default);
 }

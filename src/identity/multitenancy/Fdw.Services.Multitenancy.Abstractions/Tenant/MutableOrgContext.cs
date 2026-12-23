@@ -10,10 +10,10 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// </summary>
 public sealed class MutableOrgContext : IMutableOrgContext
 {
-    private OrganizationConfiguration? _currentOrg;
+    private IOrganizationImplementationConfiguration? _currentOrg;
 
     /// <inheritdoc />
-    public OrganizationConfiguration? CurrentOrg => _currentOrg;
+    public IOrganizationImplementationConfiguration? CurrentOrg => _currentOrg;
 
     /// <inheritdoc />
     public Guid? OrgId => _currentOrg?.Id;
@@ -22,7 +22,7 @@ public sealed class MutableOrgContext : IMutableOrgContext
     public bool HasOrg => _currentOrg != null;
 
     /// <inheritdoc />
-    public void SetOrg(OrganizationConfiguration org)
+    public void SetOrg(IOrganizationImplementationConfiguration org)
     {
         _currentOrg = org;
     }

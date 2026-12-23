@@ -1,3 +1,5 @@
+import contextlib
+import http.client
 import io
 import json
 import os
@@ -61,10 +63,6 @@ class ReadableTreeTests(unittest.TestCase):
             self.feed(None).readable_tree("A", "1.0.0")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ServesTests(unittest.TestCase):
     """FDW-5634: a push is accepted well before a restore can take the package; `serves` is true only when the index lists the version and
     its package downloads."""
@@ -120,3 +118,88 @@ class ServesTests(unittest.TestCase):
     def test_any_other_failure_is_raised_not_read_as_not_served(self):
         with self.assertRaises(urllib.error.HTTPError):
             feeds.NugetOrg(self.opener(["1.5.7"], 500)).serves("Fdw.A", "1.5.7")
+
+
+class RetryTests(unittest.TestCase):
+    """FDW-9936: a dropped or timed-out request is sent again, as often as the settings state; an HTTP status is not."""
+
+    def feed(self, *outcomes, attempts=3, wait=7):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        settings = os.path.join(tmp.name, "settings.json")
+        with open(settings, "w", encoding="utf-8") as f:
+            json.dump({"attempts": attempts, "waitSeconds": wait, "timeoutSeconds": 5}, f)
+        self.calls, self.waits = [], []
+        left = list(outcomes)
+
+        def open_(request, timeout=None):
+            self.calls.append((getattr(request, "full_url", request), timeout))
+            outcome = left.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        return feeds.NugetOrg(open_, settings, self.waits.append)
+
+    class Response:
+        def __init__(self, body=b"", read_error=None):
+            self.body, self.read_error = body, read_error
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            if self.read_error:
+                raise self.read_error
+            return self.body
+
+    def index(self):
+        return self.Response(json.dumps({"versions": ["1.0.0"]}).encode())
+
+    def quietly(self, call):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return call()
+
+    def test_a_dropped_connection_is_tried_again(self):
+        feed = self.feed(http.client.RemoteDisconnected("closed"), self.index())
+        self.assertEqual(self.quietly(lambda: feed.versions("A")), ["1.0.0"])
+        self.assertEqual((len(self.calls), self.waits, self.calls[0][1]), (2, [7], 5))
+
+    def test_a_read_that_times_out_is_tried_again(self):
+        feed = self.feed(self.Response(read_error=TimeoutError("timed out")), self.index())
+        self.assertEqual(self.quietly(lambda: feed.versions("A")), ["1.0.0"])
+
+    def test_a_dropped_head_is_tried_again(self):
+        feed = self.feed(self.index(), urllib.error.URLError("reset"), self.Response())
+        self.assertTrue(self.quietly(lambda: feed.serves("A", "1.0.0")))
+
+    def test_the_last_try_fails_and_says_which_request(self):
+        feed = self.feed(*[http.client.IncompleteRead(b"")] * 3)
+        with self.assertRaisesRegex(feeds.FeedError, r"GET https://api\.nuget\.org/v3-flatcontainer/a/index\.json failed on each of 3 tries"):
+            self.quietly(lambda: feed.versions("A"))
+        self.assertEqual((len(self.calls), self.waits), (3, [7, 7]))
+
+    def test_an_http_status_is_not_tried_again(self):
+        feed = self.feed(urllib.error.HTTPError("u", 500, "server", {}, None))
+        with self.assertRaises(urllib.error.HTTPError):
+            feed.versions("A")
+        self.assertEqual((len(self.calls), self.waits), (1, []))
+
+    def test_the_settings_file_states_every_setting(self):
+        self.assertEqual(set(feeds.load_settings(feeds.SETTINGS_PATH)), set(feeds.SETTINGS))
+
+    def test_a_setting_that_is_not_stated_stops_the_run(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        settings = os.path.join(tmp.name, "settings.json")
+        with open(settings, "w", encoding="utf-8") as f:
+            json.dump({"attempts": 3, "waitSeconds": 1}, f)
+        with self.assertRaisesRegex(feeds.FeedError, "does not state timeoutSeconds"):
+            feeds.NugetOrg(settings_path=settings)
+
+
+if __name__ == "__main__":
+    unittest.main()

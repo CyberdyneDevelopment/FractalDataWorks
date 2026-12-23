@@ -5,7 +5,7 @@ namespace Fdw.Data.Abstractions;
 
 /// <summary>
 /// The reading rules the data types share, all over text: invariant culture, no thousands separators, whole numbers only for
-/// whole-number types, and a point in time without an offset read as UTC. Every method answers <see langword="null"/> for text
+/// whole-number types. A date is read by <see cref="DateText"/>, which fills in no time zone. Every method answers <see langword="null"/> for text
 /// that is not of the type; none throws for it.
 /// </summary>
 internal static class DataValueReader
@@ -36,9 +36,6 @@ internal static class DataValueReader
 
     internal static Guid? Identifier(string text) =>
         Guid.TryParse(text, out var parsed) ? parsed : (Guid?)null;
-
-    internal static DateTimeOffset? Moment(string text) =>
-        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : (DateTimeOffset?)null;
 
     internal static TimeSpan? Duration(string text) =>
         TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var parsed) ? parsed : (TimeSpan?)null;

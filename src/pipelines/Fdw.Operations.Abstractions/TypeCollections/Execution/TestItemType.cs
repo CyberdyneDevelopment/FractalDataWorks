@@ -21,7 +21,8 @@ public sealed class TestItemType : ExecutionItemTypeBase
             canHaveParent: false,
             canContainSelf: false,
             subjectKind: ExecutionSubjectKinds.None,
-            handsWorkOn: false)
+            handsWorkOn: false,
+            changePermission: "datatests:execute")
     {
     }
 }

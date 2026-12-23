@@ -22,6 +22,8 @@ namespace Fdw.Services.Connections;
 /// <remarks>
 /// Every step that finds nothing is a refusal naming the organization: no assignment, a grant that is gone, a connection that cannot be opened
 /// as a DocumentRecord connection, or one that does not fit the purpose. There is no other connection to fall back to.
+/// A connection the host declares goes before a stored one of the same name (FDW-10425). One the host does not list for document records is refused,
+/// and the stored one is not tried.
 /// </remarks>
 public sealed class DocumentRecordStores : IDocumentRecordStores
 {
@@ -30,6 +32,7 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
     private readonly IConnectionAssignmentConfigurationProvider _assignments;
     private readonly IConnectionGrantConfigurationProvider _grants;
     private readonly IDocumentRecordConnectionProvider _connections;
+    private readonly IDeclaredDocumentRecordConnectionProvider? _declared;
     private readonly IReadOnlyList<ILinkTargetSource> _linkTargetSources;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly ILogger<DocumentRecordStores> _logger;
@@ -74,6 +77,27 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
         _logger = logger ?? NullLogger<DocumentRecordStores>.Instance;
     }
 
+    /// <summary>Initializes a new instance of the <see cref="DocumentRecordStores"/> class that also opens connections the host declares (FDW-10425).</summary>
+    /// <param name="assignments">Reads the connection each organization is assigned.</param>
+    /// <param name="grants">Reads the connections granted to tenants.</param>
+    /// <param name="connections">Opens a stored connection as a DocumentRecord connection.</param>
+    /// <param name="declared">Opens a connection the host declares as a DocumentRecord connection.</param>
+    /// <param name="linkTargetSources">The link target sources the owning packages registered (FDW-8979).</param>
+    /// <param name="loggerFactory">Creates the logger of each store.</param>
+    /// <param name="logger">The logger.</param>
+    public DocumentRecordStores(
+        IConnectionAssignmentConfigurationProvider assignments,
+        IConnectionGrantConfigurationProvider grants,
+        IDocumentRecordConnectionProvider connections,
+        IDeclaredDocumentRecordConnectionProvider declared,
+        IEnumerable<ILinkTargetSource> linkTargetSources,
+        ILoggerFactory? loggerFactory,
+        ILogger<DocumentRecordStores>? logger)
+        : this(assignments, grants, connections, linkTargetSources, loggerFactory, logger)
+    {
+        _declared = declared;
+    }
+
     /// <inheritdoc />
     public async Task<IGenericResult<IDocumentRecordStore>> For(Guid organizationId, CancellationToken cancellationToken = default)
     {
@@ -96,11 +120,10 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
 
         var granted = grant.Value!;
 
-        var connection = await _connections.Get(granted.ConnectionName, cancellationToken).ConfigureAwait(false);
+        var connection = await Open(granted.ConnectionName, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is not { } opened)
         {
-            return GenericResult<IDocumentRecordStore>.Failure(
-                DocumentStoreLog.ConnectionNotOpened(_logger, granted.ConnectionName, Purpose, connection.CurrentMessage));
+            return connection.ToNewResult<IDocumentRecordStore>();
         }
 
         // Checked again at use, not only when granted: a connection's capabilities are its implementation's, and that can change after the grant.
@@ -120,5 +143,26 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
         return GenericResult<IDocumentRecordStore>.Success(new ConnectionDocumentRecordStore(
             opened, organizationId, granted.GranteeTenantId, _linkTargetSources,
             _loggerFactory is null ? NullLogger<ConnectionDocumentRecordStore>.Instance : _loggerFactory.CreateLogger<ConnectionDocumentRecordStore>()));
+    }
+
+    // The declared connection of this name, else the stored one. A declared one's refusal is passed up with its own code, and the stored one is not tried.
+    private async Task<IGenericResult<IDocumentRecordConnection>> Open(string connectionName, CancellationToken cancellationToken)
+    {
+        if (_declared is not null && _declared.Declares(connectionName))
+        {
+            var declared = await _declared.Get(connectionName, cancellationToken).ConfigureAwait(false);
+            if (declared.IsFailure || declared.Value is not null)
+            {
+                return declared;
+            }
+
+            return GenericResult<IDocumentRecordConnection>.Failure(
+                DocumentStoreLog.ConnectionNotOpened(_logger, connectionName, Purpose, declared.CurrentMessage));
+        }
+
+        var stored = await _connections.Get(connectionName, cancellationToken).ConfigureAwait(false);
+        return stored.IsFailure || stored.Value is null
+            ? GenericResult<IDocumentRecordConnection>.Failure(DocumentStoreLog.ConnectionNotOpened(_logger, connectionName, Purpose, stored.CurrentMessage))
+            : stored;
     }
 }

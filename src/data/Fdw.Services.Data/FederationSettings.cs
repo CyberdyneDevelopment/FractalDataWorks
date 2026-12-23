@@ -8,8 +8,7 @@ namespace Fdw.Services.Data;
 /// strategy's option values (FDW-6901). A data set's own strategy and values win over them; a value left unstated here is the strategy's own.
 /// </summary>
 /// <remarks>
-/// A configuration setting, never a literal in a read (Mike, 2026-11-18: "The default should be configurable, the optimization should be
-/// configurable, especially at the FDW level"). The shipped value is stated where the data services are registered (DataStoreServiceTypes), and a
+/// A configuration setting, never a literal in a read: the default and the optimization are both configurable. The shipped value is stated where the data services are registered (DataStoreServiceTypes), and a
 /// host that registers its own settings first replaces it. What each strategy does is its own configuration (FDW-6901).
 /// </remarks>
 public sealed class FederationSettings

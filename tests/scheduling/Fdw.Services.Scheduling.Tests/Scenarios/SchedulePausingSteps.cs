@@ -72,7 +72,9 @@ internal sealed class SchedulePausingSteps
     [Then("the schedule's row is disabled, paused now, with the firing's reason")]
     public void TheRowIsDisabled()
     {
-        var write = Assert.IsType<UpdateCommand<SchedulePauseRecord>>(_sent).Data;
+        var update = Assert.IsType<UpdateCommand<SchedulePauseRecord>>(_sent);
+        Assert.True(update.SeeksRows);
+        var write = update.Data;
         Assert.Equal((false, Now, Reason), (write.IsEnabled, write.PausedAt, write.PausedReason));
     }
 

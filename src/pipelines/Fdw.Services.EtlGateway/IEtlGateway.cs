@@ -11,8 +11,8 @@ namespace Fdw.Services.EtlGateway;
 /// caching, limit counting or authorization of a person's request.
 /// </summary>
 /// <remarks>
-/// Today it takes scripted commands only. Mike (2026-10-15): "the etl connections won't go through the data gateway", and an ETL
-/// gateway "optimized for performance over convenience" may grow here; a pipeline's reads and loads still use the data gateway.
+/// It takes scripted commands and maintenance commands. ETL connections are not to go through the data gateway, and an ETL
+/// gateway optimized for performance over convenience may grow here; a pipeline's reads and loads still use the data gateway.
 /// </remarks>
 public interface IEtlGateway
 {
@@ -29,4 +29,15 @@ public interface IEtlGateway
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The command's answer, or why it was refused or failed.</returns>
     Task<IGenericResult<T>> Execute<T>(IScriptedDataCommand<T> command, string dataStore, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs a maintenance command on a data store whose database can be maintained (FDW-10372).</summary>
+    /// <remarks>
+    /// The checks are those of a script: the caller must hold the DataEngineer role, and a store the host declares is refused. A store
+    /// whose connection takes no maintenance commands on this host is refused.
+    /// </remarks>
+    /// <param name="command">The maintenance command.</param>
+    /// <param name="dataStore">The name of the data store to run it on.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What was done, or why the command was refused or failed.</returns>
+    Task<IGenericResult<MaintenanceOutcome>> Execute(IMaintenanceCommand command, string dataStore, CancellationToken cancellationToken = default);
 }

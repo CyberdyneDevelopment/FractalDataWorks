@@ -10,8 +10,8 @@ namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
 /// <summary>
 /// Handles SQL Server error 8622: the statement states an index hint (<c>FORCESEEK</c>) that no index of the table can satisfy, so SQL Server could not
-/// produce a plan. A configuration write states <c>FORCESEEK</c> on its close or delete (soft-delete mode <c>KeyMatches</c>, FDW-9487) and on its claim, and
-/// leaves only the key open to the seek (FDW-10108), so this means the database lacks an index on that key with no filter on a true/false column: a
+/// produce a plan. A configuration write states <c>FORCESEEK</c> on its close or delete (soft-delete mode <c>KeyMatches</c>, FDW-9487), on its update in place
+/// (<c>UpdateCommand.SeeksRows</c>, FDW-10448) and on its claim, and leaves only the key open to the seek (FDW-10108), so this means the database lacks an index on that key with no filter on a true/false column: a
 /// deployment fault, not bad input.
 /// </summary>
 /// <remarks>

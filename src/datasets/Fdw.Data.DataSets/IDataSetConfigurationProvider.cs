@@ -28,6 +28,6 @@ public interface IDataSetConfigurationProvider
     /// <param name="options">Whether the members another domain supplies, such as the description, are filled.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The data sets found, read as the caller: one the caller cannot see, that is not there or that has no implementation row is absent.</returns>
-    Task<IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>> GetSet(
+    Task<IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>> Get(
         IReadOnlyCollection<Guid> ids, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default);
 }

@@ -30,7 +30,7 @@ namespace Fdw.Services.Connections.Http.Paging;
 /// <para>
 /// A failure ends the stream with that failure as its last item, never by stopping quietly: a request the remote refuses, a page that cannot
 /// be read, and every stop the plan makes (a page larger than asked, a repeated or malformed next link, too many pages). Rows already read are
-/// not taken back, so a consumer treats the stream as failed.
+/// not taken back, so a consumer treats the stream as failed. A container that declares no fields is refused before the first request.
 /// </para>
 /// <para>
 /// Only one page is held at a time. A style that reads the page body for its next link or token (<see cref="HttpPagingPlan.ReadsBody"/>) keeps
@@ -88,6 +88,12 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_plan.Take == 0)
             yield break;
+
+        if (_fields.Count == 0)
+        {
+            yield return GenericResult<DataRecord>.Failure(HttpPagingLog.ContainerFieldsNotDeclared(_logger, _plan.ConnectionName, _container.Name));
+            yield break;
+        }
 
         HttpPagingLog.ReadingPaged(_logger, _plan.ConnectionName, _plan.Style, _plan.PageSize, _plan.MaxPages);
         var read = new ReadState();

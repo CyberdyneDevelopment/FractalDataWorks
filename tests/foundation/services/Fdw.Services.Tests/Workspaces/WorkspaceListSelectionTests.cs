@@ -43,7 +43,7 @@ public sealed class WorkspaceListSelectionTests
         _provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(Page<DomainConfiguration>(
                 [Row(Alpha, "alpha"), Row(Beta, "beta"), Row(Damaged, "zz-damaged")])));
-        _provider.Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+        _provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
                     [.. ids.Where(id => id != Damaged && !_deleted.Contains(id)).Select(Workspace)]));

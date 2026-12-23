@@ -21,7 +21,7 @@ public sealed class PipelineProviderTenantOfTests
 
     private static PipelineServiceConfigurationProvider Provider(InMemoryConfigurationStore store) =>
         new(NullLogger<PipelineServiceConfigurationProvider>.Instance, store.Gateways, "Store", "pipe", "Pipeline", new UnavailablePlacement(),
-            Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>(), []);
+            Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>(), [], new UnavailableAppLinks());
 
     [Fact]
     [Trait("Priority", "P0")]

@@ -26,5 +26,5 @@ public static class PipelineStatusBroadcasterExtensions
     /// <returns>A task that completes when the broadcast has been sent.</returns>
     public static Task BroadcastRunStatus(
         this IPipelineStatusBroadcaster broadcaster, IPipelineImplementationConfiguration pipeline, Guid executionId, string status, string? message = null, CancellationToken cancellationToken = default) =>
-        broadcaster.BroadcastStatusChange(pipeline.Name, executionId, status, message, pipeline.OrgId, cancellationToken);
+        broadcaster.BroadcastStatusChange(pipeline.Name, executionId, status, message, pipeline.OrganizationId, cancellationToken);
 }

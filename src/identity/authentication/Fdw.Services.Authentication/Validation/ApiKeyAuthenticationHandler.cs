@@ -234,7 +234,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return null;
         }
 
-        var tenant = await tenantProvider.GetTenant(tenantId.Value, _context.RequestAborted).ConfigureAwait(false);
+        var tenant = await tenantProvider.Get(tenantId.Value, _context.RequestAborted).ConfigureAwait(false);
         if (tenant.IsFailure || tenant.Value is null)
         {
             AuthenticationValidationLog.PermissionResolutionFailed(
@@ -374,7 +374,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         return AuthenticateResult.Fail("The owner of this credential may not use it.");
     }
 
-    // Why a key request is a sign-in (Mike, 2026-10-25, ask 4f445b8c: "key request too"): the log of sign-ins holds every sign-in, whether
+    // Why a key request is a sign-in (ask 4f445b8c): the log of sign-ins holds every sign-in, whether
     // a login flow issued a session or a token or a key was presented. Recorded only here, once the credential is valid, its owner's
     // permissions are resolved and the service's requirement is met, so a refused key records nothing. Once per request: the scheme can
     // be asked to authenticate more than once for one request, and that is one sign-in. A request already authenticated is not undone by

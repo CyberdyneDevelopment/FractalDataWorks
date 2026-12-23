@@ -69,7 +69,7 @@ public sealed class ConnectionLoadWithoutACallerTests
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
         var provider = new ConnectionConfigurationProvider(
-            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", descriptions, queries);
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), descriptions, queries, new Fdw.Services.Configuration.UnavailableAppLinks());
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
         return provider;
     }

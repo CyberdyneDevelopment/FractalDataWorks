@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Logging;
-using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.MsSql.Logging;
@@ -31,6 +30,7 @@ namespace Fdw.Data.MsSql;
 /// <item>UPDATE - container's physical name</item>
 /// <item>SET clause - from container schema and command data (excludes PK and identity)</item>
 /// <item>WHERE clause - from Filter expression or primary key match</item>
+/// <item>FORCESEEK - when the command requires an index seek (<see cref="IRowSeekCommand"/>)</item>
 /// </list>
 /// </para>
 /// <para>
@@ -130,7 +130,7 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
                 return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
 
             // Build UPDATE statement with strongly-typed Filter property (no reflection!)
-            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields);
+            var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields, command is IRowSeekCommand { SeeksRows: true });
 
             return Task.FromResult(GenericResult<SqlCommand>.Success(sqlCommand));
         }
@@ -160,7 +160,6 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     /// <summary>
     /// Builds a complete T-SQL UPDATE statement.
     /// </summary>
-    [ConventionOverride(MaxCyclomaticComplexity = 15)]  // SQL UPDATE builder with field filtering, reflection, and conditional WHERE clause (filter vs primary key)
     private static SqlCommand BuildUpdateStatement(
         IStorageContainer container,
         IDatabasePath dbPath,
@@ -168,7 +167,8 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         IFilterExpression? filter,
         MsSqlSoftDeleteFragments soft,
         IReadOnlyList<string> returned,
-        IReadOnlyList<IField> updateFields)
+        IReadOnlyList<IField> updateFields,
+        bool seeksRows)
     {
         var dialect = dbPath.Dialect;
 
@@ -193,8 +193,10 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         var setClause = string.Join(", ", fieldNames.Select(f => $"{dialect.QuoteIdentifier(f)} = {prefix}set_{f}").Concat(auditStamps).Concat(soft.SetClauses(null, onlyWhenMarked: true)));
 
         // Build initial UPDATE statement
-        var sql = $"UPDATE {BuildQualifiedTableName(dbPath)} SET {setClause}"
-            + (returned.Count == 0 ? string.Empty : $" OUTPUT {string.Join(", ", returned.Select(c => $"inserted.{dialect.QuoteIdentifier(c)}"))}");
+        var table = BuildQualifiedTableName(dbPath);
+        var sql = $"UPDATE {(seeksRows ? "t" : table)} SET {setClause}"
+            + (returned.Count == 0 ? string.Empty : $" OUTPUT {string.Join(", ", returned.Select(c => $"inserted.{dialect.QuoteIdentifier(c)}"))}")
+            + (seeksRows ? $" FROM {table} AS t{MsSqlForcedSeek.TableHint}" : string.Empty);
 
         // Get SqlCommand
         var command = CreateCommand(sql);
@@ -210,52 +212,56 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
         }
 
         // Build WHERE clause
-        if (filter?.Root != null)
+        if (filter?.Root is null)
         {
-            // Use provided filter
-            var whereClause = BuildWhereClause(filter, dialect, (n, v) => AddFilterParameter(command, n, v), null, $"{prefix}where_");
-            command.CommandText += $" WHERE {whereClause}";
+            command.CommandText += $" WHERE {PrimaryKeyConditions(container, data, dialect, command)}";
+            return command;
         }
-        else
+
+        command.CommandText += $" WHERE {(seeksRows ? MsSqlForcedSeek.Where(filter, Conditions, []) : Conditions(filter))}";
+        return command;
+
+        string Conditions(IFilterExpression conditions) =>
+            BuildWhereClause(conditions, dialect, (n, v) => AddFilterParameter(command, n, v), null, $"{prefix}where_");
+    }
+
+    // The statement states no rows, so the container's primary key does: every column of it, never the first alone, or an UPDATE
+    // writes every row that shares one column's value (FDW-6309). The key columns are the WHERE and so are not in SET.
+    private static string PrimaryKeyConditions(IStorageContainer container, object data, ISqlDialect dialect, SqlCommand command)
+    {
+        var keyNames = container.PrimaryKeyFieldNames();
+        if (keyNames.Count == 0)
         {
-            // The statement states no rows, so the container's primary key does: every column of it, never the first alone, or an UPDATE
-            // writes every row that shares one column's value (FDW-6309). The key columns are the WHERE and so are not in SET.
-            var keyNames = container.PrimaryKeyFieldNames();
-            if (keyNames.Count == 0)
+            throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
+        }
+
+        var conditions = new List<string>(keyNames.Count);
+        for (var i = 0; i < keyNames.Count; i++)
+        {
+            var keyName = keyNames[i];
+            var keyField = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, keyName, StringComparison.OrdinalIgnoreCase));
+            if (keyField == null)
             {
                 throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
             }
 
-            var conditions = new List<string>(keyNames.Count);
-            for (var i = 0; i < keyNames.Count; i++)
+            // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
+            if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
             {
-                var keyName = keyNames[i];
-                var keyField = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, keyName, StringComparison.OrdinalIgnoreCase));
-                if (keyField == null)
-                {
-                    throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
-                }
-
-                // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
-                if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
-                {
-                    throw new MissingPrimaryKeyException(container.Name, keyField.Name);
-                }
-
-                if (keyValue == null)
-                {
-                    throw new NullPrimaryKeyException(keyField.Name);
-                }
-
-                var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";
-                AddFilterParameter(command, parameterName, keyValue);
-                conditions.Add($"{dialect.QuoteIdentifier(keyField.Name)} = {prefix}{parameterName}");
+                throw new MissingPrimaryKeyException(container.Name, keyField.Name);
             }
 
-            command.CommandText += $" WHERE {string.Join(" AND ", conditions)}";
+            if (keyValue == null)
+            {
+                throw new NullPrimaryKeyException(keyField.Name);
+            }
+
+            var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";
+            AddFilterParameter(command, parameterName, keyValue);
+            conditions.Add($"{dialect.QuoteIdentifier(keyField.Name)} = {dialect.ParameterPrefix}{parameterName}");
         }
 
-        return command;
+        return string.Join(" AND ", conditions);
     }
 
     // Only the fields the record has. The record is read the one way every route reads it (RowValues), so a dictionary record, which is what a pipeline's Update

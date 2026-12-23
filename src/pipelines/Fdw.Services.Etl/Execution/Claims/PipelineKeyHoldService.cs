@@ -37,6 +37,7 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
     private readonly IDataGateway _gateway;
     private readonly string? _operationalConnection;
     private readonly PipelineRunClaimSettingsHolder _holder;
+    private readonly RunTenantReach _reach;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineKeyHoldService"/> class over the numbers the host reads when it starts.</summary>
@@ -44,12 +45,14 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="holder">Holds the settings of the claim, of which the lock wait is used. They are read when a hold is placed or released, not when the service is made: a route builds
     /// its services while the host maps its routes, before the settings are read at start (FDW-9102).</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, ILogger<PipelineKeyHoldService>? logger = null)
+    public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, RunTenantReach reach, ILogger<PipelineKeyHoldService>? logger = null)
     {
         _gateway = gateway;
         _operationalConnection = operationalConnection;
         _holder = holder;
+        _reach = reach;
         _logger = logger ?? NullLogger<PipelineKeyHoldService>.Instance;
     }
 
@@ -57,9 +60,10 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
     /// <param name="gateway">The gateway that runs the procedures.</param>
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="settings">The settings of the claim, of which the lock wait is used.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, ILogger<PipelineKeyHoldService>? logger = null)
-        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), logger)
+    public PipelineKeyHoldService(IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, RunTenantReach reach, ILogger<PipelineKeyHoldService>? logger = null)
+        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), reach, logger)
     {
     }
 
@@ -74,6 +78,10 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
 
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineKeyHold>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, PlaceProcedure));
+
+        var reached = await _reach.ToChange(tenantId, "the placing of a hold on a key", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached.ToNewResult<PipelineKeyHold>();
 
         var stated = PipelineRunClaimKeys.Stated(tenantId, key, _logger);
         if (stated.IsFailure || stated.Value is not { } held)
@@ -111,6 +119,10 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
     {
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineKeyHoldReleased>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, ReleaseProcedure));
+
+        var reached = await _reach.ToChange(tenantId, "the release of a hold on a key", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached.ToNewResult<PipelineKeyHoldReleased>();
 
         var stated = PipelineRunClaimKeys.Stated(tenantId, key, _logger);
         if (stated.IsFailure || stated.Value is not { } held)
@@ -150,6 +162,10 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineKeyHoldPage>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, HoldContainer));
 
+        var reached = await _reach.ToRead(tenantId, "the list of the holds on keys", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached.ToNewResult<PipelineKeyHoldPage>();
+
         var read = await _gateway.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(
             Query.From<EtlPipelineKeyHoldRecord>(connection, "etl", HoldContainer)
                 .Where(r => r.TenantId).Equal(tenantId)
@@ -182,6 +198,7 @@ public sealed class PipelineKeyHoldService : IPipelineKeyHolds
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>> Standing(IReadOnlyCollection<PipelineTenantKey> keys, CancellationToken cancellationToken = default)
     {
+        // The keys are of runs the caller already reads: the run queue lists a platform administrator every tenant's runs, which the tenant check here would refuse.
         if (keys.Count == 0)
             return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>.Success(new Dictionary<PipelineTenantKey, PipelineKeyStandingHold>());
 

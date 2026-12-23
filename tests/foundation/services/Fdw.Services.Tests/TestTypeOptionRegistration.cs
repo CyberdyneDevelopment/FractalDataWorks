@@ -30,12 +30,14 @@ internal static class TestTypeOptionRegistration
         ConfigurationValidators.RegisterMember(new TestOpConfigurationNoValidation());
         ConfigurationValidators.RegisterMember(new TestMapConfigurationNoValidation());
         ConfigurationValidators.RegisterMember(new TestDualConfigNoValidation());
+        ConfigurationValidators.RegisterMember(new TestSluggedConfigNoValidation());
 
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestConfigurationCommand());
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderGetByIdTests.TestChildCommand());
         ConfigurationCommands.RegisterMember(new RecursiveCascadeSaveTests.TestOpCommand());
         ConfigurationCommands.RegisterMember(new RecursiveCascadeSaveTests.TestMapCommand());
         ConfigurationCommands.RegisterMember(new TestUncopiedConfigCommand());
+        ConfigurationCommands.RegisterMember(new TestSluggedConfigCommand());
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestKvpCommand());
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerCommand());
         ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerFieldCommand());
@@ -48,6 +50,11 @@ internal static class TestTypeOptionRegistration
 
         PocoMapperCollection.RegisterMember(new TestDualConfigPocoMapper());
         PocoMapperCollection.RegisterMember(new TestUncopiedConfigMapper());
+
+        // The members whose record carries a slug (FDW-9992): the domain refuses an implementation whose type has no mapper, so both are mapped.
+        PocoMapperCollection.RegisterMember(new SluggedDomainRecordPocoMapper());
+        PocoMapperCollection.RegisterMember(new TestSluggedConfigPocoMapper());
+
         PocoMapperCollection.RegisterMember(new TestRootConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new TestOpConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new TestMapConfigurationPocoMapper());

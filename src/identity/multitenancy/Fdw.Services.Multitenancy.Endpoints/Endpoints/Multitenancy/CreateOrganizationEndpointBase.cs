@@ -4,8 +4,10 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Multitenancy.Logging;
 using Fdw.Services.Users.Services;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -21,14 +23,14 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizationRequest, OrganizationSummaryResponse>
 {
     private readonly IOrganizationFounding _founding;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
     protected ILogger EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateOrganizationEndpointBase"/> class.</summary>
-    protected CreateOrganizationEndpointBase(ILogger logger, IOrganizationFounding founding, IOrganizationProvider organizations, IAdministrativeAudit audit)
+    protected CreateOrganizationEndpointBase(ILogger logger, IOrganizationFounding founding, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _founding = founding;
@@ -76,7 +78,8 @@ public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizati
         }
 
         OrganizationAdminEndpointLog.OrganizationMade(EndpointLogger, organizationId, tenantId);
-        var made = await _organizations.Get(organizationId, ct).ConfigureAwait(false);
+        var made = (await _organizations.Get(organizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, organizationId)));
         if (made.IsFailure || made.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(made, HttpContext)).ConfigureAwait(false);

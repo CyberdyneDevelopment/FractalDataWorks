@@ -16,19 +16,19 @@ public static class FlowPredicate
     /// <param name="expression">The expression, for example <c>Amount &gt; 100 AND Region = 'ERCOT'</c>.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The filter, or the failure that says why the expression cannot be read.</returns>
-    public static IGenericResult<Func<IDictionary<string, object?>, bool>> FromExpression(string expression, ILogger logger)
+    public static IGenericResult<Func<IDictionary<string, object?>, IGenericResult<bool>>> FromExpression(string expression, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(expression))
-            return GenericResult<Func<IDictionary<string, object?>, bool>>.Failure(FlowLog.FilterExpressionRequired(logger));
+            return GenericResult<Func<IDictionary<string, object?>, IGenericResult<bool>>>.Failure(FlowLog.FilterExpressionRequired(logger));
 
         var parsed = RecordPredicates.Parse(expression, logger);
         if (parsed.IsFailure || parsed.Value is null)
         {
-            return GenericResult<Func<IDictionary<string, object?>, bool>>.Failure(
+            return GenericResult<Func<IDictionary<string, object?>, IGenericResult<bool>>>.Failure(
                 FlowLog.FilterInvalid(logger, expression, parsed.CurrentMessage));
         }
 
         var predicate = parsed.Value;
-        return GenericResult<Func<IDictionary<string, object?>, bool>>.Success(row => predicate.Evaluate(row));
+        return GenericResult<Func<IDictionary<string, object?>, IGenericResult<bool>>>.Success(row => RecordPredicates.Judge(predicate, row, logger));
     }
 }

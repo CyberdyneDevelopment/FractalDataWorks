@@ -112,6 +112,9 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
         if (laid.IsFailure || laid.Value is not { } fieldsOut)
             return laid.ToNewResult<T>();
 
-        return DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, GraphReadShape.Apply(fieldsOut, filter.Value, command));
+        var shaped = GraphReadShape.Apply(fieldsOut, filter.Value, command, ctx.Logger);
+        return shaped.IsFailure || shaped.Value is not { } kept
+            ? shaped.ToNewResult<T>()
+            : DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, kept);
     }
 }

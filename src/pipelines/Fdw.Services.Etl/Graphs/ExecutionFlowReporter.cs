@@ -7,6 +7,7 @@ using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
+using Fdw.Services.Buffering;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs.Logging;
 using Microsoft.Extensions.Logging;
@@ -40,8 +41,14 @@ namespace Fdw.Services.Etl.Graphs;
 /// Each report is one write of the tracker (FDW-9639): the writer holds the run's execution once, a step's start creates its execution already Running, its
 /// end closes it, and a flow's events are recorded in one batch. A held execution is not read again for the next write.
 /// </para>
+/// <para>
+/// When the run's writer gives it the records that wait in one pass (<see cref="IHoldingBufferedWriter"/>), it writes them in one write of the tracker
+/// (<see cref="IExecutionTracker.Write"/>): a step that starts and ends in the pass is written once, already ended. A record never waits for a later one: the
+/// pass holds only what was already reported. Records of a step that come after its end start a new write, so a step's events keep their order around its
+/// end. A pass the tracker refuses whole is written one record at a time, as outside a pass, so each record is written or logged as it would have been.
+/// </para>
 /// </remarks>
-public sealed class ExecutionFlowReporter : IFlowReporter
+public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWriter
 {
     /// <summary>The event type of a component that finished, one for each component of a data flow.</summary>
     public const string ComponentEvent = "component.finished";
@@ -70,6 +77,11 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     // The run's own execution, held by the first step under it.
     private HeldExecutionItem? _run;
 
+    // The writes of the pass, one for each step in the order of its first record, and where each step's is; empty outside a pass.
+    private readonly List<ExecutionItemWrite> _held = [];
+    private readonly Dictionary<Guid, int> _heldAt = [];
+    private bool _holding;
+
     /// <summary>Initializes a new instance of the <see cref="ExecutionFlowReporter"/> class.</summary>
     /// <param name="tracker">Writes the executions.</param>
     /// <param name="runId">The execution the run is tracked as; the stages of its top-level steps are its children.</param>
@@ -87,6 +99,12 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     /// <remarks>The step's execution is created Running under its parent's (the run's when it has none), in one write, with the id the run made.</remarks>
     public async Task StepStarting(Guid step, string stepName, Guid? parent, CancellationToken cancellationToken = default)
     {
+        if (_holding)
+        {
+            await HoldStart(step, stepName, parent, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var under = parent is { } stated ? WrittenAs(stepName, stated) : await HeldRun(stepName, cancellationToken).ConfigureAwait(false);
         if (under is null)
         {
@@ -108,33 +126,29 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     }
 
     /// <inheritdoc />
-    public async Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+    public Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
-        if (WrittenAs(stage.ToString(), stage) is not { } item)
-        {
-            return;
-        }
-
         var succeeded = outcome.IsSuccess;
-        Keep(
+        return End(
             stage,
-            stage.ToString(),
-            await _tracker
-                .Close(item, succeeded ? ExecutionStateTypes.Completed : ExecutionStateTypes.Failed, endedAt, succeeded ? "Completed" : "Failed", outcome.CurrentMessage, cancellationToken)
-                .ConfigureAwait(false));
+            new ExecutionItemEnd(succeeded ? ExecutionStateTypes.Completed : ExecutionStateTypes.Failed, endedAt, succeeded ? "Completed" : "Failed", outcome.CurrentMessage),
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task StepCancelled(Guid stage, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
-    {
-        if (WrittenAs(stage.ToString(), stage) is not { } item)
-        {
-            return;
-        }
+    // Why Cancelled and not Failed: a cancelled step did not fail (FDW-3784).
+    // Why None and not the caller's token: the record says the step was cancelled, and the run's cancelled token would refuse the very write that records it.
+    public Task StepCancelled(Guid stage, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+        => End(stage, new ExecutionItemEnd(ExecutionStateTypes.Cancelled, endedAt, "Cancelled", "The run was cancelled"), CancellationToken.None);
 
-        // Why Cancelled and not Failed: a cancelled step did not fail (FDW-3784).
-        // Why None and not the caller's token: the record says the step was cancelled, and the run's cancelled token would refuse the very write that records it.
-        Keep(stage, stage.ToString(), await _tracker.Close(item, ExecutionStateTypes.Cancelled, endedAt, "Cancelled", "The run was cancelled", CancellationToken.None).ConfigureAwait(false));
+    /// <inheritdoc />
+    public void HoldWrites() => _holding = true;
+
+    /// <inheritdoc />
+    public Task WriteHeld()
+    {
+        _holding = false;
+        return WriteHeldNow();
     }
 
     /// <inheritdoc />
@@ -237,12 +251,147 @@ public sealed class ExecutionFlowReporter : IFlowReporter
     // One write of a batch of events on a step's execution: one record, written by the tracker in one insert.
     private async Task Record(Guid stage, string subject, IReadOnlyList<ExecutionEventEntry> entries, CancellationToken cancellationToken = default)
     {
+        if (_holding)
+        {
+            if (await HeldWrite(stage, subject).ConfigureAwait(false) is { } at)
+                _held[at] = _held[at] with { Events = [.. _held[at].Events, .. entries] };
+
+            return;
+        }
+
         if (WrittenAs(subject, stage) is not { } item)
         {
             return;
         }
 
         Keep(stage, subject, await _tracker.RecordEvents(item, entries, cancellationToken).ConfigureAwait(false));
+    }
+
+    // The end of a step's execution: held with the pass's other records, or one write of the tracker.
+    private async Task End(Guid stage, ExecutionItemEnd end, CancellationToken cancellationToken)
+    {
+        if (_holding)
+        {
+            if (await HeldWrite(stage, stage.ToString()).ConfigureAwait(false) is { } at)
+                _held[at] = _held[at] with { End = end };
+
+            return;
+        }
+
+        if (WrittenAs(stage.ToString(), stage) is not { } item)
+        {
+            return;
+        }
+
+        Keep(stage, stage.ToString(), await _tracker.Close(item, end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, cancellationToken).ConfigureAwait(false));
+    }
+
+    // A step's start, held with the pass: under a step the pass starts, under a written one, or under the run. Its start time is the time it is reported here,
+    // the time the write of it outside a pass would have taken.
+    private async Task HoldStart(Guid step, string stepName, Guid? parent, CancellationToken cancellationToken)
+    {
+        var start = new ExecutionItemStart(step, ExecutionItemTypes.Stage, stepName, ExecutionStateTypes.Running) { TenantId = _tenantId, Actor = "Flow", StartedAt = DateTimeOffset.UtcNow };
+        ExecutionItemWrite? write;
+        if (parent is { } stated && _heldAt.TryGetValue(stated, out var at) && _held[at].Start is not null)
+        {
+            write = ExecutionItemWrite.StartingUnder(start, stated);
+        }
+        else
+        {
+            var under = parent is { } named ? WrittenAs(stepName, named) : await HeldRun(stepName, cancellationToken).ConfigureAwait(false);
+            write = under is null ? null : ExecutionItemWrite.Starting(start, under);
+        }
+
+        if (write is null)
+        {
+            _written[step] = null;
+            return;
+        }
+
+        _heldAt[step] = _held.Count;
+        _held.Add(write);
+    }
+
+    // Where the pass holds the write of a step's record: the step's own write, or a new one for a step already written. A record after the step's end in the
+    // pass writes what the pass holds first. None for a step that was not written, which is logged.
+    private async Task<int?> HeldWrite(Guid stage, string subject)
+    {
+        if (_heldAt.TryGetValue(stage, out var at))
+        {
+            if (_held[at].End is null)
+                return at;
+
+            await WriteHeldNow().ConfigureAwait(false);
+        }
+
+        if (WrittenAs(subject, stage) is not { } item)
+            return null;
+
+        _heldAt[stage] = _held.Count;
+        _held.Add(ExecutionItemWrite.Changing(item));
+        return _heldAt[stage];
+    }
+
+    // What the pass holds, in one write of the tracker; a write the tracker refuses is written one record at a time.
+    private async Task WriteHeldNow()
+    {
+        if (_held.Count == 0)
+            return;
+
+        List<ExecutionItemWrite> writes = [.. _held];
+        _held.Clear();
+        _heldAt.Clear();
+        var written = await _tracker.Write(writes, CancellationToken.None).ConfigureAwait(false);
+        if (written.IsSuccess && written.Value is { } items)
+        {
+            for (var index = 0; index < writes.Count; index++)
+                _written[writes[index].Id] = items[index];
+
+            return;
+        }
+
+        GraphLog.ReportsWrittenOneByOne(_logger, writes.Count, written.CurrentMessage);
+        foreach (var write in writes)
+            await WriteOne(write).ConfigureAwait(false);
+    }
+
+    // One write of a pass as the records outside a pass write it: the start, the events, the end, each its own write of the tracker.
+    private async Task WriteOne(ExecutionItemWrite write)
+    {
+        if (write.Start is { } start && !await Started(write, start).ConfigureAwait(false))
+            return;
+
+        // Why by its id: a refused create was already logged by the step's name; an event or an end is named by the record, as outside a pass.
+        var subject = write.Id.ToString();
+        if (write.Events.Count > 0 && _written.GetValueOrDefault(write.Id) is { } recorded)
+            Keep(write.Id, subject, await _tracker.RecordEvents(recorded, write.Events, CancellationToken.None).ConfigureAwait(false));
+
+        if (write.End is { } end && _written.GetValueOrDefault(write.Id) is { } ended)
+            Keep(write.Id, subject, await _tracker.Close(ended, end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, CancellationToken.None).ConfigureAwait(false));
+    }
+
+    private async Task<bool> Started(ExecutionItemWrite write, ExecutionItemStart start)
+    {
+        var parent = write.Parent;
+        if (write.ParentInBatch is { } inBatch)
+            parent = WrittenAs(start.Name, inBatch);
+
+        if (parent is null)
+        {
+            _written[start.Id] = null;
+            return false;
+        }
+
+        var created = await _tracker.CreateItem(start, parent, CancellationToken.None).ConfigureAwait(false);
+        if (created.IsFailure || created.Value is not { } item)
+        {
+            _written[start.Id] = null;
+            GraphLog.ReportNotWritten(_logger, start.Name, created.CurrentMessage);
+            return false;
+        }
+
+        _written[start.Id] = item;
+        return true;
     }
 
     // The run's execution, held once by the first step under it: a step's execution is created under it without reading it again. A run that could not be

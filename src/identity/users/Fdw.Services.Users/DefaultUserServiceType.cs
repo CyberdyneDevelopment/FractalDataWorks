@@ -166,10 +166,11 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
                     sp.GetRequiredService<IOrganizationWriter>(),
                     sp.GetRequiredService<IDefaultWorkspaceFounding>(),
                     sp.GetRequiredService<IWorkspaceFoundingPolicy>(),
-                    sp.GetRequiredService<IOrganizationProvider>(),
+                    sp.GetRequiredService<IOrganizationConfigurationProvider>(),
                     sp.GetRequiredService<IOrganizationBootstrap>(),
                     sp.GetRequiredService<IUserConfigurationProvider>(),
                     sp.GetRequiredService<ITenantProvider>(),
+                    sp.GetRequiredService<ITenantAccess>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<OrganizationFounding>()));
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });

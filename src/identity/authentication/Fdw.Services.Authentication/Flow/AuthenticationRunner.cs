@@ -40,6 +40,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     private readonly IAuthenticationExecutionStore _executions;
     private readonly IAuthenticationFlowProvider _flows;
     private readonly ITenantProvider _tenants;
+    private readonly ITenantAccess _access;
     private readonly ISignInLog _signIns;
     private readonly IAccessRecheck _recheck;
     private readonly ILogger<AuthenticationRunner> _logger;
@@ -72,6 +73,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
     /// This request's tenant provider -- Scoped, same as this runner, so holding it here is safe.
     /// Handed down to every step's <see cref="IAuthenticationStep.Execute"/> call.
     /// </param>
+    /// <param name="access">This request's tenant access, scoped and handed down to every step the same way.</param>
     /// <param name="signIns">Records that a person signed in, once, where every flow ends (FDW-2729).</param>
     /// <param name="recheck">
     /// Compares what was issued with the endings of the user's sign-ins from the moment the access was read, before it is given out
@@ -86,6 +88,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         IAuthenticationFlowProvider flows,
         Func<string, IAuthenticationStep?> step,
         ITenantProvider tenants,
+        ITenantAccess access,
         ISignInLog signIns,
         IAccessRecheck recheck,
         ILogger<AuthenticationRunner>? logger = null)
@@ -97,6 +100,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
         _flows = flows;
         _step = step;
         _tenants = tenants;
+        _access = access;
         _signIns = signIns;
         _recheck = recheck;
         _logger = logger ?? NullLogger<AuthenticationRunner>.Instance;
@@ -187,8 +191,8 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
             // A configured step reads this flow's settings for it, handed over per run: the step is one
             // instance serving every flow that names it, so the settings cannot live on the step.
             var outcome = step is IConfiguredAuthenticationStep configured
-                ? await configured.Execute(context, entry.Configuration, _tenants, cancellationToken).ConfigureAwait(false)
-                : await step.Execute(context, _tenants, cancellationToken).ConfigureAwait(false);
+                ? await configured.Execute(context, entry.Configuration, _tenants, _access, cancellationToken).ConfigureAwait(false)
+                : await step.Execute(context, _tenants, _access, cancellationToken).ConfigureAwait(false);
 
             if (outcome.IsFailure)
                 return outcome.ToNewResult<FlowResult>();

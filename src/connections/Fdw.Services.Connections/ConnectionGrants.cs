@@ -167,7 +167,7 @@ public sealed class ConnectionGrants : IConnectionGrants
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "grant", folder, parsed.CurrentMessage));
         }
 
-        var tenant = await _tenants.GetTenant(tenantId, cancellationToken).ConfigureAwait(false);
+        var tenant = await _tenants.Get(tenantId, cancellationToken).ConfigureAwait(false);
         if (tenant.IsFailure)
         {
             return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.TenantNotFound(_logger, tenantId));

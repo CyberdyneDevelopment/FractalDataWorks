@@ -123,6 +123,6 @@ public sealed class GraphDataSetNestingRunnerTests
         var result = await ReadTop(world, 8);
 
         result.IsFailure.ShouldBeTrue();
-        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
+        result.FailureReason().Code.ShouldBe("DATA-21073");
     }
 }

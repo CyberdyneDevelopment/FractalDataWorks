@@ -237,7 +237,7 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
             builder.Services.TryAddScoped<IOrganizationScope>(sp =>
                 new OrganizationScope(
                     sp.GetRequiredService<IAuthenticationContextAccessor>(),
-                    sp.GetRequiredService<IOrganizationProvider>(),
+                    sp.GetRequiredService<IOrganizationConfigurationProvider>(),
                     sp.GetRequiredService<IScopeAuthority>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<OrganizationScope>()));
             builder.Services.TryAddScoped<IOrganizationRoles>(sp =>

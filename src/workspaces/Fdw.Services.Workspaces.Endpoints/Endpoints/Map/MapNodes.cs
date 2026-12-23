@@ -78,7 +78,7 @@ internal static class MapNodes
             ("isEnabled", pipeline is IEnablablePipelineConfiguration enablable ? (object)enablable.IsEnabled : null),
             ("lastRunState", latestRun?.State.Name),
             ("failed", latestRun is null ? null : string.Equals(latestRun.State.Name, ExecutionStateTypes.Failed.Name, StringComparison.Ordinal)),
-            ("organizationId", pipeline.OrgId?.ToString("D", CultureInfo.InvariantCulture)),
+            ("organizationId", pipeline.OrganizationId?.ToString("D", CultureInfo.InvariantCulture)),
             ("projects", projects)),
     };
 

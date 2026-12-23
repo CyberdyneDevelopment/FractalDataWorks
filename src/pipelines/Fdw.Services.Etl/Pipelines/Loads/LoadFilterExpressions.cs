@@ -31,6 +31,7 @@ public static class LoadFilterExpressions
     private static readonly (string Token, string Operator)[] SymbolOperators =
         [(">=", "GreaterThanOrEqual"), ("<=", "LessThanOrEqual"), ("!=", "NotEqual"), ("==", "Equal"), (">", "GreaterThan"), ("<", "LessThan")];
     private static readonly Regex FieldName = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly HashSet<string> PlainNamesOnly = new(StringComparer.Ordinal);
     private static readonly Regex DateStart = new(@"^\d{4}-\d{2}-\d{2}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     /// <summary>Reads a filter expression.</summary>
@@ -38,15 +39,27 @@ public static class LoadFilterExpressions
     /// <param name="text">The expression text, with any run parameter references already resolved.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The filter expression, or a failure saying what could not be read.</returns>
-    public static IGenericResult<IFilterExpression> Parse(string owner, string text, ILogger logger)
+    public static IGenericResult<IFilterExpression> Parse(string owner, string text, ILogger logger) => Parse(owner, text, PlainNamesOnly, logger);
+
+    /// <summary>Reads a filter expression over fields the caller knows, whose names may hold characters a plain name does not, such as a dot.</summary>
+    /// <param name="owner">What the expression belongs to, for the refusal message.</param>
+    /// <param name="text">The expression text, with any run parameter references already resolved.</param>
+    /// <param name="fields">The names of the fields. A name that is not plain is read only when it is one of them.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The filter expression, or a failure saying what could not be read.</returns>
+    /// <remarks>
+    /// Why the caller gives the names and the pattern is not widened (FDW-10305): in a filter that reaches a container, a dot parts the container from its
+    /// column, so a dotted name nobody declared could read another column than the one meant.
+    /// </remarks>
+    public static IGenericResult<IFilterExpression> Parse(string owner, string text, IReadOnlySet<string> fields, ILogger logger)
     {
-        var (node, problem) = Node(text);
+        var (node, problem) = Node(text, fields);
         return node is null
             ? GenericResult<IFilterExpression>.Failure(PipelineRunLog.FilterExpressionInvalid(logger, owner, problem!))
             : GenericResult<IFilterExpression>.Success(new FilterExpression { Root = node });
     }
 
-    private static (IFilterNode? Node, string? Problem) Node(string text)
+    private static (IFilterNode? Node, string? Problem) Node(string text, IReadOnlySet<string> fields)
     {
         var expression = text.Trim();
         if (expression.Length == 0)
@@ -54,19 +67,19 @@ public static class LoadFilterExpressions
 
         var parts = Split(expression, OrSeparators);
         if (parts.Count > 1)
-            return Group(LogicalOperator.Or, parts);
+            return Group(LogicalOperator.Or, parts, fields);
         parts = Split(expression, AndSeparators);
         if (parts.Count > 1)
-            return Group(LogicalOperator.And, parts);
-        return IsParenthesised(expression) ? Node(expression[1..^1]) : Comparison(expression);
+            return Group(LogicalOperator.And, parts, fields);
+        return IsParenthesised(expression) ? Node(expression[1..^1], fields) : Comparison(expression, fields);
     }
 
-    private static (IFilterNode? Node, string? Problem) Group(LogicalOperator logical, List<string> parts)
+    private static (IFilterNode? Node, string? Problem) Group(LogicalOperator logical, List<string> parts, IReadOnlySet<string> fields)
     {
         var nodes = new List<IFilterNode>(parts.Count);
         foreach (var part in parts)
         {
-            var (node, problem) = Node(part);
+            var (node, problem) = Node(part, fields);
             if (node is null)
                 return (null, problem);
             nodes.Add(node);
@@ -149,25 +162,25 @@ public static class LoadFilterExpressions
         return 0;
     }
 
-    private static (IFilterNode? Node, string? Problem) Comparison(string expression)
+    private static (IFilterNode? Node, string? Problem) Comparison(string expression, IReadOnlySet<string> fields)
     {
         if (expression.EndsWith("== null", StringComparison.OrdinalIgnoreCase))
-            return NullCondition(expression[..^7], "IsNull");
+            return NullCondition(expression[..^7], "IsNull", fields);
         if (expression.EndsWith("!= null", StringComparison.OrdinalIgnoreCase))
-            return NullCondition(expression[..^7], "IsNotNull");
+            return NullCondition(expression[..^7], "IsNotNull", fields);
 
         foreach (var (token, name) in WordOperators)
         {
             var at = IndexOutsideQuotes(expression, token);
             if (at >= 0)
-                return Condition(expression[..at], name, expression[(at + token.Length)..]);
+                return Condition(expression[..at], name, expression[(at + token.Length)..], fields);
         }
 
         foreach (var (token, name) in SymbolOperators)
         {
             var at = IndexOutsideQuotes(expression, token);
             if (at >= 0)
-                return Condition(expression[..at], name, expression[(at + token.Length)..]);
+                return Condition(expression[..at], name, expression[(at + token.Length)..], fields);
         }
 
         return (null, $"'{expression}' is not a comparison");
@@ -190,26 +203,31 @@ public static class LoadFilterExpressions
         return -1;
     }
 
-    private static (IFilterNode? Node, string? Problem) NullCondition(string field, string operatorName)
+    private static bool IsField(string name, IReadOnlySet<string> fields) => FieldName.IsMatch(name) || fields.Contains(name);
+
+    private static (IFilterNode? Node, string? Problem) NullCondition(string field, string operatorName, IReadOnlySet<string> fields)
     {
         var name = field.Trim();
-        return FieldName.IsMatch(name)
+        return IsField(name, fields)
             ? (new FilterCondition { PropertyName = name, Operator = FilterOperators.ByName(operatorName) }, null)
             : (null, $"'{name}' is not a field name");
     }
 
-    private static (IFilterNode? Node, string? Problem) Condition(string field, string operatorName, string value)
+    private static (IFilterNode? Node, string? Problem) Condition(string field, string operatorName, string value, IReadOnlySet<string> fields)
     {
         var name = field.Trim();
         var text = value.Trim();
-        if (!FieldName.IsMatch(name))
+        if (!IsField(name, fields))
             return (null, $"'{name}' is not a field name");
         if (text.Length == 0)
             return (null, $"the comparison of '{name}' names no value");
-        return (new FilterCondition { PropertyName = name, Operator = FilterOperators.ByName(operatorName), Value = Literal(text) }, null);
+        return (new FilterCondition { PropertyName = name, Operator = FilterOperators.ByName(operatorName), Value = ReadValue(text) }, null);
     }
 
-    private static object Literal(string text)
+    /// <summary>Reads one value as the value of a comparison is read: text in quotes, else a boolean, a whole number, a decimal, an ISO date or, failing those, text. A date with a time zone offset is a moment; one without stays as written, with no time zone filled in (FDW-10361).</summary>
+    /// <param name="text">The value's text.</param>
+    /// <returns>The value.</returns>
+    public static object ReadValue(string text)
     {
         if (text.Length >= 2 && text[0] is '\'' or '"' && text[^1] == text[0])
             return text[1..^1];
@@ -219,8 +237,10 @@ public static class LoadFilterExpressions
             return whole;
         if (decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
             return number;
-        if (DateStart.IsMatch(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment))
+        if (DateStart.IsMatch(text) && DateText.WithOffset(text) is { } moment)
             return moment;
+        if (DateStart.IsMatch(text) && DateText.WithoutOffset(text) is { } written)
+            return written;
         return text;
     }
 }

@@ -109,7 +109,13 @@ public sealed class FlowConditionalSplit : IFlowComponent
             var matched = false;
             foreach (var output in _outputs)
             {
-                if (!output.Filter(row))
+                var meets = output.Filter(row);
+                if (meets.IsFailure)
+                {
+                    return meets.ToNewResult<Dictionary<string, List<IDictionary<string, object?>>>>();
+                }
+
+                if (!meets.Value)
                 {
                     continue;
                 }

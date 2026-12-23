@@ -87,6 +87,11 @@ public sealed class ValidateTransformType : TransformTypeBase
             return Task.FromResult(checks.ToNewResult<IDictionary<string, object?>>());
         }
 
+        if (checks.Value!.Refusal(input, context.Logger) is { } refused)
+        {
+            return Task.FromResult(refused.ToNewResult<IDictionary<string, object?>>());
+        }
+
         var failed = checks.Value!.FirstFailed(input);
         if (failed is null)
         {
@@ -130,6 +135,11 @@ public sealed class ValidateTransformType : TransformTypeBase
         {
             cancellationToken.ThrowIfCancellationRequested();
             inCount++;
+            if (checks.Value!.Refusal(record, context.Logger) is { } refused)
+            {
+                return Task.FromResult(refused.ToNewResult<IEnumerable<IDictionary<string, object?>>>());
+            }
+
             var failed = checks.Value!.FirstFailed(record);
             if (failed is null)
             {

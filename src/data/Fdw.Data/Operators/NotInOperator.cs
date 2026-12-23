@@ -45,4 +45,7 @@ public sealed class NotInOperator : FilterOperatorBase
     /// <inheritdoc />
     public override bool Matches(object? left, object? right)
         => !FilterValueComparer.IsIn(left, right);
+
+    /// <inheritdoc />
+    public override bool MixesOffsets(object? left, object? right) => FilterValueComparer.AnyMixesOffsets(left, right);
 }

@@ -33,6 +33,16 @@ public static partial class FieldTransformerLog
         Message = "FromUnixMilliseconds: cannot convert input of type '{inputTypeName}' to long; provide a numeric epoch-milliseconds value")]
     public static partial IGenericMessage InputNotConvertibleToLong(ILogger logger, string inputTypeName);
 
+    /// <summary>A date and time without an offset reached a transform that gives a moment, and the transform's settings give no zone it exists in (FDW-10370).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="transformName">The transform.</param>
+    /// <returns>The message.</returns>
+    [MessageLogging(
+        EventId = 21001,
+        Level = LogLevel.Error,
+        Message = "The '{transformName}' transform was given a date and time without a time zone offset, and no zone is assumed: set 'sourceZone' to the time zone of the source. A time that zone skips when its clocks go forward is refused too")]
+    public static partial IGenericMessage SourceTimeZoneRequired(ILogger logger, string transformName);
+
     // ========================================================================
     // Division (91007)
     // ========================================================================

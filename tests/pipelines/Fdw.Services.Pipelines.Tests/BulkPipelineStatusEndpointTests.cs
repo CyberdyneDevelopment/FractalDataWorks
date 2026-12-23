@@ -124,7 +124,7 @@ public class BulkPipelineStatusEndpointTests
             scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(reach));
             var gateways = new Mock<IDataGatewayProvider>();
-            gateways.Setup(p => p.ByName(DataGatewayNames.Main)).Returns(main.Object);
+            gateways.Setup(p => p.ByName(DataGatewayNames.HostServices)).Returns(main.Object);
 
             using var body = new MemoryStream();
             var endpoint = Factory.Create<Status>(

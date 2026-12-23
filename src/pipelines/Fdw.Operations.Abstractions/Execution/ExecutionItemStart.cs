@@ -44,4 +44,10 @@ public sealed record ExecutionItemStart(Guid Id, IExecutionItemType ItemType, st
 
     /// <summary>Gets the user or system that started the item, recorded on its first events.</summary>
     public string? Actor { get; init; }
+
+    /// <summary>
+    /// Gets when an item started Running started, as the caller took it, or null for the time of the write. Why the caller may state it: a start written
+    /// later, with others in one batch (<see cref="IExecutionTracker.Write"/>), keeps the time it was reported.
+    /// </summary>
+    public DateTimeOffset? StartedAt { get; init; }
 }

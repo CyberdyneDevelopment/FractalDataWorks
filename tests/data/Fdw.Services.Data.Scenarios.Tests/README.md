@@ -498,3 +498,38 @@ The promotion person (`FDW_SCENARIO_TOKEN_PROMOTION`) makes 5 Private, Closed wo
 The word search does depend on it: the host's `DescriptionSearchReach` must reach a workspace's own description (`Own` or `Everything`; the dev default is `Everything`). Under `Names` the check before the delete fails and says so.
 
 No route shows a description row: every description search lists members, and a retired member is never listed, even if its description row stayed live. So what the delete's unit retires is asserted at the unit level: `RoleDeleteTests.DeletingARoleRemovesItsAssignmentsAndGrantsAfterTheRoleInOneUnit` (Fdw.Services.Authorization.Tests) runs a delete through `DomainConfigurationProviderBase` and asserts that the role's rows go first, then its assignments and grants, then its descriptions (`DeleteAbout("Role", <its id>)`), all in the one unit that commits. A permission's `RemoveReferences` is that same `DeleteAbout` of its own type (`PermissionDescriptionsTests`). The step class removes, after the scenario, every workspace it made and did not delete.
+
+## Things scoped to an app and to an organization (FDW-10001: `Features/AppAndOrganizationScopes.feature`)
+
+For a data set, a connection and a pipeline the scenarios put it in an app and take it out, read the apps it is in, and read its list narrowed to an app (`?app=`), to an organization (`?organizationId=`) and to both. A connection is also given to an organization and back to its whole tenant. They need `FDW_SCENARIO_HOST`, `FDW_SCENARIO_TOKEN_WRITE` (data sets), `FDW_SCENARIO_TOKEN_CONFIGURATION` (connections), `FDW_SCENARIO_TOKEN_LISTS` (pipelines and the organization's id), `FDW_SCENARIO_TOKEN_READ` (the person refused), `FDW_SCENARIO_DATASTORE`, `FDW_SCENARIO_PATH`, `FDW_SCENARIO_CONNECTION_BODY`, `FDW_SCENARIO_ORGANIZATION` and `FDW_SCENARIO_SETTLE_SECONDS`, and the kinds fixture (`KindOrders`). The seeded app Data Portal (databases-seed seeds 82 and 83) must be on for the scenarios' tenant.
+
+The API host puts a pipeline in an app and the ETL host answers the pipeline list, so a pipeline's list is asked a second time after `FDW_SCENARIO_SETTLE_SECONDS` when the first answer is not the expected one: the ETL host learns of the change by its cache-change poll. A data set's and a connection's list must be right at once.
+
+| Request | Permission |
+|---|---|
+| `GET /{datasets,connections,pipelines}/{Name}/apps` | `<resource>:read` |
+| `PATCH /{datasets,connections,pipelines}/{Name}/apps/{App}` with `enabled` | `<resource>:write` |
+| `GET /{datasets,connections,pipelines}?app=&organizationId=&id=` | `<resource>:read` |
+| `PATCH /connections/{Name}/organization` with `organizationId`, or `wholeTenant` true | `connections:write` |
+
+## Things in a workspace (FDW-10412: `Features/WorkspaceScope.feature`)
+
+The scenarios read the lists of data sets, connections and pipelines narrowed to one workspace (`?workspace=`), alone and with an app, and attach a connection to a workspace and detach it. They need the variables and the fixture of the section above, without `FDW_SCENARIO_TOKEN_READ`. The configuration person makes the workspaces; the write person and the lists person join one as a Contributor. After each scenario a hook deletes its workspaces.
+
+| Request | Permission |
+|---|---|
+| `GET /{datasets,connections,pipelines}?workspace=&app=&id=` | `<resource>:read`, and the caller may view the workspace |
+| `POST /datasets`, `POST /pipelines/graph` with `owningWorkspace` | `<resource>:write`, and the caller may change the workspace |
+| `POST /workspaces/{Name}/resources`, `DELETE /workspaces/{Name}/resources/{Id}` | the caller may change the workspace |
+
+## Apps of a tenant and of an organization (FDW-10296: `Features/AppAndOrganizationScopes.feature`, tag `@FDW-10296`)
+
+The scenarios switch the seeded Data Portal off and on for the tenant `FDW_SCENARIO_TENANT` and for the organization `FDW_SCENARIO_ORGANIZATION`, by slug and by name, as the seeded tenant administrator (`FDW_SCENARIO_TOKEN_TENANT_ADMIN`). They are in the feature of the scoped things because those scenarios use the same app and the scenarios of one feature run one after another. After each scenario a hook switches the app on again, for the tenant first: an organization takes an app back only while its tenant has it.
+
+| Request | Permission |
+|---|---|
+| `GET /tenants/{TenantId}/apps` | `tenants:read` |
+| `PATCH /tenants/{TenantId}/apps/{App}` with `enabled` | `tenants:write` |
+| `GET /organizations/{OrganizationId}/apps` | `organizations:read` |
+| `PATCH /organizations/{OrganizationId}/apps/{App}` with `enabled` | `organizations:write` |
+| `GET /users/me/apps` | a signed-in person |

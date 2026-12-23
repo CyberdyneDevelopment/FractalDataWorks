@@ -30,7 +30,7 @@ public abstract partial class FilterMomentKinds : TypeCollectionBase<FilterMomen
     /// <summary>Reads a value as a date and time when it is one.</summary>
     /// <param name="value">The value; null is not a date.</param>
     /// <returns>The date and time, or null when the value is not one.</returns>
-    public static DateTimeOffset? Read(object? value)
+    public static FilterMoment? Read(object? value)
     {
         if (value is null)
         {

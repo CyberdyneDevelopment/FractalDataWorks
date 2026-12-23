@@ -52,15 +52,16 @@ public sealed class AnswerRequestsTests
     private AnswerRequests Sut(Guid? person = null, bool isPerson = true, Guid? tenant = null)
     {
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(_store.Gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(_store.Gateway.Object);
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsAuthenticated).Returns(isPerson);
         context.SetupGet(c => c.IsSystemContext).Returns(false);
         context.SetupGet(c => c.UserId).Returns((person ?? Person).ToString("D"));
         context.SetupGet(c => c.ActiveTenantId).Returns(tenant ?? Tenant);
+        context.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>(StringComparer.Ordinal));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(context.Object);
-        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, _pipelineRuns, NullLogger<AnswerRequests>.Instance);
+        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, _pipelineRuns, RunReach.Of(accessor.Object), NullLogger<AnswerRequests>.Instance);
     }
 
     private static AnswerRequestAsk AskOf(string kind = "Question", int iteration = 0, int seconds = 3600, string answerParameter = "reply", params string[] options) => new()
@@ -92,6 +93,22 @@ public sealed class AnswerRequestsTests
         var kept = await Sut().Ask(ask ?? AskOf(), TestContext.Current.CancellationToken);
         kept.IsSuccess.ShouldBeTrue(kept.CurrentMessage);
         return kept.Value.ShouldNotBeNull().Request;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonOfAnotherTenantKeepsAndAnnouncesNoRequest()
+    {
+        var kept = await Kept();
+        var before = _store.Gateway.Invocations.Count;
+        var theirs = Sut(tenant: Guid.NewGuid());
+
+        (await theirs.Ask(AskOf(iteration: 1), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.Announced(Tenant, kept.Id, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+
+        _store.Gateway.Invocations.Count.ShouldBe(before);
+        _store.Requests.ShouldHaveSingleItem();
     }
 
     [Fact]

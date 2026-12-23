@@ -5,8 +5,10 @@ using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 
@@ -20,19 +22,19 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// </summary>
 public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizationRequest, SwitchOrganizationDto>
 {
-    private readonly IOrganizationProvider _organizations;
-    private readonly ITenantProvider _tenants;
+    private readonly IOrganizationConfigurationProvider _organizations;
+    private readonly ITenantAccess _access;
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
     protected ILogger EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SwitchOrganizationEndpointBase"/> class.</summary>
-    protected SwitchOrganizationEndpointBase(ILogger logger, IOrganizationProvider organizations, ITenantProvider tenants, IAdministrativeAudit audit)
+    protected SwitchOrganizationEndpointBase(ILogger logger, IOrganizationConfigurationProvider organizations, ITenantAccess access, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _organizations = organizations;
-        _tenants = tenants;
+        _access = access;
         _audit = audit;
     }
 
@@ -56,7 +58,7 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
     /// <param name="cancellationToken">Cancels the issue.</param>
     /// <returns>The token and when it expires, or the reason the caller may not act in the department.</returns>
     protected abstract Task<IGenericResult<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
-        Guid userId, Guid tenantId, OrganizationConfiguration organization, CancellationToken cancellationToken);
+        Guid userId, Guid tenantId, IOrganizationImplementationConfiguration organization, CancellationToken cancellationToken);
 
     /// <inheritdoc />
     public override async Task HandleAsync(SwitchOrganizationRequest req, CancellationToken ct)
@@ -69,7 +71,8 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
             return;
         }
 
-        var organization = await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false);
+        var organization = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
         if (organization.IsFailure || organization.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(organization, HttpContext)).ConfigureAwait(false);
@@ -83,7 +86,7 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
             return;
         }
 
-        var access = await _tenants.ValidateOrganizationAccess(tenantId, organization.Value.Id, userId.ToString(), ct).ConfigureAwait(false);
+        var access = await _access.ValidateOrganizationAccess(tenantId, organization.Value.Id, userId.ToString(), ct).ConfigureAwait(false);
         if (access.IsFailure)
         {
             await Send.ResultAsync(TenantProblem.Of(access, HttpContext)).ConfigureAwait(false);

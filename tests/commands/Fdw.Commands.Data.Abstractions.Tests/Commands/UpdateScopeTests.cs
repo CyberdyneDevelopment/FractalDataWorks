@@ -3,7 +3,7 @@ using Fdw.Schema;
 namespace Fdw.Commands.Data.Abstractions.Tests.Commands;
 
 /// <summary>
-/// FDW-8698: an update never writes a field its read did not return. The container is the one Mike described: an execution item whose TenantId is typed
+/// FDW-8698: an update never writes a field its read did not return. The container is the one reported: an execution item whose TenantId is typed
 /// Metadata and whose ResultMessage is typed Descriptive, so a plain read leaves both at their defaults on the record it returns.
 /// </summary>
 public sealed class UpdateScopeTests

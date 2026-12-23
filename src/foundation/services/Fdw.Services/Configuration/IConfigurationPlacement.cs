@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 
 namespace Fdw.Services.Configuration;
@@ -69,4 +71,11 @@ public interface IConfigurationPlacement
     /// <returns>Success, or the failure that stops the member being made.</returns>
     /// <remarks>Asked instead of <see cref="Place"/>, never after it: the place a member with no statement goes is not written.</remarks>
     Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+
+    /// <summary>The condition a member of a domain meets when a workspace has a link to it, whatever the relationship (FDW-10411).</summary>
+    /// <param name="kinds">The kinds the domain's members are linked as.</param>
+    /// <param name="workspace">The workspace, by name.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The condition, which <see cref="MemberScope.Within"/> adds to a query; otherwise the refusal when the workspace is not there or the caller may not view it.</returns>
+    Task<IGenericResult<IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default);
 }

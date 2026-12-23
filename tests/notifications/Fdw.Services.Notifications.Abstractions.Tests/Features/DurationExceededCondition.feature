@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Duration exceeded rule
   The duration exceeded rule fires when a run lasted longer than the duration threshold, and a negated rule answers the opposite.
-  Converted from DurationExceededConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no duration threshold is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); it used to answer that it does not fire.
+  Converted from DurationExceededConditionTests (5 of 6 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no duration threshold is refused with a code (2026-11-24, FDW-7951); it used to answer that it does not fire.
 
   Background:
     Given the duration exceeded rule

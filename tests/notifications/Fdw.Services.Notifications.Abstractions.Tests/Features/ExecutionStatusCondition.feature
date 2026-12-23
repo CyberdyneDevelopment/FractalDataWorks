@@ -1,7 +1,7 @@
 @FDW-7950 @P2 @CoreFramework
 Feature: Execution status rule
   The execution status rule fires when the run's execution status is the expected status, ignoring letter case, and a negated rule answers the opposite.
-  Converted from ExecutionStatusConditionTests (8 of 9 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no expected status, or for a run with no status, is refused with a code (Mike, 2026-11-24, FDW-7951: "return an error code"); the four old tests said it does not fire.
+  Converted from ExecutionStatusConditionTests (8 of 9 tests). Not converted: the test that only read back the rule's name, icon and color. A rule with no expected status, or for a run with no status, is refused with a code (2026-11-24, FDW-7951); the four old tests said it does not fire.
 
   Background:
     Given the execution status rule

@@ -32,4 +32,7 @@ public sealed class ConditionFilterNodeKind : FilterNodeKindBase
 
     /// <inheritdoc />
     public override IEnumerable<string> RelatedContainers(IFilterNode node) => [];
+
+    /// <inheritdoc />
+    public override IEnumerable<FilterConditionRead> Reads(IFilterNode node) => [new(null, (IFilterCondition)node)];
 }

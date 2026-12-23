@@ -12,7 +12,7 @@ namespace Fdw.Services.Quality.Configuration;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration( ServiceCategory = "Catalog")]
-public sealed partial class DataSetAnnotationFieldDescriptionConfiguration
+public sealed partial class DataSetAnnotationFieldDescriptionConfiguration : IGenericConfiguration
 {
     /// <summary>
     /// Gets or sets the unique identifier.

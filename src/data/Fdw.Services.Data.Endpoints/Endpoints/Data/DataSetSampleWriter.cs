@@ -165,6 +165,7 @@ internal static class DataSetSampleWriter
         var updateCommand = new UpdateCommand<DataSetSampleConfiguration>(current)
         {
             Sets = [nameof(current.IsCurrent), nameof(current.ModifyDate)],
+            SeeksRows = true,
             Filter = new FilterExpression
             {
                 Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = current.Id }
@@ -213,6 +214,7 @@ internal static class DataSetSampleWriter
             var updateCommand = new UpdateCommand<DataSetSampleConfiguration>(other)
             {
                 Sets = [nameof(other.IsDefault), nameof(other.ModifyDate)],
+                SeeksRows = true,
                 Filter = new FilterExpression
                 {
                     Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = other.Id }

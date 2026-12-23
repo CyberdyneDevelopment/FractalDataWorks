@@ -15,6 +15,14 @@ public static partial class DataGatewayProviderLog
         Message = "No data gateway was supplied to the provider, so nothing can read the data plane.")]
     public static partial IGenericMessage NoGatewaySupplied(ILogger logger);
 
+    /// <summary>The gateway the factory built has no mode for the host's own services.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="gatewayType">The type of the gateway.</param>
+    /// <returns>The logged message.</returns>
+    [MessageLogging(EventId = 61053, Level = LogLevel.Error,
+        Message = "The data gateway {gatewayType} does not implement IHostServiceGateway, so it cannot serve the host's own services on a store the host declares.")]
+    public static partial IGenericMessage HostServicesNotServed(ILogger logger, string gatewayType);
+
     /// <summary>A command arrived with no address to route it by.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The logged message.</returns>

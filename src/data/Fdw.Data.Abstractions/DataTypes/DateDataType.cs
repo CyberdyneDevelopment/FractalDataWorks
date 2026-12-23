@@ -25,7 +25,8 @@ public sealed class DateDataType : DataTypeBase
     public override Type ClrType => typeof(DateTime);
 
     /// <inheritdoc />
-    public override object? Parse(string text) => DataValueReader.Moment(text) is { } held ? held.UtcDateTime.Date : null;
+    /// <remarks>The day as written: a date has no time zone, so an offset in the text does not move it to another day.</remarks>
+    public override object? Parse(string text) => DateText.WithOffset(text) is { } moment ? moment.Date : DateText.WithoutOffset(text)?.Date;
 
     /// <inheritdoc />
     public override string Format(object value) => ((DateTime)value).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

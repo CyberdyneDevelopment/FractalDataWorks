@@ -25,7 +25,7 @@ public sealed class UnavailableWritersTests
     {
         var writer = new UnavailableTenantWriter();
 
-        (await writer.Create(new NewTenant("Beta", "beta", null, null, true, "main"), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await writer.Create(new NewTenant("Beta", "beta", null, null, "Normal", "main"), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await writer.Update(Id, new TenantChange("Beta", true, null), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await writer.Delete(Id, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await writer.SetDeleted(Id, true, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();

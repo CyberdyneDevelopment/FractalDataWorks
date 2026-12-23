@@ -111,3 +111,85 @@ Feature: How many calls of the store a tracking write costs
 
   Scenario: The Operations option declares 3 attempts
     Then the Operations option resolves "ExecutionEventAttempts" to 3
+
+  Scenario: A state change by Id reads the item and its newest number, and writes the update and its event in one transaction
+    When the system moves the job to "Paused" by its Id
+    Then the tracker answers a success
+    And the tracker made 2 reads, began 1 transaction, made 2 writes and committed 1 time
+    And the job is stored "Paused"
+    And the job's events are "StateChange", numbered from 1
+
+  Scenario: An end by Id reads the item once and writes its result and its state in one update, with its event
+    When the system ends the job "Failed" by its Id with the code "Failed"
+    Then the tracker answers a success
+    And the tracker made 2 reads, began 1 transaction, made 2 writes and committed 1 time
+    And the job is stored "Failed" with the code "Failed" and an end time
+    And the job's events are "StateChange", numbered from 1
+
+  Scenario: An event by Id reads the item and its newest number, and writes the event in one transaction
+    When the system records the event "Note" on the job by its Id
+    Then the tracker answers a success
+    And the tracker made 2 reads, began 1 transaction, made 1 write and committed 1 time
+    And the job's events are "Note", numbered from 1
+
+  Scenario: A create by type and name writes the item and its Created event in one transaction
+    When the system creates a workflow "Nightly" of tenant A by type and name
+    Then the tracker answers a success
+    And the tracker made 0 reads, began 1 transaction, made 2 writes and committed 1 time
+    And the workflow "Nightly" is stored with the events "Created", numbered from 1
+
+  Scenario: A state change by Id that another writer made first, between the read and the write, is refused and writes nothing
+    Given another writer moves the job to "Cancelled" right after the tracker reads it
+    When the system moves the job to "Paused" by its Id
+    Then the tracker refuses it with the code "OPERATIONS-49639"
+    And the job is stored "Cancelled"
+    And the job holds no event
+
+  Scenario: An event number another writer took during a state change by Id is written again after the newest, with the change
+    Given another writer gets ahead of the next 1 event insert
+    When the system moves the job to "Paused" by its Id
+    Then the tracker answers a success
+    And the tracker logged "ExecutionEventNumberTaken" once, at Warning
+    And the job is stored "Paused"
+    And the job's events are "Rival, StateChange", numbered from 1
+
+  Scenario: The records of several stages written together are one transaction of three writes
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    When these records are written in one batch:
+      | record  | stage   | under   | events | ends      |
+      | starts  | extract | the job | 0      | Completed |
+      | starts  | rows    | extract | 2      | Completed |
+      | changes | load    |         | 1      | Completed |
+    Then the tracker answers a success
+    And the tracker made 0 reads, began 1 transaction, made 3 writes and committed 1 time
+    And the stage "extract" is stored "Completed" under "the job" with the events "Created, StateChange, StateChange", numbered from 1
+    And the stage "rows" is stored "Completed" under "extract" with the events "Created, StateChange, Step, Step, StateChange", numbered from 1
+    And the stage "load" is stored "Completed" under "the job" with the events "Created, StateChange, Step, StateChange", numbered from 1
+    And the last insert held 10 events
+
+  Scenario: The same records written one at a time are seven transactions of twelve writes
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    When these records are written one at a time:
+      | record  | stage   | under   | events | ends      |
+      | starts  | extract | the job | 0      | Completed |
+      | starts  | rows    | extract | 2      | Completed |
+      | changes | load    |         | 1      | Completed |
+    Then the tracker made 0 reads, began 7 transactions, made 12 writes and committed 7 times
+    And the stage "extract" is stored "Completed" under "the job" with the events "Created, StateChange, StateChange", numbered from 1
+    And the stage "rows" is stored "Completed" under "extract" with the events "Created, StateChange, Step, Step, StateChange", numbered from 1
+    And the stage "load" is stored "Completed" under "the job" with the events "Created, StateChange, Step, StateChange", numbered from 1
+
+  Scenario: A batch with an end another writer made first is refused whole, and nothing of it is written
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    And another writer moved the stage to "Cancelled"
+    When these records are written in one batch:
+      | record  | stage   | under   | events | ends      |
+      | starts  | extract | the job | 0      | Completed |
+      | changes | load    |         | 1      | Completed |
+    Then the tracker refuses it with the code "OPERATIONS-49639"
+    And no stage "extract" is stored
+    And the stage is stored "Cancelled" with no code
+    And the stage's events are "Created, StateChange", numbered from 1

@@ -81,7 +81,7 @@ public sealed class FederatedDataSetTypeTests
     };
 
     internal static DataSetExecutionContext Context(
-        IReadOnlyList<DataSetSourceConfiguration> sources, DataSetJoinConfiguration join, Records orders, Records customers, bool? joinsIgnoreCase = true)
+        IReadOnlyList<DataSetSourceConfiguration> sources, DataSetJoinConfiguration join, IRecordSource<DataRecord> orders, Records customers, bool? joinsIgnoreCase = true)
         => Context(sources, orders, customers, "Join", [join], [], "Sequential", null, null, joinsIgnoreCase);
 
     // The policy a server's settings answer: whether a join in memory ignores case (FDW-8053).
@@ -105,7 +105,7 @@ public sealed class FederatedDataSetTypeTests
 
     private static DataSetExecutionContext Context(
         IReadOnlyList<DataSetSourceConfiguration> sources,
-        Records orders,
+        IRecordSource<DataRecord> orders,
         Records customers,
         string? combination,
         IList<DataSetJoinConfiguration> joins,
@@ -170,7 +170,7 @@ public sealed class FederatedDataSetTypeTests
             .ReturnsAsync(GenericResult<IDataContainer>.Success(found.Object));
     }
 
-    private static void Connection(Mock<IDataConnectionProvider> connections, Guid id, Records records)
+    private static void Connection(Mock<IDataConnectionProvider> connections, Guid id, IRecordSource<DataRecord> records)
     {
         var connection = new Mock<IDataConnection>();
         connection.As<IRecordSourceConnection>()

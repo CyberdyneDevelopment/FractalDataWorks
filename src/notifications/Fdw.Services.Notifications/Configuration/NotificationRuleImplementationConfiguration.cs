@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Configuration;
 using Fdw.Configuration.Abstractions;
@@ -115,4 +116,9 @@ public partial class NotificationRuleImplementationConfiguration
     /// Gets or sets when the last notification was sent (for cooldown tracking).
     /// </summary>
     public DateTimeOffset? LastNotificationSent { get; set; }
+
+    /// <summary>
+    /// Gets or sets the recipients stored on this rule (notify.NotificationRecipient), whom every notification through the rule is sent to.
+    /// </summary>
+    public IList<NotificationRecipientConfiguration> Recipients { get; set; } = [];
 }

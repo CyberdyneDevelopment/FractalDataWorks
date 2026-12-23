@@ -63,13 +63,14 @@ public interface ITenant : ITypeOption<Guid, ITenant>
     /// </summary>
     bool IsSelectable { get; }
 
+    /// <summary>Gets the name of the tenant's implementation: Global, Normal or System (FDW-9989).</summary>
+    string Implementation { get; }
+
+    /// <summary>Gets a value indicating whether the tenant can never be deleted: the Global and the System tenants (FDW-9989).</summary>
+    bool IsPermanent { get; }
+
     /// <summary>
     /// Gets the connection name for tenant-specific data isolation.
     /// </summary>
     string? ConnectionName { get; }
-
-    /// <summary>
-    /// Gets the configuration section path for this tenant.
-    /// </summary>
-    string ConfigurationSection { get; }
 }

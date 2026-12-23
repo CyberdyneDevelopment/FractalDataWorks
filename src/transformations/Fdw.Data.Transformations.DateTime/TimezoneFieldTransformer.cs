@@ -7,15 +7,20 @@ using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Transformations;
 
 /// <summary>
-/// Applies a named timezone offset to a DateTime, DateTimeOffset, or parseable string value.
+/// Expresses a DateTime, DateTimeOffset, or parseable string value in a named time zone. A value without an offset is read in the source time zone,
+/// and is refused when none is given.
 /// </summary>
 [TypeOption(typeof(TransformationTypes), "Timezone")]
 public sealed class TimezoneFieldTransformer : FieldTransformationBase
 {
+    private static readonly ILogger Logger = NullLogger.Instance;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TimezoneFieldTransformer"/> class.
     /// </summary>
@@ -23,7 +28,7 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
         : base(
             name: "Timezone",
             displayName: "Timezone",
-            description: "Applies a named timezone offset to a DateTime, DateTimeOffset, or parseable string value.",
+            description: "Expresses a DateTime, DateTimeOffset, or parseable string value in a named time zone. A value without an offset requires the source time zone.",
             category: "DateTime",
             supportsBatching: true,
             new OperationParameterDefinition
@@ -33,7 +38,8 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
                 IsRequired = true,
                 DisplayName = "Timezone",
                 HelpText = "Target timezone name from TimeZoneTypes (e.g., UTC, Central, Eastern, Pacific, Mountain).",
-            })
+            },
+            SourceTimeZone.Definition)
     {
     }
 
@@ -50,19 +56,20 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
 
         var timeZone = ResolveTimeZone(context.Parameters);
 
-        var converted = ConvertToTimeZone(input, timeZone);
-        return Task.FromResult(GenericResult<object?>.Success(converted));
+        return Task.FromResult<IGenericResult<object?>>(Moment(input, SourceTimeZone.Of(context.Parameters)) is { } moment
+            ? GenericResult<object?>.Success(TimeZoneInfo.ConvertTime(moment, timeZone))
+            : GenericResult<object?>.Failure(FieldTransformerLog.SourceTimeZoneRequired(Logger, Name)));
     }
 
 
 
-    private static DateTimeOffset ConvertToTimeZone(object input, TimeZoneInfo timeZone)
+    private static DateTimeOffset? Moment(object input, TimeZoneInfo? sourceZone)
     {
         var source = TimeZoneSourceKinds.OfValue(input);
         return ReferenceEquals(source, TimeZoneSourceKinds.NotFound)
             ? throw new InvalidOperationException(
                 $"Cannot apply timezone to input of type '{input.GetType().Name}'. Expected DateTime, DateTimeOffset, or parseable string.")
-            : source.InZone(input, timeZone);
+            : source.Moment(input, sourceZone);
     }
 
     private static TimeZoneInfo ResolveTimeZone(IReadOnlyDictionary<string, string> parameters)

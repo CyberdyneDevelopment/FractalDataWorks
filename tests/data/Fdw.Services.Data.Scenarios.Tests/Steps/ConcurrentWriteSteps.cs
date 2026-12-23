@@ -22,6 +22,8 @@ internal sealed class ConcurrentWriteSteps
     private const string PromotionCall = "promotion";
     private const string UpdateCall = "update";
     private const string DeleteCall = "delete";
+    private const string KindCall = "kind change";
+    private const string KindField = "implementation";
     private const string DataSetKind = "DataSet";
     private const string DescriptionField = "description";
     private const string DisplayNameField = "displayName";
@@ -140,6 +142,23 @@ internal sealed class ConcurrentWriteSteps
             if (delete.Answer.Status is 200 or 204)
                 _promotion.ToDelete.Remove(dataSet);
             _writes.DeleteRounds.Add(new ConcurrentWriteState.DeleteRound(delete, await Read(dataSet.Name).ConfigureAwait(false)));
+        }
+    }
+
+    // Each data set has one source. A second source in the same data store makes it Compound, so each change writes its domain row in place.
+    [When("{int} rounds each make {int} data sets of one source in the source, then add a second source to each at the same moment, then read them")]
+    public async Task KindsTogether(int rounds, int dataSets)
+    {
+        for (var round = 0; round < rounds; round++)
+        {
+            var made = new List<PromotionState.Made>();
+            for (var dataSet = 0; dataSet < dataSets; dataSet++)
+                made.Add(await MadeDataSet(_promotion.SourceMade).ConfigureAwait(false));
+
+            var answered = await Task.WhenAll(made.Select(item => Sent(KindCall, item.Name, null, AddSource(item.Name))).ToList()).ConfigureAwait(false);
+            Keep(answered);
+            foreach (var change in answered)
+                _writes.KindChanges.Add(new ConcurrentWriteState.KindChange(change, await Read(change.Name).ConfigureAwait(false)));
         }
     }
 
@@ -280,6 +299,15 @@ internal sealed class ConcurrentWriteSteps
         }
     }
 
+    [Then("every kind change answered 200 and its data set reads as a {string} data set")]
+    public void KindsChanged(string kind)
+    {
+        Assert.NotEmpty(_writes.KindChanges);
+        var wrong = _writes.KindChanges.Select(change => change.Change).Where(change => change.Answer.Status != 200).ToList();
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {_writes.KindChanges.Count} kind changes answered otherwise: {Describe(wrong)}");
+        Assert.All(_writes.KindChanges, change => Assert.Equal(kind, Text(change.Read, KindField)));
+    }
+
     private static string NewName() => $"ScenarioRcsi{Guid.NewGuid():N}"[..28];
 
     private static async Task<ConcurrentWriteState.Written> Sent(string call, string name, string? wrote, Task<Answer> sending)
@@ -344,6 +372,15 @@ internal sealed class ConcurrentWriteSteps
 
     private Task<Answer> Rename(string name, string displayName) => _state.SendAsAsync(
         Permission.Promote, HttpMethod.Patch, $"{Routes}/datasets/{name}", JsonSerializer.Serialize(new { displayName }), CancellationToken.None);
+
+    private Task<Answer> AddSource(string name) => _state.SendAsAsync(
+        Permission.Promote, HttpMethod.Patch, $"{Routes}/datasets/{name}",
+        JsonSerializer.Serialize(new
+        {
+            sources = new[] { DataSetKindBodies.Orders(), DataSetKindBodies.Customers(DataSetKindBodies.OrdersField) },
+            sourceCombination = "Union",
+        }),
+        CancellationToken.None);
 
     private Task<Answer> Delete(string name) => _state.SendAsAsync(
         Permission.Promote, HttpMethod.Delete, $"{Routes}/datasets/{name}", null, CancellationToken.None);

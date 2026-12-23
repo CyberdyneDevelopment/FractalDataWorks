@@ -24,6 +24,10 @@ namespace Fdw.Services.Buffering;
 /// A write that fails in its store, times out, or finds the scope of its inner writer disposed is logged with the call's own line and the writer goes on
 /// with the next call. Anything else is a fault of the writer: it ends the writer, and the drain throws it.
 /// </para>
+/// <para>
+/// An inner writer that is an <see cref="IHoldingBufferedWriter"/> is given, in one pass, the call and every call queued behind it when the call is taken,
+/// and writes them together; a call queued alone is given alone.
+/// </para>
 /// </remarks>
 public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
     where TService : class
@@ -289,8 +293,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
         {
             while (await Next().ConfigureAwait(false) is { } pending)
             {
-                await Write(pending).ConfigureAwait(false);
-                Written();
+                Written(await Write(pending).ConfigureAwait(false));
             }
         }
         finally
@@ -322,39 +325,78 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
         }
     }
 
-    // Why only these: the store failed or timed out, or the scope that holds the inner writer ended before the call was written. Each is the call's own line, and
-    // the writer goes on. Anything else is a fault of the writer and ends it.
-    private async Task Write(PendingCall pending)
+    // Writes the call, and with it, in one pass of a holding inner writer, every call queued behind it. Answers how many calls were written.
+    private async Task<int> Write(PendingCall pending)
     {
-        try
+        List<PendingCall> behind = [];
+        await Attempt(pending.Call, async () =>
         {
             var lease = _target.Lease();
             await using (lease.ConfigureAwait(false))
             {
-                await pending.Write(lease.Writer).ConfigureAwait(false);
+                if (lease.Writer is not IHoldingBufferedWriter holder || (behind = Queued()).Count == 0)
+                {
+                    await pending.Write(lease.Writer).ConfigureAwait(false);
+                    return;
+                }
+
+                holder.HoldWrites();
+                await Attempt(pending.Call, () => pending.Write(lease.Writer)).ConfigureAwait(false);
+                foreach (var next in behind)
+                    await Attempt(next.Call, () => next.Write(lease.Writer)).ConfigureAwait(false);
+
+                await holder.WriteHeld().ConfigureAwait(false);
             }
+        }).ConfigureAwait(false);
+        return behind.Count + 1;
+    }
+
+    // Every call queued now, taken from the queue with its room given back. Why the calls semaphore is not taken down with them: a wake-up that finds the
+    // queue empty waits again.
+    private List<PendingCall> Queued()
+    {
+        List<PendingCall> queued = [];
+        lock (_gate)
+        {
+            while (_queue.Count > 0)
+            {
+                queued.Add(_queue.Dequeue());
+                _room.Release();
+            }
+        }
+
+        return queued;
+    }
+
+    // Why only these: the store failed or timed out, or the scope that holds the inner writer ended before the call was written. Each is the call's own line, and
+    // the writer goes on. Anything else is a fault of the writer and ends it.
+    private async Task Attempt(string call, Func<Task> write)
+    {
+        try
+        {
+            await write().ConfigureAwait(false);
         }
         catch (DbException ex)
         {
-            BufferedWriterLog.WriteFailedInStore(_logger, ex, Writer, pending.Call);
+            BufferedWriterLog.WriteFailedInStore(_logger, ex, Writer, call);
         }
         catch (TimeoutException ex)
         {
-            BufferedWriterLog.WriteTimedOut(_logger, ex, Writer, pending.Call);
+            BufferedWriterLog.WriteTimedOut(_logger, ex, Writer, call);
         }
         catch (ObjectDisposedException ex)
         {
-            BufferedWriterLog.WriteScopeEnded(_logger, ex, Writer, pending.Call);
+            BufferedWriterLog.WriteScopeEnded(_logger, ex, Writer, call);
         }
     }
 
-    // One more call written: the flushes that waited for it are let go.
-    private void Written()
+    // More calls written: the flushes that waited for them are let go.
+    private void Written(int count)
     {
         List<TaskCompletionSource<bool>> done = [];
         lock (_gate)
         {
-            _written++;
+            _written += count;
             for (var index = _flushes.Count - 1; index >= 0; index--)
             {
                 if (_flushes[index].Key <= _written)

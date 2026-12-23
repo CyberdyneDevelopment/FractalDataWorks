@@ -25,7 +25,7 @@ public sealed class DataConfigurationRuleNamesTests
     private static readonly Guid Org = Guid.Parse("0193a3e0-1b2c-7d4e-8f50-6a7b8c9d0e1f");
 
     private readonly Mock<IUserNames> _users = new(MockBehavior.Strict);
-    private readonly Mock<IOrganizationProvider> _organizations = new(MockBehavior.Strict);
+    private readonly Mock<IOrganizationConfigurationProvider> _organizations = new(MockBehavior.Strict);
 
     private readonly Mock<IWorkspaceConfigurationProvider> _workspaces = new(MockBehavior.Strict);
 
@@ -85,7 +85,7 @@ public sealed class DataConfigurationRuleNamesTests
     {
         _organizations
             .Setup(o => o.Get(Org, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Org, Name = "Sports" }));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org && o.Name == "Sports")));
 
         var names = await Names().Owners("Organization", [Org, Org], TestContext.Current.CancellationToken);
 
@@ -99,7 +99,7 @@ public sealed class DataConfigurationRuleNamesTests
     {
         _organizations
             .Setup(o => o.Get(Org, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Org }));
+            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org)));
 
         var names = await Names().Owners("Organization", [Org], TestContext.Current.CancellationToken);
 

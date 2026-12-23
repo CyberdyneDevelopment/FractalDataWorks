@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using Fdw.Operations.Execution;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Claims;
@@ -42,6 +44,8 @@ public sealed class PipelineRunClaimRegistrationResolutionTests
         services.AddSingleton(new Mock<IHostEnvironment>().Object);
         services.AddSingleton(new Mock<ISlotRole>().Object);
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(new Mock<IExecutionTenantScopes>().Object);
+        services.AddSingleton(new Mock<IAuthenticationContextAccessor>().Object);
         return services;
     }
 

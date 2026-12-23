@@ -28,7 +28,8 @@ public static class RecordQueryEvaluator
     /// resolving each join's rows via <paramref name="loadJoinedRows"/> when
     /// present. Fails loud (structured MessageLogging) when: the filter/join shape is unsupported; a
     /// row (primary or joined) is missing a value for a field its container declares non-nullable; a
-    /// filter/join column is not declared on its target container; or the joined rows cannot be loaded.
+    /// filter/join column is not declared on its target container; the joined rows cannot be loaded; or a
+    /// filter condition or join key compares a date that carries a time zone offset with one that carries none.
     /// Never a silent partial/empty match.
     /// </summary>
     /// <remarks>
@@ -96,6 +97,10 @@ public static class RecordQueryEvaluator
         if (!joinText.IsSuccess)
             return joinText.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
+        var offsetsValid = ValidateOffsets(rows, resolved, filter, primaryContainer.Name, logger);
+        if (!offsetsValid.IsSuccess)
+            return offsetsValid.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+
         var matched = MatchRows(rows, resolved, filter, primaryContainer.Name, joinText.Value);
 
         var ordered = ApplyOrdering(matched, ordering);
@@ -161,6 +166,29 @@ public static class RecordQueryEvaluator
         }
 
         return GenericResult.Success();
+    }
+
+    // No filter condition and no join key compares a date with a time zone offset and one without (FDW-10361).
+    private static IGenericResult ValidateOffsets(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
+        IReadOnlyList<JoinResolution> joins,
+        IFilterExpression? filter,
+        string primaryContainerName,
+        ILogger logger)
+    {
+        foreach (var join in joins)
+        {
+            var keysValid = RecordOffsetValidator.ValidateJoin(join.Conditions, SourceRows(rows, joins, join), join.Rows, logger);
+            if (!keysValid.IsSuccess)
+                return keysValid;
+        }
+
+        return RecordOffsetValidator.ValidateFilter(
+            filter?.Root,
+            qualifier => qualifier is null || string.Equals(qualifier, primaryContainerName, StringComparison.Ordinal)
+                ? rows
+                : joins.Where(join => string.Equals(join.ParentContainerName, qualifier, StringComparison.Ordinal)).SelectMany(join => join.Rows),
+            logger);
     }
 
     // How the joins compare text. The server is asked only where its answer changes the result: two key texts of one condition that differ in

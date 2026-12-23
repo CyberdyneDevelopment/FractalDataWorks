@@ -4,10 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 using Fdw.Claims.Abstractions;
 
@@ -80,6 +82,13 @@ public abstract class ExecutionRunStateEndpointBase : Endpoint<ExecutionStateReq
     /// <summary>Called when the change is done.</summary>
     protected abstract void OnDone(Guid id);
 
+    /// <summary>
+    /// Whether this route changes runs of <paramref name="type"/>. A run of a type it does not change is answered as no such execution.
+    /// </summary>
+    /// <param name="type">The type of the run.</param>
+    /// <returns>True for every type unless a route narrows it.</returns>
+    protected virtual bool Serves(IExecutionItemType type) => true;
+
     /// <inheritdoc/>
     public override async Task HandleAsync(ExecutionStateRequest req, CancellationToken ct)
     {
@@ -93,10 +102,18 @@ public abstract class ExecutionRunStateEndpointBase : Endpoint<ExecutionStateReq
             return;
         }
 
-        if (!found.IsSuccess || found.Value is not { } execution)
+        if (!found.IsSuccess || found.Value is not { } execution || !Serves(execution.ItemType))
         {
             OnNotFound(req.Id);
             await Refuse(GenericResult.Failure(ExecutionRunStateLog.ExecutionNotFound(EndpointLogger, req.Id, Verb))).ConfigureAwait(false);
+            return;
+        }
+
+        // Before anything the run holds is answered or changed: the right to change a run is its type's.
+        var permitted = await Permit(execution, req.Id).ConfigureAwait(false);
+        if (permitted.IsFailure)
+        {
+            await Refuse(permitted).ConfigureAwait(false);
             return;
         }
 
@@ -124,6 +141,16 @@ public abstract class ExecutionRunStateEndpointBase : Endpoint<ExecutionStateReq
         }
 
         await Send.OkAsync(MapToDetailDto(item), ct).ConfigureAwait(false);
+    }
+
+    // A type that states no permission is not one anyone can be shown to hold, so it is refused.
+    private async Task<IGenericResult> Permit(IExecutionItem execution, Guid executionId)
+    {
+        var required = execution.ItemType.ChangePermission;
+        return required.Length > 0 && await CallerPermission.Holds(HttpContext, required).ConfigureAwait(false)
+            ? GenericResult.Success()
+            : GenericResult.Failure(ExecutionRunStateLog.PermissionRequired(
+                EndpointLogger, CallerClaims.UserId(HttpContext.User) ?? string.Empty, executionId, Verb, required));
     }
 
     private async Task<IGenericResult> Change(ExecutionStateRequest req, CancellationToken ct)

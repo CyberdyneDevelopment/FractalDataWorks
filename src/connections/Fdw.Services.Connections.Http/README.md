@@ -12,6 +12,12 @@ The protocol maps Query, Insert, Update and Delete to requests. A command that e
 
 An HTTP connection cannot open a transaction, so nothing rolls those requests back. When one fails, the requests before it stay done: an Upsert is a delete and an insert for each row, and a failed insert leaves its row deleted. The connection logs warning 11006 (`ConnectionLogger.ExpansionRunsWithoutTransaction`, naming the connection and the command) each time it runs an expansion this way. Connections that can open a transaction (MsSql, PostgreSql, Sqlite, FileSystem) run the same steps in one and roll it back on a failed step (FDW-3601). A pipeline load already refuses an Upsert to an HTTP record writer.
 
+## Writes that are limited to some rows
+
+No protocol here puts a write's filter or its soft-delete options in the request it builds: REST puts a filter in the address of a GET, GraphQL in the variables of a query, and SOAP nowhere. A delete or an update that has either is refused with `WriteRowsNotSent` (21022) and nothing is sent; sent without its limit it would reach the whole resource (FDW-10328). A write through a data set with a filter of its own is limited the same way. So is an Upsert, a BulkUpsert, a BulkUpdate or a BulkDelete on a protocol that expands it: its first request is a delete or an update with a filter on the key, so it is refused before anything is sent. SOAP sends such a command as one operation of its own and does not change. An insert, and a delete with `AllRows()`, are sent as before.
+
+A protocol that does address the rows, for example by building the address of one row from its key, overrides `HttpProtocolBase.SendsWriteRows`.
+
 ## Collections
 
 | Type | Kind | Purpose |

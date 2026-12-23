@@ -22,6 +22,7 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
 {
     /// <summary>Initializes a new instance of the <see cref="GetTenantEndpointBase"/> class.</summary>
         private readonly ITenantProvider _tenantProvider;
+    private readonly ITenantAccess _access;
     private readonly ISystemRoleConfiguration _systemRoleConfiguration;
 
     /// <summary>
@@ -30,10 +31,15 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
     protected ILogger EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetTenantEndpointBase"/> class.</summary>
-    protected GetTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenantProvider">Reads the tenant asked for.</param>
+    /// <param name="access">Answers whether the caller may act in it.</param>
+    /// <param name="systemRoleConfiguration">Says which roles see every tenant.</param>
+    protected GetTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider, ITenantAccess access, ISystemRoleConfiguration systemRoleConfiguration)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
+        _access = access;
         _systemRoleConfiguration = systemRoleConfiguration;
     }
 
@@ -62,17 +68,17 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
         IGenericResult<ITenant> tenantResult;
         if (Guid.TryParse(req.Id, out var parsedId))
         {
-            tenantResult = await _tenantProvider.GetTenant(parsedId, ct).ConfigureAwait(false);
+            tenantResult = await _tenantProvider.Get(parsedId, ct).ConfigureAwait(false);
         }
         else
         {
-            tenantResult = await _tenantProvider.GetTenantBySlug(req.Id, ct).ConfigureAwait(false);
+            tenantResult = await _tenantProvider.Get(req.Id, ct).ConfigureAwait(false);
             if (!tenantResult.IsSuccess || tenantResult.Value is null)
             {
                 var lower = req.Id.ToLowerInvariant();
                 if (!string.Equals(lower, req.Id, StringComparison.Ordinal))
                 {
-                    tenantResult = await _tenantProvider.GetTenantBySlug(lower, ct).ConfigureAwait(false);
+                    tenantResult = await _tenantProvider.Get(lower, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -114,7 +120,7 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
     /// </summary>
     protected virtual async Task<bool> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct)
     {
-        var result = await _tenantProvider.ValidateTenantAccess(tenantId, userId, ct).ConfigureAwait(false);
+        var result = await _access.ValidateTenantAccess(tenantId, userId, ct).ConfigureAwait(false);
         return result.IsSuccess && result.Value;
     }
 
@@ -130,6 +136,9 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

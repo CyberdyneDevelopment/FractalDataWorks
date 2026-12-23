@@ -34,15 +34,20 @@ public sealed class MainDataGatewayProvider : IDataGatewayProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// One implementation is registered today, so any name reaches it -- the parameter exists for
-    /// when a second implementation is registered, at which point this routes by it instead of
-    /// ignoring it.
+    /// One implementation is registered today, so any name reaches it. <see cref="DataGatewayNames.HostServices"/> hands it
+    /// out in the mode of the host's own services (FDW-10431).
     /// </remarks>
     public IDataGateway ByName(string name)
     {
         var result = _factory.Create<IDataGateway>(_configuration);
-        return result.IsSuccess && result.Value is not null
-            ? result.Value
-            : throw new InvalidOperationException(DataGatewayProviderLog.NoGatewaySupplied(_logger).Message);
+        if (result.IsFailure || result.Value is not { } gateway)
+            throw new InvalidOperationException(DataGatewayProviderLog.NoGatewaySupplied(_logger).Message);
+
+        if (!string.Equals(name, DataGatewayNames.HostServices, StringComparison.Ordinal))
+            return gateway;
+
+        return gateway is IHostServiceGateway serving
+            ? serving.ForHostServices()
+            : throw new InvalidOperationException(DataGatewayProviderLog.HostServicesNotServed(_logger, gateway.GetType().Name).Message);
     }
 }

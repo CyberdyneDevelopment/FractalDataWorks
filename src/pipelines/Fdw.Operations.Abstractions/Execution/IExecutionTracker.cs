@@ -211,6 +211,25 @@ public interface IExecutionTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes the starts, events and ends of several held items in one transaction: the new items in one insert, parents first; one update for each item
+    /// the batch ends that it did not start, made only while the item is still in the state the caller holds; and every event in one insert. It writes what
+    /// <see cref="CreateItem(ExecutionItemStart, HeldExecutionItem?, CancellationToken)"/>, <see cref="RecordEvents"/> and
+    /// <see cref="Close(HeldExecutionItem, IExecutionStateType, DateTimeOffset, string?, string?, CancellationToken)"/> would write, in the order of the batch,
+    /// and refuses what they would refuse.
+    /// </summary>
+    /// <remarks>
+    /// The batch is written whole or not at all: a write that is refused, an item another writer moved first and an event number another writer took first
+    /// each refuse the whole batch, and nothing of it is written. Why no retry: the caller can write the batch one write at a time, and each of those retries a
+    /// taken number. An item whose held next event number is not known is read once for it.
+    /// </remarks>
+    /// <param name="writes">The writes, one for each item, in order; an item a write starts under another the batch starts comes after it.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The held items as the batch wrote them, in the order of the writes.</returns>
+    Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(
+        IReadOnlyList<ExecutionItemWrite> writes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets an execution item by ID.
     /// </summary>
     /// <param name="executionItemId">The execution item ID.</param>

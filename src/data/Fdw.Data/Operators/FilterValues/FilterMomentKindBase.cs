@@ -19,5 +19,5 @@ public abstract class FilterMomentKindBase : TypeOptionBase<FilterMomentKindBase
     public abstract bool Holds(object value);
 
     /// <inheritdoc />
-    public abstract DateTimeOffset ToMoment(object value);
+    public abstract FilterMoment ToMoment(object value);
 }

@@ -26,4 +26,8 @@
     <ProjectReference Include="..\Fdw.Services.Connections.Endpoints\Fdw.Services.Connections.Endpoints.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
 </Project>

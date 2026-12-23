@@ -61,7 +61,7 @@ public sealed class DataSetListSelectionTests
     // The set read of the categories answers the data sets that have an implementation row: never the damaged one.
     private void CategoriesRead() =>
         _dataSets
-            .Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([.. Known().Where(dataSet => ids.Contains(dataSet.Id))]));
 
@@ -109,7 +109,7 @@ public sealed class DataSetListSelectionTests
         page.Value.Total.ShouldBe(3);
         page.Value.HasMore.ShouldBeTrue();
         _composed.ShouldHaveSingleItem().ShouldBe([Alpha.Id, Beta.Id]);
-        _dataSets.Verify(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _dataSets.Verify(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

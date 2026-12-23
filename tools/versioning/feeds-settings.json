@@ -1,0 +1,5 @@
+{
+  "attempts": 4,
+  "waitSeconds": 15,
+  "timeoutSeconds": 60
+}

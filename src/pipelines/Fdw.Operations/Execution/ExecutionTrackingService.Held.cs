@@ -8,6 +8,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Operations.Data;
 using Fdw.Operations.Logging;
@@ -43,19 +44,19 @@ public sealed partial class ExecutionTrackingService
         if (!StoreIsNamed)
             return GenericResult<HeldExecutionItem>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
 
-        if (StartRefusal(start, parent) is { } refused)
+        if (StartRefusal(start, parent?.Item.ItemType) is { } refused)
             return GenericResult<HeldExecutionItem>.Failure(refused);
 
         var tenant = parent is null
             ? await ResolveTenant(start.Name, start.TenantId, null, null, cancellationToken).ConfigureAwait(false)
-            : HeldParentTenant(start, parent);
+            : HeldParentTenant(start, parent.Item.Id, parent.TenantId);
         if (tenant.IsFailure)
             return tenant.ToNewResult<HeldExecutionItem>();
 
         // A root, or the child of an item that hands its work on (a run a schedule's fire started, FDW-9505), is the root of its own tree.
         var poco = ExecutionItemRecord.StartPoco(
             start, parent?.Item.Id, parent is null || parent.Item.ItemType.HandsWorkOn ? start.Id : parent.Item.RootId, tenant.Value);
-        ApplyTimingFields(poco, start.StartingState);
+        StartAt(poco, start);
 
         var written = await WriteWithEvents(
             poco.Id, FirstSequenceNumber, first => StartEvents(poco, start, first), (unit, token) => InsertItem(unit, poco, token), cancellationToken).ConfigureAwait(false);
@@ -163,8 +164,8 @@ public sealed partial class ExecutionTrackingService
     }
 
     // What a create states that the tracker refuses before it writes anything: a blank name, a subject the type does not take or a missing one it does, a
-    // terminal starting state, and a parent that cannot contain the type. Null when there is none.
-    private IGenericMessage? StartRefusal(ExecutionItemStart start, HeldExecutionItem? parent)
+    // terminal starting state, and a parent (of the type given, none for a root) that cannot contain the type. Null when there is none.
+    private IGenericMessage? StartRefusal(ExecutionItemStart start, IExecutionItemType? parentType)
     {
         if (string.IsNullOrWhiteSpace(start.Name))
             return OperationsLog.ExecutionItemNameRequired(_logger);
@@ -179,24 +180,32 @@ public sealed partial class ExecutionTrackingService
         if (start.StartingState.IsTerminal)
             return OperationsLog.ExecutionStartingStateTerminal(_logger, start.Name, start.StartingState.Name);
 
-        return parent is not null && !parent.Item.ItemType.CanContain(start.ItemType)
-            ? OperationsLog.InvalidContainment(_logger, parent.Item.ItemType.Name, start.ItemType.Name)
+        return parentType is not null && !parentType.CanContain(start.ItemType)
+            ? OperationsLog.InvalidContainment(_logger, parentType.Name, start.ItemType.Name)
             : null;
+    }
+
+    // The state and times a started item is written with; a start time the caller stated is kept in place of the time of the write.
+    private static void StartAt(ExecutionItem poco, ExecutionItemStart start)
+    {
+        ApplyTimingFields(poco, start.StartingState);
+        if (poco.StartedAt is not null && start.StartedAt is { } startedAt)
+            poco.StartedAt = startedAt;
     }
 
     // The tenant a child of a held parent takes: the parent's. Why the caller's tenants are not read again: the parent was held, so the caller may change it,
     // and its tenant with it. A different stated tenant is refused, and nothing is recorded under a parent recorded with the empty tenant (FDW-7989).
-    private IGenericResult<Guid> HeldParentTenant(ExecutionItemStart start, HeldExecutionItem parent)
+    private IGenericResult<Guid> HeldParentTenant(ExecutionItemStart start, Guid parentId, Guid parentTenant)
     {
-        if (parent.TenantId == Guid.Empty)
-            return GenericResult<Guid>.Failure(OperationsLog.ExecutionParentHasNoTenant(_logger, start.Name, parent.Item.Id));
+        if (parentTenant == Guid.Empty)
+            return GenericResult<Guid>.Failure(OperationsLog.ExecutionParentHasNoTenant(_logger, start.Name, parentId));
 
-        if (start.TenantId is not { } stated || stated == parent.TenantId)
-            return GenericResult<Guid>.Success(parent.TenantId);
+        if (start.TenantId is not { } stated || stated == parentTenant)
+            return GenericResult<Guid>.Success(parentTenant);
 
         return stated == Guid.Empty
             ? GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantEmpty(_logger, start.Name))
-            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, start.Name, stated, parent.Item.Id, parent.TenantId));
+            : GenericResult<Guid>.Failure(OperationsLog.ExecutionTenantDiffersFromParent(_logger, start.Name, stated, parentId, parentTenant));
     }
 
     // The first events of a started item: Created, in Scheduled as every item is created, and the move to its starting state when that is not Scheduled.
@@ -296,9 +305,11 @@ public sealed partial class ExecutionTrackingService
             if (change is not null && await change(unit, cancellationToken).ConfigureAwait(false) is { IsFailure: true } refused)
                 return new UnitWrite(refused, false);
 
-            var inserted = await unit.Execute<int>(new InsertCommand<ExecutionEvent>(events), TargetFor(ContainerNameExecutionEvent), cancellationToken).ConfigureAwait(false);
-            if (inserted.IsFailure)
+            if (events.Count > 0 && await unit.Execute<int>(new InsertCommand<ExecutionEvent>(events), TargetFor(ContainerNameExecutionEvent), cancellationToken).ConfigureAwait(false) is
+                { IsFailure: true } inserted)
+            {
                 return new UnitWrite(inserted, true);
+            }
 
             var committed = await unit.Commit(cancellationToken).ConfigureAwait(false);
             return committed.IsSuccess

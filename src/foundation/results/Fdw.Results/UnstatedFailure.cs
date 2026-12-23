@@ -6,7 +6,7 @@ namespace Fdw.Results;
 /// The named failure a failed result carries when the code that built it gave no message (FDW-3580).
 /// </summary>
 /// <remarks>
-/// Why a named failure and not a throw (Mike, 2026-11-04, ee99604a): a throw from a result factory escapes as a 500 or stops a
+/// Why a named failure and not a throw (ee99604a): a throw from a result factory escapes as a 500 or stops a
 /// host phase, which must never throw (ToNewResult was changed from throwing for that reason). The failure still says what
 /// went wrong: the code that returned it did not say why, so the defect is that site's, and its code finds it in the logs.
 /// </remarks>

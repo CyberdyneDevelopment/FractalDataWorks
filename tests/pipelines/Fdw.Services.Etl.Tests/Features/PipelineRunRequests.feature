@@ -270,6 +270,29 @@ Feature: The request of a run that has not started is kept, and read back after 
     And the recovered interrupted run "running-one" had 1 restart
     And the run request store deleted nothing
 
+  @FDW-10386 @P0 @Etl
+  Scenario Outline: A run a cut-off run started is not started again beside it
+    Given the stored rows of this host are of the runs
+      | run         | held until | restarts |
+      | running-one |            | 0        |
+      | started-one |            | 0        |
+    And the record of the run "running-one" is "<parent>", made 20 minutes ago
+    And the record of the run "started-one" is "<child>", made 10 minutes ago
+    And the run "started-one" was started by the run "running-one"
+    And no unstarted record is without a stored request
+    And every write of the run request store succeeds
+    When the run request store recovers
+    Then the recovery succeeds
+    And the recovered waiting runs are ""
+    And the recovered interrupted runs are "running-one"
+    And the run request store deleted the row of the run "started-one" only
+
+    Examples:
+      | parent      | child       |
+      | Running     | Running     |
+      | Running     | Scheduled   |
+      | Interrupted | Interrupted |
+
   @P0 @Etl
   Scenario: A run the host marked interrupted when it stopped comes back, so the retry-or-leave rule applies
     Given the stored rows of this host are of the runs

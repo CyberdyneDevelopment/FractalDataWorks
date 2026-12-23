@@ -77,7 +77,7 @@ public sealed class PermissionHolders : IPermissionHolders
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContext);
 
-        var tenants = await _tenants.GetAllTenants(cancellationToken).ConfigureAwait(false);
+        var tenants = await _tenants.Get(cancellationToken).ConfigureAwait(false);
         if (!tenants.IsSuccess || tenants.Value is null)
             return UpstreamFailure.Of(tenants, PermissionHoldersLog.ReadFailed(_logger, permissionName, "the tenants", tenants.CurrentMessage))
                 .ToNewResult<IReadOnlyList<Guid>>();

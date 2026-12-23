@@ -17,7 +17,10 @@ namespace Fdw.Services.Connections.Abstractions;
 /// </remarks>
 public interface IConnectionDisabledStates
 {
-    /// <summary>Reads the state of one connection, from the store and not from a cache.</summary>
+    /// <summary>
+    /// Reads the state of one connection for the caller: from the store, or from a read of the same caller a few seconds old that no change
+    /// to the state on this host has dropped since.
+    /// </summary>
     /// <param name="connectionId">The Id of the connection's domain row.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The record when the connection is disabled, or a successful result carrying nothing when it is not.</returns>

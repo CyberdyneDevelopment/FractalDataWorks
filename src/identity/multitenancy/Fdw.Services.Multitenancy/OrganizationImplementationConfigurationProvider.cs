@@ -1,6 +1,7 @@
 using System;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Configuration;
 using Microsoft.Extensions.Logging;
 

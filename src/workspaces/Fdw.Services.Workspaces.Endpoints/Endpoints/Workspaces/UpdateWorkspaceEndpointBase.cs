@@ -58,7 +58,7 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         if (result.IsFailure) return result.ToNewResult<WorkspaceDetailResponse?>();
         if (result.Value is null) return GenericResult<WorkspaceDetailResponse?>.Success(null);
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
 
         var existing = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, Logger);
@@ -136,7 +136,7 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var changed = await SaveThroughGate(config, joining.Value, ct).ConfigureAwait(false);
         if (!changed.IsSuccess || changed.Value is null) return changed.ToNewResult<WorkspaceDetailResponse>();
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), config, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), config, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse>();
 
         var mapped = WorkspaceResponseMapper.ToDetail(config, ownership.Value!, Logger);
@@ -279,7 +279,7 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
             return GenericResult.Success();
 
         return await WorkspaceOrganizationCheck.Check(
-            Resolve<IOrganizationProvider>(), request.Name, organizationId, config.TenantId, Logger, ct).ConfigureAwait(false);
+            Resolve<IOrganizationConfigurationProvider>(), request.Name, organizationId, config.TenantId, Logger, ct).ConfigureAwait(false);
     }
 
     // The plain fields this PATCH carries. Left out means unchanged, as for every field this update carries.

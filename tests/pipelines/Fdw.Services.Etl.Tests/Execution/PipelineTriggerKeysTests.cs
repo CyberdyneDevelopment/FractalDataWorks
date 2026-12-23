@@ -41,7 +41,7 @@ public sealed class PipelineTriggerKeysTests
     {
         _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(3600)));
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(_gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(accessor.Object).AddSingleton(_settings.Object).BuildServiceProvider();

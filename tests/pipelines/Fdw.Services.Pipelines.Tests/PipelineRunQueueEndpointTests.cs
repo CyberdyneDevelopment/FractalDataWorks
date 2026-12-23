@@ -10,6 +10,7 @@ using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -281,7 +282,8 @@ public class PipelineRunQueueEndpointTests
         gateway
             .Setup(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success([row]));
-        var holds = new PipelineKeyHoldService(gateway.Object, "OpsDb", new PipelineRunClaimSettings(60, 20, 5, 30000), NullLogger<PipelineKeyHoldService>.Instance);
+        var holds = new PipelineKeyHoldService(gateway.Object, "OpsDb", new PipelineRunClaimSettings(60, 20, 5, 30000),
+            new RunTenantReach(new Mock<IExecutionTenantScopes>().Object, new Mock<IAuthenticationContextAccessor>().Object), NullLogger<PipelineKeyHoldService>.Instance);
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds, NoUsers, MayReadUsers(false));
 
         await endpoint.HandleAsync(CancellationToken.None);

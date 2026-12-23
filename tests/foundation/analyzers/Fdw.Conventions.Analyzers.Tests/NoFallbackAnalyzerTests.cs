@@ -10,8 +10,7 @@ using VerifyCS = Microsoft.CodeAnalysis.CSharp.Testing.CSharpAnalyzerVerifier<
 namespace Fdw.Conventions.Analyzers.Tests;
 
 /// <summary>
-/// FDW055 (FDW-3580): a <c>??</c> or <c>??=</c> never falls back to a value that could be a real one, as Mike ruled on
-/// 2026-11-04. The allowed forms are silent, every other fallback reports, and <c>""</c> and the long spellings of an
+/// FDW055 (FDW-3580): a <c>??</c> or <c>??=</c> never falls back to a value that could be a real one. The allowed forms are silent, every other fallback reports, and <c>""</c> and the long spellings of an
 /// empty collection are fixed to <c>string.Empty</c> and <c>[]</c>.
 /// </summary>
 public class NoFallbackAnalyzerTests
@@ -339,7 +338,7 @@ public class NoFallbackAnalyzerTests
         var test = Support + """
             public class Sample
             {
-                [Fdw.Conventions.ApprovedFallback("Mike 2026-11-04: a stage inherits its project's setting")]
+                [Fdw.Conventions.ApprovedFallback("2026-11-04: a stage inherits its project's setting")]
                 public bool AllowResume(bool? stage, bool project)
                 {
                     return Effective();
@@ -354,7 +353,7 @@ public class NoFallbackAnalyzerTests
 
         await VerifyCS.VerifyAnalyzerAsync(
             test,
-            VerifyCS.Diagnostic("FDW055").WithLocation(0).WithArguments("[ApprovedFallback] needs the reason Mike gave for this fallback"));
+            VerifyCS.Diagnostic("FDW055").WithLocation(0).WithArguments("[ApprovedFallback] needs the reason this fallback was approved"));
     }
 
     [Fact]
@@ -411,7 +410,7 @@ public class NoFallbackAnalyzerTests
     }
 
     private static string Fallback(string supplied) =>
-        $"'{supplied}' is a fallback value: {FailLoud}, or have Mike approve it with [ApprovedFallback(\"reason\")]";
+        $"'{supplied}' is a fallback value: {FailLoud}, or approve it with [ApprovedFallback(\"reason\")]";
 
     private static string BareLiteral(string supplied) =>
         $"'{supplied}' is a bare literal: placeholder text is a const in a [PlaceholderText] class, and a real value must {FailLoud}";

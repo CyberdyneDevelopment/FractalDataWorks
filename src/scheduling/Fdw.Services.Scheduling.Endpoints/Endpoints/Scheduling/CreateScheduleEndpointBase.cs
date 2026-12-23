@@ -135,7 +135,7 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
     }
 
     // What a create request leaves out takes the caller's tenant's setting (FDW-3580): whether the schedule runs, and how often and how long
-    // apart it retries a failed run, which no request names. Mike: "make it configurable ... as long as it is in configuration and not hardcoded".
+    // apart it retries a failed run, which no request names.
     private async Task<IGenericResult> ApplyDefaults(TConfig config, CreateScheduleRequest request, Guid? tenantId, CancellationToken ct)
     {
         var enabled = await InstanceDefault.Resolve(

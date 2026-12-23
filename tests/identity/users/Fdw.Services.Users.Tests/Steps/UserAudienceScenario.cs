@@ -269,7 +269,7 @@ internal sealed class UserAudienceScenario
     private ITenantProvider Tenants()
     {
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.GetTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
+        tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
         {
             TenantReads++;
             return _tenants.ContainsValue(id)

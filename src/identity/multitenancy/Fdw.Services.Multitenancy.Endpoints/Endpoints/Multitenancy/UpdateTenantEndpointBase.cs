@@ -66,7 +66,7 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
             return;
         }
 
-        var before = await _tenants.GetTenant(req.Id, ct).ConfigureAwait(false);
+        var before = await _tenants.Get(req.Id, ct).ConfigureAwait(false);
         if (before.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(before, HttpContext)).ConfigureAwait(false);
@@ -118,7 +118,7 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
         }
 
         TenantEndpointLog.TenantChanged(EndpointLogger, req.Id, string.Join(", ", changes.ConvertAll(change => change.Kind)));
-        var after = await _tenants.GetTenant(req.Id, ct).ConfigureAwait(false);
+        var after = await _tenants.Get(req.Id, ct).ConfigureAwait(false);
         if (!after.IsSuccess || after.Value is null)
         {
             await Send.ResultAsync(TenantProblem.Of(after, HttpContext)).ConfigureAwait(false);

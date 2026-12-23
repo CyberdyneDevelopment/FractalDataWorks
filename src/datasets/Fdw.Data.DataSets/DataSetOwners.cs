@@ -7,8 +7,9 @@ namespace Fdw.Data.DataSets.Abstractions;
 public static class DataSetOwners
 {
     /// <summary>
-    /// States the owner of a data set: the pair, and <see cref="IDataSetImplementationConfiguration.OwnerUserId"/> in step with it (the id when the kind is User, null
-    /// otherwise), so the pair and the older column cannot disagree. This is the one place either is written for a new owner.
+    /// States the owner of a data set: the pair, and, in step with it, <see cref="IDataSetImplementationConfiguration.OwnerUserId"/> (the id when the kind is User, null
+    /// otherwise) and the organization a list is narrowed by (the id when the kind is Organization, null otherwise, FDW-9999), so they cannot disagree. This is the one place they are
+    /// written for a new owner.
     /// </summary>
     /// <param name="configuration">The data set.</param>
     /// <param name="owner">The owner.</param>
@@ -17,14 +18,16 @@ public static class DataSetOwners
         configuration.OwnerKind = owner.Kind;
         configuration.OwnerId = owner.Id;
         configuration.OwnerUserId = ReferenceEquals(DataOptionOwnerKinds.ByName(owner.Kind), DataOptionOwnerKinds.User) ? owner.Id : null;
+        configuration.OrganizationId = ReferenceEquals(DataOptionOwnerKinds.ByName(owner.Kind), DataOptionOwnerKinds.Organization) ? owner.Id : null;
     }
 
-    /// <summary>Carries the owner of one data set onto another: the pair and the older column as stored, so a kind move or a copy keeps who owns it.</summary>
+    /// <summary>Carries the owner of one data set onto another: the pair, the older column and the organization as stored, so a kind move or a copy keeps who owns it.</summary>
     /// <param name="source">The data set the owner is read from.</param>
     /// <param name="target">The data set it is written onto.</param>
     public static void Carry(IDataSetImplementationConfiguration source, IDataSetImplementationConfiguration target)
     {
         target.OwnerUserId = source.OwnerUserId;
+        target.OrganizationId = source.OrganizationId;
         if (source is IOwnedDataSetConfiguration read && target is IOwnedDataSetConfiguration written)
         {
             written.OwnerKind = read.OwnerKind;

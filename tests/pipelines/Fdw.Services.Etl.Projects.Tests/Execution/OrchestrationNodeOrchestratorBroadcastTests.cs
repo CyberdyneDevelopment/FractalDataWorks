@@ -60,7 +60,7 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
             .ReturnsAsync(GenericResult<Guid>.Success(Started));
         starter.Setup(s => s.Await(Started, It.IsAny<CancellationToken>())).ReturnsAsync(pipelineSucceeds);
         var configuration = new Mock<IPipelineImplementationConfiguration>();
-        configuration.SetupGet(c => c.OrgId).Returns(pipelineOrg);
+        configuration.SetupGet(c => c.OrganizationId).Returns(pipelineOrg);
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines
             .Setup(p => p.Get(Pipeline,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))

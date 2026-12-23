@@ -27,14 +27,17 @@ namespace Fdw.Services.Pipelines;
 /// </para>
 /// </remarks>
 public sealed class PipelineServiceConfigurationProvider
-    : DomainConfigurationProviderBase<IPipelineImplementationConfiguration>,
+    : DomainConfigurationProviderBase<IPipelineImplementationConfiguration, PipelineDomainConfiguration>,
       IPipelineConfigurationProvider,
+      IDomainRecordProvider<DomainConfiguration>,
       IPlacedConfigurationProvider<IPipelineImplementationConfiguration>,
       IConfigurationWriteObserver<IPipelineImplementationConfiguration>,
       IConfigurationReadObserver<IPipelineImplementationConfiguration>,
       IConfigurationListSearch,
       IReferencedConfigurationProvider<IPipelineImplementationConfiguration>,
-      IConfigurationChildRemovalObserver<IPipelineImplementationConfiguration>
+      IConfigurationChildRemovalObserver<IPipelineImplementationConfiguration>,
+      IAppLinkedConfigurationProvider<IPipelineImplementationConfiguration>,
+      IOrganizationOwnedConfigurationProvider<IPipelineImplementationConfiguration>
 {
     private const string OwnType = PipelineDescriptionType.OptionName;
     private const string ParameterType = PipelineParameterDescriptionType.OptionName;
@@ -56,6 +59,7 @@ public sealed class PipelineServiceConfigurationProvider
     /// <param name="reader">Reads the descriptions of the pipelines a read has just composed, once for the set (FDW-7323).</param>
     /// <param name="queries">The query parts a list search over the pipelines' descriptions is made of (FDW-8145).</param>
     /// <param name="releases">Close, in the unit of a write, what refers to the children a pipeline no longer holds (FDW-8120).</param>
+    /// <param name="appLinks">Which apps each pipeline is in; a deleted one is taken out of them in the unit that deletes it (FDW-10000).</param>
     public PipelineServiceConfigurationProvider(
         ILogger<PipelineServiceConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -66,7 +70,8 @@ public sealed class PipelineServiceConfigurationProvider
         IDescriptionWriter writer,
         IDescriptionReader reader,
         IDescriptionQueries queries,
-        IEnumerable<IPipelineChildRemovalRelease> releases)
+        IEnumerable<IPipelineChildRemovalRelease> releases,
+        IConfigurationAppLinks appLinks)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         Placement = placement;
@@ -74,7 +79,26 @@ public sealed class PipelineServiceConfigurationProvider
         _reader = reader;
         _queries = queries;
         _releases = [.. releases];
+        AppLinks = appLinks;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rows of <see cref="PipelineDomainConfiguration"/> as the plain record they are, for the map, the lineage, the pipeline lists and the lookup, which need a pipeline's name,
+    /// its Id and its kind.
+    /// </remarks>
+    async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
+        => PlainRecords.Of(await Get(query, ct).ConfigureAwait(false), ct);
+
+    /// <inheritdoc />
+    async Task<IGenericResult<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        => PlainRecords.Of(await Get(ids, ct).ConfigureAwait(false));
+
+    /// <inheritdoc />
+    public string AppLinkKind => "Pipeline";
+
+    /// <inheritdoc />
+    public IConfigurationAppLinks AppLinks { get; }
 
     /// <inheritdoc />
     public IReadOnlyList<string> SearchedFields { get; } = [nameof(DomainConfiguration.Name)];
@@ -167,5 +191,14 @@ public sealed class PipelineServiceConfigurationProvider
         }
 
         return GenericResult.Success();
+    }
+
+    /// <inheritdoc/>
+    public bool GiveTo(IPipelineImplementationConfiguration record, Guid organizationId)
+    {
+        if (record.OrganizationId is null)
+            record.OrganizationId = organizationId;
+
+        return record.OrganizationId == organizationId;
     }
 }

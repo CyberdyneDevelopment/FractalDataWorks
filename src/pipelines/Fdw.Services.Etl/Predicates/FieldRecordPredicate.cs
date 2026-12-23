@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -6,4 +8,6 @@ namespace Fdw.Services.Etl.Predicates;
 internal sealed class FieldRecordPredicate(string fieldName) : IRecordPredicate
 {
     public bool Evaluate(IDictionary<string, object?> record) => RecordValues.IsTrue(record, fieldName);
+
+    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => null;
 }

@@ -53,10 +53,13 @@ public abstract class ListConnectionsEndpointBase
     protected override bool Searchable => true;
 
     /// <inheritdoc />
+    protected override bool Scoped => true;
+
+    /// <inheritdoc />
     protected override string EndpointDescription =>
         "Streams one page of connections in name order, sized by ?skip= and ?take=. ?q= finds text in the name and in the description, as ?match= says and as far as " +
-        "the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?tag= keeps the connections that carry every tag named; ?total=true adds how many " +
-        "connections the selections keep in all. hasMore says whether another page follows.";
+        "the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?tag= keeps the connections that carry every tag named; ?organizationId= keeps the connections of one " +
+        "organization; ?app= keeps the connections in one app, by its name or slug; ?workspace= keeps the connections in one workspace, by its name; ?total=true adds how many connections the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
     /// <remarks>
@@ -72,9 +75,14 @@ public abstract class ListConnectionsEndpointBase
 
         // The tag selection is a condition of the one query, so only the page's connections are composed (FDW-8294); a tagged list carries its total.
         var tagged = selection.Value;
+        var kept = await Scope.Narrow(
+            tagged.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)), "Connection", HttpContext.RequestServices, ct).ConfigureAwait(false);
+        if (kept.IsFailure)
+            return kept.ToNewResult<ConfigurationPage<ConnectionListing>>();
+
         var page = await _connections.Get(
             new DomainQuery(
-                tagged.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)),
+                kept.Value,
                 null, paging.Skip, paging.Take, Search.IncludeTotal || tagged.Applies, Search.Search),
             ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (page.IsFailure || page.Value is null)
@@ -140,6 +148,7 @@ public abstract class ListConnectionsEndpointBase
             Id = config.Id,
             Name = config.Name,
             ConnectionType = config.Implementation,
+            OrganizationId = config.OrganizationId,
             SchemaDiscovery = SchemaDiscoveryTypeInfo.Of(config.SchemaDiscovery),
         };
     }

@@ -46,6 +46,7 @@ internal sealed class PipelineRunOpening
     private readonly IPipelineRunOrigins _origins;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly IHostPipelineRuns _pipelineRuns;
+    private readonly IPipelineRunAcceptance? _acceptance;
     private readonly IExecutionCompletionSignaler? _signaler;
     private readonly string _runMode;
     private readonly ILogger _logger;
@@ -56,6 +57,7 @@ internal sealed class PipelineRunOpening
     /// <param name="origins">Makes what the run's row states about where it came from.</param>
     /// <param name="settings">The settings the length of a chain of runs is judged against (FDW-6135).</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the run's row is kept in.</param>
+    /// <param name="acceptance">Stores the runs; null for a runner built without one, whose runs are written in separate steps.</param>
     /// <param name="signaler">Keeps a run's completion for a caller that awaits it, or null when the host keeps none.</param>
     /// <param name="runMode">The name of the run mode of the runner that opens the runs.</param>
     /// <param name="logger">The logger.</param>
@@ -65,6 +67,7 @@ internal sealed class PipelineRunOpening
         IPipelineRunOrigins origins,
         IEffectiveSettingsProvider settings,
         IHostPipelineRuns pipelineRuns,
+        IPipelineRunAcceptance? acceptance,
         IExecutionCompletionSignaler? signaler,
         string runMode,
         ILogger logger)
@@ -74,6 +77,7 @@ internal sealed class PipelineRunOpening
         _origins = origins;
         _settings = settings;
         _pipelineRuns = pipelineRuns;
+        _acceptance = acceptance;
         _signaler = signaler;
         _runMode = runMode;
         _logger = logger;
@@ -173,35 +177,76 @@ internal sealed class PipelineRunOpening
             : GenericResult.Success();
     }
 
+    /// <summary>Stores a run.</summary>
+    /// <param name="start">The start.</param>
+    /// <param name="planned">The planned run.</param>
+    /// <param name="requestOf">Makes the request of the run's execution id.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The accepted run, or the failure.</returns>
+    internal async Task<IGenericResult<PipelineRunAccepted>> Open(
+        PipelineStart start, PlannedPipelineRun planned, Func<Guid, PipelineExecutionRequest> requestOf, CancellationToken ct)
+    {
+        if (_acceptance is null)
+        {
+            var opened = await OpenInSteps(start, planned, ct).ConfigureAwait(false);
+            return opened.IsFailure
+                ? opened.ToNewResult<PipelineRunAccepted>()
+                : GenericResult<PipelineRunAccepted>.Success(new PipelineRunAccepted(opened.Value, requestOf(opened.Value), null));
+        }
+
+        var name = planned.Pipeline.Name;
+        var accepted = await _acceptance.Accept(
+            new PipelineRunToAccept
+            {
+                Request = requestOf(Guid.CreateVersion7()),
+                RunMode = _runMode,
+                ItemName = ItemName(name),
+                Facts = Facts(name),
+                CorrelationId = start.ParentExecutionId?.ToString("N"),
+                ParentExecutionId = start.ParentExecutionId,
+                DueAt = start.DueAt,
+                StaysOnThisCopy = true,
+            },
+            ct).ConfigureAwait(false);
+        return accepted.IsFailure
+            ? GenericResult.Caused(accepted, NotCreated(start, name, accepted.CurrentMessage)).ToNewResult<PipelineRunAccepted>()
+            : accepted;
+    }
+
     // The execution item (in the run's tenant; a child of the starter's, carrying its correlation, when a run started it; due when the start says it was due)
     // and the run row beside it.
-    internal async Task<IGenericResult<Guid>> Open(PipelineStart start, PlannedPipelineRun planned, CancellationToken ct)
+    private async Task<IGenericResult<Guid>> OpenInSteps(PipelineStart start, PlannedPipelineRun planned, CancellationToken ct)
     {
         var name = planned.Pipeline.Name;
         var created = await _tracker.CreateItem(
             ExecutionItemTypes.Job,
-            $"{name}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}",
+            ItemName(name),
             start.TenantId,
             subjectId: planned.Pipeline.Id,
             dueAt: start.DueAt,
             parentId: start.ParentExecutionId,
             correlationId: start.ParentExecutionId?.ToString("N"),
             triggerSource: start.TriggerSource,
-            parameters: new Dictionary<string, object?>(StringComparer.Ordinal) { ["PipelineName"] = name },
+            parameters: Facts(name),
             cancellationToken: ct).ConfigureAwait(false);
         if (created.IsFailure || created.Value is not { } item)
         {
-            return GenericResult<Guid>.Failure(start.ParentExecutionId is { } parent
-                ? PipelineRunStartLog.ExecutionNotCreated(_logger, name, parent, created.CurrentMessage)
-                : PipelineRunStartLog.RootExecutionNotCreated(_logger, name, created.CurrentMessage));
+            return GenericResult<Guid>.Failure(NotCreated(start, name, created.CurrentMessage));
         }
 
         var written = await WriteRunRow(planned.Store, item.Id, name, start.TenantId, item.State.Name, planned.Origin, ct).ConfigureAwait(false);
         return written.IsFailure
-            ? await Refuse(item.Id, "RunRowNotWritten", written).ConfigureAwait(false)
+            ? (await Refuse(item.Id, "RunRowNotWritten", written).ConfigureAwait(false)).ToNewResult<Guid>()
             : GenericResult<Guid>.Success(item.Id);
     }
 
+    private static string ItemName(string pipelineName) => $"{pipelineName}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}";
+
+    private static Dictionary<string, object?> Facts(string pipelineName) => new(StringComparer.Ordinal) { ["PipelineName"] = pipelineName };
+
+    private IGenericMessage NotCreated(PipelineStart start, string pipelineName, string? reason) => start.ParentExecutionId is { } parent
+        ? PipelineRunStartLog.ExecutionNotCreated(_logger, pipelineName, parent, reason)
+        : PipelineRunStartLog.RootExecutionNotCreated(_logger, pipelineName, reason);
 
     // What the started run was given, for its record (FDW-1756, FDW-1992, FDW-9639): each declared parameter it was given, and a parameter that took its declared default as not
     // given; none when it was given no declared parameter. The run's own records writer writes it, ahead of its move to Running.
@@ -218,21 +263,28 @@ internal sealed class PipelineRunOpening
                 Id = executionId, PipelineName = pipelineName, TenantId = tenantId, Status = state,
                 ActingPersonId = origin.ActingPersonId, RunMode = origin.RunMode, ExecutingHost = origin.ExecutingHost, ExecutingSlot = origin.ExecutingSlot,
             });
-        var written = await _dataGateways.ByName(DataGatewayNames.Main).Execute<int>(insert, ct).ConfigureAwait(false);
+        var written = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(insert, ct).ConfigureAwait(false);
         return written.IsFailure
             ? GenericResult.Failure(PipelineRunStartLog.RunRowNotWritten(_logger, pipelineName, executionId, written.CurrentMessage))
             : GenericResult.Success();
     }
 
-    // The execution item exists by now, so a start that is refused afterwards closes it as failed with the reason. The close takes no token (None): it has to
-    // happen however the start ended, or the item stays open for ever.
-    internal async Task<IGenericResult<Guid>> Refuse(Guid executionId, string code, IGenericResult refusal)
+    /// <summary>Takes back a run that was not started.</summary>
+    /// <param name="executionId">The run.</param>
+    /// <param name="code">The result code.</param>
+    /// <param name="refusal">The refusal.</param>
+    /// <returns>The refusal, or success when the stored run could not be taken back and still starts.</returns>
+    internal async Task<IGenericResult> Refuse(Guid executionId, string code, IGenericResult refusal)
     {
-        var closed = await _tracker.Complete(executionId, false, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false);
-        if (closed.IsFailure)
-            EtlLog.CompletionRecordFailed(_logger, executionId, closed.CurrentMessage);
+        // Without the caller's token: the run is taken back however its start ended.
+        var closed = _acceptance is null
+            ? await _tracker.Complete(executionId, false, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false)
+            : await _acceptance.Refuse(executionId, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false);
+        if (closed.IsSuccess)
+            return refusal;
 
-        return refusal.ToNewResult<Guid>();
+        EtlLog.CompletionRecordFailed(_logger, executionId, closed.CurrentMessage);
+        return _acceptance is null ? refusal : GenericResult.Success();
     }
 
     /// <summary>The request the run's executor runs: what the caller stated about the run, with the time limit the runner settles on.</summary>
@@ -265,6 +317,8 @@ internal sealed class PipelineRunOpening
         Limits = limits,
         PersonId = start.PersonId,
         GivenParameters = givenParameters,
-        HeldUntil = heldUntil
+        HeldUntil = heldUntil,
+        IsStored = start.Opened is { IsStored: true },
+        StartsOnLiveCopy = start.Opened is { StartsOnLiveCopy: true }
     };
 }

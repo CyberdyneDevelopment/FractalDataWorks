@@ -28,7 +28,8 @@ public sealed class EtlGatewayServiceTests
 
     private sealed class ScriptedConnection
     {
-        public ScriptedConnection()
+        // Whether it takes maintenance commands is set here, because a mock takes an interface only before its object is read.
+        public ScriptedConnection(bool maintained)
         {
             Mock = new Mock<IDataConnection>();
             Mock.As<IScriptedDataConnection>()
@@ -38,17 +39,31 @@ public sealed class EtlGatewayServiceTests
                     Ran.Add(command);
                     return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
                 });
+            if (!maintained)
+            {
+                return;
+            }
+
+            Mock.As<IMaintainedDataConnection>()
+                .Setup(c => c.Execute(It.IsAny<IMaintenanceCommand>(), It.IsAny<CancellationToken>()))
+                .Returns((IMaintenanceCommand command, CancellationToken token) =>
+                {
+                    Maintained.Add(command);
+                    return Task.FromResult<IGenericResult<MaintenanceOutcome>>(GenericResult<MaintenanceOutcome>.Success(new MaintenanceOutcome([], 0)));
+                });
         }
 
         public Mock<IDataConnection> Mock { get; }
 
         public List<IScriptedDataCommand> Ran { get; } = [];
+
+        public List<IMaintenanceCommand> Maintained { get; } = [];
     }
 
     private static (EtlGatewayService Sut, ScriptedConnection Connection, Mock<IDataConnectionProvider> Connections) Build(
-        string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null)
+        string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null, bool maintained = false)
     {
-        var connection = new ScriptedConnection();
+        var connection = new ScriptedConnection(maintained);
         var store = new Mock<IDataStoreImplementationConfiguration>();
         store.SetupGet(s => s.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
@@ -298,5 +313,70 @@ public sealed class EtlGatewayServiceTests
 
         ClientTexts(declared).ShouldHaveSingleItem().ShouldContain("declared by the host");
         ClientTexts(unsound).ShouldHaveSingleItem().ShouldContain("is refused");
+    }
+
+    private static UpdateStatisticsCommand Statistics() => new(true, [], null);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ADataEngineerMaintainsAStoreWhoseConnectionTakesMaintenanceCommands()
+    {
+        var (sut, connection, _) = Build(["DataEngineer"], maintained: true);
+        var command = Statistics();
+
+        var ran = await sut.Execute(command, "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
+        connection.Maintained.ShouldHaveSingleItem().ShouldBeSameAs(command);
+    }
+
+    [Theory]
+    [InlineData("Admin", false, "DataEngineer")]
+    [InlineData("DataEngineer", true, "declared by the host")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AMaintenanceCommandPassesTheChecksOfAScript(string role, bool hostDeclared, string reason)
+    {
+        var (sut, connection, _) = Build([role], hostDeclared, maintained: true);
+
+        var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain(reason);
+        connection.Maintained.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AConnectionThatTakesMaintenanceCommandsAndNoScriptsIsMaintained()
+    {
+        var (sut, _, connections) = Build(["DataEngineer"]);
+        var maintained = new Mock<IDataConnection>();
+        maintained.As<IMaintainedDataConnection>()
+            .Setup(c => c.Execute(It.IsAny<IMaintenanceCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<MaintenanceOutcome>.Success(new MaintenanceOutcome([], 7)));
+        connections.Setup(p => p.Get(ConnectionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataConnection>.Success(maintained.Object));
+
+        var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
+        var scripted = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.Value.ShouldNotBeNull().Rows.ShouldBe(7);
+        scripted.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AStoreWhoseConnectionTakesOnlyScriptsIsNotMaintained()
+    {
+        var (sut, _, _) = Build(["DataEngineer"]);
+
+        var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain("cannot be maintained on this host");
     }
 }

@@ -76,7 +76,7 @@ Feature: A run of a pipeline at once
   @P0 @DataIntegrity
   Scenario: An execution the caller opened is run without a second record
     When the at-once runner starts the pipeline, which its caller opened with the parameter "Region" set to "ERCOT"
-    Then the at-once start answers the execution it opened
+    Then the at-once start answers the execution its caller opened
     And the at-once runner opened no execution
     And the at-once runner wrote nothing
     And the run code was given the opened execution with the parameter "Region" set to "ERCOT"

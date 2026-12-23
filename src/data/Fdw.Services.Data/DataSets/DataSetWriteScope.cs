@@ -74,7 +74,14 @@ internal static class DataSetWriteScope
             if (values.IsFailure)
                 return GenericResult<IDataCommand>.Failure(
                     DataGatewayLogger.FilteredDataSetInsertRowUnreadable(context.Logger, context.Config.Name, index, values.FailureReason().Message));
-            if (values.Value is not { } read || !InMemoryQuery.Matches(read, scope))
+            if (values.Value is not { } read)
+                return GenericResult<IDataCommand>.Failure(
+                    DataGatewayLogger.FilteredDataSetInsertRowUnreadable(context.Logger, context.Config.Name, index, "the row has no values"));
+
+            var inside = InMemoryQuery.Matches(read, scope, context.Logger);
+            if (inside.IsFailure)
+                return inside.ToNewResult<IDataCommand>();
+            if (!inside.Value)
                 return GenericResult<IDataCommand>.Failure(
                     DataGatewayLogger.FilteredDataSetInsertRowOutsideFilter(context.Logger, context.Config.Name, index));
 

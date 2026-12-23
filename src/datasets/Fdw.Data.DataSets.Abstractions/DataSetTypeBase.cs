@@ -24,8 +24,7 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     [PlatformDefault]
     private const string DefaultCategory = "Dataset";
 
-    // The values every data set kind shares (FDW-3956, Mike: "a default value set in the service type option or collection so that in the
-    // registration we can change it"). A kind adds or replaces its own with ServiceTypeDefaults.With; a host changes one with
+    // The values every data set kind shares (FDW-3956), declared on the type so that registration can change them. A kind adds or replaces its own with ServiceTypeDefaults.With; a host changes one with
     // ServiceTypeDefaults.Override; a value the request states wins over both.
     private static readonly IReadOnlyDictionary<string, object> SharedDefaults = new Dictionary<string, object>(StringComparer.Ordinal)
     {

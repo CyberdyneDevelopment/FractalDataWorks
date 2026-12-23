@@ -10,17 +10,17 @@ namespace Fdw.Data.DataSets.Tests;
 
 /// <summary>
 /// FDW-6129: a data set's display name and abbreviation sit on its domain row beside its name, as the fields a list of data sets filters on and
-/// shows. The domain provider stamps them onto the data set it reads and takes them from the one it saves, so every data set type has to carry
-/// both properties, or a read or a save of that type fails with ListFieldNotOnImplementation.
+/// shows, and FDW-9999 the organization that owns it, which a list is narrowed by. The domain provider stamps them onto the data set it reads and takes them from the one it saves, so every data set type has to carry
+/// every one of them, or a read or a save of that type fails with ListFieldNotOnImplementation.
 /// </summary>
 [Trait("Priority", "P0")]
 [Trait("Category", "Configuration")]
 public class DataSetDomainConfigurationTests
 {
-    private static readonly string[] ListFields = ["DisplayName", "Abbreviation"];
+    private static readonly string[] ListFields = ["DisplayName", "Abbreviation", "OrganizationId"];
 
     [Fact]
-    public void TheDomainRecordHoldsTheTwoNamesBesideTheNameEveryDomainHas()
+    public void TheDomainRecordHoldsTheTwoNamesAndTheOrganizationBesideTheNameEveryDomainHas()
     {
         var record = PocoMapperCollection.ByName(nameof(DataSetDomainConfiguration));
         var plain = PocoMapperCollection.ByName(nameof(DomainConfiguration));
@@ -34,7 +34,7 @@ public class DataSetDomainConfigurationTests
     [InlineData(nameof(FederatedDataSetConfiguration))]
     [InlineData(nameof(GraphDataSetConfiguration))]
     [InlineData(nameof(VariationDataSetConfiguration))]
-    public void EveryDataSetTypeCarriesBothNames(string typeName)
+    public void EveryDataSetTypeCarriesEveryListField(string typeName)
     {
         ListFields.Except(PocoMapperCollection.ByName(typeName).GetPropertyNames()).ShouldBeEmpty();
     }

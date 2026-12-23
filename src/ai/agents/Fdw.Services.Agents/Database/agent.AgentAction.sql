@@ -70,7 +70,7 @@ GO
 
 EXEC sys.sp_addextendedproperty
     @name = N'MS_Description',
-    @value = N'Human-readable label of the agent key (e.g. "mike - claude code").',
+    @value = N'Human-readable label of the agent key (e.g. "alex - claude code").',
     @level0type = N'SCHEMA', @level0name = N'agent',
     @level1type = N'TABLE',  @level1name = N'AgentAction',
     @level2type = N'COLUMN', @level2name = N'AgentLabel';

@@ -101,6 +101,17 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     /// </remarks>
     protected IReadOnlyList<string> TaggedWith { get; set; } = [];
 
+    /// <summary>Gets whether this list reads <c>?organizationId=</c>, <c>?app=</c> and <c>?workspace=</c> from the request (FDW-10001, FDW-10412).</summary>
+    /// <remarks>
+    /// True for a list whose members belong to an organization and can be put in apps and workspaces; it narrows its query with <see cref="Scope"/>. False does not read them, so a request that
+    /// carries them is answered as it was before they existed.
+    /// </remarks>
+    protected virtual bool Scoped => false;
+
+    /// <summary>Gets the organization, the app and the workspace this request asks for; none when it asks for none or the list is not <see cref="Scoped"/>.</summary>
+    /// <remarks>Read from the request before the page is loaded. Settable so a test that calls a list's load method directly can state it without a running host.</remarks>
+    protected ScopeQuery Scope { get; set; } = ScopeQuery.None;
+
     /// <summary>Gets the names of the members left out of each item of this request's page; none stated when none was (FDW-6124).</summary>
     /// <remarks>
     /// A list that can leave a member out sets this while it loads the page, from what the request asked or what the caller may read; the page is written with
@@ -152,19 +163,12 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
                 return;
             }
 
-            if (Searchable)
+            var selections = ReadSelections();
+            if (selections.IsFailure)
             {
-                var search = ListSearch.Parse(HttpContext, Logger);
-                if (search.IsFailure)
-                {
-                    await SendErrorResponse(search, ct).ConfigureAwait(false);
-                    return;
-                }
-
-                Search = search.Value!;
+                await SendErrorResponse(selections, ct).ConfigureAwait(false);
+                return;
             }
-
-            TaggedWith = TagQuery.Read(HttpContext);
 
             EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
 
@@ -202,6 +206,31 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
 
             await SendErrorResponse(GenericResult.Failure(msg), ct).ConfigureAwait(false);
         }
+    }
+
+    // What the request asks of the list beyond its page: the search, the organization, app and workspace, and the tags. The first value that cannot be read refuses the request.
+    private IGenericResult ReadSelections()
+    {
+        if (Searchable)
+        {
+            var search = ListSearch.Parse(HttpContext, Logger);
+            if (search.IsFailure)
+                return search;
+
+            Search = search.Value!;
+        }
+
+        if (Scoped)
+        {
+            var scope = ScopeQuery.Parse(HttpContext, Logger);
+            if (scope.IsFailure)
+                return scope;
+
+            Scope = scope.Value!;
+        }
+
+        TaggedWith = TagQuery.Read(HttpContext);
+        return GenericResult.Success();
     }
 
     /// <summary>Reads one page of items from the provider.</summary>

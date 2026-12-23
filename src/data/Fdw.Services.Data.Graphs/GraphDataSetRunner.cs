@@ -237,9 +237,24 @@ public sealed class GraphDataSetRunner : IGraphDataSetRunner
         GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(
             DataServiceResultCodes.ByName("GraphDataSetNotBound"), _logger, Details(dataSet));
 
-    private IGenericResult<IReadOnlyList<IDictionary<string, object?>>> RunFailed(string dataSet, IGenericResult cause) =>
-        GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(
-            DataServiceResultCodes.ByName("GraphDataSetRunFailed"), _logger, Details(dataSet, "reason", cause.CurrentMessage ?? string.Empty));
+    // Why the cause leads: the first coded failure message chooses the HTTP status and the category, so a source that refuses the caller answers 403 and one that cannot
+    // be reached answers 502, as a read of the source itself does. The runner's own sentence comes last, so the reason a reader prints names the data set as before.
+    private IGenericResult<IReadOnlyList<IDictionary<string, object?>>> RunFailed(string dataSet, IGenericResult cause)
+    {
+        var details = Details(dataSet, "reason", cause.CurrentMessage ?? string.Empty);
+        var own = GenericResult.Failure(DataServiceResultCodes.ByName("GraphDataSetRunFailed"), _logger, details);
+
+        // A cause that succeeded and gave no value has nothing to carry.
+        if (cause.IsSuccess || own.IsSuccess)
+        {
+            return own.ToNewResult<IReadOnlyList<IDictionary<string, object?>>>();
+        }
+
+        var failure = GenericResult.WithDetails(GenericResult.Caused(cause, own.FailureReason()), details);
+
+        // The cause's details win over the runner's: they are what its code and its message were written with.
+        return (cause.Details is { } causeDetails ? GenericResult.WithDetails(failure, causeDetails) : failure).ToNewResult<IReadOnlyList<IDictionary<string, object?>>>();
+    }
 
     internal IGenericResult CheckLimits(string dataSet)
     {

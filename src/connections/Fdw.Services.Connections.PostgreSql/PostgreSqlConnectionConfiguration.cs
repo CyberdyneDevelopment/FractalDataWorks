@@ -53,6 +53,9 @@ public partial class PostgreSqlConnectionConfiguration : IDatabaseConnectionConf
     public Guid? SecretReferenceStatedBy { get; set; }
 
     /// <inheritdoc/>
+    public Guid? OrganizationId { get; set; }
+
+    /// <inheritdoc/>
     public bool HealthCheckEnabled { get; set; }
 
     /// <inheritdoc/>

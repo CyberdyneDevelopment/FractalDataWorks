@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -43,6 +44,9 @@ internal sealed class StandbyCopyScenario
 
     /// <summary>What the start work gave back (FDW-8827): success when the service started, else the messages the host's refused start carries (FDW-9078).</summary>
     public IGenericResult? Started { get; private set; }
+
+    /// <summary>The identity the first sweep asked the claim procedure with.</summary>
+    public IAuthenticationContext? SweptAs { get; private set; }
 
     private bool _claimsFail;
 
@@ -111,13 +115,16 @@ internal sealed class StandbyCopyScenario
         var host = new Mock<IHostEnvironment>();
         host.SetupGet(h => h.ApplicationName).Returns("reference-etl");
         var role = RoleStated();
+        var caller = new AuthenticationContextAccessor();
         if (!_claimsFail)
         {
             _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => SweptAs = caller.Current)
                 .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
         }
 
-        var services = new ServiceCollection().AddSingleton(_claims.Object).AddSingleton(host.Object).AddSingleton<ISlotRole>(role).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(_claims.Object).AddSingleton(host.Object).AddSingleton<ISlotRole>(role)
+            .AddSingleton<IAuthenticationContextAccessor>(caller).BuildServiceProvider();
         using var sweep = new PipelineAtOnceRecoveryService(
             new PipelineAtOnceRecovery(new NoRecords(), new NoPipelines(), NullLogger<PipelineAtOnceRecovery>.Instance),
             services.GetRequiredService<IServiceScopeFactory>(), PipelineRunClaimSettingsHolder.Of(new PipelineRunClaimSettings(60, 1, 1, 1000)), role, _logger);
@@ -153,6 +160,7 @@ internal sealed class StandbyCopyScenario
             .AddSingleton(_claims.Object)
             .AddSingleton(host.Object)
             .AddSingleton<ISlotRole>(role)
+            .AddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>()
             .BuildServiceProvider();
         // The shortest renewal there is, one second: the role script, not time, decides which sweeps run.
         using var sweep = new PipelineAtOnceRecoveryService(

@@ -50,7 +50,7 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
                 : permitted.ToNewResult<WorkspaceDetailResponse?>();
         }
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
 
         // The variations a workspace owns are data sets it owns (FDW-3638), so they are among its resources beside the ones attached.

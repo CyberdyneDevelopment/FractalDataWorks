@@ -420,6 +420,25 @@ public sealed class MsSqlDataCommandTranslatorBaseGapTests
         parameter.Value.ShouldBe(text);
     }
 
+    // DATETIME rounds to a three-hundredth of a second, so a value it cannot hold exactly goes as DATETIME2 (FDW-10361).
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData("2026-01-01T00:00:00", System.Data.SqlDbType.DateTime)]
+    [InlineData("2026-01-01T00:00:00.1234567", System.Data.SqlDbType.DateTime2)]
+    [InlineData("1600-01-01T00:00:00", System.Data.SqlDbType.DateTime2)]
+    public async Task AFilterDateIsSentAsATypeThatHoldsItExactly(string text, System.Data.SqlDbType expected)
+    {
+        var value = DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+        var result = await _sut.Translate(QueryFilteredBy(value).Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        var parameter = result.Value!.Parameters["@p0"];
+        parameter.SqlDbType.ShouldBe(expected);
+        parameter.Value.ShouldBe(value);
+    }
+
     // A VARCHAR value is encoded in the database's code page, which may not hold the character, so this text stays NVARCHAR.
     [Theory]
     [Trait("Priority", "P1")]

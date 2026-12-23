@@ -31,4 +31,7 @@ public sealed class LessThanOrEqualOperator : FilterOperatorBase
     /// </remarks>
     public override bool Matches(object? left, object? right)
         => left is not null && right is not null && FilterValueComparer.Compare(left, right) <= 0;
+
+    /// <inheritdoc />
+    public override bool MixesOffsets(object? left, object? right) => FilterValueComparer.MixesOffsets(left, right);
 }

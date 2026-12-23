@@ -33,6 +33,12 @@ public static partial class PipelineOwnerLog
         ClientMessage = "A pipeline cannot be made in an organization that is not active")]
     public static partial IGenericMessage OrganizationNotActive(ILogger logger, Guid organizationId);
 
+    /// <summary>Logs a create naming an organization that is not there, or that the caller cannot see.</summary>
+    [MessageLogging(EventId = 30006, Level = LogLevel.Warning,
+        Message = "A pipeline cannot be made in organization {organizationId}: it does not exist, or is not visible to the caller",
+        ClientMessage = "The organization was not found")]
+    public static partial IGenericMessage OrganizationNotFound(ILogger logger, Guid organizationId);
+
     /// <summary>Logs an update that names an organization other than the one the pipeline belongs to.</summary>
     [MessageLogging(EventId = 20009, Level = LogLevel.Warning,
         Message = "Pipeline '{pipelineName}' belongs to organization {storedOrganizationId}; an update naming organization {requestedOrganizationId} is refused",

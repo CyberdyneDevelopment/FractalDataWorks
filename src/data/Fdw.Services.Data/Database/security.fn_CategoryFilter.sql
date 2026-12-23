@@ -1,7 +1,6 @@
 -- Why: the READ predicate for catalog.Category (FDW-1541). A category is readable with the data set that sits under it, and with the path to
 -- it: anyone who can read a data set can read the category it cites, and the categories above that one, because a reader who sees a node but
--- not its parent has a tree that is not a tree and every screen that loads it fails (Mike, 2026-10-15: "anyone who can see a data set can also
--- see the category it sits under, and the path to it").
+-- not its parent has a tree that is not a tree and every screen that loads it fails.
 --
 -- A category row is admitted when EITHER
 --   * security.fn_TenantFilter admits it (the tenancy rule every table has: own tenant, shared tenants, organisation membership), OR

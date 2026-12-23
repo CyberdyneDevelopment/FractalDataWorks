@@ -164,16 +164,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             builder.Services.TryAddScoped<IEvaluationNotifier>(sp => new EvaluationNotifier(
                 sp.GetService<INotificationServiceProvider>(), sp.GetService<INotificationRuleConfigurationProvider>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationNotifier>()));
 
-            builder.Services.TryAddScoped<IExecutionTracker>(sp =>
-            {
-                var lf = sp.GetRequiredService<ILoggerFactory>();
-                var notificationProvider = sp.GetService<INotificationServiceProvider>();
-                var ruleProvider = sp.GetService<INotificationRuleConfigurationProvider>();
-                return new ExecutionTrackingService(
-                    sp.GetRequiredService<IDataGatewayProvider>(), lf, sp.GetRequiredService<IAuthenticationContextAccessor>(),
-                    sp.GetRequiredService<IExecutionTenantScopes>(), sp.GetRequiredService<IHostPipelineRuns>().OperationalConnection, eventAttempts.Value, notificationProvider, ruleProvider,
-                    OperationsServiceTypes.LatestRunsChunkSize);
-            });
+            RegisterTracker(builder.Services, eventAttempts.Value);
 
             builder.Services.TryAddScoped<IAdministrativeAudit>(sp => new AdministrativeAuditService(
                 sp.GetRequiredService<IDataGatewayProvider>(), sp.GetRequiredService<ILoggerFactory>(),
@@ -196,6 +187,16 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
 
+    }
+
+    private static void RegisterTracker(IServiceCollection services, int eventAttempts)
+    {
+        services.TryAddScoped(sp => new ExecutionTrackingService(
+            sp.GetRequiredService<IDataGatewayProvider>(), sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<IAuthenticationContextAccessor>(),
+            sp.GetRequiredService<IExecutionTenantScopes>(), sp.GetRequiredService<IHostPipelineRuns>().OperationalConnection, eventAttempts,
+            sp.GetService<INotificationServiceProvider>(), sp.GetService<INotificationRuleConfigurationProvider>(), OperationsServiceTypes.LatestRunsChunkSize));
+        services.TryAddScoped<IExecutionTracker>(sp => sp.GetRequiredService<ExecutionTrackingService>());
+        services.TryAddScoped<IExecutionItemTransactions>(sp => sp.GetRequiredService<ExecutionTrackingService>());
     }
 
 }

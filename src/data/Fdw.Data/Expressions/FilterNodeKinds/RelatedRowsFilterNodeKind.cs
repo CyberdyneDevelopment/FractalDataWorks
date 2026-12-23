@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 
@@ -41,6 +42,15 @@ public sealed class RelatedRowsFilterNodeKind : FilterNodeKindBase
                 yield return container;
             }
         }
+    }
+
+    /// <inheritdoc />
+    public override IEnumerable<FilterConditionRead> Reads(IFilterNode node)
+    {
+        var related = (IRelatedRowsFilter)node;
+        return related.TargetFilter is { } inner
+            ? FilterNodeKinds.Reads(inner).Select(read => read.Container is null ? read with { Container = related.TargetContainerName } : read)
+            : [];
     }
 
     // Leaving the node out, or reading its fields as the filtered row's, would answer rows the filter does not select.

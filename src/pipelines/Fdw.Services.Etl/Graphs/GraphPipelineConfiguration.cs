@@ -130,8 +130,8 @@ public sealed partial class GraphPipelineConfiguration : IEtlPipelineImplementat
     /// <summary>Gets or sets the run whose end passed the evaluation (FDW-3864); the record of the failures that counted is on that run. Set and cleared with <see cref="DisabledByFailureRuleAt"/>.</summary>
     public Guid? DisabledByFailureRuleRunId { get; set; }
 
-    /// <summary>Gets or sets the organization the pipeline belongs to.</summary>
-    public Guid? OrgId { get; set; }
+    /// <inheritdoc/>
+    public Guid? OrganizationId { get; set; }
 
     /// <summary>Gets or sets when the row was created.</summary>
     public DateTimeOffset CreateDate { get; set; }

@@ -18,13 +18,13 @@ internal static class OwnershipDoubles
 
     /// <summary>An organization provider that has every organization asked for.</summary>
     /// <param name="read">Called at each read; null when the test does not count them.</param>
-    internal static IOrganizationProvider Organizations(Action? read = null)
+    internal static IOrganizationConfigurationProvider Organizations(Action? read = null)
     {
-        var organizations = new Mock<IOrganizationProvider>(MockBehavior.Strict);
-        organizations.Setup(o => o.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+        organizations.Setup(o => o.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => read?.Invoke())
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyList<OrganizationConfiguration>>.Success(
-                [.. ids.Select(id => new OrganizationConfiguration { Id = id, Name = Organization })]));
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>>.Success(
+                [.. ids.Select(id => Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.Name == Organization))]));
         return organizations.Object;
     }
 
@@ -35,7 +35,7 @@ internal static class OwnershipDoubles
     /// <summary>Answers the set read of workspaces from the ones given, calling <paramref name="read"/> at each.</summary>
     internal static void HoldsWorkspaces(
         this Mock<IWorkspaceConfigurationProvider> provider, Action? read, params IWorkspaceImplementationConfiguration[] held) =>
-        provider.Setup(p => p.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+        provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => read?.Invoke())
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. held.Where(workspace => ids.Contains(workspace.Id))]));

@@ -21,7 +21,7 @@ Feature: An evaluation that fires opens one alert on its Alert policy, and the p
 
   Scenario: An evaluation resolved within the policy's cooldown opens nothing, and after it opens a new alert
     When the evaluation "FailedRuns" fires on the policy "Ops"
-    And "mike" resolves the alert
+    And "alex" resolves the alert
     And it is 29 minutes after the start
     And the evaluation "FailedRuns" fires on the policy "Ops"
     Then the answer is "CoolingDown"
@@ -44,13 +44,13 @@ Feature: An evaluation that fires opens one alert on its Alert policy, and the p
 
   Scenario: A person acknowledges a firing alert once and resolves an open one once
     When the evaluation "FailedRuns" fires on the policy "Ops"
-    And "mike" acknowledges the alert
-    Then the alert is "Acknowledged" by "mike"
-    When "mike" acknowledges the alert
+    And "alex" acknowledges the alert
+    Then the alert is "Acknowledged" by "alex"
+    When "alex" acknowledges the alert
     Then that is refused
-    When "mike" resolves the alert
+    When "alex" resolves the alert
     Then the alert is "Resolved" at the start
-    When "mike" resolves the alert
+    When "alex" resolves the alert
     Then that is refused
 
   Scenario: A state that is not one of the three is refused
@@ -120,7 +120,7 @@ Feature: An evaluation that fires opens one alert on its Alert policy, and the p
   @Security
   Scenario: An alert of another tenant answers as one that does not exist
     Given an alert of "another tenant" is firing
-    When "mike" acknowledges the alert of "another tenant"
+    When "alex" acknowledges the alert of "another tenant"
     Then that is refused
     When the alerts are listed
     Then no alert is listed

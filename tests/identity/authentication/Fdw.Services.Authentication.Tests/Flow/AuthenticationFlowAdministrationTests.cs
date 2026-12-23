@@ -549,11 +549,11 @@ public class AuthenticationFlowAdministrationTests
                 : GenericResult<string>.Failure(new GenericMessage("no RequiredPermission"));
 
         public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+            AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("never run here");
 
         public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, string? configuration, ITenantProvider tenants, CancellationToken cancellationToken = default)
+            AuthenticationContext context, string? configuration, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("never run here");
     }
 

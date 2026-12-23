@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -6,4 +8,6 @@ namespace Fdw.Services.Etl.Predicates;
 internal sealed class AndRecordPredicate(IRecordPredicate left, IRecordPredicate right) : IRecordPredicate
 {
     public bool Evaluate(IDictionary<string, object?> record) => left.Evaluate(record) && right.Evaluate(record);
+
+    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => left.Refusal(record, logger) ?? right.Refusal(record, logger);
 }

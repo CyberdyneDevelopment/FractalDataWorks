@@ -79,7 +79,7 @@ public abstract class SetUserAudienceEndpointBase : Endpoint<SetUserAudienceRequ
         if (permitted.IsFailure || permitted.Value is not { } user)
             return permitted;
 
-        var tenant = await _tenants.GetTenant(served, ct).ConfigureAwait(false);
+        var tenant = await _tenants.Get(served, ct).ConfigureAwait(false);
         if (tenant.IsFailure)
             return tenant;
 

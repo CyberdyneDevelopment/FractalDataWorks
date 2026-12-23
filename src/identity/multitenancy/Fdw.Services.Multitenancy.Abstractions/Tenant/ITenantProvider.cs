@@ -7,63 +7,33 @@ using Fdw.Results;
 namespace Fdw.Services.Multitenancy.Abstractions;
 
 /// <summary>
-/// Provides tenant resolution and management.
+/// Reads whole tenants: the configured record with its theme, its features, its roles and what its implementation means (FDW-9988). Whether a person may act in a
+/// tenant is <see cref="ITenantAccess"/>; tenants are written through the tenant domain.
 /// </summary>
 public interface ITenantProvider
 {
-    /// <summary>
-    /// Gets a tenant by ID.
-    /// </summary>
-    Task<IGenericResult<ITenant>> GetTenant(Guid tenantId, CancellationToken ct = default);
+    /// <summary>Gets a tenant by its id.</summary>
+    /// <param name="tenantId">The tenant's durable id.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The tenant, or a failure when there is none or it could not be read.</returns>
+    Task<IGenericResult<ITenant>> Get(Guid tenantId, CancellationToken ct = default);
 
-    /// <summary>
-    /// Gets a tenant by slug.
-    /// </summary>
-    Task<IGenericResult<ITenant>> GetTenantBySlug(string slug, CancellationToken ct = default);
+    /// <summary>Gets a tenant by its name or its slug, in one search.</summary>
+    /// <param name="nameOrSlug">The tenant's name or its slug.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The tenant, or a failure when there is none, when more than one matches, or when it could not be read.</returns>
+    Task<IGenericResult<ITenant>> Get(string nameOrSlug, CancellationToken ct = default);
 
-    /// <summary>
-    /// Gets all active tenants.
-    /// </summary>
-    Task<IGenericResult<IEnumerable<ITenant>>> GetActiveTenants(CancellationToken ct = default);
-
-    /// <summary>
-    /// Gets all tenants (including inactive).
-    /// </summary>
-    Task<IGenericResult<IEnumerable<ITenant>>> GetAllTenants(CancellationToken ct = default);
+    /// <summary>Gets every tenant that is not deleted, the inactive ones included.</summary>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The tenants, or a failure when they could not be read.</returns>
+    Task<IGenericResult<IEnumerable<ITenant>>> Get(CancellationToken ct = default);
 
     /// <summary>
     /// Gets the tenants that have been deleted. Every other read leaves them out; this is the one read that lists them, so a deleted
     /// tenant can be found to restore (FDW-2891).
     /// </summary>
-    Task<IGenericResult<IEnumerable<ITenant>>> GetDeletedTenants(CancellationToken ct = default);
-
-    /// <summary>
-    /// Validates that a user has access to a tenant.
-    /// </summary>
-    Task<IGenericResult<bool>> ValidateTenantAccess(
-        Guid tenantId,
-        string userId,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// Validates that a user may act in a department (organization) of a tenant (FDW-1802): the department exists, belongs to that
-    /// tenant, is active, and the user holds access in it.
-    /// </summary>
-    /// <param name="tenantId">The tenant the token is for.</param>
-    /// <param name="organizationId">The department asked for.</param>
-    /// <param name="userId">The user, as the Guid text of their id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    /// <returns>True when the user may act there, false when they may not, or a failure when the question could not be answered.</returns>
-    Task<IGenericResult<bool>> ValidateOrganizationAccess(
-        Guid tenantId,
-        Guid organizationId,
-        string userId,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// Resolves tenant from a request (hostname, header, route, etc.).
-    /// </summary>
-    Task<IGenericResult<ITenant>> ResolveTenant(
-        ITenantResolutionContext context,
-        CancellationToken ct = default);
+    /// <returns>The deleted tenants, or a failure when they could not be read.</returns>
+    Task<IGenericResult<IEnumerable<ITenant>>> GetDeleted(CancellationToken ct = default);
 }

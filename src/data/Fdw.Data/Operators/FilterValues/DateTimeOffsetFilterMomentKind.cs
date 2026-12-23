@@ -19,5 +19,5 @@ public sealed class DateTimeOffsetFilterMomentKind : FilterMomentKindBase
     public override bool Holds(object value) => value is DateTimeOffset;
 
     /// <inheritdoc />
-    public override DateTimeOffset ToMoment(object value) => (DateTimeOffset)value;
+    public override FilterMoment ToMoment(object value) => new(((DateTimeOffset)value).UtcDateTime, CarriesOffset: true);
 }

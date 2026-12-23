@@ -187,7 +187,11 @@ public sealed class DataSetQuery
                 $"filtering or sorting on a calculated field reads every matching row, and this query matches more than {plan.RowCap}; narrow the filter on the data set's other fields");
 
         CalculatedQueryLog.CalculatedQueryRead(_logger, dataSetName, read.Count, plan.RowCap);
-        var page = Page(request, dataSetName, InMemoryQuery.Apply(read, plan), query.Columns, take);
+        var applied = InMemoryQuery.Apply(read, plan, _logger);
+        if (applied.IsFailure || applied.Value is not { } rows)
+            return applied.ToNewResult<DataQueryPage>();
+
+        var page = Page(request, dataSetName, rows, query.Columns, take);
         page.InMemory = true;
         return GenericResult<DataQueryPage>.Success(page);
     }

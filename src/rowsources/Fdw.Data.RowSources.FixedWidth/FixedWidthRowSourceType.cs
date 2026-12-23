@@ -54,9 +54,7 @@ public sealed class FixedWidthRowSourceType : RecordSourceTypeBase
     public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
-        // Why: the offsets and widths come from per-field metadata; a container that states none gets an empty list, and the reader
-        // refuses it rather than guessing widths.
-        return choices.Result<RowSourceOptions>(new FixedWidthRowSourceOptions
+        var options = choices.Result<RowSourceOptions>(new FixedWidthRowSourceOptions
         {
             ContinueOnError = choices.Flag(ContinueOnErrorKey),
             HasHeader = choices.Flag("HasHeader"),
@@ -64,6 +62,9 @@ public sealed class FixedWidthRowSourceType : RecordSourceTypeBase
             Fields = FixedWidthField.FromContainer(container),
             BufferSize = BufferSize,
         });
+        return options.IsSuccess && FixedWidthField.Refusal(container, Format) is { } refusal
+            ? GenericResult<RowSourceOptions>.Failure(refusal)
+            : options;
     }
 
     /// <inheritdoc />

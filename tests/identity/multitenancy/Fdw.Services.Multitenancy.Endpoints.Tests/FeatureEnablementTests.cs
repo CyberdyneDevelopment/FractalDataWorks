@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
@@ -43,6 +45,35 @@ public sealed class FeatureEnablementTests
             ? GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the configuration gateway is down"))
             : GenericResult<IConfigurationGateway>.Success(gateway.Object));
         return (new FeatureEnablement(gateways.Object, Tables, RetentionTestScope.Scope(true).Object, RetentionTestScope.Authority(true).Object, NullLogger<FeatureEnablement>.Instance), gateway);
+    }
+
+    // The equal conditions of a query, by property, from every group of its filter.
+    private static List<(string Property, object? Value)> Conditions(IDataCommand command)
+    {
+        var found = new List<(string Property, object? Value)>();
+        var pending = new Stack<IFilterNode>();
+        if (command is IQueryCommand { Filter.Root: { } root })
+        {
+            pending.Push(root);
+        }
+
+        while (pending.Count > 0)
+        {
+            var node = pending.Pop();
+            if (node is FilterCondition { Operator: EqualOperator } condition)
+            {
+                found.Add((condition.PropertyName, condition.Value));
+            }
+            else if (node is FilterGroup group)
+            {
+                foreach (var child in group.Nodes)
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+
+        return found;
     }
 
     private static void Writes(Mock<IConfigurationGateway> gateway, Times times)
@@ -176,6 +207,38 @@ public sealed class FeatureEnablementTests
 
         set.IsFailure.ShouldBeTrue();
         Writes(gateway, Times.Never());
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheReadOfATenantTakesOnlyCurrentRowsThatAreNotDeleted()
+    {
+        var (service, gateway) = Create(["Documents"], []);
+
+        (await service.ForTenant(Tenant, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        var read = gateway.Invocations.Single(call => call.Method.Name == nameof(IConfigurationGateway.Execute)
+            && call.Method.GetGenericArguments()[0] == typeof(IEnumerable<TenantFeatureRow>));
+        var conditions = Conditions((IDataCommand)read.Arguments[0]);
+        conditions.ShouldContain(("TenantId", (object?)Tenant));
+        conditions.ShouldContain(("IsCurrent", (object?)true));
+        conditions.ShouldContain(("IsDeleted", (object?)false));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheReadOfAnOrganizationTakesOnlyCurrentRowsThatAreNotDeleted()
+    {
+        var (service, gateway) = Create(["Documents"], ["Documents"]);
+
+        (await service.ForOrganization(Finance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        var read = gateway.Invocations.Single(call => call.Method.Name == nameof(IConfigurationGateway.Execute)
+            && call.Method.GetGenericArguments()[0] == typeof(IEnumerable<OrganizationFeatureRow>));
+        var conditions = Conditions((IDataCommand)read.Arguments[0]);
+        conditions.ShouldContain(("OrganizationId", (object?)Finance));
+        conditions.ShouldContain(("IsCurrent", (object?)true));
+        conditions.ShouldContain(("IsDeleted", (object?)false));
     }
 
     [Fact]

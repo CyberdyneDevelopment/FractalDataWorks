@@ -1,4 +1,7 @@
 using System;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Connections.Configuration;
+using Fdw.Services.Connections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -319,7 +322,7 @@ public sealed class AttachWorkspaceResourceLabelTests
             .Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace.Object));
         workspaces
-            .Setup(w => w.GetSet(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Setup(w => w.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
                 GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. visible.Where(owner => ids.Contains(owner.Id))]));
         workspaces
@@ -361,5 +364,23 @@ public sealed class AttachWorkspaceResourceLabelTests
 
         public Task<IGenericResult<string>> Label(string workspace, string kind, Guid resourceId)
             => ResolveResourceLabel(workspace, kind, resourceId, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AConnectionIsAttachedUnderItsOwnName()
+    {
+        var connection = new ConnectionDomainConfiguration { Id = Guid.CreateVersion7(), Name = "Weather database" };
+        var connections = new Mock<IDomainRecordProvider<ConnectionDomainConfiguration>>();
+        connections.Setup(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<ConnectionDomainConfiguration>>.Success([connection]));
+        var labels = new WorkspaceSubjectLabels([new ConnectionSubjectLabelSource(() => connections.Object)], NullLogger<WorkspaceSubjectLabels>.Instance);
+
+        var attached = await Probe(Workspaces([]).Object, labels, Placement().Object).Attach("Quakes", ConnectionResourceKind.KindName, connection.Id, "Uses");
+
+        attached.IsSuccess.ShouldBeTrue(attached.CurrentMessage);
+        attached.Value.ShouldNotBeNull().Label.ShouldBe("Weather database");
+        attached.Value.NodeType.ShouldBe("Connection");
     }
 }

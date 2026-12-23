@@ -8,7 +8,8 @@ namespace Fdw.Services.Data.Results;
 /// The graph of a Graph data set failed while it ran (FDW-5291); the reason is the engine's own.
 /// </summary>
 /// <remarks>
-/// The graph of a Graph data set failed while it ran (FDW-5291); the reason is the engine's own. No rows are returned. HTTP 400.
+/// The graph of a Graph data set failed while it ran (FDW-5291); the reason is the engine's own. No rows are returned. The failure
+/// carries what stopped the run before this code, and the HTTP status is that cause's: 403 when a source refuses the caller. HTTP 400 when the cause has no code.
 /// </remarks>
 [TypeOption(typeof(DataServiceResultCodes), "GraphDataSetRunFailed", RestrictToCurrentCompilation = true)]
 [ExcludeFromCodeCoverage]

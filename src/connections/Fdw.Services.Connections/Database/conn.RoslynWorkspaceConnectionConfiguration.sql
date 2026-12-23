@@ -25,7 +25,7 @@ CREATE TABLE conn.RoslynWorkspaceConnectionConfiguration
         ,HealthCheckEnabled   BIT                NOT NULL
         ,HealthCheckOnStartup BIT                NOT NULL
         ,HealthCheckIntervalSeconds INT          NULL
-        ,CONSTRAINT FK_RoslynWorkspaceConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.Connection(RowId)
+        ,CONSTRAINT FK_RoslynWorkspaceConnectionConfiguration_Connection FOREIGN KEY (ConnectionRowId) REFERENCES conn.[Connection](RowId)
         ,CONSTRAINT PK_RoslynWorkspaceConnectionConfiguration PRIMARY KEY CLUSTERED (RowId)
     );
 GO

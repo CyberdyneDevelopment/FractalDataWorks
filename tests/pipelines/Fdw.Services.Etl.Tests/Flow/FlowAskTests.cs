@@ -88,7 +88,7 @@ public sealed class FlowAskTests
     {
         var variables = new FlowVariables();
         variables.Declare("Tool", "send_email");
-        variables.Declare("Name", "Mike");
+        variables.Declare("Name", "Alex");
         variables.Declare("Order", "42");
         if (grant is not null)
         {
@@ -162,7 +162,7 @@ public sealed class FlowAskTests
         ask.ContinuationPipelineId.ShouldBe(Reply);
         ask.AnswerParameterName.ShouldBe("reply");
         ask.RunRoles.ShouldBe(["Operator"]);
-        ask.Shown.Select(pair => (pair.Key, pair.Value)).ShouldBe([("title", "Run send_email?"), ("body", "For Mike")]);
+        ask.Shown.Select(pair => (pair.Key, pair.Value)).ShouldBe([("title", "Run send_email?"), ("body", "For Alex")]);
         ask.Arguments.Select(pair => (pair.Key, pair.Value)).ShouldBe([("order", "42")]);
         var sent = _notifier.Sent.ShouldHaveSingleItem();
         sent.RuleName.ShouldBe("chat-replies");

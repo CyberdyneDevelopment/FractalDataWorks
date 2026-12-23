@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Fdw.Services.Abstractions;
 
@@ -25,6 +26,9 @@ public static class PlatformTenants
 
     /// <summary>The system tenant: its rows are read only from the system context.</summary>
     public static readonly Guid SystemTenant = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
+
+    /// <summary>Gets the tenants whose rows every identified caller reads: the global tenant and the default tenant.</summary>
+    public static IReadOnlyList<Guid> Shared { get; } = [GlobalTenant, DefaultTenant];
 
     /// <summary>Says whether a tenant is one the platform owns.</summary>
     /// <param name="tenantId">The tenant that owns a row.</param>

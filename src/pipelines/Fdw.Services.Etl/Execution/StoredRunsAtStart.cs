@@ -21,7 +21,7 @@ namespace Fdw.Services.Etl.Execution;
 /// The stored runs are this host's by its application name, which both copies of a slot app share, so a standby copy that took them up
 /// would start the live copy's runs again and close the ones it is running as interrupted. A copy that is standby, or whose role cannot be
 /// read, as the executor starts takes up nothing and says so; the runs stay stored for the copy that accepted them. A copy swapped live
-/// later does not take them up either: that copy keeps running after a swap. A host with no slot file is not gated.
+/// later starts the ones that never started through <see cref="PipelineStoredRunStartService"/> (FDW-10331). A host with no slot file is not gated.
 /// </remarks>
 internal sealed class StoredRunsAtStart
 {

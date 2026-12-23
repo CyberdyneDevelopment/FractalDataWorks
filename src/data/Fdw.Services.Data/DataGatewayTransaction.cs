@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
@@ -6,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Caching;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -22,7 +24,8 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
     private readonly string _connectionName;
     private readonly Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> _resolveContainer;
     private readonly ILogger _logger;
-    private readonly bool _enforceConnectionMatch;
+    private readonly Action<IReadOnlyList<string>>? _committed;
+    private readonly HashSet<string> _writtenTags = new(StringComparer.Ordinal);
     private bool _disposed;
 
     internal DataGatewayTransaction(
@@ -30,13 +33,13 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
         string connectionName,
         Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> resolveContainer,
         ILogger logger,
-        bool enforceConnectionMatch = true)
+        Action<IReadOnlyList<string>>? committed = null)
     {
         _connectionTransaction = connectionTransaction;
         _connectionName = connectionName;
         _resolveContainer = resolveContainer;
         _logger = logger;
-        _enforceConnectionMatch = enforceConnectionMatch;
+        _committed = committed;
     }
 
     /// <inheritdoc />
@@ -51,8 +54,7 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
         if (_disposed)
             return GenericResult<T>.Failure(DataGatewayLogger.BeginTransactionFailed(_logger, _connectionName, "Transaction scope is disposed."));
 
-        if (_enforceConnectionMatch &&
-            !string.Equals(target.DataStore, _connectionName, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(target.DataStore, _connectionName, StringComparison.OrdinalIgnoreCase))
         {
             return GenericResult<T>.Failure(
                 DataGatewayLogger.TransactionConnectionMismatch(_logger, _connectionName, target.DataStore));
@@ -66,6 +68,10 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
             return GenericResult<T>.Failure(
                 DataGatewayLogger.BeginTransactionFailed(_logger, _connectionName, $"Container '{target.Container}' could not be resolved."));
         }
+
+        // Kept before the write is sent: a write whose answer was lost may still be in what is committed.
+        if (_committed is not null && command is not IQueryCommand)
+            _writtenTags.UnionWith(CacheKeyBuilder.GetInvalidationTags(command, target));
 
         return await _connectionTransaction.Execute<T>(command, containerResult.Value, cancellationToken)
             .ConfigureAwait(false);
@@ -82,8 +88,14 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
-        => _connectionTransaction.Commit(cancellationToken);
+    public async Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+    {
+        var committed = await _connectionTransaction.Commit(cancellationToken).ConfigureAwait(false);
+        if (committed.IsSuccess && _writtenTags.Count > 0)
+            _committed?.Invoke([.. _writtenTags]);
+
+        return committed;
+    }
 
     /// <inheritdoc />
     public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)

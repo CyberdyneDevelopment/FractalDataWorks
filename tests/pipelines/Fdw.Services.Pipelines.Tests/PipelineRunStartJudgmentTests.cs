@@ -153,7 +153,7 @@ public sealed class PipelineRunStartJudgmentTests
     public async Task AChildTheStartingRunActsForAPersonIsJudgedAsThatPerson()
     {
         WarehouseReachable();
-        _tenants.Setup(t => t.GetTenant(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
 
         var result = await Build().Judge(Start(PersonId, "etl-runner"), WritesTheWarehouse(), TestContext.Current.CancellationToken);
 

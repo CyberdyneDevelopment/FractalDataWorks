@@ -16,6 +16,10 @@ CREATE TABLE pipe.Pipeline
         ,ModifyDate                  DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy                    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- The logical Id of the organization the pipeline belongs to (FDW-9999); NULL when it belongs to the tenant as a whole. It is stated when the pipeline is
+        -- made and does not change after that (FDW-4573), so a pipeline still has one row under its Id (UX_Pipeline_Id).
+        -- It holds no foreign key: an organization has versions, and its Id repeats across them (FDW-9990).
+        ,OrganizationId      UNIQUEIDENTIFIER   NULL
         ,CONSTRAINT PK_Pipeline PRIMARY KEY CLUSTERED (RowId)
     );
 GO
@@ -55,4 +59,9 @@ GO
 
 CREATE INDEX IX_Pipeline_TenantId
     ON pipe.Pipeline(TenantId);
+GO
+
+-- FDW-9999: a list narrowed to one organization.
+CREATE INDEX IX_Pipeline_OrganizationId
+    ON pipe.Pipeline(OrganizationId);
 GO

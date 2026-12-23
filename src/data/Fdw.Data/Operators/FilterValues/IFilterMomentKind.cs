@@ -11,8 +11,8 @@ public interface IFilterMomentKind : ITypeOption<int, FilterMomentKindBase>
     /// <returns>True when this kind holds the value.</returns>
     bool Holds(object value);
 
-    /// <summary>Reads a value of this kind as a date and time with an offset.</summary>
+    /// <summary>Reads a value of this kind as a date and time, with whether it carries an offset. No time zone is filled in for one that does not.</summary>
     /// <param name="value">A value this kind <see cref="Holds"/>.</param>
     /// <returns>The date and time.</returns>
-    DateTimeOffset ToMoment(object value);
+    FilterMoment ToMoment(object value);
 }

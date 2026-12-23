@@ -236,11 +236,9 @@ public sealed class QueryTranslatorTests
     }
 
     [Fact]
-    public void ADateFieldTakesIso8601TextAndReadsAValueWithoutAnOffsetAsUtc()
+    public void ADateTimeOffsetFieldTakesIso8601TextWithItsOffset()
     {
         ValueOf(Filtered("createdAt", "GreaterThan", "\"2026-09-29T21:00:00+00:00\""))
-            .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
-        ValueOf(Filtered("createdAt", "GreaterThan", "\"2026-09-29T21:00:00\""))
             .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
         ValueOf(Filtered("createdAt", "LessThan", "\"2026-09-29T23:00:00+02:00\""))
             .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
@@ -249,6 +247,8 @@ public sealed class QueryTranslatorTests
     [Theory]
     [InlineData("\"yesterday\"")]
     [InlineData("\"2026-13-40\"")]
+    [InlineData("\"2026-09-29T21:00:00\"")] // no offset: no time zone is filled in (FDW-10361)
+    [InlineData("\"2026-09-29\"")]
     [InlineData("20260929")]
     [InlineData("true")]
     public void ADateThatDoesNotParseIsRefused(string valueJson)
@@ -343,7 +343,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ADateRangeTakesStartDateAndEndDateAndAnEndMomentIsInclusive()
     {
-        var query = DateRange("createdAt", "\"2026-01-01\"", "\"2026-01-31T12:00:00\"");
+        var query = DateRange("createdAt", "\"2026-01-01T00:00:00Z\"", "\"2026-01-31T12:00:00Z\"");
 
         query.IsSuccess.ShouldBeTrue();
         Leaves(query).ShouldBe(new (string, object?)[]
@@ -353,24 +353,40 @@ public sealed class QueryTranslatorTests
         });
     }
 
-    [Fact]
-    public void ADateOnlyEndDateKeepsTheWholeOfThatDay()
+    // FDW-10361: a DateTime field carries no offset, so its dates stay as written, of no kind.
+    private static IGenericResult<IReadOnlyList<(string Operator, DateTime Value)>> WrittenRange(string start, string end)
     {
-        var query = DateRange("createdAt", "\"2026-01-01\"", "\"2026-01-31\"");
-
-        query.IsSuccess.ShouldBeTrue();
-        Leaves(query).ShouldBe(new (string, object?)[]
-        {
-            ("GreaterThanOrEqual", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)),
-            ("LessThan", new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero)),
-        });
+        var command = QueryTranslator.Create([new QueryableField("soldOn", "SoldOn", typeof(DateTime))], "rows", new Refusals()).Value!
+            .Translate(new QueryRequest { Filter = new QueryFilterNode { Field = "soldOn", StartDate = Json(start), EndDate = Json(end) } }, 10);
+        return command.IsFailure
+            ? command.ToNewResult<IReadOnlyList<(string Operator, DateTime Value)>>()
+            : GenericResult<IReadOnlyList<(string Operator, DateTime Value)>>.Success(
+                [.. ((FilterGroup)command.Value!.Filter!.Root!).Nodes.Cast<FilterCondition>().Select(node => (node.Operator.Name, (DateTime)node.Value!))]);
     }
+
+    [Fact]
+    public void ADateOnlyEndDateKeepsTheWholeOfThatDayAndNoTimeZoneIsFilledIn()
+    {
+        var range = WrittenRange("\"2026-01-01\"", "\"2026-01-31\"");
+
+        range.IsSuccess.ShouldBeTrue(range.CurrentMessage);
+        range.Value!.ShouldBe(new[]
+        {
+            ("GreaterThanOrEqual", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)),
+            ("LessThan", new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Unspecified)),
+        });
+        range.Value!.ShouldAllBe(bound => bound.Value.Kind == DateTimeKind.Unspecified);
+    }
+
+    [Fact]
+    public void ADateRangeWithAnOffsetOnOneEndOnlyIsRefused()
+        => WrittenRange("\"2026-01-01T00:00:00Z\"", "\"2026-01-31\"").IsFailure.ShouldBeTrue();
 
     [Fact]
     public void ADateRangeMayNameOnlyOneEnd()
     {
-        var from = DateRange("createdAt", "\"2026-01-01\"", null);
-        var until = DateRange("createdAt", null, "\"2026-01-31\"");
+        var from = DateRange("createdAt", "\"2026-01-01T00:00:00Z\"", null);
+        var until = DateRange("createdAt", null, "\"2026-01-31T12:00:00Z\"");
 
         from.IsSuccess.ShouldBeTrue();
         var open = from.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
@@ -379,8 +395,8 @@ public sealed class QueryTranslatorTests
 
         until.IsSuccess.ShouldBeTrue();
         var closed = until.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
-        closed.Operator.Name.ShouldBe("LessThan");
-        closed.Value.ShouldBe(new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero));
+        closed.Operator.Name.ShouldBe("LessThanOrEqual");
+        closed.Value.ShouldBe(new DateTimeOffset(2026, 1, 31, 12, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
@@ -394,11 +410,12 @@ public sealed class QueryTranslatorTests
     [InlineData("email", "\"a\"", "\"z\"", null, null)]
     [InlineData("id", "\"2026-01-01\"", null, null, null)]
     [InlineData("untyped", "\"2026-01-01\"", null, null, null)]
-    [InlineData("createdAt", "\"2026-02-01\"", "\"2026-01-01\"", null, null)]     // startDate after endDate
+    [InlineData("createdAt", "\"2026-02-01T00:00:00Z\"", "\"2026-01-01T00:00:00Z\"", null, null)] // startDate after endDate
+    [InlineData("createdAt", "\"2026-01-01\"", null, null, null)]                // the field carries an offset and the date does not
     [InlineData("createdAt", "\"yesterday\"", null, null, null)]
     [InlineData("createdAt", null, "20260131", null, null)]
-    [InlineData("createdAt", "\"2026-01-01\"", null, "GreaterThan", "\"2026-01-01\"")] // a range and an operator are not both
-    [InlineData("createdAt", "\"2026-01-01\"", null, null, "\"2026-01-01\"")]
+    [InlineData("createdAt", "\"2026-01-01T00:00:00Z\"", null, "GreaterThan", "\"2026-01-01T00:00:00Z\"")] // a range and an operator are not both
+    [InlineData("createdAt", "\"2026-01-01T00:00:00Z\"", null, null, "\"2026-01-01T00:00:00Z\"")]
     public void ADateRangeThatIsNotOnADateFieldOrNotARangeIsRefused(
         string field, string? startJson, string? endJson, string? op, string? valueJson)
         => DateRange(field, startJson, endJson, op, valueJson).IsFailure.ShouldBeTrue();
@@ -409,7 +426,7 @@ public sealed class QueryTranslatorTests
 
     [Fact]
     public void ACalculatedDateFieldCannotBeRanged()
-        => DateRange("lastLoginAt", "\"2026-01-01\"", null).IsFailure.ShouldBeTrue();
+        => DateRange("lastLoginAt", "\"2026-01-01T00:00:00Z\"", null).IsFailure.ShouldBeTrue();
 
     [Fact]
     public void ABoundsNamesAreMatchedIgnoringCaseAndEitherOrder()
@@ -578,7 +595,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ADateRangeOnACalculatedDateFieldIsPlannedLikeAnyOtherCalculatedFilter()
     {
-        var plan = Plan(new QueryRequest { Filter = new QueryFilterNode { Field = "lastLoginAt", StartDate = Json("\"2026-01-01\"") } }).Value!;
+        var plan = Plan(new QueryRequest { Filter = new QueryFilterNode { Field = "lastLoginAt", StartDate = Json("\"2026-01-01T00:00:00Z\"") } }).Value!;
 
         plan.InMemoryFilter.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("LastLoginAt");
         plan.Command.Filter.ShouldBeNull();

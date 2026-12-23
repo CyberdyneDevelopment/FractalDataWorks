@@ -41,6 +41,7 @@ Feature: A live copy that cannot reach its store does not start
     When the first sweep is made as the host starts
     Then the start work was done
     And the claim procedure was asked for the lapsed claims 1 time
+    And the first sweep was made as the system
 
   Scenario: A standby copy whose store cannot be reached makes no sweep and still starts
     Given the copy's role says standby

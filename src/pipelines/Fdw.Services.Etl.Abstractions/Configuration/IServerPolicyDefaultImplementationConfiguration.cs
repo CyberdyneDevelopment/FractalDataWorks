@@ -8,7 +8,7 @@ namespace Fdw.Services.Etl.Projects.Abstractions.Configuration;
 /// policy cascade. One current row of the ServerPolicyDefault domain names it.
 /// </summary>
 /// <remarks>
-/// Why a configuration row: Mike ruled (2026-11-04) that the cascade may fall back to a server default only when that
+/// Why a configuration row: the cascade may fall back to a server default only when that
 /// default is not hard-coded, so the values live in ConfigurationDb with the platform's other settings (FDW-3580).
 /// </remarks>
 public interface IServerPolicyDefaultImplementationConfiguration : IImplementationConfiguration

@@ -118,6 +118,12 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             throw new PipelineStartRefusedException(nameof(PipelineExecutionBackgroundService), takenUp.Messages);
         }
 
+        // Before the service that starts stored runs starts.
+        foreach (var request in takenUp.Value ?? [])
+        {
+            _ = _queue.InHand.Begin(request.ExecutionId);
+        }
+
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -313,6 +319,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
                 scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>(),
                 request, orgId, PipelineRunOutcomes.Cancelled, PipelineRequestProcessor.CancelledReason, _completionSignaler, _logger).ConfigureAwait(false);
             _ = await _requests.Forget(request.ExecutionId, stoppingToken).ConfigureAwait(false);
+            _queue.InHand.Release(request.ExecutionId);
         }
     }
 

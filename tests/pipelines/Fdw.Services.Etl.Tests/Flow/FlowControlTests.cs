@@ -172,7 +172,7 @@ public sealed class FlowControlTests
         var runs = 0;
         var loop = new FlowDoWhile(
             "retry",
-            v => v.TryGet("attempt", out var a) && (int)a! < 3,
+            v => GenericResult<bool>.Success(v.TryGet("attempt", out var a) && (int)a! < 3),
             maximum: 10,
             [
                 Step("count", _ =>
@@ -198,7 +198,7 @@ public sealed class FlowControlTests
     [Trait("Category", "DataIntegrity")]
     public async Task ADoWhileThatIsStillTrueAtItsLimitFailsNamingTheStepAndTheLimit()
     {
-        var loop = new FlowDoWhile("forever", _ => true, maximum: 4, [Step("n", _ => Done())]);
+        var loop = new FlowDoWhile("forever", _ => GenericResult<bool>.Success(true), maximum: 4, [Step("n", _ => Done())]);
 
         var result = await loop.Run(Context(), TestContext.Current.CancellationToken);
 
@@ -333,6 +333,21 @@ public sealed class FlowControlTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         tags.ShouldBe(new[] { 1, 2, 3 });
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ALoopWhoseConditionCannotBeJudgedFailsAndDoesNotRunAgain()
+    {
+        // FDW-10370: a condition that compares a date that has an offset with one that has none.
+        var runs = 0;
+        var loop = new FlowDoWhile("retry", _ => Fdw.Data.FilterOffsets.Refused("Modified", "GreaterThan", NullLogger.Instance).ToNewResult<bool>(), maximum: 4, [Step("n", _ => { runs++; return Done(); })]);
+
+        var result = await loop.Run(Context(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        runs.ShouldBe(1);
     }
 }
 

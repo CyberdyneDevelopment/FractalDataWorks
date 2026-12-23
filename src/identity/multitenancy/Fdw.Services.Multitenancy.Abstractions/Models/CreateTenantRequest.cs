@@ -24,9 +24,12 @@ public sealed class CreateTenantRequest
     /// </summary>
     public string? ConnectionName { get; set; }
 
-    /// <summary>Gets or sets whether a user can list or switch into the tenant. Required: the caller chooses, there is no default (FDW-3823).</summary>
-    [Required]
-    public bool? IsSelectable { get; set; }
+    /// <summary>
+    /// Gets or sets what the tenant is: "Normal", a tenant users work in, or "System", a tenant of the platform that no user switches into. Required: the caller
+    /// chooses, there is no default (FDW-3823, FDW-9987).
+    /// </summary>
+    [Required, StringLength(100, MinimumLength = 1)]
+    public string Implementation { get; set; } = "";
 
     /// <summary>Gets or sets the slug of the tenant's first organization, which is named after the tenant (FDW-4225). Required: the founder names it, there is no default (FDW-3838).</summary>
     [Required, StringLength(100, MinimumLength = 1)]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -13,8 +14,8 @@ namespace Fdw.Services.Notifications;
 
 /// <summary>
 /// Sends one notification through one notification rule: the rule's severity becomes the priority, the rule's
-/// notification service is resolved by name, and the request goes to that service. Shared by every sender that
-/// notifies through a rule.
+/// notification service is resolved by name, and the request goes to that service, addressed to the rule's stored
+/// recipients and the recipients the notification names. Shared by every sender that notifies through a rule.
 /// </summary>
 public static class NotificationRuleDelivery
 {
@@ -26,7 +27,10 @@ public static class NotificationRuleDelivery
     /// <param name="notification">The notification to send.</param>
     /// <param name="logger">The logger the failures write to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>Success when the service accepted the notification; otherwise a failure naming what was unusable.</returns>
+    /// <returns>
+    /// Success when the service accepted the notification; otherwise a failure naming what was unusable, and NoRecipients, with nothing sent,
+    /// when the service's channel needs a recipient and neither the rule nor the notification names one.
+    /// </returns>
     public static async Task<IGenericResult> Deliver(
         INotificationServiceProvider provider,
         INotificationRuleImplementationConfiguration rule,
@@ -51,12 +55,21 @@ public static class NotificationRuleDelivery
                 ResultDetails.Create().With("ChannelName", rule.NotificationServiceName));
         }
 
+        var recipients = Recipients(rule, notification);
+        if (recipients.Count == 0 && service.Channel is { RequiresRecipients: true })
+        {
+            return GenericResult.Failure(
+                NotificationResultCodes.ByName("NoRecipients"),
+                logger,
+                ResultDetails.Create().With("RuleName", rule.Name).With("ChannelName", rule.NotificationServiceName));
+        }
+
         // Why the payload goes only to a service that handles its type (FDW-6138): every other service is sent the words, as before.
         var sendResult = notification.Payload is { } payload && service is IPayloadNotificationService payloadService && payloadService.Handles(payload.TypeName)
             ? await payloadService.SendPayload(
                 new PayloadNotificationRequest(
                     channelName: rule.NotificationServiceType,
-                    recipients: [],
+                    recipients: recipients,
                     subject: notification.Subject,
                     message: notification.Message,
                     priority: NotificationPriorities.ByName(priorityName),
@@ -67,7 +80,7 @@ public static class NotificationRuleDelivery
             : await service.Send(
                 new NotificationRequest(
                     channelName: rule.NotificationServiceType,
-                    recipients: [],
+                    recipients: recipients,
                     subject: notification.Subject,
                     message: notification.Message,
                     priority: NotificationPriorities.ByName(priorityName),
@@ -84,5 +97,14 @@ public static class NotificationRuleDelivery
 
         RuleNotificationLog.RuleNotificationSent(logger, rule.Name, rule.NotificationServiceName);
         return GenericResult.Success();
+    }
+
+    private static List<string> Recipients(INotificationRuleImplementationConfiguration rule, RuleNotification notification)
+    {
+        var stored = (rule.Recipients ?? []).Where(recipient => recipient.IsEnabled).OrderBy(recipient => recipient.Ordinal).Select(recipient => recipient.Recipient);
+        return stored.Concat(notification.Recipients ?? [])
+            .Where(recipient => !string.IsNullOrWhiteSpace(recipient))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 }

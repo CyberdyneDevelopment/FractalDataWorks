@@ -44,7 +44,7 @@ public static class GraphSave
             return organization.ToNewResult<GraphPayload>();
         }
 
-        graph.OrgId = organization.Value;
+        graph.OrganizationId = organization.Value;
         return await Write(provider, graph, (problemGraph, token) => Problems(problemGraph, dataSets, logger, token), mayWriteScripts, logger, mayCreate: true, ct).ConfigureAwait(false);
     }
 
@@ -69,7 +69,7 @@ public static class GraphSave
             return organization.ToNewResult<GraphPayload>();
         }
 
-        graph.OrgId = organization.Value;
+        graph.OrganizationId = organization.Value;
         return await Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, logger, mayCreate: true, ct)
             .ConfigureAwait(false);
     }
