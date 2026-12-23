@@ -1,3 +1,15 @@
 {
-  "firstVersions": {}
+  "firstVersions": {
+    "Fdw.Services.Apps": "1.10.0",
+    "Fdw.Services.Apps.Endpoints": "1.10.0",
+    "Fdw.Services.DataTests": "1.10.0",
+    "Fdw.Services.DataTests.Clients": "1.10.0",
+    "Fdw.Services.DataTests.Clients.Models": "1.10.0",
+    "Fdw.Services.DataTests.Endpoints": "1.10.0",
+    "Fdw.Testing.DataTests": "1.10.0",
+    "Fdw.Testing.DataTests.Abstractions": "1.10.0",
+    "Fdw.Testing.DataTests.Xunit": "1.10.0",
+    "Fdw.Testing.Results": "1.10.0",
+    "Fdw.Testing.Results.Abstractions": "1.10.0"
+  }
 }
