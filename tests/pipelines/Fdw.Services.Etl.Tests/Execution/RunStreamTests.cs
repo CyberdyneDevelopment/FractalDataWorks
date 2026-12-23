@@ -84,7 +84,7 @@ public sealed class RunStreamTests
             .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
     }
 
-    private RunStream Sut()
+    private RunStream Sut(RunTenantReach? reach = null)
     {
         var gateway = new Mock<IDataGateway>();
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -107,7 +107,7 @@ public sealed class RunStreamTests
             .ReturnsAsync(() => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(_stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after).Take(_take).ToList()));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
-        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, _pipelineRuns, NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
+        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, _pipelineRuns, reach ?? RunReach.System(), NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
     }
 
     // The fake store answers what the query asked for, which the test states: the rows after this sequence, at most this many.
@@ -116,6 +116,36 @@ public sealed class RunStreamTests
 
     private static FlowRunIdentity Run(Guid execution, Guid? person, Guid? continues = null) =>
         new(execution, Tenant, ["etl-runner"]) { PersonId = person, ContinuesRun = continues };
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonOfAnotherTenantWritesAndReadsNoPiece()
+    {
+        var theirs = Sut(RunReach.Person(Other));
+
+        (await theirs.Write(Run(First, Person), RunStreamKinds.StepStarted, "step", null, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _commands.ShouldBeEmpty();
+        _reads.ShouldBeEmpty();
+
+        var own = Sut(RunReach.Person(Tenant));
+        (await own.Write(Run(First, Person), RunStreamKinds.Text, "answer", "Hello", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await own.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("Hello");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheOldPiecesAStepRemovesAreOfTheRunsTenantOnly()
+    {
+        await Sut().Write(Run(First, Person), RunStreamKinds.StepStarted, "step", null, TestContext.Current.CancellationToken);
+
+        var removed = _commands[0].ShouldBeOfType<DeleteCommand>();
+        var terms = removed.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.OfType<FilterCondition>().ToList();
+        terms.ShouldContain(term => term.PropertyName == "TenantId" && Equals(term.Value, Tenant));
+        terms.ShouldContain(term => term.PropertyName == "CreatedAt");
+    }
 
     [Fact]
     [Trait("Priority", "P0")]

@@ -227,6 +227,8 @@ public static class PipelineExecutionRegistration
     // (FDW-6135), the stored grants (FDW-6144), the outputs (FDW-6136), who a schedule acts as (FDW-6144), the pieces a run gives its person (FDW-6140) and the claims of steps (FDW-6139).
     private static void RegisterRunServices(IServiceCollection services)
     {
+        services.TryAddScoped<RunTenantReach>();
+
         // The pipelines a tenant and a person are offered (FDW-6135), the pipeline's own configuration read and written through the platform's configuration gateway: the one
         // service answers the starter's reads and the routes that list, add and remove offers.
         services.TryAddScoped<PipelineOffers>();
@@ -276,15 +278,18 @@ public static class PipelineExecutionRegistration
         // hold routes read them too.
         // No registration hands out the numbers themselves: a factory that reads the holder's Settings when the container resolves it fails when a route's endpoint is built while the host maps its
         // routes, before the hosted service has read the settings at start (hs876, FDW-9172). A service takes the holder and reads Settings when it is used.
+        services.TryAddScoped<RunTenantReach>();
         services.TryAddScoped<IPipelineKeyHolds>(provider => new PipelineKeyHoldService(
-            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
+            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
             runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+            provider.GetRequiredService<RunTenantReach>(),
             provider.GetService<ILogger<PipelineKeyHoldService>>()));
         services.TryAddScoped<IPipelineRunClaimService>(provider => new PipelineRunClaimService(
-            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main),
+            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
             runs.OperationalConnection,
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+            provider.GetRequiredService<RunTenantReach>(),
             provider.GetService<ILogger<PipelineRunClaimService>>(),
             provider.GetService<IPipelineLapsedClaims>()));
 

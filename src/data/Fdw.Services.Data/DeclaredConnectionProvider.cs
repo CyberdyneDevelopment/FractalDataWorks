@@ -8,6 +8,7 @@ using Fdw.ServiceTypes;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Abstractions.DocumentRecords;
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.SecretManagers.Abstractions;
@@ -25,7 +26,7 @@ namespace Fdw.Services.Data;
 /// declares, as <see cref="ConfigurationGatewayTypes"/> does for a gateway: one path for every host, and a declared connection that needs a
 /// secret reads it from a manager the schema declares. Nothing is cached; the connection wraps a driver that pools underneath.
 /// </remarks>
-public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider
+public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider, IDeclaredDocumentRecordConnectionProvider
 {
     private readonly ConfigurationSchema _schema;
     private readonly IServiceProvider _services;
@@ -56,22 +57,7 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider
     /// <inheritdoc />
     public async Task<IGenericResult<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default)
     {
-        var declared = _schema.Connections.FirstOrDefault(
-            c => string.Equals(c.Name, connectionName, StringComparison.OrdinalIgnoreCase));
-        if (declared is null)
-            return GenericResult<IDataConnection>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionNotDeclared(_logger, connectionName));
-
-        var factory = FactoryFor(connectionName, declared);
-        if (factory.IsFailure)
-            return factory.ToNewResult<IDataConnection>();
-
-        var provider = ProviderFor(connectionName, declared, factory.Value!);
-        if (provider.IsFailure || provider.Value is not { } connectionProvider)
-            return provider.ToNewResult<IDataConnection>();
-
-        var created = await connectionProvider.Create(declared, cancellationToken).ConfigureAwait(false);
-        // The factory's own failure already names what went wrong; it travels unchanged.
+        var created = await Open(connectionName, cancellationToken).ConfigureAwait(false);
         if (created.IsFailure)
             return created.ToNewResult<IDataConnection>();
 
@@ -81,6 +67,46 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider
                     _logger, connectionName, "the factory built a connection that is not an IDataConnection"));
 
         return GenericResult<IDataConnection>.Success(connection);
+    }
+
+    /// <inheritdoc />
+    public bool Declares(string connectionName) => ConnectionPurposeDeclaration.Declares(_schema, connectionName);
+
+    // Explicit, as both interfaces have a Get by name. The purpose is checked first: nothing is opened for a connection the host does not list.
+    async Task<IGenericResult<IDocumentRecordConnection>> IDeclaredDocumentRecordConnectionProvider.Get(string connectionName, CancellationToken cancellationToken)
+    {
+        if (!ConnectionPurposeDeclaration.ServesDocumentRecords(_schema, connectionName))
+            return GenericResult<IDocumentRecordConnection>.Failure(ConnectionPurposeDeclarationLog.NotForDocumentRecords(_logger, connectionName));
+
+        var opened = await Open(connectionName, cancellationToken).ConfigureAwait(false);
+        if (opened.IsFailure || opened.Value is not { } connection)
+            return opened.ToNewResult<IDocumentRecordConnection>();
+
+        return DocumentRecordConnections.Of(connection) is { } records
+            ? GenericResult<IDocumentRecordConnection>.Success(records)
+            : GenericResult<IDocumentRecordConnection>.Failure(
+                ConnectionPurposeDeclarationLog.KeepsNoDocumentRecords(_logger, connectionName, connection.GetType().Name));
+    }
+
+    // The declared connection, built by its kind's own provider.
+    private async Task<IGenericResult<IGenericConnection>> Open(string connectionName, CancellationToken cancellationToken)
+    {
+        var declared = _schema.Connections.FirstOrDefault(
+            c => string.Equals(c.Name, connectionName, StringComparison.OrdinalIgnoreCase));
+        if (declared is null)
+            return GenericResult<IGenericConnection>.Failure(
+                ConfigurationGatewayProviderLog.ConnectionNotDeclared(_logger, connectionName));
+
+        var factory = FactoryFor(connectionName, declared);
+        if (factory.IsFailure)
+            return factory.ToNewResult<IGenericConnection>();
+
+        var provider = ProviderFor(connectionName, declared, factory.Value!);
+        if (provider.IsFailure || provider.Value is not { } connectionProvider)
+            return provider.ToNewResult<IGenericConnection>();
+
+        // The factory's own failure already names what went wrong; it travels unchanged.
+        return await connectionProvider.Create(declared, cancellationToken).ConfigureAwait(false);
     }
 
     // The kind's own provider, built from its factory and the declared secret managers, or why the kind cannot build one.

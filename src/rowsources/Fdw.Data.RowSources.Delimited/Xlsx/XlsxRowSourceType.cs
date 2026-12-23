@@ -67,7 +67,7 @@ public sealed class XlsxRowSourceType : RecordSourceTypeBase
             ContinueOnError = choices.Flag(ContinueOnErrorKey),
             HasHeader = choices.Flag("HasHeader"),
             SheetName = choices.OptionalText("SheetName"),
-            Columns = ContainerRowMetadata.FieldNames(container),
+            Columns = choices.Columns(ContainerRowMetadata.FieldNames(container), "field"),
             BufferSize = BufferSize,
         });
     }

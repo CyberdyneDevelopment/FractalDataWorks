@@ -29,16 +29,19 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
 
     private readonly IDataGatewayProvider _gateways;
     private readonly IHostPipelineRuns _pipelineRuns;
+    private readonly RunTenantReach _reach;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineStepClaims"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineStepClaims(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, ILogger<PipelineStepClaims>? logger = null)
+    public PipelineStepClaims(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, RunTenantReach reach, ILogger<PipelineStepClaims>? logger = null)
     {
         _gateways = gateways;
         _pipelineRuns = pipelineRuns;
+        _reach = reach;
         _logger = logger ?? NullLogger<PipelineStepClaims>.Instance;
     }
 
@@ -51,7 +54,13 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
             return GenericResult<StepClaim>.Failure(PipelineStepClaimLog.CannotClaim(_logger, component, "no operational store is named"));
         }
 
-        var gateway = _gateways.ByName(DataGatewayNames.Main);
+        var reached = await _reach.ToChange(tenantId, "the claim of a step", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+        {
+            return reached.ToNewResult<StepClaim>();
+        }
+
+        var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         var row = new EtlPipelineStepClaimRecord { TenantId = tenantId, ClaimRootId = claimRootId, ComponentName = component, Iteration = iteration, ExecutionId = executionId };
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineStepClaimRecord>(ContainerName).DataStore(store).Path(PathName).Value(row), cancellationToken).ConfigureAwait(false);
@@ -78,7 +87,13 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
             return GenericResult.Failure(PipelineStepClaimLog.CannotClaim(_logger, claimId.ToString(), "no operational store is named"));
         }
 
-        var written = await _gateways.ByName(DataGatewayNames.Main).Execute<int>(
+        var reached = await _reach.ToChange(tenantId, "the outcome of a step's claim", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+        {
+            return reached;
+        }
+
+        var written = await _gateways.ByName(DataGatewayNames.HostServices).Execute<int>(
             Update.In<EtlPipelineStepClaimOutcome>(ContainerName).DataStore(store).Path(PathName)
                 .Where("Id", claimId)
                 .Where("TenantId", tenantId)

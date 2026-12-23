@@ -33,8 +33,8 @@ public sealed class PipelineKeyHoldServiceTests
     private IDataCommand? _sent;
     private DataStoreTarget? _target;
 
-    private PipelineKeyHoldService Sut(string? connection = Connection) =>
-        new(_gateway.Object, connection, new PipelineRunClaimSettings(60, 20, 5, 30000), NullLogger<PipelineKeyHoldService>.Instance);
+    private PipelineKeyHoldService Sut(string? connection = Connection, RunTenantReach? reach = null) =>
+        new(_gateway.Object, connection, new PipelineRunClaimSettings(60, 20, 5, 30000), reach ?? RunReach.System(), NullLogger<PipelineKeyHoldService>.Instance);
 
     private static Dictionary<string, object?> Row(params (string Column, object? Value)[] values) =>
         values.ToDictionary(v => v.Column, v => v.Value, StringComparer.OrdinalIgnoreCase);
@@ -63,6 +63,29 @@ public sealed class PipelineKeyHoldServiceTests
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([Row(("Total", total))]));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonOfAnotherTenantPlacesReleasesAndListsNoHold()
+    {
+        var theirs = Sut(reach: RunReach.Person(Guid.NewGuid()));
+
+        (await theirs.Place(Tenant, "chat-9", Person, "waiting", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.Release(Tenant, "chat-9", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.List(Tenant, 0, 10, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonListsTheHoldsOfTheirOwnTenant()
+    {
+        Stand(0);
+
+        (await Sut(reach: RunReach.Person(Tenant)).List(Tenant, 0, 10, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

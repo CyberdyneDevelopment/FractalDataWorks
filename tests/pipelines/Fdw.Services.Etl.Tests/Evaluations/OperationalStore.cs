@@ -61,7 +61,7 @@ internal sealed class OperationalStore
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken _) => Task.FromResult(writes[Held(target, target.Container)](command)));
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(p => p.ByName(DataGatewayNames.Main)).Returns(gateway.Object);
+        gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
         return gateways.Object;
     }
 

@@ -58,8 +58,13 @@ public sealed class FixedWidthRowWriterType : RecordWriterTypeBase
     public override IGenericResult<RowWriterOptions> CreateOptions(IStorageContainer container)
     {
         var options = base.CreateOptions(container);
-        if (options.IsSuccess && options.Value is FixedWidthRowWriterOptions fixedWidth)
-            fixedWidth.Fields = FixedWidthField.FromContainer(container);
+        if (options.IsFailure || options.Value is not FixedWidthRowWriterOptions fixedWidth)
+            return options;
+
+        if (FixedWidthField.Refusal(container, Format) is { } refusal)
+            return GenericResult<RowWriterOptions>.Failure(refusal);
+
+        fixedWidth.Fields = FixedWidthField.FromContainer(container);
         return options;
     }
 

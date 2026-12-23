@@ -41,6 +41,20 @@ public sealed class UpdateCommandBuilderTests
         cmd.Filter!.Root.ShouldBeOfType<FilterCondition>();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public void AnUpdateSeeksItsRowsOnlyWhenItsBuilderIsTold(bool seeks)
+    {
+        var builder = Update.In<TestEntity>("Customers").DataStore("CRM").Path("sales").Where("Id", 1);
+
+        var call = (seeks ? builder.SeekingRows() : builder).Value(new TestEntity { Id = 1, Name = "Updated" });
+
+        ((UpdateCommand<TestEntity>)call.Command).SeeksRows.ShouldBe(seeks);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]

@@ -86,6 +86,19 @@ public sealed class RowFormatChoices
     public string? OptionalText(string key)
         => _stated.TryGetValue(key, out var value) && value is string text && text.Length > 0 ? text : null;
 
+    /// <summary>Takes the declared columns of a format that has no column names of its own (FDW-10451).</summary>
+    /// <typeparam name="T">The column's type.</typeparam>
+    /// <param name="declared">The columns.</param>
+    /// <param name="required">What a column requires, for the failure.</param>
+    /// <returns>The columns; with none, <see cref="Result{T}"/> returns the failure in place of the options.</returns>
+    public List<T> Columns<T>(List<T> declared, string required)
+    {
+        if (_failure is null && declared is not { Count: > 0 })
+            _failure = RowSourceLog.FieldsNotDeclared(NullLogger.Instance, _owner, _format, required);
+
+        return declared;
+    }
+
     /// <summary>Returns the options built from the choices, or the first failure in their place.</summary>
     /// <typeparam name="T">The options' type.</typeparam>
     /// <param name="options">The options built from the choices read.</param>

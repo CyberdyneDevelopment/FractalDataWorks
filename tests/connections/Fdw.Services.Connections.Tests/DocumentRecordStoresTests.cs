@@ -32,6 +32,7 @@ public sealed class DocumentRecordStoresTests
         public Mock<IConnectionAssignmentConfigurationProvider> Assignments { get; } = new();
         public Mock<IConnectionGrantConfigurationProvider> Grants { get; } = new();
         public Mock<IDocumentRecordConnectionProvider> Connections { get; } = new();
+        public Mock<IDeclaredDocumentRecordConnectionProvider> Declared { get; } = new();
         public Mock<IDocumentRecordConnection> Connection { get; } = new();
         public List<ConnectionAssignmentImplementationConfiguration> Assigned { get; } = [];
         public List<ConnectionGrantImplementationConfiguration> Granted { get; } = [];
@@ -68,6 +69,17 @@ public sealed class DocumentRecordStoresTests
 
         public DocumentRecordStores Stores() =>
             new(Assignments.Object, Grants.Object, Connections.Object, [], NullLoggerFactory.Instance, NullLogger<DocumentRecordStores>.Instance);
+
+        public DocumentRecordStores StoresWithDeclared() =>
+            new(Assignments.Object, Grants.Object, Connections.Object, Declared.Object, [], NullLoggerFactory.Instance, NullLogger<DocumentRecordStores>.Instance);
+
+        // The host declares the granted connection, and this is what opening it for document records answers.
+        public Rig Declare(IGenericResult<IDocumentRecordConnection> answer)
+        {
+            Declared.Setup(d => d.Declares("rayburn-records")).Returns(true);
+            Declared.Setup(d => d.Get("rayburn-records", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+            return this;
+        }
     }
 
     [Fact]
@@ -152,5 +164,91 @@ public sealed class DocumentRecordStoresTests
 
         otherOrganization.IsSuccess.ShouldBeFalse();
         rig.Connection.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static Mock<IDocumentRecordConnection> Records(bool atomic = true)
+    {
+        var connection = new Mock<IDocumentRecordConnection>();
+        connection.Setup(c => c.RecordCapabilities).Returns(atomic ? [DocumentRecordCapabilities.ByName("AtomicRevisionWrites")] : []);
+        connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IOrganizationRevision>.Success(Mock.Of<IOrganizationRevision>()));
+        return connection;
+    }
+
+    // The name is declared and stored in this rig: the declared connection takes the command and the stored one is never opened (FDW-10425).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ADeclaredConnectionGoesBeforeAStoredOneOfTheSameName()
+    {
+        var declared = Records();
+        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Success(declared.Object));
+
+        var store = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+        var revision = await store.Value.ShouldNotBeNull().Revisions.Current(Finance, TestContext.Current.CancellationToken);
+
+        revision.IsSuccess.ShouldBeTrue(revision.CurrentMessage);
+        declared.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()), Times.Once);
+        rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARefusedDeclaredConnectionIsNotReplacedByTheStoredOneOfTheSameName()
+    {
+        var refusal = new GenericMessage("the host does not list it for document records");
+        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Failure(refusal));
+
+        var result = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Message == refusal.Message);
+        rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ADeclaredConnectionThatDoesNotWriteRevisionsAtomicallyIsRefused()
+    {
+        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Success(Records(atomic: false).Object));
+
+        var result = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("DocumentRecords");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AConnectionTheHostDoesNotDeclareIsTheStoredOne()
+    {
+        var rig = new Rig().Grant().Assign(Finance);
+
+        var result = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        rig.Connections.Verify(c => c.Get("rayburn-records", It.IsAny<CancellationToken>()), Times.Once);
+        rig.Declared.Verify(d => d.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task WithoutAnAssignmentOrItsGrantNoDeclaredConnectionIsOpened()
+    {
+        var declared = GenericResult<IDocumentRecordConnection>.Success(Records().Object);
+        var unassigned = new Rig().Grant().Declare(declared);
+        var ungranted = new Rig().Assign(Finance).Declare(declared);
+
+        var noAssignment = await unassigned.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+        var noGrant = await ungranted.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
+
+        noAssignment.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe("CONNECTIONS-32800");
+        noGrant.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe("CONNECTIONS-32801");
+        unassigned.Declared.Verify(d => d.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ungranted.Declared.Verify(d => d.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

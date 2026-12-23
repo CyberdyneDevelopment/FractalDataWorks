@@ -255,6 +255,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConnectionAssignmentConfigurationProvider>(),
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
                     sp.GetRequiredService<IDocumentRecordConnectionProvider>(),
+                    sp.GetRequiredService<IDeclaredDocumentRecordConnectionProvider>(),
                     sp.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(),
                     sp.GetService<ILoggerFactory>(),
                     sp.GetService<ILogger<DocumentRecordStores>>()));

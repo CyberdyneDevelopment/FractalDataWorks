@@ -9,6 +9,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
+using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -29,8 +30,8 @@ public sealed class PipelineRunClaimServiceTests
     private IDataCommand? _sent;
     private DataStoreTarget? _target;
 
-    private PipelineRunClaimService Sut(string? connection = Connection) =>
-        new(_gateway.Object, connection, new PipelineRunClaimSettings(60, 20, 5, 30000), NullLogger<PipelineRunClaimService>.Instance);
+    private PipelineRunClaimService Sut(string? connection = Connection, RunTenantReach? reach = null) =>
+        new(_gateway.Object, connection, new PipelineRunClaimSettings(60, 20, 5, 30000), reach ?? RunReach.System(), NullLogger<PipelineRunClaimService>.Instance);
 
     private static Dictionary<string, object?> Row(params (string Column, object? Value)[] values) =>
         values.ToDictionary(v => v.Column, v => v.Value, StringComparer.OrdinalIgnoreCase);
@@ -93,6 +94,49 @@ public sealed class PipelineRunClaimServiceTests
         outcome.Value.Ahead.ShouldBe(3);
     }
 
+    // The gateway is strict and answers nothing here, so a call that reached it would throw.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonOfAnotherTenantClaimsRenewsAndReleasesNoRun()
+    {
+        var theirs = Sut(reach: RunReach.Person(Guid.NewGuid()));
+
+        (await theirs.Claim(Request(Write("Teams")), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.Renew([Execution], "FdwReference.Etl.Server", "a", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.Release(Execution, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonRenewsAndReleasesTheRunTheyClaimedAndNoOther()
+    {
+        var other = Guid.NewGuid();
+        var own = Sut(reach: RunReach.Person(Tenant));
+        Answers(Row(("ExecutionId", Execution), ("State", "Claimed"), ("Ahead", 0)));
+        (await own.Claim(Request(Write("Teams")), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        Answers(Row(("ExecutionId", Execution), ("Renewed", 1)));
+        (await own.Renew([Execution], "FdwReference.Etl.Server", "a", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        Answers();
+        (await own.Release(Execution, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        var calls = _gateway.Invocations.Count;
+
+        (await own.Renew([Execution, other], "FdwReference.Etl.Server", "a", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await own.Release(other, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _gateway.Invocations.Count.ShouldBe(calls);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ASweepWithNoCallerIsRefused()
+    {
+        (await Sut(reach: RunReach.Of(caller: null)).Renew([], "FdwReference.Etl.Server", null, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        _gateway.VerifyNoOtherCalls();
+    }
+
     // What the recovery of half-done runs is handed (FDW-7403): a sweep renews no run, so its first result set is empty and the lapsed rows are all the procedure answers.
     private sealed class RecordingLapsedClaims : IPipelineLapsedClaims
     {
@@ -109,7 +153,7 @@ public sealed class PipelineRunClaimServiceTests
         var lapsed = Guid.Parse("55555555-0000-0000-0000-000000000005");
         Answers(Row(("ExecutionId", lapsed), ("TenantId", Tenant), ("PipelineId", Pipeline), ("ExecutingHost", "FdwReference.Etl.Server"), ("ExecutingSlot", null), ("State", "Claimed")));
         var recovery = new RecordingLapsedClaims();
-        var sut = new PipelineRunClaimService(_gateway.Object, Connection, new PipelineRunClaimSettings(60, 20, 5, 30000), NullLogger<PipelineRunClaimService>.Instance, recovery);
+        var sut = new PipelineRunClaimService(_gateway.Object, Connection, new PipelineRunClaimSettings(60, 20, 5, 30000), RunReach.System(), NullLogger<PipelineRunClaimService>.Instance, recovery);
 
         var swept = await sut.Renew([], "FdwReference.Etl.Server", null, TestContext.Current.CancellationToken);
 

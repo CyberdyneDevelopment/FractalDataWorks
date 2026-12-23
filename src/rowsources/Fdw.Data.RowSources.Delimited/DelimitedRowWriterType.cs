@@ -45,7 +45,7 @@ public sealed class DelimitedRowWriterType : RecordWriterTypeBase
         // Why: the columns come in a stable order from whoever asks for the rows, never inferred from the first row.
         return choices.Result<RowWriterOptions>(new DelimitedRowWriterOptions
         {
-            Columns = [.. columns],
+            Columns = choices.Columns<string>([.. columns], "field"),
             WriteHeader = choices.Flag("HasHeader"),
             Separator = choices.Text("Separator"),
             QuoteChar = choices.Character("QuoteChar"),

@@ -62,7 +62,7 @@ namespace Fdw.Services.Data;
 /// cursor. A limit that cannot be resolved refuses the call rather than lifting the limits (FDW-949).
 /// </remarks>
 [ExcludeFromCodeCoverage]
-public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanningGateway
+public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanningGateway, IHostServiceGateway
 {
     private readonly ILogger<DataGatewayService> _logger;
     private readonly IDataConnectionProvider _connectionProvider;
@@ -87,6 +87,9 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     private readonly ConnectionLimitCounterStore _counters;
 
     private readonly ConnectionLimitGates _limitGates = new();
+
+    // Set once, on the copy ForHostServices makes; a gateway that a request's commands reach never has it.
+    private bool _servesHostServices;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DataGatewayService"/> class.
@@ -167,11 +170,24 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A store the host declared (<see cref="IDataStore.DeclaredByHost"/>) follows the rule of
+    /// <see cref="Execute{T}(IDataCommand, DataStoreTarget, bool, CancellationToken)"/>: the system context's transaction opens on the
+    /// store's configuration gateway, and any other caller is refused before a connection is opened (FDW-10424).
+    /// </remarks>
     public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
         string connectionName,
         CancellationToken cancellationToken = default)
     {
         DataGatewayLogger.TransactionScopeOpened(_logger, connectionName);
+
+        // The connection's name is the data store's name too: the transaction refuses a command for a store of any other name.
+        var hostDeclared = await IsHostDeclared(connectionName, cancellationToken).ConfigureAwait(false);
+        if (hostDeclared.IsFailure)
+            return hostDeclared.ToNewResult<IDataGatewayTransaction>();
+
+        if (hostDeclared.Value)
+            return await BeginOnHostStore(connectionName, cancellationToken).ConfigureAwait(false);
 
         var connectionResult = await _connectionProvider.Get<IDataConnection>(connectionName, cancellationToken)
             .ConfigureAwait(false);
@@ -225,7 +241,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
             return hostDeclared.ToNewResult<T>();
 
         if (hostDeclared.Value)
-            return await ExecuteOnHostStore<T>(command, target, cancellationToken).ConfigureAwait(false);
+            return await ExecuteOnHostStore<T>(command, target, useCache, cancellationToken).ConfigureAwait(false);
 
         return await ExecuteAdmitted(
             command, target.DataStore, ct => ExecuteWithCache<T>(command, target, useCache, ct), cancellationToken).ConfigureAwait(false);
@@ -755,17 +771,31 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         return GenericResult<bool>.Success(store is { Value.DeclaredByHost: true });
     }
 
+    /// <inheritdoc/>
+    public IDataGateway ForHostServices()
+    {
+        var serving = (DataGatewayService)MemberwiseClone();
+        serving._servesHostServices = true;
+        return serving;
+    }
+
     // A host store is the platform's own: a request is refused, and the system context reads it through the
     // configuration gateway onto it, which is the one path built for those stores. The host declares each such store
     // beside the connection of the same name that serves it, so that is the gateway asked for; a host that declares
-    // none of that name gets the provider's refusal naming the ones it does declare.
+    // none of that name gets the provider's refusal naming the ones it does declare. One of the host's own services
+    // (ForHostServices) goes the same way as its caller, whose session the store's connection carries (FDW-10431).
     private IGenericResult<IConfigurationGateway> HostStoreGateway(string dataStoreName, string container)
     {
         if (_authenticationContextAccessor?.Current is not { IsSystemContext: true })
         {
-            return GenericResult<IConfigurationGateway>.Failure(
-                DataServiceResultCodes.ByName("HostDeclaredStoreRefused"), _logger,
-                ResultDetails.Create("dataStore", dataStoreName, "container", container));
+            if (!_servesHostServices)
+            {
+                return GenericResult<IConfigurationGateway>.Failure(
+                    DataServiceResultCodes.ByName("HostDeclaredStoreRefused"), _logger,
+                    ResultDetails.Create("dataStore", dataStoreName, "container", container));
+            }
+
+            DataGatewayLogger.HostServiceReachesDeclaredStore(_logger, dataStoreName, container);
         }
 
         if (_configurationGateways is null)
@@ -778,13 +808,24 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         return _configurationGateways.Get(dataStoreName);
     }
 
-    private async Task<IGenericResult<T>> ExecuteOnHostStore<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken)
+    // A configuration gateway keeps every read; this gateway keeps only those whose command asks for it. The command's choice holds here too, so a
+    // queue, a claim or a run's events on a declared store is read fresh, as on a stored one (FDW-10424).
+    private async Task<IGenericResult<T>> ExecuteOnHostStore<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken)
     {
         var gateway = HostStoreGateway(target.DataStore, target.Container);
         if (gateway.IsFailure)
             return gateway.ToNewResult<T>();
 
-        return await gateway.Value!.Execute<T>(command, target, cancellationToken).ConfigureAwait(false);
+        return await gateway.Value!.Execute<T>(command, target, useCache && CachePolicy.IsEnabled(command), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<IDataGatewayTransaction>> BeginOnHostStore(string dataStoreName, CancellationToken cancellationToken)
+    {
+        var gateway = HostStoreGateway(dataStoreName, string.Empty);
+        if (gateway.IsFailure)
+            return gateway.ToNewResult<IDataGatewayTransaction>();
+
+        return await gateway.Value!.BeginTransaction(dataStoreName, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IGenericResult<IRecordSource<DataRecord>>> OpenOnHostStore(

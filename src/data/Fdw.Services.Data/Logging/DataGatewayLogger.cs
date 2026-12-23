@@ -815,6 +815,11 @@ public static partial class DataGatewayLogger
         Message = "Failed to begin transaction on connection '{connectionName}': {reason}")]
     public static partial IGenericMessage BeginTransactionFailed(ILogger logger, string connectionName, string reason);
 
+    /// <summary>Traces that one of the host's own services reaches a store the host declares as a caller that is not the system context (FDW-10431).</summary>
+    [MessageLogging(EventId = 11050, Level = LogLevel.Trace,
+        Message = "A host service reaches the declared data store '{dataStore}' (container '{container}') as its caller")]
+    public static partial IGenericMessage HostServiceReachesDeclaredStore(ILogger logger, string dataStore, string container);
+
     /// <summary>
     /// Traces when a transaction scope is opened via the DataGateway.
     /// </summary>

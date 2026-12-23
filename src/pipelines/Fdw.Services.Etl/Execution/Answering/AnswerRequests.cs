@@ -53,6 +53,7 @@ public sealed class AnswerRequests : IAnswerRequests
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IPipelineRuns _runs;
     private readonly IPipelineStepClaims _claims;
+    private readonly RunTenantReach _reach;
     private readonly TimeProvider _time;
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly ILogger _logger;
@@ -64,9 +65,11 @@ public sealed class AnswerRequests : IAnswerRequests
     /// <param name="claims">Claims the start of the continuation, so it is made once.</param>
     /// <param name="time">The clock a request's end is judged against.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
     public AnswerRequests(
-        IDataGatewayProvider gateways, IAuthenticationContextAccessor authentication, IPipelineRuns runs, IPipelineStepClaims claims, TimeProvider time, IHostPipelineRuns pipelineRuns, ILogger<AnswerRequests>? logger = null)
+        IDataGatewayProvider gateways, IAuthenticationContextAccessor authentication, IPipelineRuns runs, IPipelineStepClaims claims, TimeProvider time, IHostPipelineRuns pipelineRuns,
+        RunTenantReach reach, ILogger<AnswerRequests>? logger = null)
     {
         _gateways = gateways;
         _authentication = authentication;
@@ -74,6 +77,7 @@ public sealed class AnswerRequests : IAnswerRequests
         _claims = claims;
         _time = time;
         _pipelineRuns = pipelineRuns;
+        _reach = reach;
         _logger = logger ?? NullLogger<AnswerRequests>.Instance;
     }
 
@@ -89,7 +93,7 @@ public sealed class AnswerRequests : IAnswerRequests
 
     private static string Expired => AnswerRequestStates.ByName("Expired").Name;
 
-    private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.HostServices);
 
     /// <inheritdoc />
     public async Task<IGenericResult<AnswerRequestKept>> Ask(AnswerRequestAsk ask, CancellationToken cancellationToken = default)
@@ -99,6 +103,10 @@ public sealed class AnswerRequests : IAnswerRequests
 
         if (Problem(ask) is { } problem)
             return problem.ToNewResult<AnswerRequestKept>();
+
+        var reached = await _reach.ToChange(ask.TenantId, "the keeping of an answer request", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached.ToNewResult<AnswerRequestKept>();
 
         var row = RowOf(ask, _time.GetUtcNow());
         var inserted = await Gateway.Execute<int>(Insert.Into<EtlPipelineAnswerRequestRecord>(RequestContainerName).DataStore(store).Path(PathName).Value(row), cancellationToken).ConfigureAwait(false);
@@ -136,6 +144,10 @@ public sealed class AnswerRequests : IAnswerRequests
     {
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
             return GenericResult.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Announced"));
+
+        var reached = await _reach.ToChange(tenantId, "the announcement of an answer request", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached;
 
         var written = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestAnnounced>(RequestContainerName).DataStore(store).Path(PathName).Where("Id", requestId).Where("TenantId", tenantId)

@@ -39,7 +39,7 @@ namespace Fdw.Commands.Data;
 /// </remarks>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(DataCommands), "Update", RestrictToCurrentCompilation = true)]
-public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableCommand, ISoftDeletableCommand, IReturningCommand, IScopeNarrowableCommand, IStatedFieldsCommand
+public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableCommand, ISoftDeletableCommand, IReturningCommand, IScopeNarrowableCommand, IStatedFieldsCommand, IRowSeekCommand
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateCommand{T}"/> class.
@@ -79,7 +79,10 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
     public UpdateFieldSelection? Selection { get; init; }
 
     /// <inheritdoc />
-    /// <remarks>The copy updates the same data with the same soft-delete, returned columns and metadata (FDW-5069).</remarks>
+    public bool SeeksRows { get; init; }
+
+    /// <inheritdoc />
+    /// <remarks>The copy updates the same data with the same soft-delete, returned columns, seek and metadata (FDW-5069).</remarks>
     public IDataCommand NarrowedTo(IFilterExpression scope) => new UpdateCommand<T>(Data)
     {
         Filter = ScopedFilter.And(scope, Filter),
@@ -87,6 +90,7 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
         ReturnColumns = ReturnColumns,
         Sets = Sets,
         Selection = Selection,
+        SeeksRows = SeeksRows,
         Metadata = Metadata,
     };
 }

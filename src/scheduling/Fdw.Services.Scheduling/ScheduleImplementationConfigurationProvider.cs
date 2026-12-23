@@ -74,6 +74,7 @@ public sealed class ScheduleImplementationConfigurationProvider
             .Where("Id", scheduleId)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
+            .SeekingRows()
             .Value(new ScheduleUpdateRecord { LastRunTime = lastRunTime, NextRunTime = nextRunTime, LastRunStatus = lastRunStatus, ConsecutiveFailures = consecutiveFailures });
         var updated = await gateway.Execute<int>(update.Command, update.Target, cancellationToken).ConfigureAwait(false);
         if (updated.IsFailure)
@@ -115,6 +116,7 @@ public sealed class ScheduleImplementationConfigurationProvider
             .Where("Id", scheduleId)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
+            .SeekingRows()
             .Value(new SchedulePauseRecord { IsEnabled = false, PausedAt = _time.GetUtcNow(), PausedReason = firing.Reason });
         var updated = await gateway.Execute<int>(update.Command, update.Target, cancellationToken).ConfigureAwait(false);
         if (updated.IsFailure)

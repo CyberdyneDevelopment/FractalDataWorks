@@ -56,6 +56,13 @@ public sealed class ConfigurationSchema
     public ConnectionRolesConfiguration? ConnectionRoles { get; set; }
 
     /// <summary>
+    /// Gets or sets the purposes the host's <see cref="Connections"/> serve beyond their roles (FDW-10425).
+    /// Corresponds to the <c>ConfigurationSchema:ConnectionPurposes</c> configuration section.
+    /// </summary>
+    /// <remarks>Optional. A host that leaves it out lets no grant reach a connection it declares.</remarks>
+    public ConnectionPurposesConfiguration? ConnectionPurposes { get; set; }
+
+    /// <summary>
     /// Gets or sets the <c>Implementation</c> name of the single Multitenancy option (e.g.
     /// "SingleTenant", "Sql") this host runs. Corresponds to the
     /// <c>ConfigurationSchema:Multitenancy</c> configuration key.

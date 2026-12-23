@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.IO;
 using Fdw.Collections.Attributes;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.Data.RowSources.Abstractions.Logging;
 using Fdw.Data.RowSources.Xml.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 // ReSharper disable once RedundantUsingDirective
 using Fdw.Data.RowSources;
@@ -56,6 +58,15 @@ public sealed class XmlRowWriterType : RecordWriterTypeBase
         });
     }
 
+    /// <inheritdoc />
+    /// <remarks>The writer writes the declared fields only, so a container without fields is refused (FDW-10451).</remarks>
+    public override IGenericResult<RowWriterOptions> CreateOptions(IStorageContainer container)
+    {
+        var options = base.CreateOptions(container);
+        return options.IsFailure || ContainerRowMetadata.FieldNames(container).Count > 0
+            ? options
+            : GenericResult<RowWriterOptions>.Failure(RowSourceLog.FieldsNotDeclared(NullLogger.Instance, container.Name, Format, "field"));
+    }
 
     /// <inheritdoc />
     public override IRecordWriter<DataRecord> CreateWriter(TextWriter target, RowWriterOptions options)

@@ -113,7 +113,7 @@ internal sealed class StoredRunStartSteps
     public async Task TheCopyLooksForStoredRuns()
     {
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(_gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var environment = new Mock<IHostEnvironment>();

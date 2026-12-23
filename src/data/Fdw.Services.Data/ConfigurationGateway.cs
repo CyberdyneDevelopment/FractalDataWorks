@@ -798,10 +798,21 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Only this gateway's own connection is opened: any other name is refused, and so is a command for another declared store, whose
+    /// container this gateway could resolve but would run on the wrong connection. A commit drops the kept reads of the tables written,
+    /// here and in the other processes, as a write outside a transaction does (FDW-10424).
+    /// </remarks>
     public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
         string connectionName,
         CancellationToken cancellationToken = default)
     {
+        if (!string.Equals(connectionName, ConnectionName, StringComparison.OrdinalIgnoreCase))
+        {
+            return GenericResult<IDataGatewayTransaction>.Failure(
+                ConfigurationGatewayLog.TransactionOnAnotherConnection(_logger, ConnectionName, connectionName));
+        }
+
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value is null)
             return connectionResult.ToNewResult<IDataGatewayTransaction>();
@@ -825,7 +836,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             connectionName,
             (target, ct) => Task.FromResult(ResolveContainerResult(target)),
             _logger,
-            enforceConnectionMatch: false);
+            Invalidated);
 
         return GenericResult<IDataGatewayTransaction>.Success(scope);
     }

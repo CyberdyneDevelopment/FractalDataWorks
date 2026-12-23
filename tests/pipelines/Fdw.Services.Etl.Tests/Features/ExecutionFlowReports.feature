@@ -237,7 +237,9 @@ Feature: What a tracked run's flow reports to its execution record
   Scenario: A full queue makes a step wait for room, and loses nothing
     Given the run's queue holds 1 record
     And the tracker holds each event until it is let go
-    When the destination "dst" commits "100, 200, 300" rows in turn, without waiting
+    When the destination "dst" commits "100" rows in turn, without waiting
+    And the writer is writing it
+    And the destination "dst" commits "200, 300" rows in turn, without waiting
     Then the last report waits for room
     When the tracker lets the events go
     Then the destination's commits were recorded in the order "100, 200, 300"

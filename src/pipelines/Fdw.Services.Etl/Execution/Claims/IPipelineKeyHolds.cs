@@ -37,6 +37,7 @@ public interface IPipelineKeyHolds
     Task<IGenericResult<PipelineKeyHoldPage>> List(Guid tenantId, int skip, int take, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the holds that stand on keys, each in its own tenant, in one read for all of them (FDW-8012).</summary>
+    /// <remarks>Checks no tenant: the caller asks only for the keys of runs it may list.</remarks>
     /// <param name="keys">The keys to look up.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>

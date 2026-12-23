@@ -93,7 +93,7 @@ internal sealed class RunRequestStoreScenario
     {
         _hostName = hostName;
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(Gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(Gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var environment = new Mock<IHostEnvironment>();

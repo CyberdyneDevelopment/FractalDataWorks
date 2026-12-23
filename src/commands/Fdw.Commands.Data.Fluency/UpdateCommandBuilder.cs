@@ -23,6 +23,7 @@ public class UpdateCommandBuilder<T>
     private string[]? _returnColumns;
     private string[]? _sets;
     private UpdateFieldSelection? _selection;
+    private bool _seeksRows;
     private readonly Stack<FilterGroupBuilder> _groupStack = new();
     private FilterGroupBuilder? _rootGroup;
     private readonly Dictionary<string, object> _metadata = new(StringComparer.OrdinalIgnoreCase);
@@ -204,6 +205,16 @@ public class UpdateCommandBuilder<T>
     }
 
     /// <summary>
+    /// Requires an index seek on the filter's key (<see cref="IRowSeekCommand.SeeksRows"/>, FDW-10448).
+    /// </summary>
+    /// <returns>This builder.</returns>
+    public UpdateCommandBuilder<T> SeekingRows()
+    {
+        _seeksRows = true;
+        return this;
+    }
+
+    /// <summary>
     /// Builds and returns a <see cref="DataGatewayCall"/> containing the update command
     /// and its <see cref="DataStoreTarget"/> address.
     /// </summary>
@@ -245,7 +256,7 @@ public class UpdateCommandBuilder<T>
             }
         }
 
-        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Selection = _selection, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
+        var command = new UpdateCommand<T>(entity) { Filter = filter, ReturnColumns = _returnColumns, Sets = _sets, Selection = _selection, SeeksRows = _seeksRows, Metadata = new Dictionary<string, object>(_metadata, StringComparer.OrdinalIgnoreCase) };
         return new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName));
     }
 

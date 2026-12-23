@@ -419,7 +419,9 @@ public sealed class RecursiveCascadeSaveTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         gateway.SavedConfigs.OfType<DomainConfiguration>().ShouldBeEmpty();
-        var moved = gateway.Updates.OfType<UpdateCommand<DomainRowMove>>().ShouldHaveSingleItem().Data;
+        var move = gateway.Updates.OfType<UpdateCommand<DomainRowMove>>().ShouldHaveSingleItem();
+        move.SeeksRows.ShouldBeTrue("a scan locks other members' rows, and two moves deadlock (FDW-10448)");
+        var moved = move.Data;
         moved.Implementation.ShouldBe("Moved");
         moved.Name.ShouldBe("Renamed", "a move does not drop the rename the same save asks for");
         gateway.Updates.OfType<UpdateCommand<DomainRowRename>>().ShouldBeEmpty();
@@ -904,6 +906,8 @@ public sealed class RecursiveCascadeSaveTests
         update.ShouldBeGreaterThan(-1);
         implementation.ShouldBeGreaterThan(-1);
         implementation.ShouldBeLessThan(update);
+        gateway.Updates.OfType<UpdateCommand<DomainRowRename>>().ShouldHaveSingleItem().SeeksRows.ShouldBeTrue(
+            "a scan locks other members' rows, and two renames deadlock (FDW-10448)");
         var saved = gateway.SavedConfigs.OfType<TestRootConfiguration>().ShouldHaveSingleItem();
         saved.Id.ShouldBe(stored.Id);
         gateway.SavesReplacing[saved].ShouldBeTrue("a rename keeps the row's keys, so the implementation's current row is read, closed and written again (FDW-9458)");

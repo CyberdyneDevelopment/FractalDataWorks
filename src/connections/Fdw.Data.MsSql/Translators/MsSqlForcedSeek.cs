@@ -6,8 +6,8 @@ using Fdw.Data.Abstractions;
 namespace Fdw.Data.MsSql.Translators;
 
 /// <summary>
-/// The WHERE clause of a statement that forces an index seek (<c>FORCESEEK</c>): the update of a configuration write (FDW-9487) and a claim. Only the key
-/// conditions are open to the seek; every condition on a true/false value is a row check.
+/// The WHERE clause of a statement that forces an index seek (<c>FORCESEEK</c>): the close and the update in place of a configuration row (FDW-9487,
+/// FDW-10448) and a claim. Only the key conditions are open to the seek; every condition on a true/false value is a row check.
 /// </summary>
 /// <remarks>
 /// <c>FORCESEEK</c> asks for a seek on any index, not for a seek on the key. A configuration table has an index that leads with <c>IsCurrent</c>, so a statement that
@@ -18,6 +18,9 @@ namespace Fdw.Data.MsSql.Translators;
 /// </remarks>
 internal static class MsSqlForcedSeek
 {
+    /// <summary>The table hint of a write that forces a seek. SQL Server takes it on a table of the FROM clause, so the write updates an alias.</summary>
+    internal const string TableHint = " WITH (FORCESEEK)";
+
     /// <summary>Writes the conditions of a statement that forces a seek: the key conditions as they are, and the true/false conditions and <paramref name="checks"/> as one row check.</summary>
     /// <param name="filter">The statement's filter, or <see langword="null"/> when it has none.</param>
     /// <param name="build">Writes the conditions it is given and adds their parameters to the statement.</param>

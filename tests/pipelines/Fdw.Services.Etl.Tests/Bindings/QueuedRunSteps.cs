@@ -74,7 +74,7 @@ internal sealed class QueuedRunSteps
         _tracker
             .Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
-        _gateways.Setup(g => g.ByName("Main")).Returns(_gateway.Object);
+        _gateways.Setup(g => g.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _written.Add(command))

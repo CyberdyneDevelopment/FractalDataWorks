@@ -56,7 +56,9 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
 
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
+    // The gateway of the host's own services: the store is the host's, and every read and change below is held to the caller's
+    // tenants first, so a person is served when the store is only declared (FDW-10431).
+    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
     private readonly ILogger _logger;
     private readonly string? _dataStoreName;
     private readonly INotificationServiceProvider? _notificationProvider;

@@ -151,8 +151,13 @@ public interface IDataGateway : IGenericService
     /// driver refuses to start the transaction. On failure nothing is opened and the caller
     /// does not need to dispose anything.
     /// </para>
+    /// <para>
+    /// A command in the scope whose data store does not have the scope's connection name is refused. A store the host declares is
+    /// reached as for <see cref="Execute{T}(IDataCommand, DataStoreTarget, CancellationToken)"/>: through its configuration gateway and
+    /// by the system context only; any other caller is refused before a connection is opened (FDW-10424).
+    /// </para>
     /// </remarks>
-    /// <param name="connectionName">The name of the connection on which to open the transaction.</param>
+    /// <param name="connectionName">The name of the connection on which to open the transaction, which is also the name of the data store its commands target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// A result containing the open transaction scope on success, or a structured failure.

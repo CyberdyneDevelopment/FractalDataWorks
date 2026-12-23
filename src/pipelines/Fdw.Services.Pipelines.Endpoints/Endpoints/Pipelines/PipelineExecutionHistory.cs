@@ -24,7 +24,8 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// <remarks>
 /// The page and the count are asked of the database, so the cost of a history read is the rows it returns and not the size of the table. Every read carries the term
 /// of the caller's <see cref="ExecutionTenantScope"/>, the reach every other operational read has (<see cref="IExecutionTenantScopes.ToReachRows"/>): the operational store has
-/// no row-level security, so the tenant is asked in the read (FDW-9209).
+/// no row-level security, so the tenant is asked in the read (FDW-9209). The store is the host's and never the request's, so the routes ask for the gateway of the
+/// host's own services, which serves a person when the store is only declared (FDW-10431).
 /// </remarks>
 internal static class PipelineExecutionHistory
 {

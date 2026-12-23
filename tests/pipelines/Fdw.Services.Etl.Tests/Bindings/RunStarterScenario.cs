@@ -80,7 +80,7 @@ internal sealed class RunStarterScenario
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, string, string?, IReadOnlyDictionary<string, object?>?, string?, CancellationToken>((id, type, _, data, _, _) => Events.Add((id, type, data)))
             .ReturnsAsync(GenericResult<IExecutionEvent>.Success(Mock.Of<IExecutionEvent>()));
-        Gateways.Setup(g => g.ByName("Main")).Returns(Gateway.Object);
+        Gateways.Setup(g => g.ByName(DataGatewayNames.HostServices)).Returns(Gateway.Object);
         WritesAnswer(GenericResult<int>.Success(1));
         QueueAnswers(PipelineEnqueueResult.Accepted);
         Broadcaster
@@ -100,8 +100,8 @@ internal sealed class RunStarterScenario
     /// <summary>Gets the gateway the starter writes the run row through.</summary>
     public Mock<IDataGateway> Gateway { get; } = new();
 
-    /// <summary>Gets the gateway provider that hands out <see cref="Gateway"/>.</summary>
-    public Mock<IDataGatewayProvider> Gateways { get; } = new();
+    /// <summary>Gets the gateway provider that hands out <see cref="Gateway"/>, by the name of the host's own services only (FDW-10431).</summary>
+    public Mock<IDataGatewayProvider> Gateways { get; } = new(MockBehavior.Strict);
 
     /// <summary>Gets the pipelines provider the starter reads the pipeline from.</summary>
     public Mock<IPipelineConfigurationProvider> Pipelines { get; } = new();

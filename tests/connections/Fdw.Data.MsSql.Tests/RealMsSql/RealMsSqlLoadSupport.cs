@@ -280,7 +280,7 @@ internal static class RealMsSqlLoadSupport
                 .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => WriteWatermark(command));
 
             var provider = new Mock<IDataGatewayProvider>();
-            provider.Setup(p => p.ByName("Main")).Returns(gateway.Object);
+            provider.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
             Provider = provider.Object;
         }
 

@@ -6,7 +6,7 @@ namespace Fdw.Services.Connections.Http.Logging;
 
 /// <summary>
 /// MessageLogging for reading an HTTP source page by page in the paging style its connection states (FDW-4938). One message, with its own
-/// code, for each reason a paged read is refused or stopped. EventIds: trace 11016-11018, validation 21010-21013, 21015, 21017-21021, configuration 61014 and 61016, remote 71007-71012. A code's number band is its category, and the category is the HTTP status: a refusal the caller can correct (a style or setting the request states wrongly, a query's window) is validation and answers 400 (FDW-5562), what the host's own setup must fix is configuration (500), and what the remote does is a dependency failure (502). A name that holds a slash is a container of the connection before it (FDW-5562): the container's own paging overrides the connection's.
+/// code, for each reason a paged read is refused or stopped. EventIds: trace 11016-11018, validation 21010-21013, 21015, 21017-21021, configuration 61014, 61016 and 61017, remote 71007-71012. A code's number band is its category, and the category is the HTTP status: a refusal the caller can correct (a style or setting the request states wrongly, a query's window) is validation and answers 400 (FDW-5562), what the host's own setup must fix is configuration (500), and what the remote does is a dependency failure (502). A name that holds a slash is a container of the connection before it (FDW-5562): the container's own paging overrides the connection's.
 /// </summary>
 [MessageLoggingTypeCode("HTTP")]
 public static partial class HttpPagingLog
@@ -44,7 +44,7 @@ public static partial class HttpPagingLog
     public static partial IGenericMessage ReadComplete(ILogger logger, string connectionName, int pages, long rows);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Validation (21010-21013, 21015, 21017-21021) and configuration (61014, 61016)
+    // Validation (21010-21013, 21015, 21017-21021) and configuration (61014, 61016, 61017)
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>Logs that a paged read was refused because the connection states no paging style.</summary>
@@ -108,6 +108,15 @@ public static partial class HttpPagingLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61016, Level = LogLevel.Error, Message = "HTTP connection '{connectionName}' pages in style '{style}', which writes the page into the request address, and protocol '{protocol}' does not carry its query there")]
     public static partial IGenericMessage PagingStyleNotForProtocol(ILogger logger, string connectionName, string style, string protocol);
+
+    /// <summary>Logs that a stream was refused because its container declares no fields (FDW-10437).</summary>
+    /// <param name="logger">The logger used to emit the log event.</param>
+    /// <param name="connectionName">The HTTP connection's name.</param>
+    /// <param name="containerName">The container's name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61017, Level = LogLevel.Error, Message = "HTTP connection '{connectionName}' cannot stream container '{containerName}': the container declares no fields, so its records would hold no values; declare its fields",
+        ClientMessage = "Container '{containerName}' of '{connectionName}' cannot be streamed: it declares no fields; declare its fields")]
+    public static partial IGenericMessage ContainerFieldsNotDeclared(ILogger logger, string connectionName, string containerName);
 
     /// <summary>Logs that a query was refused because it skips a negative number of rows (FDW-5009).</summary>
     /// <param name="logger">The logger used to emit the log event.</param>

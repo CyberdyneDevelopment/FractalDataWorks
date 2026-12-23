@@ -20,7 +20,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// What a run gave back (FDW-6136): the rows of <c>etl.PipelineRunOutput</c> in the operational store, one for each output the run's pipeline declares. Written once, when the run ends successfully; read by
-/// the pipeline that started the run and waited. OpsDb has no row-level security, so every read filters by the tenant.
+/// the pipeline that started the run and waited. OpsDb has no row-level security, so every read and write checks the caller's tenant first (FDW-10434), and every read filters by it.
 /// </summary>
 public sealed class PipelineRunOutputs : IPipelineRunOutputs
 {
@@ -29,16 +29,19 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
 
     private readonly IDataGatewayProvider _gateways;
     private readonly IHostPipelineRuns _pipelineRuns;
+    private readonly RunTenantReach _reach;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunOutputs"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineRunOutputs(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, ILogger<PipelineRunOutputs>? logger = null)
+    public PipelineRunOutputs(IDataGatewayProvider gateways, IHostPipelineRuns pipelineRuns, RunTenantReach reach, ILogger<PipelineRunOutputs>? logger = null)
     {
         _gateways = gateways;
         _pipelineRuns = pipelineRuns;
+        _reach = reach;
         _logger = logger ?? NullLogger<PipelineRunOutputs>.Instance;
     }
 
@@ -51,7 +54,13 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
             return GenericResult.Failure(PipelineOutputLog.NotWritten(_logger, executionId, "the operational store is not named"));
         }
 
-        var gateway = _gateways.ByName(DataGatewayNames.Main);
+        var reached = await _reach.ToChange(tenantId, "the write of a run's outputs", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+        {
+            return reached;
+        }
+
+        var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         foreach (var output in outputs)
         {
             var inserted = await gateway.Execute<int>(
@@ -76,7 +85,13 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
             return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.NotRead(_logger, executionId, "the operational store is not named"));
         }
 
-        var read = await _gateways.ByName(DataGatewayNames.Main).Execute<IEnumerable<EtlPipelineRunOutputRecord>>(
+        var reached = await _reach.ToRead(tenantId, "the read of a run's outputs", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+        {
+            return reached.ToNewResult<IReadOnlyList<PipelineOutputValue>>();
+        }
+
+        var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunOutputRecord>>(
             Query.From<EtlPipelineRunOutputRecord>(store, PathName, ContainerName)
                 .Where(r => r.ExecutionId).Equal(executionId)
                 .Where(r => r.TenantId).Equal(tenantId)

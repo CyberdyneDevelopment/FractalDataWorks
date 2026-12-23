@@ -2043,6 +2043,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             .Where("Id", id)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
+            .SeekingRows()
             .Value(new DomainRowRename { Name = name });
         // Through the scope's write path, so the domain row's cached reads are dropped after the commit (FDW-4782).
         var renamed = await unit.Execute<int>(update.Command, update.Target, ct).ConfigureAwait(false);
@@ -2068,6 +2069,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             .Where("Id", id)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
+            .SeekingRows()
             .Value(new DomainRowMove { Implementation = implementation, Name = name });
         // Through the scope's write path, so the domain row's cached reads are dropped after the commit (FDW-4782).
         var moved = await unit.Execute<int>(update.Command, update.Target, ct).ConfigureAwait(false);

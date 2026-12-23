@@ -36,6 +36,11 @@ public static partial class ConfigurationGatewayLog
         Message = "ConfigurationGateway.Execute failed for container '{container}': {reason}")]
     public static partial IGenericMessage ExecuteFailed(ILogger logger, string container, string reason);
 
+    /// <summary>A transaction was asked for on a connection that is not this gateway's.</summary>
+    [MessageLogging(EventId = 41007, Level = LogLevel.Error,
+        Message = "The configuration gateway of connection '{connectionName}' cannot open a transaction on '{requestedName}': it opens transactions on its own connection only")]
+    public static partial IGenericMessage TransactionOnAnotherConnection(ILogger logger, string connectionName, string requestedName);
+
     /// <summary>Logged when Execute throws an unhandled exception.</summary>
     [MessageLogging(EventId = 71003, Level = LogLevel.Error,
         Message = "ConfigurationGateway.Execute threw an exception for container '{container}'")]

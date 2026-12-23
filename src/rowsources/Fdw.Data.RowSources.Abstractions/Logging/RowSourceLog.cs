@@ -278,4 +278,32 @@ public static partial class RowSourceLog
         string choice,
         string value,
         string expected);
+
+    /// <summary>
+    /// Logs that a container declares no fields and its row format takes its columns from them (FDW-10451).
+    /// </summary>
+    [MessageLogging(
+        EventId = 61000,
+        Level = LogLevel.Error,
+        Message = "'{owner}' declares no {required}; its {format} rows take their columns from the declared fields, so declare its fields",
+        ClientMessage = "'{owner}' declares no {required}; its {format} rows take their columns from the declared fields, so declare its fields")]
+    public static partial IGenericMessage FieldsNotDeclared(
+        ILogger logger,
+        string owner,
+        string format,
+        string required);
+
+    /// <summary>
+    /// Logs that a fixed-width container has fields without an offset or a width (FDW-10454).
+    /// </summary>
+    [MessageLogging(
+        EventId = 61001,
+        Level = LogLevel.Error,
+        Message = "'{owner}' declares fields without a StartIndex or a Length: {fields}; its {format} rows hold each field at its offset and width, so declare both for each field",
+        ClientMessage = "'{owner}' declares fields without a StartIndex or a Length: {fields}; its {format} rows hold each field at its offset and width, so declare both for each field")]
+    public static partial IGenericMessage FieldsWithoutLayout(
+        ILogger logger,
+        string owner,
+        string format,
+        string fields);
 }

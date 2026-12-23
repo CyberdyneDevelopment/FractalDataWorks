@@ -90,7 +90,7 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
             return;
         }
 
-        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.Main), Resolve<IHostPipelineRuns>(), EndpointLogger, scope, ct).ConfigureAwait(false);
+        var running = await PipelineExecutionHistory.RunningPipelines(Resolve<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices), Resolve<IHostPipelineRuns>(), EndpointLogger, scope, ct).ConfigureAwait(false);
         if (running.IsFailure || running.Value is not { } names)
         {
             OnPipelineFetchFailed("etl.PipelineExecution", running.CurrentMessage ?? string.Empty);

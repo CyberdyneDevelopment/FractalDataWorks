@@ -62,7 +62,8 @@ public interface IRecordSourceType : ITypeOption<int, RecordSourceTypeBase>
     /// <remarks>
     /// Why the format builds them (FDW-3823): the HTTP protocols and the file-system and HTTP record connectors each read the container's
     /// metadata with their own copy of this mapping, and each held literal defaults. A choice (a separator, a header, an element name) is
-    /// never defaulted: a container that leaves one out is refused, naming it.
+    /// never defaulted: a container that leaves one out is refused, naming it. A format that takes its columns from the declared fields also
+    /// refuses a container that declares none (FDW-10451).
     /// </remarks>
     IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container);
 

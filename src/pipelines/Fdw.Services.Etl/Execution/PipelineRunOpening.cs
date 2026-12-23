@@ -263,7 +263,7 @@ internal sealed class PipelineRunOpening
                 Id = executionId, PipelineName = pipelineName, TenantId = tenantId, Status = state,
                 ActingPersonId = origin.ActingPersonId, RunMode = origin.RunMode, ExecutingHost = origin.ExecutingHost, ExecutingSlot = origin.ExecutingSlot,
             });
-        var written = await _dataGateways.ByName(DataGatewayNames.Main).Execute<int>(insert, ct).ConfigureAwait(false);
+        var written = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(insert, ct).ConfigureAwait(false);
         return written.IsFailure
             ? GenericResult.Failure(PipelineRunStartLog.RunRowNotWritten(_logger, pipelineName, executionId, written.CurrentMessage))
             : GenericResult.Success();

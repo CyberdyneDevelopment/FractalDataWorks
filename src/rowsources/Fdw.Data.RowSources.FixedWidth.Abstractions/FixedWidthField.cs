@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Fdw.Data.Abstractions;
+using Fdw.Data.RowSources.Abstractions.Logging;
+using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
 using RecordParser.Builders.Writer;
 
 namespace Fdw.Data.RowSources.FixedWidth.Abstractions;
@@ -48,8 +52,7 @@ public sealed class FixedWidthField
     /// </summary>
     /// <param name="container">The container.</param>
     /// <returns>The fields that state both; none when the container declares no fields.</returns>
-    /// <remarks>A field that states no offset or width is left out, and a reader or writer given no fields refuses them rather than
-    /// guessing widths.</remarks>
+    /// <remarks>A field without an offset or a width is left out; <see cref="Refusal"/> refuses its container.</remarks>
     public static List<FixedWidthField> FromContainer(IStorageContainer container)
     {
         var fields = new List<FixedWidthField>();
@@ -68,4 +71,23 @@ public sealed class FixedWidthField
 
         return fields;
     }
+
+    /// <summary>Returns why a container cannot be read or written as fixed width: no fields, or fields without an offset or a width.</summary>
+    /// <param name="container">The container.</param>
+    /// <param name="format">The format, for the message.</param>
+    /// <returns>The reason, or null when every field has both.</returns>
+    public static IGenericMessage? Refusal(IStorageContainer container, string format)
+    {
+        var declared = container.Schema?.Fields ?? [];
+        if (declared.Count == 0)
+            return RowSourceLog.FieldsNotDeclared(NullLogger.Instance, container.Name, format, "field with a StartIndex and a Length");
+
+        var without = declared.Where(field => !Has(field, "StartIndex") || !Has(field, "Length")).Select(field => field.Name).ToList();
+        return without.Count == 0
+            ? null
+            : RowSourceLog.FieldsWithoutLayout(NullLogger.Instance, container.Name, format, string.Join(", ", without));
+    }
+
+    private static bool Has(IField field, string key) =>
+        field.Metadata is { } meta && meta.TryGetValue(key, out var value) && value is not null;
 }

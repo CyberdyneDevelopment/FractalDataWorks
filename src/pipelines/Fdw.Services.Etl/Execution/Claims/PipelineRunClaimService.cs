@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -32,23 +33,29 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
     private readonly IDataGateway _gateway;
     private readonly string? _operationalConnection;
     private readonly PipelineRunClaimSettingsHolder _holder;
+    private readonly RunTenantReach _reach;
     private readonly ILogger _logger;
     private readonly IPipelineLapsedClaims? _lapsed;
+
+    // The runs claimed here after the check of the tenant: a renewal and a release state no tenant.
+    private readonly ConcurrentDictionary<Guid, byte> _claimed = new();
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunClaimService"/> class over the numbers the host reads when it starts.</summary>
     /// <param name="gateway">The gateway that runs the procedures.</param>
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="holder">Holds the four numbers of the claim. They are read when a claim is made, renewed or released, not when the service is made: a route builds its services while
     /// the host maps its routes, before the settings are read at start (FDW-9102).</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="lapsed">Takes the lapsed claims every procedure answers (FDW-6986); null for a caller that has nothing to do with them.</param>
     public PipelineRunClaimService(
-        IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
+        IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettingsHolder holder, RunTenantReach reach, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
     {
         _lapsed = lapsed;
         _gateway = gateway;
         _operationalConnection = operationalConnection;
         _holder = holder;
+        _reach = reach;
         _logger = logger ?? NullLogger<PipelineRunClaimService>.Instance;
     }
 
@@ -56,11 +63,12 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
     /// <param name="gateway">The gateway that runs the procedures.</param>
     /// <param name="operationalConnection">The name of the operational connection the host names; null when it names none.</param>
     /// <param name="settings">The four numbers of the claim.</param>
+    /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="lapsed">Takes the lapsed claims every procedure answers (FDW-6986); null for a caller that has nothing to do with them.</param>
     public PipelineRunClaimService(
-        IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
-        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), logger, lapsed)
+        IDataGateway gateway, string? operationalConnection, PipelineRunClaimSettings settings, RunTenantReach reach, ILogger<PipelineRunClaimService>? logger = null, IPipelineLapsedClaims? lapsed = null)
+        : this(gateway, operationalConnection, PipelineRunClaimSettingsHolder.Of(settings), reach, logger, lapsed)
     {
     }
 
@@ -73,6 +81,12 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineRunClaimOutcome>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, ClaimProcedure));
 
+        var reached = await _reach.ToChange(request.TenantId, "the claim of a run", cancellationToken).ConfigureAwait(false);
+        if (reached.IsFailure)
+            return reached.ToNewResult<PipelineRunClaimOutcome>();
+
+        // Before the procedure is called: a call that is cancelled can leave rows, which its caller releases.
+        _ = _claimed.TryAdd(request.ExecutionId, 0);
         var answered = await Run(
             connection,
             ClaimProcedure,
@@ -118,6 +132,10 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineRunRenewed>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, RenewProcedure));
 
+        // A renewal of no run is the sweep for lapsed claims, which is the host's own work.
+        if (!_reach.IsSystem && (executionIds.Count == 0 || executionIds.Any(id => !_claimed.ContainsKey(id))))
+            return GenericResult<PipelineRunRenewed>.Failure(RunTenantReachLog.ClaimNotCallers(_logger, RenewProcedure));
+
         var answered = await Run(
             connection,
             RenewProcedure,
@@ -149,6 +167,9 @@ public sealed class PipelineRunClaimService : IPipelineRunClaimService
     {
         if (_operationalConnection is not { Length: > 0 } connection)
             return GenericResult<PipelineRunReleased>.Failure(PipelineRunClaimLog.OperationalConnectionNotNamed(_logger, ReleaseProcedure));
+
+        if (!_reach.IsSystem && !_claimed.ContainsKey(executionId))
+            return GenericResult<PipelineRunReleased>.Failure(RunTenantReachLog.ClaimNotCallers(_logger, ReleaseProcedure));
 
         var answered = await Run(
             connection,
