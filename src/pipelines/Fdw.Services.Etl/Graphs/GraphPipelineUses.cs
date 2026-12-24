@@ -82,7 +82,8 @@ public static class GraphPipelineUses
         var noNames = new Dictionary<Guid, string>();
         foreach (var component in graph.Components)
         {
-            if (ComponentTypes.ByName(component.ComponentType).IsAction)
+            // A maintenance step is rendered too, because the store it works on may be bound to a parameter (FDW-10466).
+            if (ComponentTypes.ByName(component.ComponentType) is { IsAction: true } and not IMaintenanceComponentType)
             {
                 AddAction(uses, component);
                 continue;
@@ -94,7 +95,14 @@ public static class GraphPipelineUses
                 return rendered.ToNewResult<IReadOnlyList<PipelineUse>>();
             }
 
-            AddComponent(uses, rendered.Value, noNames);
+            if (ComponentTypes.ByName(component.ComponentType).IsAction)
+            {
+                AddAction(uses, rendered.Value);
+            }
+            else
+            {
+                AddComponent(uses, rendered.Value, noNames);
+            }
         }
 
         return GenericResult<IReadOnlyList<PipelineUse>>.Success(uses);
@@ -135,9 +143,22 @@ public static class GraphPipelineUses
             return;
         }
 
+        // An action that has a container changes its rows (a purge, FDW-10373), so a run is judged on it as on a destination.
+        if (!string.IsNullOrWhiteSpace(action.ContainerName) && !string.IsNullOrWhiteSpace(action.DataStoreName))
+        {
+            Add(uses, new PipelineUse(PipelineUseRelations.Writes, Container, action.ContainerName, ParentsOf(action))
+            {
+                Maintains = ComponentTypes.ByName(action.ComponentType) is IMaintenanceComponentType,
+            });
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(action.DataStoreName))
         {
-            Add(uses, new PipelineUse(PipelineUseRelations.Uses, DataStore, action.DataStoreName, []));
+            Add(uses, new PipelineUse(PipelineUseRelations.Uses, DataStore, action.DataStoreName, [])
+            {
+                Maintains = ComponentTypes.ByName(action.ComponentType) is IMaintenanceComponentType,
+            });
         }
     }
 

@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Extensions;
 using Fdw.Conventions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -137,9 +138,14 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                     return;
                 }
 
-                // Why here and not at the top (FDW-3805): the limit counts from the moment the run starts running, and a refused run never does.
-                using var timeLimit = PipelineRunTimeLimit.Arm(run, request, _logger);
-                await RunPipeline(scope.ServiceProvider, recording, pipelineProvider, dataGateways, broadcaster, request, orgId, run, held, stoppingToken).ConfigureAwait(false);
+                // The stop is written before the run is ended with it.
+                var stops = new PipelineRunStopKeeper(_scopeFactory, run, () => new PipelineRunStop(CodeOfStop(run), ReasonOfStop(run, request)), _logger);
+                await using (stops.ConfigureAwait(false))
+                {
+                    // Why here and not at the top (FDW-3805): the limit counts from the moment the run starts running, and a refused run never does.
+                    using var timeLimit = PipelineRunTimeLimit.Arm(run, request, _logger);
+                    await RunPipeline(scope.ServiceProvider, recording, pipelineProvider, dataGateways, broadcaster, request, orgId, run, held, stoppingToken).ConfigureAwait(false);
+                }
             }
             // Why a person's cancel (or a timeout) wins over the host's stop (FDW-3880): it was asked for first, so the run ends Cancelled with the records the flow closed for it, and its
             // request is forgotten; it is not left Interrupted to be started again.
@@ -150,9 +156,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 // Why drained first: the cancel reads the run's records and closes them, so the records the run queued (its move to Running) are written before.
                 await Drain(recording).ConfigureAwait(false);
                 await HandleCancellation(
-                    executionTracker, dataGateways, _pipelineRuns, broadcaster, request, orgId,
-                    CodeOfStop(run), ReasonOfStop(run, request),
-                    _completionSignaler, _logger).ConfigureAwait(false);
+                    scope.ServiceProvider, _pipelineRuns, request, orgId, CodeOfStop(run), ReasonOfStop(run, request), _completionSignaler, _logger).ConfigureAwait(false);
             }
             // The run has not begun, so it stays stored for the next start.
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested && request.IsStored && !begun)
@@ -168,7 +172,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 keepsRequest = true;
                 PipelineRunRecoveryLog.RunStoppedWithHost(_logger, request.ExecutionId, request.PipelineName);
                 await Drain(recording).ConfigureAwait(false);
-                claimLeftToLapse = !(await InterruptRun(scope.ServiceProvider, executionTracker, broadcaster, request, orgId).ConfigureAwait(false)).Settled;
+                claimLeftToLapse = !(await InterruptRun(scope.ServiceProvider, broadcaster, request, orgId).ConfigureAwait(false)).Settled;
             }
             catch (Exception ex)
             {
@@ -614,7 +618,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // rule says, through the one judgment that ends a run whose host died (it writes the run's row and its records); a queued run keeps its stored request, its records are closed here, and the next
     // start decides what becomes of it. Anyone watching is told, unless the run could not be judged: it is then left open, and its claim lapses and brings it to the sweep.
     internal async Task<IAtOnceRunEnd> InterruptRun(
-        IServiceProvider services, IExecutionTracker executionTracker, IPipelineStatusBroadcaster broadcaster, PipelineExecutionRequest request, Guid? orgId)
+        IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineExecutionRequest request, Guid? orgId)
     {
         var ended = await EndRunCarriedOutAtOnce(services, request).ConfigureAwait(false);
         if (!ended.Settled)
@@ -625,7 +629,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         const string message = "The host stopped while the run was running";
         if (!ended.EndedHere)
         {
-            await CloseQueuedRunWithHost(executionTracker, request, message).ConfigureAwait(false);
+            await CloseQueuedRunWithHost(services, request, message).ConfigureAwait(false);
         }
 
         await broadcaster.BroadcastStatusChange(request.PipelineName, request.ExecutionId, "Interrupted", message, orgId).ConfigureAwait(false);
@@ -645,10 +649,10 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         return await services.GetRequiredService<PipelineAtOnceRecovery>().EndStoppedRun(tenant, request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task CloseQueuedRunWithHost(IExecutionTracker executionTracker, PipelineExecutionRequest request, string message)
+    private async Task CloseQueuedRunWithHost(IServiceProvider services, PipelineExecutionRequest request, string message)
     {
         PipelineRunRecoveryLog.RunInterruptedByStop(_logger, request.ExecutionId, request.PipelineName, SettingDefinitions.MaxPipelineRunRestarts);
-        var closed = await new OpenRunRecords(executionTracker, _logger)
+        var closed = await OpenRunRecords.Of(services, _pipelineRuns.OperationalConnection, _logger)
             .Close(request.ExecutionId, ExecutionStateTypes.Interrupted, "ServerStopped", message, CancellationToken.None).ConfigureAwait(false);
         if (closed.IsFailure)
         {
@@ -658,21 +662,22 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
 
     // Why a stopped run is told apart in this order (FDW-3865): a time limit that passed is the run's own, an evaluation that fired is a stated rule, and anything else is
     // a person's cancel. An evaluation stop is recorded only when nothing had ended the run before it (PipelineRunHandle.StopForEvaluation).
-    private static IPipelineRunOutcome CodeOfStop(PipelineRunHandle run) =>
+    internal static IPipelineRunOutcome CodeOfStop(PipelineRunHandle run) =>
         run.IsTimedOut ? PipelineRunOutcomes.TimedOut : run.IsEvaluationStopped ? PipelineRunOutcomes.EvaluationStopped : PipelineRunOutcomes.Cancelled;
 
-    private static string ReasonOfStop(PipelineRunHandle run, PipelineExecutionRequest request) =>
-        run.IsTimedOut ? PipelineRunTimeLimit.Reason(request) : run.EvaluationReason is { } reason ? reason : CancelledReason;
+    internal static string ReasonOfStop(PipelineRunHandle run, PipelineExecutionRequest request) =>
+        run.IsTimedOut ? PipelineRunTimeLimit.Reason(request)
+        : run.EvaluationReason is { } evaluation ? evaluation
+        : run.ParentReason is { } parent ? parent
+        : CancelledReason;
 
     // Ends a run that was cancelled (or timed out, FDW-3784): the run and every open record under it are closed with the state the stop names, with the code and a message
     // that says how far it got, the run's row in the metrics table is closed the same way, and anyone watching it is told. A run that passed its time limit ends TimedOut
     // (FDW-4278) and any other stop ends Cancelled; a timed-out run is not restarted, since its request is not kept for a run in a state that has ended. The figures are read before the closing,
     // from the events its stages wrote when they finished; a run whose records cannot be read is closed with the reason alone and the failure is logged.
     internal static async Task HandleCancellation(
-        IExecutionTracker executionTracker,
-        IDataGatewayProvider dataGateways,
+        IServiceProvider services,
         IHostPipelineRuns pipelineRuns,
-        IPipelineStatusBroadcaster broadcaster,
         PipelineExecutionRequest request,
         Guid? orgId,
         IPipelineRunOutcome stop,
@@ -680,7 +685,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         IExecutionCompletionSignaler? completionSignaler,
         ILogger logger)
     {
-        var tracking = await RunTrackingReader.Read(executionTracker, request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
+        var tracking = await RunTrackingReader.Read(services.GetRequiredService<IExecutionTracker>(), request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
         if (tracking.IsFailure)
         {
             PipelineRunRecoveryLog.CancelledRunNotRead(logger, request.ExecutionId, tracking.CurrentMessage);
@@ -691,14 +696,14 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         var message = read is { } records ? CancelledRunMessage.Of(reason, records) : reason;
         // The stop states the state its run ends in: TimedOut for a run its time limit stopped, Cancelled for any other stop.
         var endState = stop.ClosesIn;
-        var closed = await new OpenRunRecords(executionTracker, logger)
+        var closed = await OpenRunRecords.Of(services, pipelineRuns.OperationalConnection, logger)
             .Close(request.ExecutionId, endState, stop.Name, message, CancellationToken.None).ConfigureAwait(false);
         if (closed.IsFailure)
         {
             EtlLog.CancellationCompleteFailed(logger, request.ExecutionId, closed.CurrentMessage);
         }
 
-        await PipelineRunRecords.WriteMetricsRow(dataGateways, pipelineRuns, logger, request.ExecutionId, new ExecutionUpdateRecord
+        await PipelineRunRecords.WriteMetricsRow(services.GetRequiredService<IDataGatewayProvider>(), pipelineRuns, logger, request.ExecutionId, new ExecutionUpdateRecord
         {
             Status = endState.Name,
             CompletedAt = DateTimeOffset.UtcNow,
@@ -706,7 +711,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             ErrorMessage = message,
         }).ConfigureAwait(false);
 
-        await broadcaster.BroadcastStatusChange(request.PipelineName, request.ExecutionId, endState.Name, message, orgId).ConfigureAwait(false);
+        await services.GetRequiredService<IPipelineStatusBroadcaster>().BroadcastStatusChange(request.PipelineName, request.ExecutionId, endState.Name, message, orgId).ConfigureAwait(false);
 
         completionSignaler?.Signal(request.ExecutionId, false, stop.Name);
     }

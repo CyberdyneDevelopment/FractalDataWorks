@@ -51,7 +51,10 @@ internal static class PipelineRunStartGate
         return run.State.IsTerminal ? PipelineRunGateAnswer.Leave : PipelineRunGateAnswer.RunsElsewhere;
     }
 
-    private static bool IsWaiting(IExecutionItem run) =>
+    /// <summary>Checks whether a run has not started.</summary>
+    /// <param name="run">The run.</param>
+    /// <returns><see langword="true"/> when it has not.</returns>
+    internal static bool IsWaiting(IExecutionItem run) =>
         string.Equals(run.State.Name, ExecutionStateTypes.Scheduled.Name, StringComparison.Ordinal)
         || string.Equals(run.State.Name, ExecutionStateTypes.AwaitingApproval.Name, StringComparison.Ordinal);
 }

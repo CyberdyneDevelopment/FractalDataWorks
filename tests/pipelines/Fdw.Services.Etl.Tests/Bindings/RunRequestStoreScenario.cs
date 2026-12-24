@@ -10,6 +10,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -19,6 +20,7 @@ using Fdw.Services.Etl.Tests.Execution;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.Hosts.Configuration;
 using Fdw.Services.Pipelines;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -64,6 +66,9 @@ internal sealed class RunRequestStoreScenario
     /// <summary>Gets the execution tracker the store reads and closes runs through.</summary>
     public Mock<IExecutionTracker> Tracker { get; } = new();
 
+    /// <summary>Gets the execution items the store's transactions wrote.</summary>
+    public List<ExecutionItemWrite> Written { get; } = [];
+
     /// <summary>Gets the hosts provider the store reads its Host row from.</summary>
     public Mock<IHostConfigurationProvider> Hosts { get; } = new();
 
@@ -99,8 +104,10 @@ internal sealed class RunRequestStoreScenario
         var environment = new Mock<IHostEnvironment>();
         environment.SetupGet(e => e.ApplicationName).Returns(hostName);
         HostRowIs(ThisHost);
+        Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
         Logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
-        var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(Tracker.Object).AddSingleton(accessor.Object)
+        var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(Tracker.Object).AddSingleton(Transactions()).AddSingleton(new PipelineRunControl()).AddSingleton(accessor.Object)
+            .AddSingleton(Mock.Of<IEffectiveSettingsProvider>())
             .AddSingleton(environment.Object).AddSingleton(Hosts.Object).AddSingleton<IPipelineRunOrigins>(TestRunOrigins.Create(hostName))
             // A host off a slot, so recovery takes up every row of the host as it did before FDW-8432; the slot cases are AStandbyCopyTakesUpNoStoredRun.feature.
             .AddSingleton(TestRunOrigins.Role(null)).BuildServiceProvider();
@@ -220,30 +227,32 @@ internal sealed class RunRequestStoreScenario
         .Setup(t => t.ListExecutions(1, 100, ExecutionItemTypes.Job, state, null, null, It.IsAny<CancellationToken>()))
         .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([.. ids.Select(ListedItem)], 1, 100, ids.Count)));
 
-    /// <summary>The tracker opens the new run of a start-again as the id, and closes, completes and reads runs as an open run.</summary>
-    public void CreatedItemIs(Guid id)
+    /// <summary>The tracker answers every run as an open run with no record under it.</summary>
+    public void RunsAreOpen()
     {
-        var item = new Mock<IExecutionItem>();
-        item.SetupGet(i => i.Id).Returns(id);
-        item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Triggered);
-        Tracker
-            .Setup(t => t.CreateItem(
-                It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
-        Tracker
-            .Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
         Tracker
             .Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
-        // A lost run has no stage or action records here; the run's own record is open (Running).
         Tracker
             .Setup(t => t.GetChildren(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([]));
         Tracker
             .Setup(t => t.GetItem(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid itemId, CancellationToken _) => GenericResult<IExecutionItem>.Success(OpenItem(itemId)));
+            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IExecutionItem>.Success(Item(id, ExecutionStateTypes.Running)));
+        Tracker
+            .Setup(t => t.Hold(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<HeldExecutionItem>.Success(new HeldExecutionItem(Item(id, ExecutionStateTypes.Running), Tenant, null)));
+    }
+
+    /// <summary>The tracker answers one record, in the state, under the run.</summary>
+    public void RecordUnder(Guid run, Guid record, IExecutionStateType state)
+    {
+        Tracker
+            .Setup(t => t.GetChildren(run, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([Item(record, state)]));
+        Tracker
+            .Setup(t => t.Hold(record, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<HeldExecutionItem>.Success(new HeldExecutionItem(Item(record, state), Tenant, null)));
     }
 
     /// <summary>The run is running, with one stage whose events are the given committed loads.</summary>
@@ -290,11 +299,34 @@ internal sealed class RunRequestStoreScenario
         return item.Object;
     }
 
-    private static IExecutionItem OpenItem(Guid id)
+    private static IExecutionItem Item(Guid id, IExecutionStateType state)
     {
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(id);
-        item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
+        item.SetupGet(i => i.Name).Returns("daily-report");
+        item.SetupGet(i => i.State).Returns(state);
+        item.SetupGet(i => i.ItemType).Returns(ExecutionItemTypes.Job);
         return item.Object;
+    }
+
+    // The caller's rows go to the scenario's gateway; the items are written when no row failed.
+    private IExecutionItemTransactions Transactions()
+    {
+        var unit = new Mock<IDataGatewayTransaction>();
+        unit.Setup(u => u.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => Gateway.Object.Execute<int>(command, target, token));
+        var transactions = new Mock<IExecutionItemTransactions>();
+        transactions
+            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> rows, CancellationToken token) =>
+            {
+                var own = await rows(unit.Object, token);
+                if (own.IsFailure)
+                    return own.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+
+                Written.AddRange(writes);
+                return GenericResult<IReadOnlyList<HeldExecutionItem>>.Success([]);
+            });
+        return transactions.Object;
     }
 }

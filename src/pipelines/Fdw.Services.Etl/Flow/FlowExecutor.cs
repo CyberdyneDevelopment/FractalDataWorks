@@ -150,13 +150,17 @@ public sealed class FlowExecutor : IFlowExecutor
         IGenericResult? failure = null;
         try
         {
+            // Why the token is read after each wait (FDW-10590): a wait on a task that is already complete ends without a look at the token, so a component that
+            // gets here after the run was stopped would open its stage and run.
             await before.WaitAsync(stop.Token).ConfigureAwait(false);
+            stop.Token.ThrowIfCancellationRequested();
             await stages.Started.Enter().WaitAsync(stop.Token).ConfigureAwait(false);
+            stop.Token.ThrowIfCancellationRequested();
 
             started = DateTimeOffset.UtcNow;
             live?.ComponentStarted(component.Name);
-            // Why None on the Task.Run: the component is given stop.Token, which is how it learns of a cancel, and the two waits above already end here when it is
-            // cancelled, so a second token on the Task.Run would only cancel the start of a delegate that is about to be started.
+            // Why None on the Task.Run: the component is given stop.Token, which is how it learns of a cancel, and a run that is already stopped
+            // ended above, so a second token on the Task.Run would only cancel the start of a delegate that is about to be started.
             var result = await Task.Run(() => component.Run(ports, stop.Token), CancellationToken.None).ConfigureAwait(false);
             succeeded = result.IsSuccess;
             if (result.IsFailure)

@@ -11,7 +11,8 @@ namespace Fdw.Services.Etl.Tests.Pipelines;
 
 /// <summary>
 /// An ETL gateway fake for script tests (FDW-1443): answers a script read with the rows it was given, a streamed read with a
-/// record source over them or the one it was given (FDW-4903), a script run with the rows affected it was given, and keeps every
+/// record source over them or the one it was given (FDW-4903), a script run with the rows affected it was given, a maintenance command
+/// with the outcomes it was given in turn (FDW-10373), and keeps every
 /// command it was asked to run, with the data store it was asked to run on.
 /// </summary>
 internal sealed class ScriptingGateway
@@ -63,6 +64,14 @@ internal sealed class ScriptingGateway
                 return Task.FromResult<IGenericResult<int>>(
                     fails ? GenericResult<int>.Failure(refusal) : GenericResult<int>.Success(affected));
             });
+        gateway
+            .Setup(g => g.Execute(It.IsAny<IMaintenanceCommand>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((IMaintenanceCommand command, string store, CancellationToken token) =>
+            {
+                Maintained.Add((store, command));
+                return Task.FromResult<IGenericResult<MaintenanceOutcome>>(
+                    Outcomes.TryDequeue(out var outcome) ? GenericResult<MaintenanceOutcome>.Success(outcome) : GenericResult<MaintenanceOutcome>.Failure(refusal));
+            });
         Gateway = gateway.Object;
     }
 
@@ -71,4 +80,10 @@ internal sealed class ScriptingGateway
 
     /// <summary>Gets every command asked of the gateway, in order, with the data store it named.</summary>
     public List<(string Store, IScriptedDataCommand Command)> Commands { get; } = [];
+
+    /// <summary>Gets the outcomes the maintenance commands answer, in order; a command past the last one fails.</summary>
+    public Queue<MaintenanceOutcome> Outcomes { get; } = new();
+
+    /// <summary>Gets every maintenance command asked of the gateway, in order, with the data store it named.</summary>
+    public List<(string Store, IMaintenanceCommand Command)> Maintained { get; } = [];
 }

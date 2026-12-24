@@ -34,8 +34,11 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     /// <summary>Gets or sets what happens just before this host claims a member (FDW-9487), in the unit of its write; it runs once.</summary>
     internal Func<Task>? OnClaiming { get; set; }
 
-    /// <summary>Gets or sets what happens just before this host commits; it runs once.</summary>
+    /// <summary>Gets or sets what happens just before this host commits a unit of work; it runs once.</summary>
     internal Func<Task>? OnCommitting { get; set; }
+
+    /// <summary>Gets or sets what happens just before each write and the commit of a unit of work, given its number in the unit (FDW-10398).</summary>
+    internal Func<int, Task>? OnUnitStep { get; set; }
 
     /// <summary>Gets or sets a value indicating whether a statement is translated with the connection's setting, as a connection does.</summary>
     internal bool BindsSettings { get; set; } = true;
@@ -51,6 +54,9 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
 
     /// <summary>Gets the numbers of the errors SQL Server raised.</summary>
     internal List<int> Errors { get; } = [];
+
+    /// <summary>Gets the calls made to SQL Server, with their times.</summary>
+    internal ServerCalls Calls { get; } = new();
 
     /// <inheritdoc/>
     public string ConnectionName => UsersDatabaseFixture.StoreName;
@@ -84,7 +90,7 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     /// <inheritdoc/>
     public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
-        await using var unit = await Begin(cancellationToken);
+        await using var unit = await Begin(isUnitOfWork: false, cancellationToken);
         var answer = await unit.Execute<T>(command, target, cancellationToken);
         if (KeepsSingleStatements)
             await unit.Commit(cancellationToken);
@@ -102,7 +108,7 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     /// <inheritdoc/>
     public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
         string connectionName, CancellationToken cancellationToken = default)
-        => GenericResult<IDataGatewayTransaction>.Success(await Begin(cancellationToken));
+        => GenericResult<IDataGatewayTransaction>.Success(await Begin(isUnitOfWork: true, cancellationToken));
 
     /// <inheritdoc/>
     public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
@@ -140,6 +146,22 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
         => throw new NotSupportedException();
 
+    /// <summary>Adds a statement sent to SQL Server.</summary>
+    /// <param name="statement">The statement.</param>
+    internal void Sent(string statement)
+    {
+        lock (Statements)
+            Statements.Add(statement);
+    }
+
+    /// <summary>Adds an error SQL Server raised.</summary>
+    /// <param name="number">The number of the error.</param>
+    internal void Raised(int number)
+    {
+        lock (Errors)
+            Errors.Add(number);
+    }
+
     /// <summary>The container a command is addressed to.</summary>
     /// <param name="target">The address.</param>
     /// <returns>The container.</returns>
@@ -165,10 +187,11 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
         return happens is null ? Task.CompletedTask : happens();
     }
 
-    private async Task<SqlServerUnit> Begin(CancellationToken cancellationToken)
+    private async Task<SqlServerUnit> Begin(bool isUnitOfWork, CancellationToken cancellationToken)
     {
         Units++;
-        var connection = await _open();
-        return new SqlServerUnit(this, connection, (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken));
+        var connection = await Calls.Time("open a connection", _open);
+        var transaction = await Calls.Time("begin a transaction", async () => await connection.BeginTransactionAsync(cancellationToken));
+        return new SqlServerUnit(this, connection, (SqlTransaction)transaction, isUnitOfWork);
     }
 }

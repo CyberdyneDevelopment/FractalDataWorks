@@ -1,4 +1,4 @@
-"""A publish to nuget.org goes on after a push that got no answer, and stops on a refusal (FDW-10243).
+"""A publish to nuget.org goes on after a push that got no answer or a server error, and stops on a refusal (FDW-10243, FDW-10551).
 
 Each scenario runs scripts/push-nuget.sh against a fake `dotnet` on PATH, which gives each push the next answer of a
 list: no network, no build, nothing is pushed.
@@ -30,7 +30,10 @@ DROPPED = "error: The response ended prematurely."
 TIMED_OUT = "error: The HTTP request to 'PUT https://www.nuget.org/api/v2/package/' has timed out after 300000ms."
 QUOTA = "error: Response status code does not indicate success: 403 (Quota Exceeded)."
 BAD_KEY = "error: Response status code does not indicate success: 401 (Unauthorized)."
-BUSY = "error: Response status code does not indicate success: 503 (Service Unavailable)."
+FORBIDDEN = "error: Response status code does not indicate success: 403 (Forbidden)."
+BAD_REQUEST = "error: Response status code does not indicate success: 400 (Bad Request)."
+SERVER_ERRORS = {code: f"error: Response status code does not indicate success: {code} ({reason})." for code, reason in (
+    (408, "Request Timeout"), (429, "Too Many Requests"), (500, "Internal Server Error"), (502, "Bad Gateway"), (503, "Service Unavailable"))}
 
 
 class Publish:
@@ -88,16 +91,31 @@ class PushNugetTests(unittest.TestCase):
         publish = Publish(self, [DROPPED] * 9)
         self.assertEqual(publish.round(), 1)
         self.assertEqual(publish.lines("pushes"), ["A.1.0.0.nupkg"] * 3)
-        self.assertIn("pushing A.1.0.0.nupkg failed 3 time(s) with no answer", publish.text)
+        self.assertIn("pushing A.1.0.0.nupkg failed 3 time(s) with no answer or a server error, the last with no answer", publish.text)
         self.assertEqual(publish.lines("output"), [])
+
+    def test_a_push_that_got_a_server_error_is_sent_again_and_the_round_goes_on(self):
+        for code, answer in SERVER_ERRORS.items():
+            with self.subTest(code=code):
+                publish = Publish(self, [answer])
+                self.assertEqual(publish.round(), 0, publish.text)
+                self.assertEqual(publish.lines("pushes"), ["A.1.0.0.nupkg", "A.1.0.0.nupkg", "B.1.0.0.nupkg"])
+                self.assertIn(f"a server error (HTTP {code}) from nuget.org for A.1.0.0.nupkg", publish.text)
+
+    def test_server_errors_and_lost_connections_share_one_count(self):
+        publish = Publish(self, [DROPPED, SERVER_ERRORS[502], SERVER_ERRORS[503], ""])
+        self.assertEqual(publish.round(), 1)
+        self.assertEqual(publish.lines("pushes"), ["A.1.0.0.nupkg"] * 3)
+        self.assertIn("pushing A.1.0.0.nupkg failed 3 time(s)", publish.text)
+        self.assertIn("HTTP 503", publish.text)
 
     def test_the_tries_are_counted_for_each_package(self):
         publish = Publish(self, [DROPPED, DROPPED, "", DROPPED, DROPPED])
         self.assertEqual(publish.round(), 0, publish.text)
         self.assertEqual(publish.lines("pushes"), ["A.1.0.0.nupkg"] * 3 + ["B.1.0.0.nupkg"] * 3)
 
-    def test_a_refusal_with_an_http_status_is_not_sent_again(self):
-        for answer in (BAD_KEY, BUSY):
+    def test_a_refusal_is_not_sent_again(self):
+        for answer in (BAD_REQUEST, BAD_KEY, FORBIDDEN):
             with self.subTest(answer=answer):
                 publish = Publish(self, [answer])
                 self.assertEqual(publish.round(), 1)

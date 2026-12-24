@@ -61,7 +61,8 @@ public sealed class EtlGatewayServiceTests
     }
 
     private static (EtlGatewayService Sut, ScriptedConnection Connection, Mock<IDataConnectionProvider> Connections) Build(
-        string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null, bool maintained = false)
+        string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null,
+        IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false)
     {
         var connection = new ScriptedConnection(maintained);
         var store = new Mock<IDataStoreImplementationConfiguration>();
@@ -74,13 +75,19 @@ public sealed class EtlGatewayServiceTests
             .ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Mock.Object));
         var dataStores = new Mock<IDataStoreProvider>();
         dataStores.Setup(p => p.GetReference("Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(lookup ?? GenericResult<DataStoreReference>.Success(new DataStoreReference("Warehouse", ConnectionId, hostDeclared)));
+            .ReturnsAsync(lookup ?? GenericResult<DataStoreReference>.Success(new DataStoreReference("Warehouse", hostDeclared ? null : ConnectionId, hostDeclared)));
+        var declaredConnections = new Mock<IDeclaredConnectionProvider>();
+        declaredConnections.Setup(p => p.Get("Warehouse", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(declared ?? GenericResult<IDataConnection>.Success(connection.Mock.Object));
         var caller = new Mock<IAuthenticationContext>();
         caller.SetupGet(c => c.Roles).Returns(roles ?? []);
         caller.SetupGet(c => c.IsSystemContext).Returns(systemContext);
+        caller.SetupGet(c => c.ActiveTenantId).Returns(systemContext ? null : globalTenant ? AuthConstants.GlobalTenantId : Guid.CreateVersion7());
+        caller.SetupGet(c => c.Claims).Returns(
+            globalTenant ? new Dictionary<string, object>(StringComparer.Ordinal) { ["globalTenant"] = "true" } : new Dictionary<string, object>(StringComparer.Ordinal));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(roles is null && !systemContext ? null : caller.Object);
-        return (new EtlGatewayService(stores.Object, connections.Object, dataStores.Object, accessor.Object), connection, connections);
+        return (new EtlGatewayService(stores.Object, connections.Object, declaredConnections.Object, dataStores.Object, accessor.Object), connection, connections);
     }
 
     private static ScriptRunCommand Command(string text = "DELETE FROM dbo.T") => new(text, []);
@@ -332,19 +339,105 @@ public sealed class EtlGatewayServiceTests
     }
 
     [Theory]
-    [InlineData("Admin", false, "DataEngineer")]
-    [InlineData("DataEngineer", true, "declared by the host")]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task AMaintenanceCommandPassesTheChecksOfAScript(string role, bool hostDeclared, string reason)
+    public async Task AMaintenanceCommandOfACallerWithoutTheRoleIsRefusedOnAnyStore(bool hostDeclared)
     {
-        var (sut, connection, _) = Build([role], hostDeclared, maintained: true);
+        var (sut, connection, _) = Build(["Admin"], hostDeclared, maintained: true);
 
         var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
 
         ran.IsFailure.ShouldBeTrue();
-        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain(reason);
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain("DataEngineer");
         connection.Maintained.ShouldBeEmpty();
+    }
+
+    private static IMaintenanceCommand[] EveryCommand() =>
+    [
+        new RebuildIndexesCommand(true, [], 5, 30, 1000, null),
+        Statistics(),
+        new BackUpLogCommand("/backups/log.trn", null),
+        new CycleErrorLogCommand(null, null),
+        new PurgeRowsCommand(new MaintainedObject("dbo", "Log"), "WrittenAt", DateTimeOffset.UnixEpoch, null, 100, null),
+    ];
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task NoMaintenanceCommandOfATenantRunsOnAStoreTheHostDeclares()
+    {
+        var (sut, connection, _) = Build(["DataEngineer"], hostDeclared: true, maintained: true);
+
+        foreach (var command in EveryCommand())
+        {
+            var ran = await sut.Execute(command, "Warehouse", TestContext.Current.CancellationToken);
+            ran.IsFailure.ShouldBeTrue();
+            ran.Messages[0].Code.ShouldBe("ETLGATEWAY-101415");
+            ClientTexts(ran).ShouldHaveSingleItem().ShouldContain(HostStoreMaintenance.Refusal("Warehouse"));
+        }
+
+        connection.Maintained.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheGlobalTenantRequiresTheRoleOnAStoreTheHostDeclares()
+    {
+        var (sut, connection, _) = Build(["Admin"], hostDeclared: true, maintained: true, globalTenant: true);
+
+        var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain("DataEngineer");
+        connection.Maintained.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task EveryMaintenanceCommandRunsOnTheDeclaredConnectionOfAStoreTheHostDeclares()
+    {
+        var (sut, connection, connections) = Build(["DataEngineer"], hostDeclared: true, maintained: true, globalTenant: true);
+        var commands = EveryCommand();
+
+        foreach (var command in commands)
+        {
+            var ran = await sut.Execute(command, "Warehouse", TestContext.Current.CancellationToken);
+            ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
+        }
+
+        connection.Maintained.ShouldBe(commands);
+        connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScriptIsRefusedOnAStoreTheHostDeclaresThatIsMaintained()
+    {
+        var (sut, connection, _) = Build(["DataEngineer"], hostDeclared: true, maintained: true);
+
+        var ran = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        connection.Ran.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task ADeclaredConnectionThatCannotBeBuiltTellsTheCallerWhy()
+    {
+        var (sut, _, _) = Build(["DataEngineer"], hostDeclared: true,
+            declared: GenericResult<IDataConnection>.Failure(new GenericMessage("no connection of that name is declared")), maintained: true, globalTenant: true);
+
+        var ran = await sut.Execute(Statistics(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain("no connection of that name is declared");
+        ConnectionFailures.ConnectionOf(ran).ShouldBeNull();
     }
 
     [Fact]

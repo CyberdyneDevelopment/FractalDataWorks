@@ -273,6 +273,39 @@ public sealed partial class PipelineComponentConfiguration : IGenericConfigurati
     /// <summary>Gets or sets the variable that holds the id of the stored grant an Ask component judges a grant-or-person call against (FDW-6142). Null when the component does not state it.</summary>
     public string? GrantVariable { get; set; }
 
+    /// <summary>Gets or sets whether a maintenance step works on every table (FDW-10373). Null when the component does not state it.</summary>
+    public bool? AllTables { get; set; }
+
+    /// <summary>Gets or sets the tables a maintenance step works on, one on each line as <c>schema.table</c> (FDW-10373). Null when the component does not state it.</summary>
+    public string? MaintainedTables { get; set; }
+
+    /// <summary>Gets or sets the fragmentation from which an index is reorganized, in percent (FDW-10373). Null when the component does not state it.</summary>
+    public int? ReorganizePercent { get; set; }
+
+    /// <summary>Gets or sets the fragmentation from which an index is rebuilt, in percent (FDW-10373). Null when the component does not state it.</summary>
+    public int? RebuildPercent { get; set; }
+
+    /// <summary>Gets or sets the smallest index a Rebuild indexes step works on, in pages (FDW-10373). Null when the component does not state it.</summary>
+    public int? MinimumPages { get; set; }
+
+    /// <summary>Gets or sets the file a Back up log step writes to; it may name variables in double braces (FDW-10373). Null when the component does not state it.</summary>
+    public string? BackupDestination { get; set; }
+
+    /// <summary>Gets or sets the procedure a Cycle error log step runs, as <c>schema.procedure</c> (FDW-10373). Null when the component does not state it.</summary>
+    public string? ProcedureName { get; set; }
+
+    /// <summary>Gets or sets the column that dates a row a Purge rows step may delete (FDW-10373). Null when the component does not state it.</summary>
+    public string? DateColumn { get; set; }
+
+    /// <summary>Gets or sets the age from which a Purge rows step deletes a row, in days (FDW-10373). Null when the component does not state it.</summary>
+    public int? AgeDays { get; set; }
+
+    /// <summary>Gets or sets the time zone of the dates of <see cref="DateColumn"/> when they have no offset (FDW-10373). Null when the component does not state it.</summary>
+    public string? DateTimeZone { get; set; }
+
+    /// <summary>Gets or sets how long each statement of a maintenance step may run, in seconds (FDW-10373). Null when the component does not state it.</summary>
+    public int? TimeoutSeconds { get; set; }
+
     /// <summary>Gets or sets the horizontal position the console draws the component at; the engine never reads it.</summary>
     public int? LayoutX { get; set; }
 

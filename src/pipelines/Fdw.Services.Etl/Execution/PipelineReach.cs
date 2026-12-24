@@ -40,6 +40,9 @@ public sealed record PipelineReach(
     /// <summary>Gets the stage containers the run's loads write beside their targets (FDW-8482).</summary>
     public IReadOnlyList<PipelineStageUse> Stages { get; init; } = [];
 
+    /// <summary>Gets the data stores maintenance steps work on as a whole, each once (FDW-10466). A purge is in <see cref="Containers"/>.</summary>
+    public IReadOnlyList<string> MaintainedStores { get; init; } = [];
+
     /// <summary>Reads what a pipeline reads and writes for a run given these values.</summary>
     /// <param name="graph">The pipeline, read whole.</param>
     /// <param name="parameters">The run's typed values by parameter name.</param>
@@ -72,11 +75,14 @@ public sealed record PipelineReach(
                 .Select(use => new ReachedDataSet(use.Name, Writes(use)))
                 .Distinct()],
             [.. uses.Where(use => string.Equals(use.Kind, PipelineUseKinds.Container, StringComparison.Ordinal))
-                .Select(use => new ReachedContainer(use.Parents[0], use.Parents.Count > 1 ? use.Parents[1] : string.Empty, use.Name, Writes(use)))
+                .Select(use => new ReachedContainer(use.Parents[0], use.Parents.Count > 1 ? use.Parents[1] : string.Empty, use.Name, Writes(use)) { Maintains = use.Maintains })
                 .Distinct()])
         {
             PipelineId = graph.Id,
             Stages = stages.Value,
+            MaintainedStores = [.. uses.Where(use => use.Maintains && string.Equals(use.Kind, PipelineUseKinds.DataStore, StringComparison.Ordinal))
+                .Select(use => use.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)],
         });
     }
 

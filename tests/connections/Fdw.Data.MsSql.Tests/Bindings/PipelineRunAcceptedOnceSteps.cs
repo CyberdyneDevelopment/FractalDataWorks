@@ -25,7 +25,9 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     private PipelineRunHostRig? _host;
     private Guid _stored;
     private Guid _child;
+    private bool _hasStopped;
     private IGenericResult<(Guid Run, bool IsNew)>? _repeat;
+    private IGenericResult<(Guid Run, bool IsNew)>? _refused;
     private IGenericResult? _takenBack;
     private PipelineRunGateAnswer[] _starts = [];
 
@@ -60,7 +62,11 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     public async Task AHostThatStopsAsItCommits()
     {
         _host = await NewHost();
-        _host.Gateway.OnCommitting = () => throw new InvalidOperationException("The host stopped.");
+        _host.Gateway.OnCommitting = () =>
+        {
+            _hasStopped = true;
+            throw new InvalidOperationException("The host stopped.");
+        };
     }
 
     [Given("the fire's run is stored and its host has stopped")]
@@ -98,6 +104,7 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
         // The write may pass the stop on or answer it as a failure.
         IGenericResult<(Guid Run, bool IsNew)>? answer = null;
         var stopped = await Record.ExceptionAsync(async () => answer = await HostOfTheScenario.Accept(Key));
+        _hasStopped.ShouldBeTrue(answer?.CurrentMessage);
         (stopped is not null || answer is { IsFailure: true }).ShouldBeTrue("the run was accepted");
     }
 
@@ -106,8 +113,15 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     {
         IGenericResult<Guid>? answer = null;
         var stopped = await Record.ExceptionAsync(async () => answer = await HostOfTheScenario.AcceptUnder(_stored, _tenant));
+        _hasStopped.ShouldBeTrue(answer?.CurrentMessage);
         (stopped is not null || answer is { IsFailure: true }).ShouldBeTrue("the run was accepted");
     }
+
+    [When("a host accepts the fire for a caller of another tenant")]
+    public async Task AHostAcceptsForAnotherTenant() => _refused = await (await NewHost()).AcceptAs(PipelineRunHostRig.FireOf(Guid.NewGuid()), Key);
+
+    [When("a host accepts the fire for no caller")]
+    public async Task AHostAcceptsForNoCaller() => _refused = await (await NewHost()).AcceptAs(null, Key);
 
     [When("the fire is repeated on another host")]
     public async Task TheFireIsRepeated() => _repeat = await (await NewHost()).Fire(Key);
@@ -150,8 +164,15 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     }
 
     [When("another host takes the run back")]
-    public async Task AnotherHostTakesTheRunBack()
-        => _takenBack = await (await NewHost()).Acceptance.Refuse(_stored, "QueueFull", "The queue is full", TestContext.Current.CancellationToken);
+    public async Task AnotherHostTakesTheRunBack() => _takenBack = await (await NewHost()).TakeBack(_stored, _tenant);
+
+    [Then("the fire is refused because the caller does not act in its tenant")]
+    public void TheFireIsRefused()
+    {
+        var refused = _refused.ShouldNotBeNull();
+        refused.IsFailure.ShouldBeTrue();
+        refused.CurrentMessage.ShouldNotBeNull().ShouldContain("not a tenant the caller acts in");
+    }
 
     [Then("nothing of the fire is stored")]
     public async Task NothingIsStored()
@@ -165,6 +186,7 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     [Then("one whole run of the fire is stored")]
     public async Task OneWholeRunIsStored()
     {
+        _ = Answered(_repeat);
         await WholeRun(Key);
         (await Database.Rows("SELECT Id FROM ops.ExecutionItem WHERE TenantId = @tenant", ("@tenant", _tenant))).Count.ShouldBe(1);
     }
@@ -215,8 +237,9 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     {
         foreach (var (key, answers) in _rounds)
         {
+            var answered = answers.Select(answer => Answered(answer).Run).ToList();
             var run = await WholeRun(key);
-            answers.Select(answer => Answered(answer).Run).ShouldAllBe(answered => answered == run);
+            answered.ShouldAllBe(given => given == run);
             answers.Count(answer => answer.Value.IsNew).ShouldBe(1);
         }
 
@@ -240,7 +263,9 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     [Then("the run is not taken back")]
     public async Task TheRunIsNotTakenBack()
     {
-        _takenBack.ShouldNotBeNull().IsFailure.ShouldBeTrue();
+        var takenBack = _takenBack.ShouldNotBeNull();
+        takenBack.IsFailure.ShouldBeTrue();
+        takenBack.CurrentMessage.ShouldNotBeNull().ShouldContain("no longer waiting to start");
         (await WholeRun(Key)).ShouldBe(_stored);
         (await Item(_stored))["State"].ShouldBe("Triggered");
     }
@@ -270,7 +295,7 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
         return new PipelineFireKey(_tenant, $"{Guid.NewGuid():D}:{fireTime:O}", fireTime);
     }
 
-    private Task<PipelineRunHostRig> NewHost(string? slot = null) => PipelineRunHostRig.Create(Database, _tenant, _hostId, slot);
+    private Task<PipelineRunHostRig> NewHost(string? slot = null) => PipelineRunHostRig.Create(Database, _hostId, slot);
 
     private async Task StoreOn(string? slot)
     {

@@ -25,16 +25,20 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
     private readonly SqlServerConfigurationGateway _gateway;
     private readonly SqlConnection _connection;
     private readonly SqlTransaction _transaction;
+    private readonly bool _isUnitOfWork;
+    private int _steps;
 
     /// <summary>Initializes a new instance of the <see cref="SqlServerUnit"/> class.</summary>
     /// <param name="gateway">The gateway the unit was begun on.</param>
     /// <param name="connection">The unit's own open connection.</param>
     /// <param name="transaction">The transaction on it.</param>
-    internal SqlServerUnit(SqlServerConfigurationGateway gateway, SqlConnection connection, SqlTransaction transaction)
+    /// <param name="isUnitOfWork">Whether the caller began the unit, and not the gateway for one statement.</param>
+    internal SqlServerUnit(SqlServerConfigurationGateway gateway, SqlConnection connection, SqlTransaction transaction, bool isUnitOfWork)
     {
         _gateway = gateway;
         _connection = connection;
         _transaction = transaction;
+        _isUnitOfWork = isUnitOfWork;
         IsActive = true;
     }
 
@@ -47,6 +51,9 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
         if (command is IQueryCommand { ClaimsRows: true })
             await _gateway.BeforeClaiming();
 
+        if (command is not IQueryCommand)
+            await BeforeStep();
+
         return await Run<T>(command, _gateway.Container(target), cancellationToken);
     }
 
@@ -57,8 +64,15 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
     /// <inheritdoc/>
     public async Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
     {
-        await _gateway.BeforeCommitting();
-        await _transaction.CommitAsync(cancellationToken);
+        await BeforeStep();
+        if (_isUnitOfWork)
+            await _gateway.BeforeCommitting();
+
+        await _gateway.Calls.Time("commit", async () =>
+        {
+            await _transaction.CommitAsync(cancellationToken);
+            return true;
+        });
         IsActive = false;
         return GenericResult.Success();
     }
@@ -81,6 +95,8 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
         await _transaction.DisposeAsync();
         await _connection.DisposeAsync();
     }
+
+    private Task BeforeStep() => _isUnitOfWork && _gateway.OnUnitStep is { } happens ? happens(++_steps) : Task.CompletedTask;
 
     private async Task<IGenericResult<T>> Run<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken)
     {
@@ -112,18 +128,21 @@ internal sealed class SqlServerUnit : IDataGatewayTransaction
         await using var native = translated.Value!;
         native.Connection = _connection;
         native.Transaction = _transaction;
-        _gateway.Statements.Add(native.CommandText);
+        _gateway.Sent(native.CommandText);
         try
         {
             if (typeof(T) == typeof(int))
-                return GenericResult<T>.Success((T)(object)await native.ExecuteNonQueryAsync(cancellationToken));
+                return GenericResult<T>.Success((T)(object)await _gateway.Calls.Time(native.CommandText, () => native.ExecuteNonQueryAsync(cancellationToken)));
 
-            await using var reader = await native.ExecuteReaderAsync(cancellationToken);
-            return await SqlServerRows.ReadAs<T>(reader, container, cancellationToken);
+            return await _gateway.Calls.Time(native.CommandText, async () =>
+            {
+                await using var reader = await native.ExecuteReaderAsync(cancellationToken);
+                return await SqlServerRows.ReadAs<T>(reader, container, cancellationToken);
+            });
         }
         catch (SqlException exception)
         {
-            _gateway.Errors.Add(exception.Number);
+            _gateway.Raised(exception.Number);
             return GenericResult<T>.Failure(new GenericMessage($"SQL Server error {exception.Number}: {exception.Message}"));
         }
     }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Data;
+using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -512,6 +513,11 @@ public sealed class AnswerRequests : IAnswerRequests
             ? GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AnswerNotRecorded(_logger, requestId, "no row changed although the request is open"))
             : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AlreadyAnswered(_logger, requestId, row.StateName));
     }
+
+    /// <summary>Checks whether a run was started by an answer.</summary>
+    /// <param name="run">The run.</param>
+    /// <returns><see langword="true"/> when it was.</returns>
+    internal static bool IsContinuation(IExecutionItem run) => run.TriggerSource is { } source && source.StartsWith(TriggerSourcePrefix, StringComparison.Ordinal);
 
     // The start: what the continuation is given is read from the request's rows, the start is claimed under the asking run's chain (only one call makes the claim), the continuation is started as the caller,
     // the request moves to Started and the claim records how it ended.

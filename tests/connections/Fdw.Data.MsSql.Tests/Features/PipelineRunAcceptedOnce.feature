@@ -9,6 +9,16 @@ Feature: A scheduled fire starts one run, whichever moment its host stops at
     When the fire is repeated on another host
     Then one whole run of the fire is stored
 
+  Scenario Outline: A fire accepted for a caller that does not act in its tenant is refused
+    When a host accepts the fire for <caller>
+    Then the fire is refused because the caller does not act in its tenant
+    And nothing of the fire is stored
+
+    Examples:
+      | caller                     |
+      | a caller of another tenant |
+      | no caller                  |
+
   Scenario: The host stops after the run is stored and before it is started
     Given the fire's run is stored and its host has stopped
     When another host starts the stored runs

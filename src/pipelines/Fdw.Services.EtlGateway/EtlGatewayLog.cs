@@ -6,7 +6,7 @@ namespace Fdw.Services.EtlGateway;
 
 /// <summary>
 /// MessageLogging for the ETL gateway (FDW-1479): why a script or a maintenance command is refused, and how a run went.
-/// EventId range: 20980-20989.
+/// EventId range: 20980-20989, 70988, 101415.
 /// </summary>
 [MessageLoggingTypeCode("ETLGATEWAY")]
 public static partial class EtlGatewayLog
@@ -16,9 +16,9 @@ public static partial class EtlGatewayLog
         ClientMessage = "The {command} for data store '{dataStore}' is refused: {problem}")]
     public static partial IGenericMessage CommandInvalid(ILogger logger, string dataStore, string command, string problem);
 
-    /// <summary>Logs a command for a store the host declares.</summary>
-    [MessageLogging(EventId = 20981, Level = LogLevel.Error, Message = "Data store '{dataStore}' is declared by the host, which takes no scripts and no maintenance commands: the {command} is refused",
-        ClientMessage = "Data store '{dataStore}' is declared by the host, which takes no scripts and no maintenance commands: the {command} is refused")]
+    /// <summary>Logs a script for a store the host declares.</summary>
+    [MessageLogging(EventId = 20981, Level = LogLevel.Error, Message = "Data store '{dataStore}' is declared by the host, which takes no scripts: the {command} is refused",
+        ClientMessage = "Data store '{dataStore}' is declared by the host, which takes no scripts: the {command} is refused")]
     public static partial IGenericMessage HostStoreRefused(ILogger logger, string dataStore, string command);
 
     /// <summary>Logs a script for a store whose connection has no script extension on this host.</summary>
@@ -52,6 +52,11 @@ public static partial class EtlGatewayLog
     [MessageLogging(EventId = 20989, Level = LogLevel.Error, Message = "Data store '{dataStore}' cannot be maintained on this host: its connection takes no maintenance commands here, so the {command} is refused",
         ClientMessage = "Data store '{dataStore}' cannot be maintained on this host: its connection takes no maintenance commands here, so the {command} is refused")]
     public static partial IGenericMessage MaintenanceNotSupported(ILogger logger, string dataStore, string command);
+
+    /// <summary>Logs a maintenance command for a store the host declares, run by a caller outside the global tenant.</summary>
+    [MessageLogging(EventId = 101415, Level = LogLevel.Error, Message = "The {command} is refused: {reason}",
+        ClientMessage = "The {command} is refused: {reason}")]
+    public static partial IGenericMessage GlobalTenantRequired(ILogger logger, string command, string reason);
 
     /// <summary>Logs a command refused because the host's declaration of its data stores could not be read.</summary>
     [MessageLogging(EventId = 70988, Level = LogLevel.Error, Message = "The {command} for data store '{dataStore}' is refused: whether the host declares the store could not be read ({reason})",

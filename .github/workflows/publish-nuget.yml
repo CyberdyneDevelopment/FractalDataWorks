@@ -75,11 +75,11 @@ on:
         type: string
         default: ''
       no_answer_attempts:
-        description: 'Push only: pushes allowed per package that get no answer from nuget.org (a dropped or timed-out connection), before the run fails. Empty = variable NUGET_NO_ANSWER_ATTEMPTS, else the declared default.'
+        description: 'Push only: pushes allowed per package that get no answer from nuget.org (a dropped or timed-out connection) or a server error (5xx, 408, 429), before the run fails. Empty = variable NUGET_NO_ANSWER_ATTEMPTS, else the declared default.'
         type: string
         default: ''
       no_answer_wait_seconds:
-        description: 'Push only: seconds to wait before a package whose push got no answer is pushed again. Empty = variable NUGET_NO_ANSWER_WAIT_SECONDS, else the declared default.'
+        description: 'Push only: seconds to wait before a package whose push got no answer or a server error is pushed again. Empty = variable NUGET_NO_ANSWER_WAIT_SECONDS, else the declared default.'
         type: string
         default: ''
       key_max_age_seconds:
@@ -185,7 +185,8 @@ jobs:
       #
       # Why these defaults: a refusal normally states its own retry-after (about 1700-2000s seen
       # on the 1.4.0 and 1.5.0 runs), which is what the push waits; QUOTA_WAIT_SECONDS only serves
-      # a refusal that states none. KEY_MAX_AGE is under the hour NuGet/login's key lasts. 345
+      # a refusal that states none. NO_ANSWER_ATTEMPTS and NO_ANSWER_WAIT_SECONDS together wait 9 minutes,
+      # because a feed restart takes minutes. KEY_MAX_AGE is under the hour NuGet/login's key lasts. 345
       # minutes sits under the 360 a GitHub-hosted job may run.
       - name: Resolve push settings
         id: settings
@@ -194,8 +195,8 @@ jobs:
           DEFAULT_QUOTA_WAIT_SECONDS: '1800'
           DEFAULT_QUOTA_BACKOFF_FACTOR: '1.5'
           DEFAULT_QUOTA_RETRY_AFTER_MARGIN_SECONDS: '5'
-          DEFAULT_NO_ANSWER_ATTEMPTS: '4'
-          DEFAULT_NO_ANSWER_WAIT_SECONDS: '15'
+          DEFAULT_NO_ANSWER_ATTEMPTS: '10'
+          DEFAULT_NO_ANSWER_WAIT_SECONDS: '60'
           DEFAULT_KEY_MAX_AGE_SECONDS: '3000'
           DEFAULT_PUBLISH_TIMEOUT_MINUTES: '345'
           DEFAULT_RELEASE_SCHEME: 'allocated'
@@ -418,8 +419,8 @@ jobs:
       # The script pushes one package at a time with --skip-duplicate: a version already on
       # nuget.org is a no-op rather than a hard failure, so a re-run after a partial push finishes
       # the remaining packages. On nuget.org's 403 (Quota Exceeded) it waits the retry-after the
-      # response states and retries the same package; any other error fails at once, naming the
-      # package. The .snupkg symbol package goes with its .nupkg.
+      # response states and retries the same package; after no answer or a server error it sends the
+      # package again; any other error fails at once, naming the package. The .snupkg symbol package goes with its .nupkg.
       - name: NuGet login 1 (OIDC to short-lived key)
         id: login1
         uses: NuGet/login@v1

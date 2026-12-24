@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -9,6 +10,7 @@ using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Results;
+using Fdw.Services.EtlGateway;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Pipelines.Runs;
@@ -32,7 +34,8 @@ namespace Fdw.Services.Etl.Execution;
 /// Every data set it reads or writes must be visible to the caller and the roles must carry the matching datasets permission,
 /// and what the data set's kind says a run reads or writes through it is judged in turn. Wherever the start reaches a data store (a data set's
 /// source, what a Graph data set reads, a container the pipeline names), the store and the connection that serves it must be visible and carry the
-/// matching datastores and connections permissions (FDW-8247, FDW-8269).
+/// matching datastores and connections permissions (FDW-8247, FDW-8269). A store the host declares is refused as a source and a destination; a
+/// maintenance step may work there, with the same permissions (FDW-10373), in a run that acts for the global tenant (FDW-10466).
 /// </para>
 /// <para>
 /// A data set is judged on what its read uses (FDW-8269): its kind states it (<c>IDataSetType.Reads</c> and <c>Writes</c>), and the start asks the
@@ -99,7 +102,7 @@ public sealed class PipelineRunAuthority
         _unrecorded = unrecorded;
         _nesting = nesting;
         _accessor = accessor;
-        _writes = new PipelineRunWriteAdmission(dataSets, runWrites, tenants);
+        _writes = new PipelineRunWriteAdmission(dataSets, dataStores, runWrites, tenants);
     }
 
     /// <summary>Decides whether <paramref name="caller"/> may start the pipeline's run with <paramref name="runRoles"/>.</summary>
@@ -252,6 +255,10 @@ public sealed class PipelineRunAuthority
         var containers = await ReachContainers(reach, chosen, permissions, logger, ct).ConfigureAwait(false);
         if (containers.IsFailure)
             return containers;
+
+        var hostStores = await ReachHostStores(reach, chosen, permissions, actor, runner, logger, ct).ConfigureAwait(false);
+        if (hostStores.IsFailure)
+            return hostStores;
 
         return await _writes.Admit(reach, chosen, permissions, actor, runner, logger, ct).ConfigureAwait(false);
     }
@@ -438,6 +445,11 @@ public sealed class PipelineRunAuthority
         if (store.IsFailure || store.Value is not { } reference)
             return store;
 
+        // A store the host declares has no configuration rows (FDW-10373): no connection row to be visible and no recorded tables. Only a maintenance
+        // step gets this far with one, and ReachHostStores judges it. The maintenance command itself refuses a table that does not exist.
+        if (reference.DeclaredByHost)
+            return GenericResult.Success();
+
         var container = await _dataStores.Get(reached.DataStore, reached.Path, reached.Container, ct).ConfigureAwait(false);
         if (Broke(container))
             return container;
@@ -458,7 +470,56 @@ public sealed class PipelineRunAuthority
         return await ReachStoreConnection(reach, roles, permissions, reference, reached.Writes, logger, ct).ConfigureAwait(false);
     }
 
-    // The store of a container: visible to the caller, and not one the host declared. Its reference carries the connection that serves it.
+    // The stores the host declares that the pipeline's maintenance steps work on (FDW-10466): the roles carry the permissions maintenance requires on
+    // any other data store, and the run acts for the global tenant. A store that is not found is not the host's, and the ETL gateway refuses it.
+    private async Task<IGenericResult> ReachHostStores(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, PipelineRunActor actor, IAuthenticationContext? runner,
+        ILogger logger, CancellationToken ct)
+    {
+        var maintained = reach.Containers.Where(container => container.Maintains).Select(container => container.DataStore)
+            .Concat(reach.MaintainedStores)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in maintained)
+        {
+            var store = await _dataStores.GetReference(name, ct).ConfigureAwait(false);
+            if (Broke(store))
+                return store;
+
+            if (store.IsFailure || store.Value is not { DeclaredByHost: true })
+                continue;
+
+            var refused = await MaintainHostStore(reach, roles, permissions, name, actor, runner, logger, ct).ConfigureAwait(false);
+            if (refused.IsFailure)
+                return refused;
+        }
+
+        return GenericResult.Success();
+    }
+
+    private async Task<IGenericResult> MaintainHostStore(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, string store, PipelineRunActor actor,
+        IAuthenticationContext? runner, ILogger logger, CancellationToken ct)
+    {
+        foreach (var needed in (string[])[DataStoreWrite, ConnectionWrite])
+        {
+            if (!PermissionCoverage.Covers(permissions, needed))
+                return Refuse(logger, reach, roles, $"the roles do not carry {needed}, which maintaining data store '{store}' needs");
+        }
+
+        // The identity the run will act with, not the caller: a schedule fires from a service credential, and its run acts in the schedule's tenant.
+        var identity = runner is null
+            ? await _writes.Identity(reach, roles, permissions, actor, logger, ct).ConfigureAwait(false)
+            : GenericResult<IAuthenticationContext>.Success(runner);
+        if (identity.IsFailure || identity.Value is null)
+            return identity;
+
+        return HostStoreMaintenance.May(identity.Value)
+            ? GenericResult.Success()
+            : Refuse(logger, reach, roles, HostStoreMaintenance.Refusal(store));
+    }
+
+    // The store of a container: visible to the caller, and one the host declared only for a maintenance step. Its reference carries the connection
+    // that serves it.
     private async Task<IGenericResult<DataStoreReference>> ContainerStore(
         PipelineReach reach, IReadOnlyList<string> roles, ReachedContainer reached, ILogger logger, CancellationToken ct)
     {
@@ -469,7 +530,7 @@ public sealed class PipelineRunAuthority
         if (store.IsFailure || store.Value is null)
             return Refuse(logger, reach, roles, $"data store '{reached.DataStore}' is not visible to the caller").ToNewResult<DataStoreReference>();
 
-        return store.Value.DeclaredByHost
+        return store.Value.DeclaredByHost && !reached.Maintains
             ? Refuse(logger, reach, roles, $"data store '{reached.DataStore}' belongs to the platform and is not a pipeline {(reached.Writes ? "destination" : "source")}")
                 .ToNewResult<DataStoreReference>()
             : store;

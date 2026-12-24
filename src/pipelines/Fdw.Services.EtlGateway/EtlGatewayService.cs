@@ -22,6 +22,7 @@ public sealed class EtlGatewayService : IEtlGateway
 {
     private readonly IDomainConfigurationProvider<IDataStoreImplementationConfiguration> _dataStores;
     private readonly IDataConnectionProvider _connections;
+    private readonly IDeclaredConnectionProvider _declaredConnections;
     private readonly IDataStoreProvider _dataStoreProvider;
     private readonly IAuthenticationContextAccessor? _authentication;
     private readonly ILogger _logger;
@@ -29,18 +30,21 @@ public sealed class EtlGatewayService : IEtlGateway
     /// <summary>Initializes a new instance of the <see cref="EtlGatewayService"/> class.</summary>
     /// <param name="dataStores">The data store configurations, read by name.</param>
     /// <param name="connections">Supplies the connection a data store reaches its data by.</param>
+    /// <param name="declaredConnections">Supplies the connection of a data store the host declares.</param>
     /// <param name="dataStoreProvider">Says whether a data store is declared by the host. Required: a guard that can be left out is no guard.</param>
     /// <param name="authentication">Supplies the caller whose roles are checked.</param>
     /// <param name="logger">The logger.</param>
     public EtlGatewayService(
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStores,
         IDataConnectionProvider connections,
+        IDeclaredConnectionProvider declaredConnections,
         IDataStoreProvider dataStoreProvider,
         IAuthenticationContextAccessor? authentication = null,
         ILogger<EtlGatewayService>? logger = null)
     {
         _dataStores = dataStores;
         _connections = connections;
+        _declaredConnections = declaredConnections;
         _dataStoreProvider = dataStoreProvider;
         _authentication = authentication;
         _logger = logger ?? NullLogger<EtlGatewayService>.Instance;
@@ -50,7 +54,7 @@ public sealed class EtlGatewayService : IEtlGateway
     public async Task<IGenericResult<T>> Execute<T>(IScriptedDataCommand<T> command, string dataStore, CancellationToken cancellationToken = default)
     {
         var description = $"{command.CommandType} script";
-        var admitted = await Admit(description, command.FirstProblem(), dataStore, cancellationToken).ConfigureAwait(false);
+        var admitted = await Admit(description, command.FirstProblem(), dataStore, onHostStores: false, cancellationToken).ConfigureAwait(false);
         if (admitted.IsFailure)
         {
             return admitted.ToNewResult<T>();
@@ -65,7 +69,7 @@ public sealed class EtlGatewayService : IEtlGateway
     public async Task<IGenericResult<MaintenanceOutcome>> Execute(IMaintenanceCommand command, string dataStore, CancellationToken cancellationToken = default)
     {
         var description = $"{command.CommandType} maintenance command";
-        var admitted = await Admit(description, command.FirstProblem(), dataStore, cancellationToken).ConfigureAwait(false);
+        var admitted = await Admit(description, command.FirstProblem(), dataStore, onHostStores: true, cancellationToken).ConfigureAwait(false);
         if (admitted.IsFailure)
         {
             return admitted.ToNewResult<MaintenanceOutcome>();
@@ -76,9 +80,10 @@ public sealed class EtlGatewayService : IEtlGateway
             : GenericResult<MaintenanceOutcome>.Failure(EtlGatewayLog.MaintenanceNotSupported(_logger, dataStore, description));
     }
 
-    // The checks every command passes before its store's connection is used, for scripts and maintenance commands alike.
-    private async Task<IGenericResult<(Guid ConnectionId, IDataConnection Connection)>> Admit(
-        string description, IGenericMessage? problem, string dataStore, CancellationToken cancellationToken)
+    // The checks every command passes before its store's connection is used. Scripts and maintenance commands differ in one: whether the
+    // command runs on a store the host declares.
+    private async Task<IGenericResult<(Guid? ConnectionId, IDataConnection Connection)>> Admit(
+        string description, IGenericMessage? problem, string dataStore, bool onHostStores, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(dataStore))
         {
@@ -97,23 +102,33 @@ public sealed class EtlGatewayService : IEtlGateway
             return Refusal(EtlGatewayLog.RoleRequired(_logger, dataStore, description, ScriptRoles.DataEngineer));
         }
 
-        // Why a host store is refused: it holds the configuration, identity and operations the host runs on. A command runs against
-        // a store the data store configuration holds, never one the host declares.
+        // Why a script is refused on a host store: the store holds the configuration, identity and operations the host runs on, and a script
+        // is arbitrary text. A maintenance command runs there (FDW-10210), for the global tenant alone (FDW-10466).
         var declaration = await HostDeclaration(dataStore, cancellationToken).ConfigureAwait(false);
         if (declaration.IsFailure)
         {
             return Refusal(EtlGatewayLog.StoreLookupFailed(_logger, dataStore, description, declaration.CurrentMessage));
         }
 
-        return declaration.Value
-            ? Refusal(EtlGatewayLog.HostStoreRefused(_logger, dataStore, description))
-            : await Resolve(dataStore, cancellationToken).ConfigureAwait(false);
+        if (!declaration.Value)
+        {
+            return await Resolve(dataStore, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!onHostStores)
+        {
+            return Refusal(EtlGatewayLog.HostStoreRefused(_logger, dataStore, description));
+        }
+
+        return HostStoreMaintenance.May(_authentication?.Current)
+            ? await ResolveDeclared(dataStore, cancellationToken).ConfigureAwait(false)
+            : Refusal(EtlGatewayLog.GlobalTenantRequired(_logger, description, HostStoreMaintenance.Refusal(dataStore)));
     }
 
-    private static IGenericResult<(Guid ConnectionId, IDataConnection Connection)> Refusal(IGenericMessage message) =>
-        GenericResult<(Guid, IDataConnection)>.Failure(message);
+    private static IGenericResult<(Guid? ConnectionId, IDataConnection Connection)> Refusal(IGenericMessage message) =>
+        GenericResult<(Guid?, IDataConnection)>.Failure(message);
 
-    private async Task<IGenericResult<T>> Run<T>(string description, string dataStore, Guid connectionId, Func<Task<IGenericResult<T>>> execute)
+    private async Task<IGenericResult<T>> Run<T>(string description, string dataStore, Guid? connectionId, Func<Task<IGenericResult<T>>> execute)
     {
         EtlGatewayLog.Running(_logger, description, dataStore);
         var stopwatch = Stopwatch.StartNew();
@@ -126,8 +141,9 @@ public sealed class EtlGatewayService : IEtlGateway
         }
 
         // A failure the store's connection returned names that connection, so a run that stops on it can say which connection it came from (FDW-4334, as FDW-4279 does in the data gateways).
+        // A connection the host declares has no id, so its failure is returned as it is.
         EtlGatewayLog.Failed(_logger, description, dataStore, result.CurrentMessage);
-        return ConnectionFailures.RaisedBy<T>(result, connectionId);
+        return connectionId is { } raisedBy ? ConnectionFailures.RaisedBy<T>(result, raisedBy) : result;
     }
 
     // The store's connection when it takes such a command itself, else the script extension this host references for it when that takes
@@ -137,32 +153,43 @@ public sealed class EtlGatewayService : IEtlGateway
         connection is T own ? own : ScriptedConnectionTypes.All().Select(type => type.Adapt(connection)).OfType<T>().FirstOrDefault();
 
     // The store's connection.
-    private async Task<IGenericResult<(Guid ConnectionId, IDataConnection Connection)>> Resolve(string dataStore, CancellationToken cancellationToken)
+    private async Task<IGenericResult<(Guid? ConnectionId, IDataConnection Connection)>> Resolve(string dataStore, CancellationToken cancellationToken)
     {
         // The store's row alone: ConnectionId is a field of it, and reading it whole would compose everything under it.
         var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
         if (store.IsFailure || store.Value is null)
         {
-            return GenericResult<(Guid, IDataConnection)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, store.NoValueReason().Message));
+            return GenericResult<(Guid?, IDataConnection)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, store.NoValueReason().Message));
         }
 
         // An abstract data store (FDW-8723) has no connection, so a command is refused on it before any connection is looked up.
         if (store.Value.ConnectionId is not { } connectionId || connectionId == Guid.Empty)
         {
-            return GenericResult<(Guid, IDataConnection)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, "it states no connection"));
+            return GenericResult<(Guid?, IDataConnection)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, "it states no connection"));
         }
 
         var connection = await _connections.Get(connectionId, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure || connection.Value is null)
         {
             // The connection provider refused or could not give this connection, so it raised the failure (FDW-4334).
-            return ConnectionFailures.RaisedBy<(Guid, IDataConnection)>(
-                ConnectionFailures.Caused<(Guid, IDataConnection)>(
+            return ConnectionFailures.RaisedBy<(Guid?, IDataConnection)>(
+                ConnectionFailures.Caused<(Guid?, IDataConnection)>(
                     connection, EtlGatewayLog.StoreNotResolved(_logger, dataStore, connection.NoValueReason().Message)),
                 connectionId);
         }
 
-        return GenericResult<(Guid, IDataConnection)>.Success((connectionId, connection.Value));
+        return GenericResult<(Guid?, IDataConnection)>.Success((connectionId, connection.Value));
+    }
+
+    // The connection of a store the host declares: the one the host declares under the store's name, as the data gateway reaches such a store.
+    // No configuration row holds either, so there is no connection id to read or to report.
+    private async Task<IGenericResult<(Guid? ConnectionId, IDataConnection Connection)>> ResolveDeclared(string dataStore, CancellationToken cancellationToken)
+    {
+        var connection = await _declaredConnections.Get(dataStore, cancellationToken).ConfigureAwait(false);
+        return connection.IsFailure || connection.Value is null
+            ? ConnectionFailures.Caused<(Guid?, IDataConnection)>(
+                connection, EtlGatewayLog.StoreNotResolved(_logger, dataStore, connection.NoValueReason().Message))
+            : GenericResult<(Guid?, IDataConnection)>.Success((null, connection.Value));
     }
 
     // Whether the host declared the store. A store that does not exist is not the host's (Resolve refuses it next); a lookup that broke

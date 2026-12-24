@@ -36,6 +36,11 @@ public sealed partial class ExecutionTrackingService
             : written.ToNewResult<HeldExecutionItem>();
     }
 
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(
+        IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> ownRows, CancellationToken cancellationToken = default)
+        => WriteBatch(writes, ownRows, cancellationToken);
+
     private async Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> WriteBatch(
         IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>? ownRows, CancellationToken cancellationToken)
     {

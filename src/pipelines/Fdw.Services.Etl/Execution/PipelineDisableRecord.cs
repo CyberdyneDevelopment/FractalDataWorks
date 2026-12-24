@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
+using Fdw.Services.Etl.Tracking;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -54,10 +55,9 @@ public sealed class PipelineDisableRecord : IPipelineDisableRecord
         }
 
         var recorded = events.Value.LastOrDefault(candidate => string.Equals(candidate.EventType, Event, StringComparison.Ordinal));
-        if (recorded?.Data is null
-            || !recorded.Data.TryGetValue("consecutiveFailures", out var count) || count is null
-            || !recorded.Data.TryGetValue("reason", out var reason) || reason is not string why
-            || !recorded.Data.TryGetValue("failures", out var failures) || failures is not string json)
+        if (EventValues.Number(recorded?.Data, "consecutiveFailures") is not { } count
+            || EventValues.Text(recorded?.Data, "reason") is not { } why
+            || EventValues.Text(recorded?.Data, "failures") is not { } json)
         {
             return GenericResult<PipelineDisableEvidence>.Failure(PipelineFailureRuleLog.DisableRecordMissing(_logger, runId));
         }
@@ -65,6 +65,6 @@ public sealed class PipelineDisableRecord : IPipelineDisableRecord
         var list = JsonSerializer.Deserialize<List<PipelineRunOutcome>>(json);
         return list is null
             ? GenericResult<PipelineDisableEvidence>.Failure(PipelineFailureRuleLog.DisableRecordMissing(_logger, runId))
-            : GenericResult<PipelineDisableEvidence>.Success(new PipelineDisableEvidence(Convert.ToInt32(count, CultureInfo.InvariantCulture), why, list));
+            : GenericResult<PipelineDisableEvidence>.Success(new PipelineDisableEvidence(Convert.ToInt32(count), why, list));
     }
 }

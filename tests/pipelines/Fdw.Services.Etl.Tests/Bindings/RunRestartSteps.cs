@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
-using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -25,8 +24,12 @@ internal sealed class RunRestartSteps(RunRequestStoreScenario scenario)
 {
     private IGenericResult<IReadOnlyList<CommittedLoad>>? _loads;
 
-    [Given("the tracker opens a new run as {string}")]
-    public void TheTrackerOpensANewRunAs(string id) => scenario.CreatedItemIs(Guid.Parse(id));
+    [Given("the tracker answers every run as an open run")]
+    public void TheRunsAreOpen() => scenario.RunsAreOpen();
+
+    [Given("the run {string} has one record under it, {string}, that is {string}")]
+    public void TheRunHasOneRecordUnderIt(string run, string record, string state)
+        => scenario.RecordUnder(scenario.IdOf(run), scenario.IdOf(record), ExecutionStateTypes.ByName(state));
 
     [Given("the run {string} acts for the person {string} and continues the run {string}")]
     public void TheRunActsForAndContinues(string run, string person, string first)
@@ -73,64 +76,59 @@ internal sealed class RunRestartSteps(RunRequestStoreScenario scenario)
     [Then("the new run continues the run {string}")]
     public void TheNewRunContinues(string run) => Assert.Equal(scenario.IdOf(run), NewRun().ContinuesRun);
 
-    [Then("the new run is {string}, of the pipeline of the run {string}, in its tenant, with {string} {int}")]
-    public void TheNewRunIs(string id, string run, string parameter, int value)
+    [Then("the new run is of the pipeline of the run {string}, in its tenant, with {string} {int}")]
+    public void TheNewRunIsOf(string run, string parameter, int value)
     {
         var started = NewRun();
-        Assert.Equal(Guid.Parse(id), started.ExecutionId);
-        Assert.Equal(scenario.Run(run).PipelineId, started.PipelineId);
-        Assert.Equal(RunRequestStoreScenario.Tenant, started.TenantId);
-        Assert.Equal<object?>(value, Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(started.Parameters)[parameter]);
+        started.PipelineId.ShouldBe(scenario.Run(run).PipelineId);
+        started.TenantId.ShouldBe(RunRequestStoreScenario.Tenant);
+        started.Parameters.ShouldNotBeNull()[parameter].ShouldBe(value);
     }
 
-    [Then("the one request row inserted is of the run {string} with {int} restart(s)")]
-    public void TheRequestRowIs(string id, int restarts)
+    [Then("the one request row inserted is of the new run with {int} restart(s)")]
+    public void TheRequestRowIsOfTheNewRun(int restarts)
     {
-        var stored = Assert.Single(Assert.Single(scenario.CallsOf<InsertCommand<EtlPipelineRunRequestRecord>>()).Data);
-        Assert.Equal(Guid.Parse(id), stored.ExecutionId);
-        Assert.Equal(restarts, stored.Restarts);
+        var stored = scenario.CallsOf<InsertCommand<EtlPipelineRunRequestRecord>>().ShouldHaveSingleItem().Data.ShouldHaveSingleItem();
+        stored.ExecutionId.ShouldBe(NewRun().ExecutionId);
+        stored.Restarts.ShouldBe(restarts);
     }
 
-    [Then("the one execution row inserted is of the run {string}")]
-    public void TheExecutionRowIs(string id)
-        => Assert.Equal(Guid.Parse(id), Assert.Single(Assert.Single(scenario.CallsOf<InsertCommand<EtlPipelineExecutionRecord>>()).Data).Id);
+    [Then("the one execution row inserted is of the new run")]
+    public void TheExecutionRowIsOfTheNewRun()
+        => scenario.CallsOf<InsertCommand<EtlPipelineExecutionRecord>>().ShouldHaveSingleItem().Data.ShouldHaveSingleItem().Id.ShouldBe(NewRun().ExecutionId);
 
-    [Then("the run {string} was closed once as {string} with the code {string}, stating the run {string}")]
-    public void TheRunWasClosedStating(string run, string state, string code, string other)
-        => scenario.Tracker.Verify(
-            t => t.Close(
-                scenario.IdOf(run), ExecutionStateTypes.ByName(state), code, It.Is<string?>(message => message!.Contains(other, StringComparison.Ordinal)),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+    [Then("the transaction started the new run, which continues the run {string}")]
+    public void TheTransactionStartedTheNewRun(string run)
+    {
+        var start = scenario.Written.Where(write => write.Start is not null).ShouldHaveSingleItem().Start.ShouldNotBeNull();
+        start.Id.ShouldBe(NewRun().ExecutionId);
+        start.StartingState.ShouldBe(ExecutionStateTypes.Scheduled);
+        start.Parameters.ShouldNotBeNull()["ContinuesRun"].ShouldBe(scenario.IdOf(run));
+    }
+
+    [Then("the transaction ended the run {string} as {string}, stating the new run")]
+    public void TheTransactionEndedTheRun(string run, string state)
+    {
+        var end = scenario.Written.Where(write => write.Id == scenario.IdOf(run)).ShouldHaveSingleItem().End.ShouldNotBeNull();
+        end.FinalState.Name.ShouldBe(state);
+        end.ResultCode.ShouldBe("ServerStopped");
+        end.ResultMessage.ShouldNotBeNull().ShouldContain(NewRun().ExecutionId.ToString());
+    }
+
+    [Then("the transaction ended the runs")]
+    public void TheTransactionEndedTheRuns(DataTable runs)
+        => scenario.Written.Where(write => write.End is not null).Select(write => (write.Id, write.End.ShouldNotBeNull().FinalState.Name))
+            .ShouldBe(runs.Rows.Select(row => (scenario.IdOf(row["run"]), row["state"])));
+
+    [Then("no execution item was written")]
+    public void NoExecutionItemWasWritten() => scenario.Written.ShouldBeEmpty();
+
+    [Then("the run request store made {int} write(s)")]
+    public void TheStoreMadeWrites(int writes) => scenario.Calls.Count.ShouldBe(writes);
 
     [Then("the run {string} was closed once as {string} with the code {string} and the text {string}")]
     public void TheRunWasClosedWith(string run, string state, string code, string text)
         => scenario.Tracker.Verify(t => t.Close(scenario.IdOf(run), ExecutionStateTypes.ByName(state), code, text, It.IsAny<CancellationToken>()), Times.Once);
-
-    [Then("the tracker opened one run that continues the run {string}")]
-    public void TheTrackerOpenedOneRunThatContinues(string run)
-        => scenario.Tracker.Verify(
-            t => t.CreateItem(
-                It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.Is<IReadOnlyDictionary<string, object?>?>(parameters => parameters != null && Equals(parameters["ContinuesRun"], scenario.IdOf(run))),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-
-    [Then("the tracker opened no run")]
-    public void TheTrackerOpenedNoRun()
-        => scenario.Tracker.Verify(
-            t => t.CreateItem(
-                It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-
-    [Then("the run {string} was neither completed nor closed")]
-    public void TheRunWasNeitherCompletedNorClosed(string run)
-    {
-        scenario.Tracker.Verify(t => t.Complete(scenario.IdOf(run), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        scenario.Tracker.Verify(
-            t => t.Close(scenario.IdOf(run), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
 
     [Then("the committed loads are")]
     public void TheCommittedLoadsAre(DataTable loads)

@@ -32,8 +32,8 @@ public interface IPipelineRunRequestStore
     Task<IGenericResult> Forget(Guid executionId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Closes a run that was running when the host stopped as failed, naming the new run, makes a new run with the same request (FDW-3236), and stores the
-    /// new run's request with one more restart than the old run had.
+    /// Replaces a run that was running when the host stopped with a new run of the same request (FDW-3236), with one more restart, in one transaction (FDW-10398).
+    /// The old run ends as Interrupted. After a failure nothing is changed, and the next start tries again.
     /// </summary>
     /// <param name="run">The run that was running.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

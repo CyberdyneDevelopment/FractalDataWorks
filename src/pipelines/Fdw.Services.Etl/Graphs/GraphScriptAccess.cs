@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Etl.Results;
 using Microsoft.Extensions.Logging;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Graphs;
 
 /// <summary>
-/// The one rule that says who may save a graph that holds script text (FDW-3676): a caller who may write scripts.
+/// The one rule that says who may save a graph that holds script text (FDW-3676) or a maintenance step (FDW-10373): a caller who may write scripts.
 /// </summary>
 /// <remarks>
 /// Script text in a pipeline is a script write by another route, so the rule asks for the permission the stored scripts ask for. It does not look at who the caller
@@ -24,23 +25,26 @@ public static class GraphScriptAccess
 
     /// <summary>Judges whether a caller may save a graph.</summary>
     /// <param name="graph">The graph to save.</param>
-    /// <param name="mayWriteScripts">Says whether the caller holds <see cref="WritePolicy"/>; asked only when the graph holds script text.</param>
+    /// <param name="mayWriteScripts">Says whether the caller holds <see cref="WritePolicy"/>; asked only when the graph holds script text or a maintenance step.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
-    /// <returns>A success when the graph holds no script text or the caller may write scripts; otherwise a Forbidden failure naming the pipeline and the components.</returns>
+    /// <returns>A success when the graph holds neither, or the caller may write scripts; otherwise a Forbidden failure naming the pipeline and the components.</returns>
     public static async Task<IGenericResult> Check(
         GraphPipelineConfiguration graph, Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken cancellationToken = default)
     {
         var holding = GraphScripts.ComponentsHolding(graph);
-        if (holding.Count == 0 || await mayWriteScripts(cancellationToken).ConfigureAwait(false))
+        var maintaining = graph.Components.Where(component => ComponentTypes.ByName(component.ComponentType) is IMaintenanceComponentType).Select(component => component.Name).ToList();
+        if ((holding.Count == 0 && maintaining.Count == 0) || await mayWriteScripts(cancellationToken).ConfigureAwait(false))
         {
             return GenericResult.Success();
         }
 
-        var components = string.Join(", ", holding.Select(name => $"'{name}'"));
+        var held = new[] { (Text: "script text", In: holding), (Text: "maintenance steps", In: maintaining) }
+            .Where(part => part.In.Count > 0)
+            .Select(part => $"{part.Text} in {string.Join(", ", part.In.Select(name => $"'{name}'"))}");
         return GenericResult.Failure(
             EtlResultCodes.ByName("GraphScriptsNotPermitted"),
             logger,
-            ResultDetails.Create("Reason", $"Pipeline '{graph.Name}' holds script text in {components}, and saving a script needs the {WritePolicy} permission, which the data engineer role has"));
+            ResultDetails.Create("Reason", $"Pipeline '{graph.Name}' holds {string.Join(" and ", held)}, and saving either needs the {WritePolicy} permission, which the data engineer role has"));
     }
 }

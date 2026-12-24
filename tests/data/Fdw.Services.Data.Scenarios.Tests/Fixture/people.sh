@@ -51,17 +51,18 @@ mk() { MK=$(mktemp) || exit 3; TMPS+=("$MK"); }  # sets MK; not called in $(...)
 
 # PEOPLE: <person> is the token file's name; the scenarios read FDW_SCENARIO_TOKEN_<PERSON> (upper case, - as _). A story that needs another person
 # or permission adds it here and says so in its README section.
-PEOPLE=(read write containers none settings lists configuration promotion console secrets tenant-admin other-tenant other-tenant-lists evaluations-read glossary glossary-global operator viewer datareader)
+PEOPLE=(read write containers none settings lists configuration promotion console secrets tenant-admin other-tenant other-tenant-lists evaluations-read glossary glossary-global operator viewer datareader maintenance maintenance-global)
 # A username is letters, digits and underscores, starting with a letter (CreateUserRequestValidator); a role name may hold hyphens.
 user_of() { echo "scenario_${1//-/_}"; }
-place_of() { case $1 in settings|secrets|glossary-global) echo admin;; other-tenant*) echo other;; *) echo home;; esac; }
+place_of() { case $1 in settings|secrets|glossary-global|maintenance-global) echo admin;; other-tenant*) echo other;; *) echo home;; esac; }
 role_of() { case $1 in none|secrets|tenant-admin|operator|viewer|datareader) echo "";; *) echo "scenario-$1-role";; esac; }
 # seeded_of person: the seeded roles a person holds beside its own. secrets (FDW-8147): the secret manager list asks the platform administrator's policy
 # (system:admin), which no permission grants: the Admin role, held in the global tenant, answers it (PermissionClaimsPreProcessor). The same person makes and
 # searches the identities (FDW-9223): only a platform administrator states the secret an identity reads. tenant-admin (FDW-9246): the Admin role held in the
 # scenarios' own tenant, which is not the global one, so not a platform administrator: refused the secret manager routes.
+# maintenance, maintenance-global (FDW-10373): the seeded DataEngineer role, which the ETL gateway requires of a run that maintains a data store, beside a role of their own.
 # operator, viewer and datareader (FDW-9867): the seeded Operator, Viewer and DataReader roles as they stand, in the scenarios' own tenant, for what each may do with evaluations.
-seeded_of() { case $1 in secrets|tenant-admin) echo "Admin";; operator) echo "Operator";; viewer) echo "Viewer";; datareader) echo "DataReader";; *) echo "";; esac; }
+seeded_of() { case $1 in secrets|tenant-admin) echo "Admin";; operator) echo "Operator";; viewer) echo "Viewer";; datareader) echo "DataReader";; maintenance|maintenance-global) echo "DataEngineer";; *) echo "";; esac; }
 perms_of() {
   case $1 in
     read)       echo "datastores:read" ;;                                              # FDW-5663
@@ -93,6 +94,8 @@ perms_of() {
     glossary)           echo "categories:read categories:write categories:delete" ;;     # FDW-9615: the scenarios' tenant's own Glossary category
     glossary-global)    echo "categories:read categories:write categories:delete"        # FDW-9615: a shared category, and new terms filed as the global tenant
                         echo "datastores:read datastores:write" ;;                                     # FDW-9589: the ETL scenarios' same-tenant reader, refused PUT /evaluations/{Id}/enabled
+    maintenance|maintenance-global) echo "pipelines:read pipelines:write pipelines:delete pipelines:execute scripts:read scripts:write"   # FDW-10373: a maintenance pipeline and its schedule
+                        echo "schedules:read schedules:write schedules:delete datastores:read datastores:write connections:read connections:write organizations:read" ;;
     other-tenant-lists) echo "pipelines:read scripts:read webhooks:read calculation-entities:read"        # FDW-8145
                         echo "notifications:read notifications/rules:read settings/role:read identities:read"
                         echo "schedules:read tags:read notifications/lists:read organizations:read quality/rules:read datastores:read evaluations:read" ;; # FDW-8147

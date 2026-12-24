@@ -24,12 +24,15 @@ namespace Fdw.Services.Etl.Execution;
 internal sealed class PipelineRunWriteAdmission
 {
     private readonly IDataSetConfigurationProvider _dataSets;
+    private readonly IDataStoreProvider _dataStores;
     private readonly IDataStoreRunWrites _runWrites;
     private readonly ITenantProvider _tenants;
 
-    internal PipelineRunWriteAdmission(IDataSetConfigurationProvider dataSets, IDataStoreRunWrites runWrites, ITenantProvider tenants)
+    internal PipelineRunWriteAdmission(
+        IDataSetConfigurationProvider dataSets, IDataStoreProvider dataStores, IDataStoreRunWrites runWrites, ITenantProvider tenants)
     {
         _dataSets = dataSets;
+        _dataStores = dataStores;
         _runWrites = runWrites;
         _tenants = tenants;
     }
@@ -55,12 +58,26 @@ internal sealed class PipelineRunWriteAdmission
             : await _runWrites.Admit(runner.Value, reach.PipelineName, targets.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    // Every container the run writes, each once.
+    // Every container the run writes that can have an owner, each once.
     private async Task<IGenericResult<IReadOnlyList<DataStoreRunTarget>>> Written(PipelineReach reach, CancellationToken ct)
     {
-        var targets = new List<DataStoreRunTarget>(
-            reach.Containers.Where(container => container.Writes)
-                .Select(container => new DataStoreRunTarget(container.DataStore, container.Path, container.Container)));
+        var targets = new List<DataStoreRunTarget>();
+        foreach (var container in reach.Containers.Where(container => container.Writes))
+        {
+            // A store the host declares has no stored rows and so no owners; only a maintenance step writes there (FDW-10373).
+            if (container.Maintains)
+            {
+                var store = await _dataStores.GetReference(container.DataStore, ct).ConfigureAwait(false);
+                if (store.IsFailure || store.Value is null)
+                    return store.ToNewResult<IReadOnlyList<DataStoreRunTarget>>();
+
+                if (store.Value.DeclaredByHost)
+                    continue;
+            }
+
+            targets.Add(new DataStoreRunTarget(container.DataStore, container.Path, container.Container));
+        }
+
         foreach (var written in reach.DataSets.Where(dataSet => dataSet.Writes))
         {
             var sources = await Sources(written.Name, ct).ConfigureAwait(false);

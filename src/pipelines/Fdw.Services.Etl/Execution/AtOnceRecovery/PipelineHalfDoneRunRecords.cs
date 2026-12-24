@@ -7,6 +7,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -92,15 +93,23 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
             if (current.Value.State.IsTerminal)
                 return GenericResult.Success();
 
+            // A run that was told to stop ends with that stop (FDW-10521).
+            var read = await PipelineRunStopRecord.Read(tracker, executionId, _logger, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure)
+                return read;
+
+            var (state, code, message) = read.Value is { } stop
+                ? (stop.Outcome.ClosesIn, stop.Outcome.Name, stop.Reason)
+                : (ExecutionStateTypes.Interrupted, ResultCode, reason);
             var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main);
             var updated = await gateway.Execute<int>(
                 Update.In<ExecutionUpdateRecord>(ContainerName).DataStore(store).Path(PathName).Where("Id", executionId)
-                    .Value(new ExecutionUpdateRecord { Status = ExecutionStateTypes.Interrupted.Name, CompletedAt = DateTimeOffset.UtcNow, ErrorMessage = reason }),
+                    .Value(new ExecutionUpdateRecord { Status = state.Name, CompletedAt = DateTimeOffset.UtcNow, ErrorMessage = message }),
                 cancellationToken).ConfigureAwait(false);
             if (updated.IsFailure)
                 return updated;
 
-            return await new OpenRunRecords(tracker, _logger).Close(executionId, ExecutionStateTypes.Interrupted, ResultCode, reason, cancellationToken).ConfigureAwait(false);
+            return await OpenRunRecords.Of(scope.ServiceProvider, store, _logger).Close(executionId, state, code, message, cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -114,7 +114,7 @@ public abstract class CreateGraphFromTemplateEndpointBase : CrudCreateEndpointBa
 
         // A workspace the request states owns the pipeline instead of the default one, in the unit that makes it; a data set the save writes is placed as before (FDW-9475).
         using var stated = StatedPlacement.State(request.OwningWorkspace, "Pipeline");
-        return await GraphSave.Save(_provider, graph.Value, _owner, request.OrgId, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
+        return await GraphSave.Save(_provider, graph.Value, _owner, request.OrgId, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

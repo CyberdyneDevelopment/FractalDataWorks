@@ -7,6 +7,7 @@ using Fdw.Commands.Data.Extensions;
 using Fdw.Conventions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -287,7 +288,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         {
             // Cancelled while it waited: it never ran, so the row only needs closing and anyone waiting on it needs telling.
             PipelineRunControlLog.RunCancelledWhileWaiting(_logger, ex, request.ExecutionId, request.PipelineName);
-            await CancelWaiting(request, stoppingToken).ConfigureAwait(false);
+            await CancelWaiting(request, run, stoppingToken).ConfigureAwait(false);
             return;
         }
 
@@ -305,7 +306,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
     private sealed record RunAdmission(PipelineRunPlace? Place, PipelineRunRefusal? Refusal, PipelineRunHandle Run);
 
     // A run cancelled before it got its place: closes it the way a cancelled run is closed.
-    private async Task CancelWaiting(PipelineExecutionRequest request, CancellationToken stoppingToken)
+    private async Task CancelWaiting(PipelineExecutionRequest request, PipelineRunHandle run, CancellationToken stoppingToken)
     {
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
@@ -313,11 +314,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             _processor.EstablishSystemAuthenticationContext(scope.ServiceProvider, request);
             var orgId = await _processor.ResolveOwningOrg(scope.ServiceProvider, request, stoppingToken).ConfigureAwait(false);
             await PipelineRequestProcessor.HandleCancellation(
-                scope.ServiceProvider.GetRequiredService<IExecutionTracker>(),
-                scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>(),
-                scope.ServiceProvider.GetRequiredService<IHostPipelineRuns>(),
-                scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>(),
-                request, orgId, PipelineRunOutcomes.Cancelled, PipelineRequestProcessor.CancelledReason, _completionSignaler, _logger).ConfigureAwait(false);
+                scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<IHostPipelineRuns>(), request, orgId, PipelineRequestProcessor.CodeOfStop(run), PipelineRequestProcessor.ReasonOfStop(run, request), _completionSignaler, _logger).ConfigureAwait(false);
             _ = await _requests.Forget(request.ExecutionId, stoppingToken).ConfigureAwait(false);
             _queue.InHand.Release(request.ExecutionId);
         }

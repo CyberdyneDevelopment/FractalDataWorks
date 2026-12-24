@@ -476,6 +476,11 @@ public static class SettingDefinitions
     public const string PipelineStopGraceSeconds = "PipelineStopGraceSeconds";
 
     /// <summary>
+    /// Seconds a stopped pipeline run waits for the runs it started to end (FDW-10512). Int32, positive, shorter than <see cref="PipelineStopGraceSeconds"/>. Unset: no wait, and an error is logged.
+    /// </summary>
+    public const string PipelineChildStopWaitSeconds = "PipelineChildStopWaitSeconds";
+
+    /// <summary>
     /// How long, in seconds, the claim of a pipeline run is leased before it lapses unless its holder renews it (FDW-6629). DataType: Int32. Must be positive.
     /// </summary>
     /// <remarks>
@@ -784,6 +789,7 @@ public static class SettingDefinitions
             [EscalationAdvanceIntervalSeconds] = new("Int32", "How often, in seconds, the host looks at its open escalation alerts and sends the levels that have fallen due. Not set: the host does not start the escalation timer and says so."),
             [EscalationNotificationPriority] = new("String", "The notification priority an escalation level is sent with: the name of a notification priority such as Normal, High or Critical. Not set, or naming no priority: the level is not sent, and the next pass tries again."),
             [PipelineStopGraceSeconds] = new("Int32", "How long, in seconds, a stopping ETL host lets the pipeline runs in flight go on before it stops them and marks each Interrupted. Not set or not positive: the host does not start. Read at host start. The service unit's stop timeout must be longer than twice this."),
+            [PipelineChildStopWaitSeconds] = new("Int32", "How long, in seconds, a pipeline run that is cancelled, times out or is stopped waits for the runs it started to end before it ends without them; shorter than PipelineStopGraceSeconds. Not set or not positive: the run does not wait, and the host says so."),
             [PipelineRunClaimLeaseSeconds] = new("Int32", "How long, in seconds, the claim of a pipeline run is leased before it lapses unless its holder renews it. Not set or not positive: the claim service does not start."),
             [PipelineRunClaimRenewalSeconds] = new("Int32", "How often, in seconds, the holder of a pipeline run's claim renews it; less than the lease. Not set or not usable: the claim service does not start."),
             [PipelineRunSlotTakeoverSeconds] = new("Int32", "How long, in seconds, a copy of an A/B slot app is live before it takes over the pipeline runs the other copy accepted and did not start; longer than a swap takes to bring its databases up to date. Not set or not positive: no run is taken over, and the host says so."),

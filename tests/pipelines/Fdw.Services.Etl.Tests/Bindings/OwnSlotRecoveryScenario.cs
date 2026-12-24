@@ -85,6 +85,7 @@ internal sealed class OwnSlotRecoveryScenario
         item.SetupGet(i => i.State).Returns(state);
         item.SetupGet(i => i.CreatedAt).Returns(DateTimeOffset.UtcNow.AddMinutes(-5));
         _tracker.Setup(t => t.GetItem(row.ExecutionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        _tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
         _tracker.Setup(t => t.ListExecutions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(),
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([], 1, 100, 0)));

@@ -50,5 +50,5 @@ internal static class IntendedFlowEdits
     internal static Task<IGenericResult<GraphPayload>> Save(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores,
         HttpContext http, ILogger logger, CancellationToken ct) =>
-        GraphSave.Update(provider, graph, dataSets, dataStores, GraphScriptPermission.For(http), logger, ct);
+        GraphSave.Update(provider, graph, dataSets, dataStores, GraphScriptPermission.For(http), GraphHostStorePermission.For(http), logger, ct);
 }

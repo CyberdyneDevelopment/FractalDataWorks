@@ -15,6 +15,7 @@ using Fdw.Services.Etl.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.EtlGateway;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -629,6 +630,194 @@ public sealed class PipelineRunAuthorityTests
             NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    private static readonly PipelineReach PurgeReach = new(
+        "Tidy", [], [new ReachedContainer("PlatformConfiguration", "audit", "Entry", true) { Maintains = true }]) { PipelineId = PipelineId };
+
+    // The host declares the store: it has no connection id, and its table is recorded nowhere the caller could read it.
+    private void HostStoreDeclared()
+    {
+        _dataStores
+            .Setup(p => p.GetReference("PlatformConfiguration", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference("PlatformConfiguration", null, true)));
+        ContainerVisible("PlatformConfiguration", "audit", "Entry", visible: false);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APurgeOfAStoreTheHostDeclaresStartsAndAsksNoOwner()
+    {
+        RolesCarryAll();
+        HostStoreDeclared();
+
+        var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), PurgeReach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _runWrites.Verify(
+            w => w.Admit(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("connections:write", "datastores:write")]
+    [InlineData("datastores:write", "connections:write")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APurgeOfAStoreTheHostDeclaresRequiresThePermissionsOfAnyOther(string carried, string missing)
+    {
+        RolesCarry("datastores:read", "connections:read", carried);
+        HostStoreDeclared();
+
+        var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), PurgeReach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain(missing);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ADestinationInAStoreAPurgeMaintainsIsRefusedWhenTheHostDeclaresIt()
+    {
+        RolesCarryAll();
+        HostStoreDeclared();
+        var reach = PurgeReach with
+        {
+            Containers = [.. PurgeReach.Containers, new ReachedContainer("PlatformConfiguration", "audit", "Entry", true)],
+        };
+
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("belongs to the platform");
+    }
+
+    // A step that works on the whole store, such as an index rebuild.
+    private static readonly PipelineReach RebuildReach = new("Tidy", [], []) { PipelineId = PipelineId, MaintainedStores = ["PlatformConfiguration"] };
+
+    private static PipelineReach MaintenanceReach(bool wholeStore) => wholeStore ? RebuildReach : PurgeReach;
+
+    private void TenantRead(Guid tenantId, bool isGlobal)
+    {
+        var tenant = new Mock<ITenant>();
+        tenant.SetupGet(t => t.IsGlobal).Returns(isGlobal);
+        _tenants.Setup(t => t.Get(tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task MaintenanceOfAStoreTheHostDeclaresStartsOnlyInTheGlobalTenant(bool wholeStore, bool person)
+    {
+        RolesCarryAll();
+        HostStoreDeclared();
+        TenantRead(TenantId, isGlobal: false);
+        TenantRead(AuthConstants.GlobalTenantId, isGlobal: true);
+        Func<Guid?, string[], IAuthenticationContext> caller = person ? PersonCaller : Caller;
+        var token = TestContext.Current.CancellationToken;
+
+        var tenant = await Build().Authorize(caller(TenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger.Instance, token);
+        var global = await Build().Authorize(
+            caller(AuthConstants.GlobalTenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger.Instance, token);
+
+        tenant.IsFailure.ShouldBeTrue();
+        tenant.Code.ShouldBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
+        tenant.CurrentMessage.ShouldNotBeNull().ShouldContain(HostStoreMaintenance.Refusal("PlatformConfiguration"));
+        global.IsSuccess.ShouldBeTrue(global.CurrentMessage);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScheduledMaintenanceOfAStoreTheHostDeclaresIsJudgedInTheTenantOfTheSchedule(bool wholeStore, bool person)
+    {
+        RolesCarryAll();
+        HostStoreDeclared();
+        TenantRead(TenantId, isGlobal: false);
+        TenantRead(AuthConstants.GlobalTenantId, isGlobal: true);
+        Guid? personId = person ? Guid.CreateVersion7() : null;
+        var token = TestContext.Current.CancellationToken;
+
+        var tenant = await Build().AuthorizeScheduled(MaintenanceReach(wholeStore), ["DataEngineer"], TenantId, personId, NullLogger.Instance, token);
+        var global = await Build().AuthorizeScheduled(
+            MaintenanceReach(wholeStore), ["DataEngineer"], AuthConstants.GlobalTenantId, personId, NullLogger.Instance, token);
+
+        tenant.IsFailure.ShouldBeTrue();
+        tenant.CurrentMessage.ShouldNotBeNull().ShouldContain(HostStoreMaintenance.Refusal("PlatformConfiguration"));
+        global.IsSuccess.ShouldBeTrue(global.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task MaintenanceOfAWholeStoreTheHostDeclaresRequiresThePermissions()
+    {
+        RolesCarry("datastores:write");
+        HostStoreDeclared();
+
+        var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), RebuildReach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("connections:write");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task MaintenanceOfAWholeStoredStoreIsLeftToTheGateway()
+    {
+        RolesCarry("datastores:read");
+        StoreVisible("Warehouse");
+
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), RebuildReach with { MaintainedStores = ["Warehouse"] }, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AMaintainedStoreThatCannotBeReadStopsTheStart()
+    {
+        RolesCarryAll();
+        _dataStores.Setup(p => p.GetReference("PlatformConfiguration", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataStoreReference>.Failure(Broke()));
+
+        ShouldBeTheLookupsOwnFailure(await Build().Authorize(Caller(TenantId, "DataEngineer"), RebuildReach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APurgeOfAStoredStoreIsJudgedAtItsOwners()
+    {
+        RolesCarryAll();
+        ConnectionsVisible("Main");
+        WarehouseWritable();
+        var reach = PurgeReach with { Containers = [new ReachedContainer("Warehouse", "orders/v1", "orders", true) { Maintains = true }] };
+
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _runWrites.Verify(
+            w => w.Admit(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     // A schedule fires with no person behind it: its creator held the roles when it was saved, so the firing caller need not,
