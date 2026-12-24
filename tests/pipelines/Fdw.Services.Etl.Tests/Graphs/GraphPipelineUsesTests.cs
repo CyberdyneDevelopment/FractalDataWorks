@@ -44,6 +44,31 @@ public sealed class GraphPipelineUsesTests
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void APurgeWritesItsTableAndTheOtherMaintenanceStepsUseTheirStore()
+    {
+        var graph = Graph(
+            Component("purge", "PurgeRows", store: "SalesDb", path: "dbo", container: "Orders"),
+            Component("indexes", "RebuildIndexes", store: "SalesDb"));
+
+        Described(graph).ShouldBe(["writes Container Orders [SalesDb/dbo]", "uses DataStore SalesDb []"]);
+        GraphPipelineUses.Of(graph).ShouldAllBe(use => use.Maintains);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void ADestinationThatWritesTheTableAPurgeWritesIsAUseOfItsOwn()
+    {
+        var graph = Graph(
+            Component("purge", "PurgeRows", store: "SalesDb", path: "dbo", container: "Orders"),
+            Component("out", "ContainerDestination", store: "SalesDb", path: "dbo", container: "Orders"));
+
+        GraphPipelineUses.Of(graph).Select(use => use.Maintains).ShouldBe([true, false]);
+    }
+
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
     public void AnActionThatStartsAPipelineCallsItAndASqlActionUsesItsStore()

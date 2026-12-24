@@ -12,10 +12,14 @@ namespace Fdw.Services.Etl.Execution;
 public sealed class PipelineRunHandle : IDisposable
 {
     private readonly CancellationTokenSource _cancellation;
+    private readonly CancellationTokenSource _stopAsked = new();
+    private readonly CancellationTokenSource _over = new();
     private readonly ConcurrentDictionary<Guid, PipelineRunHandle> _runs;
+    private readonly CancellationToken _stopping;
     private int _cancelRequested;
     private int _timedOut;
     private string? _evaluationReason;
+    private string? _parentReason;
     private int _disposed;
 
     internal PipelineRunHandle(Guid executionId, ConcurrentDictionary<Guid, PipelineRunHandle> runs, CancellationToken stoppingToken)
@@ -23,6 +27,9 @@ public sealed class PipelineRunHandle : IDisposable
         ExecutionId = executionId;
         _cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         _runs = runs;
+        _stopping = stoppingToken;
+        StopAsked = _stopAsked.Token;
+        Over = _over.Token;
         Gate = new PipelineRunPauseGate(() => stoppingToken.IsCancellationRequested && !IsCancelled);
     }
 
@@ -48,6 +55,18 @@ public sealed class PipelineRunHandle : IDisposable
     /// <summary>Gets why an evaluation stopped the run, or <see langword="null"/> when none did.</summary>
     public string? EvaluationReason => Volatile.Read(ref _evaluationReason);
 
+    /// <summary>Gets the reason of a stop with the parent run, or <see langword="null"/> when there was none.</summary>
+    internal string? ParentReason => Volatile.Read(ref _parentReason);
+
+    /// <summary>Gets a value indicating whether the host is stopping the run.</summary>
+    internal bool StopsWithHost => _stopping.IsCancellationRequested;
+
+    /// <summary>Gets the token that is cancelled when the run is told to stop, other than by its host.</summary>
+    internal CancellationToken StopAsked { get; }
+
+    /// <summary>Gets the token that is cancelled when the run is over.</summary>
+    internal CancellationToken Over { get; }
+
     /// <summary>
     /// Stops the run because an evaluation fired and records why (FDW-3865). Only the first stop counts: a run a person already cancelled, that timed out, or that a
     /// evaluation already stopped keeps its reason.
@@ -71,6 +90,21 @@ public sealed class PipelineRunHandle : IDisposable
         return true;
     }
 
+    /// <summary>Stops the run with its parent run. Only the first stop counts.</summary>
+    /// <param name="reason">The reason.</param>
+    /// <returns><see langword="true"/> when this stop is the first.</returns>
+    internal bool StopWithParent(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (IsCancelled || Volatile.Read(ref _disposed) == 1 || Interlocked.CompareExchange(ref _parentReason, reason, null) is not null)
+        {
+            return false;
+        }
+
+        Cancel();
+        return true;
+    }
+
     internal void TimeOut()
     {
         Volatile.Write(ref _timedOut, 1);
@@ -86,14 +120,24 @@ public sealed class PipelineRunHandle : IDisposable
         }
 
         Volatile.Write(ref _cancelRequested, 1);
+
+        // Before the token: its callbacks run inside Cancel.
+        _stopAsked.Cancel();
         _cancellation.Cancel();
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        Volatile.Write(ref _disposed, 1);
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
+
         _runs.TryRemove(new KeyValuePair<Guid, PipelineRunHandle>(ExecutionId, this));
         _cancellation.Dispose();
+        _stopAsked.Dispose();
+        _over.Cancel();
+        _over.Dispose();
     }
 }

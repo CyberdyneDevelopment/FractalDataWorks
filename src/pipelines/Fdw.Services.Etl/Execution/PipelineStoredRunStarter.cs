@@ -140,7 +140,7 @@ internal sealed class PipelineStoredRunStarter
     // A run whose parent run is open and not in hand here ends with that parent.
     private async Task<bool> WaitsForItsParent(Reading pass, IExecutionItem run, CancellationToken cancellationToken)
     {
-        if (run.State.IsTerminal || run.ParentId is not { } parentId || _inHand.Holds(parentId))
+        if (run.State.IsTerminal || run.ParentId is not { } parentId || !OpenRunRecords.EndsWithParent(run) || _inHand.Holds(parentId))
             return false;
 
         var read = await pass.Services.GetRequiredService<IExecutionTracker>().GetItem(parentId, cancellationToken).ConfigureAwait(false);

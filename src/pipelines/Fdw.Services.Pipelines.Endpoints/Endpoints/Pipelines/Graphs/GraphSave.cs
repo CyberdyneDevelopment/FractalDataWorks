@@ -45,7 +45,7 @@ public static class GraphSave
         }
 
         graph.OrganizationId = organization.Value;
-        return await Write(provider, graph, (problemGraph, token) => Problems(problemGraph, dataSets, logger, token), mayWriteScripts, logger, mayCreate: true, ct).ConfigureAwait(false);
+        return await Write(provider, graph, (problemGraph, token) => Problems(problemGraph, dataSets, logger, token), mayWriteScripts, null, logger, mayCreate: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>Decides the organization a new graph belongs to (FDW-4573), then judges it, its SQL steps' scripts included (FDW-5457), and saves it.</summary>
@@ -59,20 +59,29 @@ public static class GraphSave
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">Cancels the save.</param>
     /// <returns>The saved graph as the API states it, or the refusal or failure.</returns>
-    public static async Task<IGenericResult<GraphPayload>> Save(
+    [Obsolete("Does not check who may maintain a data store the host declares (FDW-10466); use the overload that takes the check.")]
+    public static Task<IGenericResult<GraphPayload>> Save(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, PipelineOwner owner, Guid? requestedOrganizationId,
-        IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken ct)
-    {
-        var organization = await owner.OrganizationOfNew(requestedOrganizationId, ct).ConfigureAwait(false);
-        if (organization.IsFailure)
-        {
-            return organization.ToNewResult<GraphPayload>();
-        }
+        IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken ct) =>
+        SaveNew(provider, graph, owner, requestedOrganizationId, dataSets, dataStores, mayWriteScripts, null, logger, ct);
 
-        graph.OrganizationId = organization.Value;
-        return await Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, logger, mayCreate: true, ct)
-            .ConfigureAwait(false);
-    }
+    /// <summary>Decides the organization a new graph belongs to (FDW-4573), then judges it, its SQL steps' scripts included (FDW-5457), and saves it.</summary>
+    /// <param name="provider">The pipeline domain's configuration provider.</param>
+    /// <param name="graph">The graph to save; its organization is set from the owner's decision.</param>
+    /// <param name="owner">Decides the organization of the new pipeline.</param>
+    /// <param name="requestedOrganizationId">The organization the request names; null when it names none.</param>
+    /// <param name="dataSets">The data sets, read for the type of the columns a destination's value sources fill.</param>
+    /// <param name="dataStores">The data stores, read with their paths and containers for the tables a SQL step's script names.</param>
+    /// <param name="mayWriteScripts">Says whether the caller may write scripts (FDW-3676); asked only when the graph holds script text.</param>
+    /// <param name="hostStores">Checks who may maintain a data store the host declares.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="ct">Cancels the save.</param>
+    /// <returns>The saved graph as the API states it, or the refusal or failure.</returns>
+    public static Task<IGenericResult<GraphPayload>> Save(
+        IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, PipelineOwner owner, Guid? requestedOrganizationId,
+        IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, Func<CancellationToken, Task<bool>> mayWriteScripts,
+        GraphHostStoreAccess hostStores, ILogger logger, CancellationToken ct) =>
+        SaveNew(provider, graph, owner, requestedOrganizationId, dataSets, dataStores, mayWriteScripts, hostStores, logger, ct);
 
     /// <summary>Judges a graph and updates the pipeline it identifies; a pipeline removed since it was read is not brought back.</summary>
     /// <param name="provider">The pipeline domain's configuration provider.</param>
@@ -86,7 +95,7 @@ public static class GraphSave
     public static Task<IGenericResult<GraphPayload>> Update(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets,
         Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken ct)
-        => Write(provider, graph, (problemGraph, token) => Problems(problemGraph, dataSets, logger, token), mayWriteScripts, logger, mayCreate: false, ct);
+        => Write(provider, graph, (problemGraph, token) => Problems(problemGraph, dataSets, logger, token), mayWriteScripts, null, logger, mayCreate: false, ct);
 
     /// <summary>Judges a graph, its SQL steps' scripts included (FDW-5457), and updates the pipeline it identifies; a pipeline removed since it was read is not brought back.</summary>
     /// <param name="provider">The pipeline domain's configuration provider.</param>
@@ -97,10 +106,26 @@ public static class GraphSave
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">Cancels the save.</param>
     /// <returns>The saved graph as the API states it, or the refusal or failure.</returns>
+    [Obsolete("Does not check who may maintain a data store the host declares (FDW-10466); use the overload that takes the check.")]
     public static Task<IGenericResult<GraphPayload>> Update(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores,
         Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken ct)
-        => Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, logger, mayCreate: false, ct);
+        => Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, null, logger, mayCreate: false, ct);
+
+    /// <summary>Judges a graph, its SQL steps' scripts included (FDW-5457), and updates the pipeline it identifies; a pipeline removed since it was read is not brought back.</summary>
+    /// <param name="provider">The pipeline domain's configuration provider.</param>
+    /// <param name="graph">The graph to save, carrying the Id of the pipeline it replaces.</param>
+    /// <param name="dataSets">The data sets, read for the type of the columns a destination's value sources fill.</param>
+    /// <param name="dataStores">The data stores, read with their paths and containers for the tables a SQL step's script names.</param>
+    /// <param name="mayWriteScripts">Says whether the caller may write scripts (FDW-3676); asked only when the graph holds script text.</param>
+    /// <param name="hostStores">Checks who may maintain a data store the host declares.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="ct">Cancels the save.</param>
+    /// <returns>The saved graph as the API states it, or the refusal or failure.</returns>
+    public static Task<IGenericResult<GraphPayload>> Update(
+        IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores,
+        Func<CancellationToken, Task<bool>> mayWriteScripts, GraphHostStoreAccess hostStores, ILogger logger, CancellationToken ct)
+        => Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, hostStores, logger, mayCreate: false, ct);
 
     /// <summary>Lists what a graph is refused for: its shape, and the columns a destination's value sources fill that cannot hold what they mint.</summary>
     /// <param name="graph">The graph.</param>
@@ -164,15 +189,40 @@ public static class GraphSave
         return GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Success(siblings);
     }
 
+    private static async Task<IGenericResult<GraphPayload>> SaveNew(
+        IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, PipelineOwner owner, Guid? requestedOrganizationId,
+        IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, Func<CancellationToken, Task<bool>> mayWriteScripts,
+        GraphHostStoreAccess? hostStores, ILogger logger, CancellationToken ct)
+    {
+        var organization = await owner.OrganizationOfNew(requestedOrganizationId, ct).ConfigureAwait(false);
+        if (organization.IsFailure)
+        {
+            return organization.ToNewResult<GraphPayload>();
+        }
+
+        graph.OrganizationId = organization.Value;
+        return await Write(provider, graph, async (problemGraph, token) => (await Judge(problemGraph, dataSets, dataStores, logger, token).ConfigureAwait(false)).Problems, mayWriteScripts, hostStores, logger, mayCreate: true, ct)
+            .ConfigureAwait(false);
+    }
+
     private static async Task<IGenericResult<GraphPayload>> Write(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph,
         Func<GraphPipelineConfiguration, CancellationToken, Task<IReadOnlyList<GraphProblem>>> judge,
-        Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, bool mayCreate, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> mayWriteScripts, GraphHostStoreAccess? hostStores, ILogger logger, bool mayCreate, CancellationToken ct)
     {
         var access = await GraphScriptAccess.Check(graph, mayWriteScripts, logger, ct).ConfigureAwait(false);
         if (access.IsFailure)
         {
             return access.ToNewResult<GraphPayload>();
+        }
+
+        if (hostStores is not null)
+        {
+            var maintenance = await hostStores.Check(graph, logger, ct).ConfigureAwait(false);
+            if (maintenance.IsFailure)
+            {
+                return maintenance.ToNewResult<GraphPayload>();
+            }
         }
 
         var problems = await judge(graph, ct).ConfigureAwait(false);

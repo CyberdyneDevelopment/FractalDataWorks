@@ -97,6 +97,17 @@ public static class ComponentSettingBindings
         new("body", "Text", c => c.AskBody, (c, v) => c.AskBody = (string?)v),
         new("options", "Text", c => c.AskOptions, (c, v) => c.AskOptions = (string?)v),
         new("grantVariable", "Text", c => c.GrantVariable, (c, v) => c.GrantVariable = (string?)v),
+        new("allTables", "Boolean", c => c.AllTables, (c, v) => c.AllTables = (bool?)v),
+        new("tables", "Text", c => c.MaintainedTables, (c, v) => c.MaintainedTables = (string?)v),
+        new("reorganizePercent", "Number", c => c.ReorganizePercent, (c, v) => c.ReorganizePercent = (int?)v),
+        new("rebuildPercent", "Number", c => c.RebuildPercent, (c, v) => c.RebuildPercent = (int?)v),
+        new("minimumPages", "Number", c => c.MinimumPages, (c, v) => c.MinimumPages = (int?)v),
+        new("destination", "Text", c => c.BackupDestination, (c, v) => c.BackupDestination = (string?)v),
+        new("procedure", "Text", c => c.ProcedureName, (c, v) => c.ProcedureName = (string?)v),
+        new("dateColumn", "Text", c => c.DateColumn, (c, v) => c.DateColumn = (string?)v),
+        new("ageDays", "Number", c => c.AgeDays, (c, v) => c.AgeDays = (int?)v),
+        new("timeZone", "Text", c => c.DateTimeZone, (c, v) => c.DateTimeZone = (string?)v),
+        new("timeoutSeconds", "Number", c => c.TimeoutSeconds, (c, v) => c.TimeoutSeconds = (int?)v),
     ];
 
     /// <summary>

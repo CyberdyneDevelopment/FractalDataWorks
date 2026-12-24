@@ -38,7 +38,7 @@ export FDW_SCENARIO_HOST=<host>  FDW_SCENARIO_CONFIRM=<the same host>
 export FDW_SCENARIO_PEOPLE_DIR=<an empty directory>            # mkdir -m 700
 export FDW_ADMIN_TOKEN_FILE=<file>  FDW_SCENARIO_TENANT=<tenant slug>  FDW_SCENARIO_OTHER_TENANT=<tenant slug>
 Fixture/people.sh create
-for p in read write containers none settings lists configuration console secrets other-tenant other-tenant-lists glossary glossary-global; do
+for p in read write containers none settings lists configuration console secrets other-tenant other-tenant-lists glossary glossary-global maintenance maintenance-global; do
   v=${p^^}; export "FDW_SCENARIO_TOKEN_${v//-/_}=$(< "$FDW_SCENARIO_PEOPLE_DIR/token-$p")"
 done
 export FDW_SCENARIO_RUN_ROLE=scenario-lists-role
@@ -65,6 +65,8 @@ Fixture/people.sh remove
 | datareader | FDW_SCENARIO_TOKEN_DATAREADER | no role of its own: the seeded `DataReader` role, held in the scenarios' own tenant. The route-scenario fixtures ask that it runs a quality check and reads its history and the counts with `datasets:read` alone, and creates none. `remove` deletes the user; the seeded role stays | FDW-9867 |
 | glossary | FDW_SCENARIO_TOKEN_GLOSSARY | `categories:read`, `:write`, `:delete` (GlossaryTermCategoryScope.feature: the scenarios' tenant's own Glossary category) | FDW-9615 |
 | glossary-global (the administrator's tenant) | FDW_SCENARIO_TOKEN_GLOSSARY_GLOBAL | `categories:read`, `:write`, `:delete`; `datastores:read`, `:write` (the glossary term routes' policies). It acts in the global tenant, so the category and terms it writes are shared and it reads every tenant's categories: it files a shared term under the scenarios' tenant's category and is refused (DATASETS-20016), then under its own shared category. The other-tenant person reads the glossary list | FDW-9615 |
+| maintenance | FDW_SCENARIO_TOKEN_MAINTENANCE | `pipelines:read`, `:write`, `:delete`, `:execute`; `scripts:read`, `:write`; `schedules:read`, `:write`, `:delete`; `datastores:read`, `:write`; `connections:read`, `:write`; `organizations:read`; and the seeded `DataEngineer` role (MaintenanceOnASchedule.feature). It acts in the scenarios' own tenant, so its schedule may not maintain a store that a host declares | FDW-10373 |
+| maintenance-global (the administrator's tenant) | FDW_SCENARIO_TOKEN_MAINTENANCE_GLOBAL | the same as `maintenance`, in the global tenant | FDW-10373 |
 | other-tenant-lists (second tenant) | FDW_SCENARIO_TOKEN_OTHER_TENANT_LISTS | the read permissions of the nine lists; `schedules:read`, `tags:read`, `notifications/lists:read`, `organizations:read`, `quality/rules:read`, `evaluations:read`, `datastores:read` | FDW-8145, FDW-8147 |
 
 A new user's first password is always marked must-change (`PasswordSignInMethod`), and a sign-in with it is refused (403, USER-51002). So `create` changes it at once through `POST /auth/password`, the anonymous route for a password that must be changed, and keeps only the new password. The host must serve that route. `create` reads each person's tenant from the `tenantId` claim of its token, not from `GET /tenants/current`, which asks `tenants:read`.
@@ -533,3 +535,34 @@ The scenarios switch the seeded Data Portal off and on for the tenant `FDW_SCENA
 | `GET /organizations/{OrganizationId}/apps` | `organizations:read` |
 | `PATCH /organizations/{OrganizationId}/apps/{App}` with `enabled` | `organizations:write` |
 | `GET /users/me/apps` | a signed-in person |
+
+## A maintenance pipeline on a schedule (FDW-10373: `Features/MaintenanceOnASchedule.feature`)
+
+Two scenarios let the scheduler host fire an Interval schedule of a Maintenance pipeline. The pipeline works on `PlatformConfiguration`, the data store the hosts declare for the platform's configuration database.
+
+- **The global tenant**: the run ends Completed, was started by the schedule, and has its two steps, `purge` and `statistics`, in run history under the record `No stage` (a run holds a record for each stage, and the steps are below it). The five old rows are gone and the two new ones are left. The purge takes two rows a batch, so it runs three batches.
+- **Another tenant**: the pipeline gets the store from a run parameter, so the save accepts it and the ETL host decides when the schedule fires. The fire ends Failed with the reason, starts no run, and no row is deleted.
+
+They need `FDW_SCENARIO_HOST`, `FDW_SCENARIO_ORGANIZATION`, `FDW_SCENARIO_DATASTORE`, `FDW_SCENARIO_PATH`, `FDW_SCENARIO_TOKEN_READ`, `FDW_SCENARIO_TOKEN_MAINTENANCE`, `FDW_SCENARIO_TOKEN_MAINTENANCE_GLOBAL`, `FDW_SCENARIO_WAIT_SECONDS` (the longest wait for one answer; the scheduler looks for new schedules once a minute, so more than 60) and `FDW_SCENARIO_POLL_SECONDS`.
+
+The scheduler and ETL hosts must run, and the scheduler must be able to sign in to the ETL host. In the `fdw-route-scenarios` job that sign-in goes to the job's own token server (`jobs/route-scenarios/dispatch-tokens.py`).
+
+The fixture, in this order, then a restart of the hosts:
+
+| Script | Where it runs | What it does |
+|---|---|---|
+| `setup-maintenance-tables.sql` | devConfigurationDb | creates `scenario.MaintenanceGlobal` and `scenario.MaintenanceTenant`, one for each scenario, and fills them. Run it again before each run of the feature: the first scenario deletes rows |
+| `setup-maintenance-view.sql` | devDataDb, on the same server | creates the view `ScenarioMaintenanceRows` over both tables. No route reads a table of a store that a host declares, so the scenarios count the rows through this view |
+| `setup-maintenance-configuration.sql` | devConfigurationDb | declares the view as a container of the scenario data store |
+| `teardown-maintenance-view.sql`, `teardown-maintenance-configuration.sql` | the same two | remove them, in this order |
+
+After each scenario a hook deletes its schedule, then its pipeline.
+
+| Request | Permission |
+|---|---|
+| `GET /organizations` | `organizations:read` |
+| `POST /pipelines/graph` with `implementation` Maintenance | `pipelines:write`, `scripts:write` and the data store's own permissions |
+| `POST /pipelines/get`, `DELETE /pipelines/{Name}` | `pipelines:read`, `pipelines:delete` |
+| `POST /schedules`, `DELETE /schedules/{Name}` | `schedules:write` and every run role held, `schedules:delete` |
+| `GET /etl/executions?itemType=ScheduleFire`, `GET /etl/executions/{Id}/children` | `pipelines:read` |
+| `GET /datastores/{Name}/paths/{PathName}/containers/{ContainerName}/fields/{FieldName}/values` | `datastores:read` |

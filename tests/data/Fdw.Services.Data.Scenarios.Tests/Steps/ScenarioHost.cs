@@ -39,6 +39,8 @@ internal static class ScenarioHost
         Permission.Promote => "FDW_SCENARIO_TOKEN_PROMOTION",
         Permission.Glossary => "FDW_SCENARIO_TOKEN_GLOSSARY",
         Permission.GlossaryGlobal => "FDW_SCENARIO_TOKEN_GLOSSARY_GLOBAL",
+        Permission.Maintain => "FDW_SCENARIO_TOKEN_MAINTENANCE",
+        Permission.MaintainGlobal => "FDW_SCENARIO_TOKEN_MAINTENANCE_GLOBAL",
         _ => throw new ArgumentOutOfRangeException(nameof(permission), permission, "The scenario names a permission this run does not know."),
     };
 }

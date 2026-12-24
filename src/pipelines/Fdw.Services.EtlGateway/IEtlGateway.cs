@@ -32,8 +32,8 @@ public interface IEtlGateway
 
     /// <summary>Runs a maintenance command on a data store whose database can be maintained (FDW-10372).</summary>
     /// <remarks>
-    /// The checks are those of a script: the caller must hold the DataEngineer role, and a store the host declares is refused. A store
-    /// whose connection takes no maintenance commands on this host is refused.
+    /// The caller must hold the DataEngineer role. On a store the host declares, the caller must also act in the global tenant
+    /// (<see cref="HostStoreMaintenance"/>). A store whose connection takes no maintenance commands on this host is refused.
     /// </remarks>
     /// <param name="command">The maintenance command.</param>
     /// <param name="dataStore">The name of the data store to run it on.</param>

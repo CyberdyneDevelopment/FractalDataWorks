@@ -11,6 +11,7 @@ using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Logging;
+using Fdw.Services.Etl.Tracking;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Execution;
@@ -119,11 +120,11 @@ public static class PipelineRunOutcomeReader
             return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, true, null, null, null));
         }
 
-        var transient = kind.Data.TryGetValue("transient", out var flag) && flag is bool isTransient && isTransient;
+        var transient = EventValues.Flag(kind.Data, "transient") is true;
 
         // Why a refused run does not count (FDW-4005): a refusal by the state of something the run uses is not the pipeline's own fault, so it is neither counted nor a reset, as a transient one.
-        var refused = kind.Data.TryGetValue("refused", out var refusal) && refusal is bool isRefused && isRefused;
-        return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, !transient && !refused, Text(kind.Data, "category"), Text(kind.Data, "code"), ConnectionOf(kind.Data)));
+        var refused = EventValues.Flag(kind.Data, "refused") is true;
+        return GenericResult<PipelineRunOutcome>.Success(new PipelineRunOutcome(id, at, false, !transient && !refused, EventValues.Text(kind.Data, "category"), EventValues.Text(kind.Data, "code"), ConnectionOf(kind.Data)));
     }
 
     private static DateTimeOffset ToOffset(object? value) =>
@@ -133,8 +134,5 @@ public static class PipelineRunOutcomeReader
 
     // The connection a failed run recorded; a run that recorded none, or text that is not an Id, has none.
     private static Guid? ConnectionOf(IReadOnlyDictionary<string, object?> data) =>
-        Guid.TryParse(Text(data, "connectionId"), out var id) ? id : null;
-
-    private static string? Text(IReadOnlyDictionary<string, object?> data, string key) =>
-        data.TryGetValue(key, out var value) ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
+        Guid.TryParse(EventValues.Text(data, "connectionId"), out var id) ? id : null;
 }

@@ -1,8 +1,11 @@
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -24,11 +27,14 @@ public sealed class OpenRunRecordsTests
     private readonly Mock<IExecutionTracker> _tracker = new();
     private readonly List<Guid> _closed = [];
 
+    private static readonly IExecutionItemType Stage = Mock.Of<IExecutionItemType>(type => type.Name == "Stage");
+
     private static IExecutionItem Item(Guid id, IExecutionStateType state)
     {
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(id);
         item.SetupGet(i => i.State).Returns(state);
+        item.SetupGet(i => i.ItemType).Returns(Stage);
         return item.Object;
     }
 
@@ -51,7 +57,7 @@ public sealed class OpenRunRecordsTests
 
     private static IGenericResult<IReadOnlyList<IExecutionItem>> Children(params IExecutionItem[] items) => GenericResult<IReadOnlyList<IExecutionItem>>.Success(items);
 
-    private OpenRunRecords Sut() => new(_tracker.Object, NullLogger.Instance);
+    private OpenRunRecords Sut() => new(_tracker.Object, Mock.Of<IExecutionItemTransactions>(), new PipelineRunControl(), Mock.Of<IEffectiveSettingsProvider>(), "OpsDb", NullLogger.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]

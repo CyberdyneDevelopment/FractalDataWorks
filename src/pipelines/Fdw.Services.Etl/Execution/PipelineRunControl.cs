@@ -92,6 +92,36 @@ public sealed class PipelineRunControl : IExecutionRunHolder
         return GenericResult.Success();
     }
 
+    /// <summary>Stops a run with its parent run.</summary>
+    /// <param name="executionId">The run.</param>
+    /// <param name="reason">The reason.</param>
+    /// <param name="keepsHostStop">Whether a run the host is stopping already ends as the host ends it.</param>
+    /// <param name="over">The token that is cancelled when the run is over.</param>
+    /// <returns><see langword="true"/> when the host holds the run.</returns>
+    internal bool TryStopWithParent(Guid executionId, string reason, bool keepsHostStop, out CancellationToken over)
+    {
+        if (!_runs.TryGetValue(executionId, out var run))
+        {
+            over = CancellationToken.None;
+            return false;
+        }
+
+        try
+        {
+            if (!(keepsHostStop && run.StopsWithHost) && run.StopWithParent(reason))
+            {
+                PipelineRunControlLog.CancelRequested(_logger, executionId);
+            }
+        }
+        catch (ObjectDisposedException ex)
+        {
+            PipelineRunControlLog.RunEndedWhileTold(_logger, ex, executionId, "stop with its parent run");
+        }
+
+        over = run.Over;
+        return true;
+    }
+
     /// <inheritdoc />
     public IGenericResult Pause(Guid executionId)
     {

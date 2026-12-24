@@ -272,16 +272,7 @@ internal sealed class PipelineRunAcceptance : IPipelineRunAcceptance
     {
         var key = await unit.Execute<int>(
             Delete.From(KeyContainer).DataStore(store).Path(PathName).Where("ExecutionId", executionId).Build(), cancellationToken).ConfigureAwait(false);
-        if (key.IsFailure)
-            return key;
-
-        var metrics = await unit.Execute<int>(
-            Update.In<ExecutionUpdateRecord>(RunContainer).DataStore(store).Path(PathName).Where("Id", executionId).Value(ended), cancellationToken).ConfigureAwait(false);
-        if (metrics.IsFailure)
-            return metrics;
-
-        return await unit.Execute<int>(
-            Delete.From(RequestContainer).DataStore(store).Path(PathName).Where("ExecutionId", executionId).Build(), cancellationToken).ConfigureAwait(false);
+        return key.IsFailure ? key : await PipelineRunRows.End(unit, store, executionId, ended, cancellationToken).ConfigureAwait(false);
     }
 
     // A commit whose answer was lost looks like a failure, so the key is read again.

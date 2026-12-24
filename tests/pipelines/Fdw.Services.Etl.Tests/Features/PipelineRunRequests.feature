@@ -178,7 +178,7 @@ Feature: The request of a run that has not started is kept, and read back after 
 
   @FDW-4084 @P0 @DataIntegrity
   Scenario: The new run of a run started again is stamped with the same host
-    Given the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+    Given the tracker answers every run as an open run
     And every write of the run request store succeeds
     When the run "running-one" is started again after 0 restarts
     Then the start-again succeeds
@@ -193,7 +193,7 @@ Feature: The request of a run that has not started is kept, and read back after 
     And the stored rows of this host are of the runs
       | run | held until | restarts |
     And no unstarted record is without a stored request
-    And the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+    And the tracker answers every run as an open run
     When the run "monthly-sales" is recorded
     And the run "running-one" is started again after 0 restarts
     And the run request store recovers
@@ -309,7 +309,7 @@ Feature: The request of a run that has not started is kept, and read back after 
   @P0 @Security
   Scenario: A run started again acts as the same person, and states the first run of its chain
     Given the run "running-one" acts for the person "66666666-0000-0000-0000-000000000006" and continues the run "aaaaaaaa-0000-0000-0000-000000000001"
-    And the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+    And the tracker answers every run as an open run
     And every write of the run request store succeeds
     When the run "running-one" is started again after 1 restart
     Then the start-again succeeds
@@ -318,7 +318,7 @@ Feature: The request of a run that has not started is kept, and read back after 
 
   @P0 @DataIntegrity
   Scenario: A run that is not a restart is the first run of the chain its restart states
-    Given the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+    Given the tracker answers every run as an open run
     And every write of the run request store succeeds
     When the run "running-one" is started again after 0 restarts
     Then the start-again succeeds
@@ -326,41 +326,91 @@ Feature: The request of a run that has not started is kept, and read back after 
     And the new run acts for no person
 
   @P0 @DataIntegrity
-  Scenario: Starting a run again stores the new run with one more restart, closes the old run stating the new one, and removes the old request
-    Given the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+  Scenario: Starting a run again stores the new run with one more restart, ends the old run stating the new one, and removes the old request
+    Given the tracker answers every run as an open run
     And every write of the run request store succeeds
     When the run "running-one" is started again after 1 restart
     Then the start-again succeeds
-    And the new run is "bbbbbbbb-0000-0000-0000-000000000001", of the pipeline of the run "running-one", in its tenant, with "Size" 5
-    And the one request row inserted is of the run "bbbbbbbb-0000-0000-0000-000000000001" with 2 restarts
-    And the one execution row inserted is of the run "bbbbbbbb-0000-0000-0000-000000000001"
-    And the run "running-one" was closed once as "Interrupted" with the code "ServerStopped", stating the run "bbbbbbbb-0000-0000-0000-000000000001"
-    And the tracker opened one run that continues the run "running-one"
+    And the new run is of the pipeline of the run "running-one", in its tenant, with "Size" 5
+    And the one request row inserted is of the new run with 2 restarts
+    And the one execution row inserted is of the new run
+    And the transaction started the new run, which continues the run "running-one"
+    And the transaction ended the run "running-one" as "Interrupted", stating the new run
     And the run request store deleted the row of the run "running-one" only
+    And the run request store made 4 writes
 
-  @P0 @DataIntegrity
-  Scenario: A new run whose request cannot be stored is closed, and the old run is left as it was
-    Given the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+  @FDW-10398 @P0 @DataIntegrity
+  Scenario Outline: A run whose new run cannot be stored whole is left as it was
+    Given the tracker answers every run as an open run
     And the run request store's writes answer in turn
-      | rows | failure       |
-      | 1    |               |
-      |      | table missing |
-      |      | table missing |
+      | rows       | failure       |
+      | <removed>  | <removal>     |
+      | 1          | <metrics>     |
+      | 1          | <request>     |
+      | 1          | <old metrics> |
     When the run "running-one" is started again after 0 restarts
     Then the start-again fails
-    And the run "bbbbbbbb-0000-0000-0000-000000000001" was completed once as failed with the code "RunRequestNotStored"
-    And the run "running-one" was neither completed nor closed
-    And the run request store deleted nothing
+    And the run request store made <writes> writes
+    And no execution item was written
+
+    Examples:
+      | removed | removal       | metrics       | request       | old metrics   | writes |
+      | 1       | table missing |               |               |               | 1      |
+      | 0       |               |               |               |               | 1      |
+      | 1       |               | table missing |               |               | 2      |
+      | 1       |               |               | table missing |               | 3      |
+      | 1       |               |               |               | table missing | 4      |
+
+  @FDW-10398 @P0 @DataIntegrity
+  Scenario Outline: An open record under a run ends with it when the run is started again
+    Given the tracker answers every run as an open run
+    And the run "running-one" has one record under it, "started-one", that is "<state>"
+    And every write of the run request store succeeds
+    When the run "running-one" is started again after 0 restarts
+    Then the start-again succeeds
+    And the transaction ended the runs
+      | run         | state       |
+      | started-one | <end>       |
+      | running-one | Interrupted |
+
+    Examples:
+      | state            | end         |
+      | Running          | Interrupted |
+      | Scheduled        | Cancelled   |
+      | AwaitingApproval | Cancelled   |
+
+  @FDW-10398 @P0 @DataIntegrity
+  Scenario: A record under a run that has ended keeps its end when the run is started again
+    Given the tracker answers every run as an open run
+    And the run "running-one" has one record under it, "started-one", that is "Completed"
+    And every write of the run request store succeeds
+    When the run "running-one" is started again after 0 restarts
+    Then the start-again succeeds
+    And the transaction ended the runs
+      | run         | state       |
+      | running-one | Interrupted |
+
+  @FDW-10398 @P0 @DataIntegrity
+  Scenario: Giving up on a run cancels a run it started that never ran
+    Given the tracker answers every run as an open run
+    And the run "running-one" has one record under it, "started-one", that is "Scheduled"
+    And every write of the run request store succeeds
+    When the run request store gives up on the run "running-one" after 3 restarts because "it was already started again 3 times"
+    Then the run request store's answer for "running-one" is a success
+    And the transaction ended the runs
+      | run         | state     |
+      | started-one | Cancelled |
+    And the run "running-one" was closed once as "Interrupted" with the code "ServerStopped" and the text "it was already started again 3 times"
 
   @P0 @DataIntegrity
   Scenario: A run with no tenant cannot be started again
     When a run of no tenant is started again after 0 restarts
     Then the start-again fails
-    And the tracker opened no run
+    And no execution item was written
 
   @P0 @DataIntegrity
   Scenario: Giving up on a run closes it with the reason and removes its request, without making a new run
-    Given the tracker opens a new run as "bbbbbbbb-0000-0000-0000-000000000001"
+    Given the tracker answers every run as an open run
     And every write of the run request store succeeds
     When the run request store gives up on the run "running-one" after 3 restarts because "it was already started again 3 times"
     Then the run request store's answer for "running-one" is a success

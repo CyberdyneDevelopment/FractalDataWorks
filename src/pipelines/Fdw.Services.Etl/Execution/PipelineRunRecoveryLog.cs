@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// MessageLogging for keeping the requests of accepted pipeline runs and taking them up again after a restart (FDW-3216).
-/// EventId range: 22116-22136, 22710-22719 (FDW-3787, FDW-3786) 22721-22722 (FDW-4084), 22730, 22737-22740 and 22742-22747 (FDW-10331).
+/// EventId range: 22116-22136, 22710-22719 (FDW-3787, FDW-3786) 22721-22722 (FDW-4084), 22730, 22737-22740, 22742-22747 (FDW-10331) and 22748-22750.
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERUN")]
 public static partial class PipelineRunRecoveryLog
@@ -157,6 +157,13 @@ public static partial class PipelineRunRecoveryLog
         Message = "Pipeline run {executionId} was running when the host stopped and could not be started again: {reason}")]
     public static partial IGenericMessage StartAgainFailed(ILogger logger, Guid executionId, string? reason);
 
+    /// <summary>Logs a cut-off run that has no stored request left.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    [MessageLogging(EventId = 22749, Level = LogLevel.Warning,
+        Message = "Pipeline run {executionId} has no stored request left, because another start has replaced or ended it; nothing is written")]
+    public static partial IGenericMessage RunAlreadyReplaced(ILogger logger, Guid executionId);
+
     /// <summary>Logs that this host's Host row could not be read, so the host cannot say whose runs are its own (FDW-4084).</summary>
     [MessageLogging(EventId = 22721, Level = LogLevel.Error,
         Message = "The Host row named '{hostName}' could not be used, so this host has no identity to stamp a run's request with or to find its own runs by; no run is accepted or taken up: {reason}")]
@@ -281,8 +288,70 @@ public static partial class PipelineRunRecoveryLog
         Message = "Run '{executionId}' of pipeline '{pipeline}' had not begun when the host stopped: it stays stored and is started from its stored request")]
     public static partial IGenericMessage RunWaitsForNextStart(ILogger logger, Guid executionId, string pipeline);
 
-    /// <summary>Logs a run that ends with the cut-off run that started it.</summary>
+    /// <summary>Logs a run that ends with the stopped run that started it.</summary>
     [MessageLogging(EventId = 22748, Level = LogLevel.Information,
-        Message = "Run '{executionId}' ('{name}') ends with the run that started it, which was cut off when the host stopped")]
+        Message = "Run '{executionId}' ('{name}') ends with the run that started it, which was stopped")]
     public static partial IGenericMessage RunEndsWithItsParent(ILogger logger, Guid executionId, string name);
+
+    /// <summary>Logs a run that ends with the stopped run it is under.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="name">The run's name.</param>
+    /// <param name="stoppedId">The stopped run.</param>
+    /// <param name="state">The state the stopped run ended in.</param>
+    /// <param name="reason">The reason the stopped run ended.</param>
+    [MessageLogging(EventId = 22750, Level = LogLevel.Information,
+        Message = "Run '{executionId}' ('{name}') ends with its parent run '{stoppedId}', which ended as {state}: {reason}")]
+    public static partial IGenericMessage RunEndsWithStoppedRun(ILogger logger, Guid executionId, string name, Guid stoppedId, string state, string reason);
+
+    /// <summary>Logs a run that still runs after the run that started it has ended.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="name">The run's name.</param>
+    /// <param name="stoppedId">The stopped run.</param>
+    /// <param name="state">The state the stopped run ended in.</param>
+    [MessageLogging(EventId = 22752, Level = LogLevel.Warning,
+        Message = "Run '{executionId}' ('{name}') was told to stop and still runs. Its parent run '{stoppedId}' ends as {state} without it")]
+    public static partial IGenericMessage StoppedRunStillRuns(ILogger logger, Guid executionId, string name, Guid stoppedId, string state);
+
+    /// <summary>Logs that the time a stopped run waits for the runs it started is not set.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    [MessageLogging(EventId = 22753, Level = LogLevel.Error,
+        Message = "The setting '{setting}' is not set to a positive number of seconds, so a stopped run does not wait for the runs it started")]
+    public static partial IGenericMessage ChildStopWaitNotSet(ILogger logger, string setting);
+
+    /// <summary>Logs a stop that could not be kept.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="reason">The reason.</param>
+    [MessageLogging(EventId = 22754, Level = LogLevel.Error,
+        Message = "The stop of run '{executionId}' could not be written to its record: {reason}. If the host is lost before the run has ended, the run may be started again")]
+    public static partial IGenericMessage StopNotKept(ILogger logger, Guid executionId, string? reason);
+
+    /// <summary>Logs a stop whose outcome or reason cannot be read.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    [MessageLogging(EventId = 22756, Level = LogLevel.Error,
+        Message = "The record of run '{executionId}' has a stop without a known outcome and a reason")]
+    public static partial IGenericMessage StopNotReadable(ILogger logger, Guid executionId);
+
+    /// <summary>Logs a run that is ended with the stop made before its host was lost.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="name">The run's name.</param>
+    /// <param name="outcome">The outcome of the stop.</param>
+    /// <param name="reason">The reason of the stop.</param>
+    [MessageLogging(EventId = 22757, Level = LogLevel.Information,
+        Message = "Run '{executionId}' ('{name}') was told to stop before its host was lost ({outcome}: {reason}). It is ended and not started again")]
+    public static partial IGenericMessage StoppedRunEnds(ILogger logger, Guid executionId, string name, string outcome, string reason);
+
+    /// <summary>Logs a run left as it is for the next start.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="name">The run's name.</param>
+    /// <param name="reason">The reason.</param>
+    [MessageLogging(EventId = 22758, Level = LogLevel.Error,
+        Message = "Run '{executionId}' ('{name}') is not started again and keeps its request for the next start: its stop could not be read or the run could not be ended: {reason}")]
+    public static partial IGenericMessage StoppedRunLeft(ILogger logger, Guid executionId, string name, string? reason);
 }

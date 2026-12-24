@@ -48,4 +48,10 @@ internal enum Permission
     /// every tenant's categories, so it can try to file a shared term under one tenant's own category.
     /// </summary>
     GlossaryGlobal,
+
+    /// <summary>A data engineer of the scenarios' own tenant, who may schedule maintenance pipelines.</summary>
+    Maintain,
+
+    /// <summary>A data engineer of the global tenant, who may schedule maintenance pipelines.</summary>
+    MaintainGlobal,
 }

@@ -17,6 +17,7 @@ public static class OwnTextSettingProblems
         [
             "testOutput", "logic", "outcomes", "targetVariable", "targets", "outputs", "subject", "payloadType",
             "policy", "call", "kind", "continuation", "answerParameter", "title", "body", "options", "grantVariable",
+            "tables", "destination", "procedure", "dateColumn", "timeZone",
         ],
         StringComparer.OrdinalIgnoreCase);
 

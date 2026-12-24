@@ -112,6 +112,6 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
             return unchanged.ToNewResult<GraphPayload>();
         }
 
-        return await GraphSave.Update(_provider, graph.Value, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
+        return await GraphSave.Update(_provider, graph.Value, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
     }
 }

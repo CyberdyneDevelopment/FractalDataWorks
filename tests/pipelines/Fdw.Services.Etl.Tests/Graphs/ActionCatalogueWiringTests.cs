@@ -45,7 +45,7 @@ public sealed class ActionCatalogueWiringTests
         ComponentTypes.All().Where(kind => kind.HoldsComponents).Select(kind => kind.Name).OrderBy(name => name, System.StringComparer.Ordinal)
             .ShouldBe(["Container", "DoWhile", "ForEach", "ForLoop", "While"]);
         ComponentTypes.All().Where(kind => kind.IsAction).Select(kind => kind.Name).OrderBy(name => name, System.StringComparer.Ordinal)
-            .ShouldBe(["Ask", "Condition", "Container", "DoWhile", "ExecutePipeline", "ExecuteSql", "ForEach", "ForLoop", "Gate", "Notify", "ReadDataOptions", "Send", "SetVariable", "Switch", "While"]);
+            .ShouldBe(["Ask", "BackUpLog", "Condition", "Container", "CycleErrorLog", "DoWhile", "ExecutePipeline", "ExecuteSql", "ForEach", "ForLoop", "Gate", "Notify", "PurgeRows", "ReadDataOptions", "RebuildIndexes", "Send", "SetVariable", "Switch", "UpdateStatistics", "While"]);
         ComponentTypes.All().Where(kind => kind.IsAction).ShouldAllBe(kind => kind.Inputs.Count == 0 && kind.Outputs.Count == 0);
     }
 }

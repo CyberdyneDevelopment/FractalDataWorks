@@ -11,9 +11,11 @@ using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Execution;
 using Fdw.Services.Etl.Execution.AtOnceRecovery;
 using Fdw.Services.Etl.Execution.Claims;
 using Fdw.Services.Etl.Logging;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Execution.AtOnceRecovery;
@@ -341,18 +343,23 @@ public sealed class PipelineAtOnceRecoveryTests
             item.SetupGet(i => i.Id).Returns(Run);
             item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
             Tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
             Tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([]));
             Tracker.Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult.Success());
             Broadcaster.Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Services = new ServiceCollection()
                 .AddSingleton(new PipelineAtOnceRecovery(Records, Pipelines, NullLogger<PipelineAtOnceRecovery>.Instance))
+                .AddSingleton(Mock.Of<IExecutionItemTransactions>())
+                .AddSingleton(new PipelineRunControl())
+                .AddSingleton(Tracker.Object)
+                .AddSingleton(Mock.Of<IEffectiveSettingsProvider>())
                 .BuildServiceProvider();
         }
 
         public Task<IAtOnceRunEnd> Stop(bool withTenant = true) =>
             new PipelineRequestProcessor(Mock.Of<IPipelineRunRequestStore>(), Mock.Of<IServiceScopeFactory>(), new StatedPipelineRuns("OpsDb"), NullLogger<PipelineRequestProcessor>.Instance, Signaler.Object)
-                .InterruptRun(Services, Tracker.Object, Broadcaster.Object, Request(withTenant), null);
+                .InterruptRun(Services, Broadcaster.Object, Request(withTenant), null);
 
         private static PipelineExecutionRequest Request(bool withTenant) => new()
         {

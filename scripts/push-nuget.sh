@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Pushes every package in ARTIFACTS_DIR to nuget.org one at a time, and when nuget.org refuses a
 # push on its quota (403 Quota Exceeded) waits and retries the same package instead of failing
-# the job half-pushed. A push that got no answer (the connection dropped or timed out) is sent
-# again too (FDW-10243): it is told by the absence of an HTTP status in the reply. Any other
-# status is an answer and stops the run at once.
+# the job half-pushed. A push that got no answer (the connection dropped or timed out: the reply
+# holds no HTTP status, FDW-10243) or a server error (5xx, 408, 429, FDW-10551) is sent again too.
+# Any other status is a refusal and stops the run at once.
 #
 # Called by .github/workflows/publish-nuget.yml, once per sign-in round. The key NuGet/login
 # issues lasts about an hour, so a long wait cannot be spent inside one round: this script stops
@@ -22,7 +22,7 @@
 #   QUOTA_WAIT_SECONDS             wait when nuget.org states no retry-after
 #   QUOTA_BACKOFF_FACTOR           that wait is multiplied by this for each further refusal
 #   QUOTA_RETRY_AFTER_MARGIN_SECONDS  added to a retry-after nuget.org states
-#   NO_ANSWER_ATTEMPTS             pushes allowed per package that get no answer before the run fails
+#   NO_ANSWER_ATTEMPTS             pushes allowed per package that get no answer or a server error before the run fails
 #   NO_ANSWER_WAIT_SECONDS         wait before such a package is pushed again
 #   KEY_MAX_AGE_SECONDS            age at which a round stops so the workflow signs in again
 #   JOB_START_EPOCH                when the job started (epoch seconds)
@@ -71,7 +71,7 @@ mkdir -p "$STATE_DIR" || fail "cannot create STATE_DIR '$STATE_DIR'."
 
 DONE_FILE="$STATE_DIR/pushed.txt"
 WAIT_FILE="$STATE_DIR/waits.txt"   # "<package file> <waits spent so far>"
-NO_ANSWER_FILE="$STATE_DIR/no-answers.txt"   # "<package file> <pushes that got no answer>"
+NO_ANSWER_FILE="$STATE_DIR/no-answers.txt"   # "<package file> <pushes that got no answer or a server error>"
 touch "$DONE_FILE" "$WAIT_FILE" "$NO_ANSWER_FILE"
 
 ROUND_START=$(date +%s)
@@ -131,14 +131,20 @@ for package in "${PACKAGES[@]}"; do
       break
     fi
 
-    if ! grep -q -i -E 'status code[^:]*: *[0-9]{3}' <<< "$output"; then
+    status=$(grep -o -i -E 'status code[^:]*: *[0-9]{3}' <<< "$output" | tail -n 1 | grep -o -E '[0-9]{3}$')
+    case "$status" in
+      '') problem="no answer" ;;
+      408|429|5??) problem="a server error (HTTP $status)" ;;
+      *) problem="" ;;
+    esac
+    if [ -n "$problem" ]; then
       unanswered=$(($(count_of "$NO_ANSWER_FILE" "$package") + 1))
       record_count "$NO_ANSWER_FILE" "$package" "$unanswered"
       if [ "$unanswered" -ge "$NO_ANSWER_ATTEMPTS" ]; then
-        fail "pushing $package failed $unanswered time(s) with no answer from nuget.org (exit code $code); NO_ANSWER_ATTEMPTS is $NO_ANSWER_ATTEMPTS and the last output is printed above. Packages already pushed stay on nuget.org and a rerun skips them."
+        fail "pushing $package failed $unanswered time(s) with no answer or a server error, the last with $problem from nuget.org (exit code $code); NO_ANSWER_ATTEMPTS is $NO_ANSWER_ATTEMPTS and the last output is printed above. Packages already pushed stay on nuget.org and a rerun skips them."
       fi
-      require_time_for "$package" "got no answer" "$NO_ANSWER_WAIT_SECONDS"
-      echo "push-nuget: no answer from nuget.org for $package (exit code $code); try $unanswered of $NO_ANSWER_ATTEMPTS, again in ${NO_ANSWER_WAIT_SECONDS}s."
+      require_time_for "$package" "got $problem" "$NO_ANSWER_WAIT_SECONDS"
+      echo "push-nuget: $problem from nuget.org for $package (exit code $code); try $unanswered of $NO_ANSWER_ATTEMPTS, again in ${NO_ANSWER_WAIT_SECONDS}s."
       sleep "$NO_ANSWER_WAIT_SECONDS"
       continue
     fi

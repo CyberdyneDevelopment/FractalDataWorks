@@ -17,6 +17,7 @@ public sealed class PipelineRunDatabaseFixture : ScratchTablesFixture
     private static readonly string[] Files =
     [
         "OpsDb/etl/etl.sql", "OpsDb/etl/Tables/etl.PipelineTriggerKey.sql", "OpsDb/etl/Tables/etl.PipelineExecution.sql", "OpsDb/etl/Tables/etl.PipelineRunRequest.sql",
+        "OpsDb/etl/Tables/etl.PipelineWatermark.sql",
         "OpsDb/ops/ops.sql", "OpsDb/ops/Tables/ops.ExecutionItem.sql", "OpsDb/ops/Tables/ops.ExecutionEvent.sql",
     ];
 
@@ -44,7 +45,14 @@ public sealed class PipelineRunDatabaseFixture : ScratchTablesFixture
             Name = StoreName,
             Paths =
             [
-                new DataPathConfiguration { Name = "etl", Containers = [await Table("etl", "PipelineTriggerKey"), await Table("etl", "PipelineExecution"), await Table("etl", "PipelineRunRequest")] },
+                new DataPathConfiguration
+                {
+                    Name = "etl",
+                    Containers =
+                    [
+                        await Table("etl", "PipelineTriggerKey"), await Table("etl", "PipelineExecution"), await Table("etl", "PipelineRunRequest"), await Table("etl", "PipelineWatermark"),
+                    ],
+                },
                 new DataPathConfiguration { Name = "ops", Containers = [await Table("ops", "ExecutionItem"), await Table("ops", "ExecutionEvent")] },
             ],
         });

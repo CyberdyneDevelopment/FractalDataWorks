@@ -406,6 +406,7 @@ public static class GraphComponentValidator
             .Concat(AskProblems(component, logger, Problem))
             .Concat(ReservedNameProblems(component, logger))
             .Concat(ExecuteSqlProblems(component, scope, Problem))
+            .Concat(MaintenanceProblems(component, scope, logger, Problem))
             .Concat(ReadDataOptionsProblems(component, scope, Problem))
             .Concat(NotifyProblems(component, Problem))
             .Concat(ReadOnlyTargetProblems(graph, component, Problem))
@@ -785,6 +786,31 @@ public static class GraphComponentValidator
 
     // Execute SQL: the variable that keeps the rows affected is one in scope, and the parameters are given once and name only
     // variables in scope.
+    // A maintenance step (FDW-10373): the variables it reads and sets are in scope, and its settings make a command that finds no problem in them.
+    private static IEnumerable<GraphProblem> MaintenanceProblems(
+        PipelineComponentConfiguration component, VariableScope scope, ILogger logger, Func<string, string, GraphProblem> problem)
+    {
+        if (FlowStepBuilders.ByName(component.ComponentType) is not MaintenanceFlowStepBuilderBase builder)
+        {
+            yield break;
+        }
+
+        if (component.ResultVariable is { } result && !scope.Contains(result))
+        {
+            yield return problem("resultVariable", $"'{component.Name}' keeps the number of rows it deleted in '{result}', which is not a variable in scope");
+        }
+
+        foreach (var name in VariableText.Names(component.BackupDestination ?? string.Empty).Where(name => !scope.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            yield return problem("destination", $"'{component.Name}' reads '{name}' in its destination, which is not a parameter or variable in scope");
+        }
+
+        if (builder.FirstProblem(component, logger) is { } found)
+        {
+            yield return new GraphProblem(["components", component.Name], found.Message);
+        }
+    }
+
     private static IEnumerable<GraphProblem> ExecuteSqlProblems(
         PipelineComponentConfiguration component, VariableScope scope, Func<string, string, GraphProblem> problem)
     {
