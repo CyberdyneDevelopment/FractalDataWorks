@@ -90,7 +90,7 @@ public sealed class KeptContainerSliceTests
         {
             var configuration = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
             configuration
-                .Setup(p => p.Get(Store, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(Store, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .Returns(async () =>
                 {
                     var read = await _gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
@@ -104,7 +104,7 @@ public sealed class KeptContainerSliceTests
                     });
                 });
             configuration
-                .Setup(p => p.Get(It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
 
             var builder = new Mock<IDataStoreBuilder>();

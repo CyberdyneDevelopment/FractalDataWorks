@@ -85,6 +85,12 @@ public static partial class TenantEndpointLog
     [MessageLogging(EventId = 102745, Level = LogLevel.Warning, Message = "The request to switch tenant was refused: the caller is not allowed", ClientMessage = "You are not allowed to switch tenant")]
     public static partial IGenericMessage SwitchTenantForbidden2(ILogger logger);
 
+    /// <summary>Logs a switch that was refused: no one acts in the tenant (FDW-10498).</summary>
+    [MessageLogging(EventId = 102750, Level = LogLevel.Warning,
+        Message = "The request to switch to tenant '{tenantId}' was refused: no one acts in a tenant of its implementation",
+        ClientMessage = "No one can act in this company")]
+    public static partial IGenericMessage SwitchTenantNotSelectable(ILogger logger, Guid tenantId);
+
     /// <summary>Logs that The request to restore tenant was refused: the caller is not allowed.</summary>
     [MessageLogging(EventId = 102746, Level = LogLevel.Warning, Message = "The request to restore tenant was refused: the caller is not allowed", ClientMessage = "You are not allowed to restore tenant")]
     public static partial IGenericMessage RestoreTenantForbidden(ILogger logger);

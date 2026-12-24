@@ -136,10 +136,8 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
         update.Parameters.AddWithValue("@run", run.Value!.ExecutionId);
         (await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(2);
 
-        // A read that waited on the open write would not end before the patience does.
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        patience.CancelAfter(TimeSpan.FromSeconds(10));
-        var read = await runs.Read(run.Value.ExecutionId, patience.Token);
+        // A read that waits on the open write fails at the server's command timeout: the write stays open until the read ended.
+        var read = await runs.Read(run.Value.ExecutionId, TestContext.Current.CancellationToken);
 
         Succeeds(read);
         read.Value!.State.Name.ShouldBe(run.Value.State.Name);

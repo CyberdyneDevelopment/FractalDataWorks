@@ -120,6 +120,13 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         return ReadCurrent(domainId, levels, narrowing, cancellationToken);
     }
 
+    // Why the level is checked here (FDW-10483): the log method builds the message it returns at every level, and this one is taken by nobody.
+    private void LogComposed(Guid domainId)
+    {
+        if (_logger.IsEnabled(LogLevel.Trace))
+            DefaultConfigurationProviderLog.ImplementationComposed(_logger, typeof(TConfiguration).Name, domainId);
+    }
+
     // The current row of one domain member, as the set read of a set of one (FDW-4254), narrowed when asked (FDW-4328).
     private async Task<IGenericResult<TConfiguration>> ReadCurrent(Guid domainId, int levels, ChildNarrowing? narrowing, CancellationToken cancellationToken)
     {
@@ -147,7 +154,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
             return GenericResult<TConfiguration>.Success(default!);
         }
 
-        DefaultConfigurationProviderLog.ImplementationComposed(_logger, typeof(TConfiguration).Name, domainId);
+        LogComposed(domainId);
         return GenericResult<TConfiguration>.Success(found);
     }
 
@@ -161,7 +168,7 @@ public abstract class ImplementationProviderBase<TConfiguration, TContract>
         if (found is null)
             DefaultConfigurationProviderLog.ImplementationNotFound(_logger, typeof(TConfiguration).Name, domainId);
         else
-            DefaultConfigurationProviderLog.ImplementationComposed(_logger, typeof(TConfiguration).Name, domainId);
+            LogComposed(domainId);
         return GenericResult<TConfiguration>.Success(found!);
     }
 

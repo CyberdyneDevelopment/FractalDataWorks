@@ -301,6 +301,8 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
 
     private readonly Lazy<IUnrecordedContainerLookup?>? _unrecorded;
 
+    private const string AllStores = "all stores";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConfigurationGatewayDataStoreProvider"/> class.
     /// </summary>
@@ -523,7 +525,7 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     {
         DataStoreProviderLog.LoadStarted(_logger);
 
-        var coreResult = await _coreProvider.Get(ct).ConfigureAwait(false);
+        var coreResult = await CoreStores(ct).ConfigureAwait(false);
         if (!coreResult.IsSuccess)
         {
             return GenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>.Failure(
@@ -547,6 +549,16 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
 
         DataStoreProviderLog.LoadCompleted(_logger, result.Count, totalPaths, totalContainers);
         return GenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>.Success(result);
+    }
+
+    // Every configured store, built once for the caller's partition and kept until a table the load read is written, as one store is (FDW-10477).
+    // The key carries no store name, and its value type differs from a store's, so it is no store's entry. A load that shows no container is not kept.
+    private Task<IGenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>> CoreStores(CancellationToken ct)
+    {
+        var gateway = _gatewayProvider?.Get(ConfigurationConnectionName);
+        return gateway is { IsSuccess: true, Value: IDerivedConfigurationCache derived }
+            ? derived.Derive(AllStores, () => _coreProvider.Get(ct), stores => stores.Any(HasContainers), ct)
+            : _coreProvider.Get(ct);
     }
 
     private IGenericResult MergeConfigurationGatewayDataStores(List<Fdw.Data.Abstractions.IDataStore> result)

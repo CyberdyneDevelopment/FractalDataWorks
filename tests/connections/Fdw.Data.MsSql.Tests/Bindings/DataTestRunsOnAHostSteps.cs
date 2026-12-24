@@ -112,7 +112,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     {
         await Submit();
         _run = Succeeded(_submitted).Value;
-        await DataTestRunHarness.Ended(_runs!, _run);
+        await Harness.Ended(_runs!, _run);
     }
 
     [When("a suite is saved with a step no keyword reads")]
@@ -187,7 +187,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     [Then("the run ends as {string}")]
     public async Task TheRunEndsAs(string state)
     {
-        var ended = await DataTestRunHarness.Ended(_runs!, _run);
+        var ended = await Harness.Ended(_runs!, _run);
         ended.State.Name.ShouldBe(state);
         ended.SuiteName.ShouldBe(_suite);
     }
@@ -195,7 +195,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     [Then("its steps read as {string}")]
     public async Task ItsStepsReadAs(string outcomes)
     {
-        var scenario = (await DataTestRunHarness.Ended(_runs!, _run)).Scenarios.ShouldHaveSingleItem();
+        var scenario = (await Harness.Ended(_runs!, _run)).Scenarios.ShouldHaveSingleItem();
         string.Join(", ", scenario.Steps.Select(step => step.Outcome)).ShouldBe(outcomes);
         scenario.Steps[1].Text.ShouldBe("the data set \"Quotes\"");
     }
@@ -203,7 +203,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     [Then("the reason of its failed step mentions {string}")]
     public async Task TheReasonMentions(string text)
     {
-        var scenario = (await DataTestRunHarness.Ended(_runs!, _run)).Scenarios.ShouldHaveSingleItem();
+        var scenario = (await Harness.Ended(_runs!, _run)).Scenarios.ShouldHaveSingleItem();
         scenario.Steps.Single(step => string.Equals(step.Outcome, "Failed", StringComparison.Ordinal)).Reason.ShouldNotBeNull().ShouldContain(text);
     }
 

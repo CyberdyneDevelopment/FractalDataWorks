@@ -329,22 +329,39 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         var ceiling = key.Value.Ceiling;
         var keepsEmpty = key.Value.KeepsEmpty;
 
-        var derived = _cache!.TryGet<DerivedEntry<T>>(cacheKey, out var cached) && cached is not null
+        var arrived = _cache!.Now();
+
+        // The call that is to lead looks again first: a build that ended since this call last looked has kept its value (FDW-10477).
+        Task<IGenericResult<DerivedEntry<T>>> Built() => _cache.CoalesceBuild(
+            cacheKey,
+            () => _cache.TryGet<DerivedEntry<T>>(cacheKey, out var kept) && kept is { Value: { } entry } && !ChangedBeforeArrival(entry.ReadFrom, arrived)
+                ? Task.FromResult(kept)
+                : BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value)),
+            cancellationToken);
+
+        var derived = _cache.TryGet<DerivedEntry<T>>(cacheKey, out var cached) && cached is not null
             ? cached
-            : await _cache.Coalesce(
-                cacheKey,
-                () => BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value)),
-                cancellationToken).ConfigureAwait(false);
+            : await Built().ConfigureAwait(false);
+
+        // A build this call joined may have begun before a change made before the call arrived, and would answer it with the model from
+        // before that change (FDW-10477). The build made now begins after it.
+        if (derived.IsSuccess && derived.Value is { } joined && ChangedBeforeArrival(joined.ReadFrom, arrived))
+            derived = await Built().ConfigureAwait(false);
 
         if (!derived.IsSuccess || derived.Value is not { } entry)
             return derived.ToNewResult<T>();
 
         // Whoever asked, whether it was handed a kept value, joined a build in flight or ran the build, is
         // depending on the reads that built it, and a build it is part of has to be dropped by them too.
-        RecordForDerivedBuild(entry.Tags);
+        RecordForDerivedBuild([.. entry.ReadFrom.Keys]);
 
         return GenericResult<T>.Success(entry.Value);
     }
+
+    // Whether a tag the build read was written after its read began, with that build begun before this call arrived. A write after the call arrived counts too,
+    // which costs one more build and never an older answer.
+    private bool ChangedBeforeArrival(IReadOnlyDictionary<string, long> readFrom, long arrived)
+        => readFrom.Any(read => read.Value < arrived && _cache!.ChangedSince(read.Key, read.Value));
 
     // Records, in the derived-value build running on this async flow if there is one, the tags a read is cached
     // under and the cache's clock as the read begins: the build is not kept when one of them is invalidated after
@@ -383,12 +400,12 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             return built.ToNewResult<DerivedEntry<T>>();
 
         var readFrom = scope.ReadFrom();
-        var entry = new DerivedEntry<T>(value, [.. readFrom.Keys]);
+        var entry = new DerivedEntry<T>(value, readFrom);
         var result = GenericResult<DerivedEntry<T>>.Success(entry);
 
         // Kept only when something could drop it: a build that read nothing through this gateway has no
         // write that would ever invalidate what it produced.
-        if (entry.Tags.Count == 0)
+        if (entry.ReadFrom.Count == 0)
         {
             ConfigurationGatewayLog.DerivedNotKept(
                 _logger, name, "the build read nothing through this gateway, so no write could drop it");

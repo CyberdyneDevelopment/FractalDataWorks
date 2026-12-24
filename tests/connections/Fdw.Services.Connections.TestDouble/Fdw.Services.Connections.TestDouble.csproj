@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\..\src\configuration\Fdw.Configuration.SourceGenerators\Fdw.Configuration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Data.SourceGenerators\Fdw.Data.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Data.Options.Abstractions\Fdw.Data.Options.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.MsSql\Fdw.Services.Connections.MsSql.csproj" />
   </ItemGroup>
 
 </Project>

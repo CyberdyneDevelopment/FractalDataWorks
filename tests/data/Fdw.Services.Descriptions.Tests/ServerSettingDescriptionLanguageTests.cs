@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Configuration;
 using Fdw.Services.Abstractions;
+using Fdw.Tests;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -39,8 +40,8 @@ public sealed class ServerSettingDescriptionLanguageTests
 
     public ServerSettingDescriptionLanguageTests()
     {
-        _tenant.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([]));
-        _role.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([]));
+        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([]));
+        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([]));
     }
 
     // The server has no row for the language, or states the one given.

@@ -68,7 +68,7 @@ internal sealed class UnrecordedContainerLookup : IUnrecordedContainerLookup
             return recorded;
 
         var store = await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, new ChildNarrowing(
-            typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name), [containerName]), cancellationToken).ConfigureAwait(false);
+            typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name), [containerName]), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (store.IsFailure || store.Value is not { } slice)
             return Failed(store, cancellationToken);
 

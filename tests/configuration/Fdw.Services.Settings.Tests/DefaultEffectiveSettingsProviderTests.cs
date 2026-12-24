@@ -7,11 +7,13 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Settings;
 using Fdw.Services.Settings.Commands;
 using Fdw.Services.Settings.Configuration;
+using Fdw.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -55,22 +57,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
                     GenericResult<IServerSettingImplementationConfiguration>.Success(found!));
             });
 
-        _tenant
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>>(
-                GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success(
-                    [.. _tenantSettings.Cast<ITenantSettingImplementationConfiguration>()])));
-
         // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so the provider asks the records.
         _server.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _tenant.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _role.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
 
-        _role
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>>(
-                GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success(
-                    [.. _roleSettings.Cast<IRoleSettingImplementationConfiguration>()])));
+        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenantSettings]));
+        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([.. _roleSettings]));
     }
 
     private DefaultEffectiveSettingsProvider CreateProvider() =>
@@ -511,8 +504,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
-        _tenant.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(StoreAway));
+        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(StoreAway));
 
         // Act
         var read = ReadForTenant<int>(CreateProvider(), "MaxRows", TenantA);
@@ -528,8 +520,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
-        _role.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Failure(StoreAway));
+        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Failure(StoreAway));
 
         // Act
         var read = await CreateProvider().Read<int>("MaxRows", TenantA, "Analyst", TestContext.Current.CancellationToken);
@@ -659,11 +650,11 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public async Task AwaitedReadPassesTheCallersTokenToEachOfTheSixReads()
+    public async Task AwaitedReadPassesTheCallersTokenToEachRead()
     {
-        // Arrange: four settings between them reach all six reads: the server by name, the tenant list, the role list, and the record check of each level that holds no row.
-        // Each call reads each list at most once. NoServerRow stops at the server. NoTenantRow inherits the server value at the tenant level, which is not locked, so
-        // its role level is read too, and it has no role row: the role list is read by three calls and the role record is checked by two (NoTenantRow, NoRoleRow).
+        // Arrange: four settings between them reach every read: the server by name, the tenant and role rows by their fields and the member of each row found, and the
+        // record check of each level that holds no row. NoServerRow stops at the server. NoTenantRow inherits the server value at the tenant level, which is not locked,
+        // so its role level is read too, and it has no role row: the role rows are read by three calls and the role record is checked by two (NoTenantRow, NoRoleRow).
         using var source = new CancellationTokenSource();
         var token = source.Token;
         _serverSettings.Add(new() { Name = "AllLevels", SettingValue = "1000", DataType = "Int32", IsActive = true });
@@ -687,13 +678,15 @@ public sealed class DefaultEffectiveSettingsProviderTests
         noRole.IsSuccess.ShouldBeTrue(noRole.CurrentMessage);
         _server.Verify(p => p.Get(It.IsAny<string>(), token), Times.Exactly(4));
         _server.Verify(p => p.Get(It.IsAny<string>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
-        _tenant.Verify(p => p.Get(token), Times.Exactly(3));
-        _tenant.Verify(p => p.Get(It.Is<CancellationToken>(seen => seen != token)), Times.Never);
-        _role.Verify(p => p.Get(token), Times.Exactly(3));
-        _role.Verify(p => p.Get(It.Is<CancellationToken>(seen => seen != token)), Times.Never);
+        _tenant.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
+        _role.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
         _server.Verify(p => p.Get(It.IsAny<DomainQuery>(), token), Times.Once);
-        _tenant.Verify(p => p.Get(It.IsAny<DomainQuery>(), token), Times.Once);
-        _role.Verify(p => p.Get(It.IsAny<DomainQuery>(), token), Times.Exactly(2));
+        _tenant.Verify(p => p.Get(It.IsAny<DomainQuery>(), token), Times.Exactly(4));
+        _role.Verify(p => p.Get(It.IsAny<DomainQuery>(), token), Times.Exactly(5));
+        _tenant.Verify(p => p.Get(It.IsAny<Guid>(), token), Times.Exactly(2));
+        _role.Verify(p => p.Get(It.IsAny<Guid>(), token), Times.Once);
+        _tenant.Verify(p => p.Get(It.IsAny<Guid>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
+        _role.Verify(p => p.Get(It.IsAny<Guid>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
         _server.Verify(p => p.Get(It.IsAny<DomainQuery>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
         _tenant.Verify(p => p.Get(It.IsAny<DomainQuery>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
         _role.Verify(p => p.Get(It.IsAny<DomainQuery>(), It.Is<CancellationToken>(seen => seen != token)), Times.Never);
@@ -736,12 +729,11 @@ public sealed class DefaultEffectiveSettingsProviderTests
                 return Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
                     GenericResult<IServerSettingImplementationConfiguration>.Success(_serverSettings[0]));
             });
-        _tenant.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .Returns((CancellationToken seen) =>
+        _tenant.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .Returns((DomainQuery _, CancellationToken seen) =>
             {
                 seen.ThrowIfCancellationRequested();
-                return Task.FromResult<IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>>(
-                    GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([]));
+                return Task.FromResult<IGenericResult<ConfigurationPage<DomainConfiguration>>>(ServerSettingStore.Records());
             });
         var provider = CreateProvider();
 

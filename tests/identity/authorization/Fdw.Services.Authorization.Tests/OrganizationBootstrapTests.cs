@@ -114,6 +114,7 @@ public sealed class OrganizationBootstrapTests
         var result = await rig.Service().CopyRoles(Tenant, Finance, Legal, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].ShouldBeAssignableTo<IClientMessage>().ClientText.ShouldBe("The organization to copy the roles from has none. Add a role to it first");
         rig.NothingSaved();
     }
 

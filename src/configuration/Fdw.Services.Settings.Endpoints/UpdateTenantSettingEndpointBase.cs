@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -40,7 +38,13 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
     /// <inheritdoc />
     protected override async Task<IGenericResult<TenantSettingSummaryDto?>> FindForUpdate(UpdateTenantSettingRequest request, CancellationToken ct)
     {
-        var setting = await FindTenantSetting(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        if (found.IsFailure)
+        {
+            return found.ToNewResult<TenantSettingSummaryDto?>();
+        }
+
+        var setting = found.Value;
 
         if (setting is null)
         {
@@ -66,7 +70,13 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
         TenantSettingSummaryDto existing,
         CancellationToken ct)
     {
-        var setting = await FindTenantSetting(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        if (found.IsFailure)
+        {
+            return found.ToNewResult<TenantSettingSummaryDto>();
+        }
+
+        var setting = found.Value;
 
         if (setting is null)
         {
@@ -95,15 +105,5 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
         };
 
         return GenericResult<TenantSettingSummaryDto>.Success(dto);
-    }
-
-    private async Task<ITenantSettingImplementationConfiguration?> FindTenantSetting(
-        Guid tenantId, string settingName, CancellationToken ct)
-    {
-        var tenantSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var tenantSettings = tenantSettingsResult.IsSuccess ? tenantSettingsResult.Value! : (IReadOnlyList<ITenantSettingImplementationConfiguration>)[];
-        return tenantSettings
-            .FirstOrDefault(s => s.TenantId == tenantId
-                                 && string.Equals(s.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
     }
 }

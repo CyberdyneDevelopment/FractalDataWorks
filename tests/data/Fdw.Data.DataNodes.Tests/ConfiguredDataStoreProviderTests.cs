@@ -264,7 +264,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
         var sut = CreateSut();
 
@@ -285,7 +285,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(null!));
         var sut = CreateSut();
 
@@ -304,7 +304,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = "   " }));
         var sut = CreateSut();
 
@@ -330,7 +330,7 @@ public sealed class ConfiguredDataStoreProviderTests
         builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
         builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
@@ -451,7 +451,7 @@ public sealed class ConfiguredDataStoreProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public async Task GetAllFallsBackToShallowConfigurationWhenComposedFetchFails()
+    public async Task GetAllFailsWhenAStoreCannotBeRead()
     {
         // Arrange
         var shallow = new DataStoreImplementationConfiguration { Name = "StoreA" };
@@ -474,10 +474,10 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        _builderSelector.Verify(s => s.Select(shallow, It.IsAny<ILogger>()), Times.Once);
+        result.IsSuccess.ShouldBeFalse();
+        result.Messages.ShouldContain(message => message.Message == "composed fetch failed");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("StoreA");
+        _builderSelector.Verify(s => s.Select(shallow, It.IsAny<ILogger>()), Times.Never);
     }
 
     [Fact]
@@ -580,7 +580,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         // FDW-4328: a container is got by reading the containers named, not by building the store.
         _configurationProvider
-            .Setup(p => p.Get("Store1", It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Store1", It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
         var sut = CreateSut();
 
@@ -651,7 +651,7 @@ public sealed class ConfiguredDataStoreProviderTests
 
         // The read of a container composes only the containers named (FDW-4328).
         _configurationProvider
-            .Setup(p => p.Get(storeName, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(storeName, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
@@ -681,7 +681,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // (FDW-4281) and Get(Guid) answered them all as StoreByIdNotFound (FDW-5875).
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
         var sut = CreateSut();
 
@@ -722,7 +722,7 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(default!));
         var sut = CreateSut();
 
@@ -739,7 +739,7 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure("TST-31100")));
         var sut = CreateSut();
 
@@ -776,7 +776,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // configuration fault (band 6) and says so.
         var id = Guid.NewGuid();
         _configurationProvider
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = name }));
         var sut = CreateSut();
 

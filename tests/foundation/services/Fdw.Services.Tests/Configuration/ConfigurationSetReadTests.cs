@@ -16,6 +16,7 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -361,13 +362,62 @@ public sealed class ConfigurationSetReadTests
         empty.ChildFilling.Filled.ShouldBeEmpty();
     }
 
+    [Theory]
+    [Trait("Priority", "P2")]
+    [Trait("Category", "Performance")]
+    [InlineData(true, 3)]
+    [InlineData(false, 0)]
+    public async Task EachComposedRowIsLoggedOnlyWhenTraceIsOn(bool trace, int lines)
+    {
+        var store = new SetStore().WithRoots(3);
+        var logger = new Mock<ILogger<ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>>>();
+        logger.Setup(l => l.IsEnabled(LogLevel.Trace)).Returns(trace);
+        var implementation = new TestRootImplementationProvider(new Gateways(store.Gateway, 1000), logger.Object);
+        store.Domain.Register("Default", implementation);
+
+        foreach (var id in store.DomainIds)
+        {
+            var read = await implementation.Get(id, TestContext.Current.CancellationToken);
+            read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+            read.Value.ShouldNotBeNull();
+        }
+
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Trace, It.Is<EventId>(e => e.Id == 11020), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(lines));
+    }
+
+    [Theory]
+    [Trait("Priority", "P2")]
+    [Trait("Category", "Performance")]
+    [InlineData(true, 3)]
+    [InlineData(false, 0)]
+    public async Task EachRowOfAListIsLoggedOnlyWhenTraceIsOn(bool trace, int lines)
+    {
+        var logger = new Mock<ILogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>>();
+        logger.Setup(l => l.IsEnabled(LogLevel.Trace)).Returns(trace);
+        var store = new SetStore(domainLogger: logger.Object).WithRoots(3);
+
+        var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.Count.ShouldBe(3);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Trace, It.Is<EventId>(e => e.Id == 11015), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(lines));
+    }
+
     private sealed class SetStore
     {
-        public SetStore(int keyChunkSize = 1000, bool filling = false, bool fillFails = false, bool childFilling = false)
+        public SetStore(
+            int keyChunkSize = 1000, bool filling = false, bool fillFails = false, bool childFilling = false,
+            ILogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>? domainLogger = null)
         {
             Gateway = new CountingGateway();
             var gateways = new Gateways(Gateway, keyChunkSize);
-            Domain = new TestRootDomainProvider(gateways);
+            Domain = new TestRootDomainProvider(gateways, domainLogger);
             Domain.Register("Default", new TestRootImplementationProvider(gateways));
             ChildFilling = new TestChildFillingRootDomainProvider(gateways, childFilling && fillFails);
             ChildFilling.Register("Default", new TestRootImplementationProvider(gateways));

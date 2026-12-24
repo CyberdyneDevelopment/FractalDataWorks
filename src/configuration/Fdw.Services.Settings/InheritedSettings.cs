@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
@@ -55,7 +57,7 @@ public sealed class InheritedSettings : IInheritedSettings
         _logger = logger ?? NullLogger<InheritedSettings>.Instance;
     }
 
-    // The rows that can matter to one scope, read once so every setting is judged against the same state.
+    // The rows that can matter to one scope and the settings asked for, read once so every setting is judged against the same state.
     private sealed record Layers(
         Guid? TenantId,
         Guid? OrganizationId,
@@ -66,7 +68,7 @@ public sealed class InheritedSettings : IInheritedSettings
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<EffectiveSetting>>> List(SettingScope scope, CancellationToken cancellationToken = default)
     {
-        var loaded = await Load(scope, OrganizationRights.Read, cancellationToken).ConfigureAwait(false);
+        var loaded = await Load(scope, OrganizationRights.Read, null, cancellationToken).ConfigureAwait(false);
         return loaded.IsFailure || loaded.Value is not { } layers
             ? loaded.ToNewResult<IReadOnlyList<EffectiveSetting>>()
             : await Described(layers, [.. layers.Server.Where(row => row.IsActive).Select(row => Resolve(layers, row.Name)).OfType<EffectiveSetting>()], cancellationToken).ConfigureAwait(false);
@@ -75,7 +77,7 @@ public sealed class InheritedSettings : IInheritedSettings
     /// <inheritdoc />
     public async Task<IGenericResult<EffectiveSetting>> Get(SettingScope scope, string settingName, CancellationToken cancellationToken = default)
     {
-        var loaded = await Load(scope, OrganizationRights.Read, cancellationToken).ConfigureAwait(false);
+        var loaded = await Load(scope, OrganizationRights.Read, [settingName], cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailure || loaded.Value is not { } layers)
         {
             return loaded.ToNewResult<EffectiveSetting>();
@@ -103,7 +105,7 @@ public sealed class InheritedSettings : IInheritedSettings
     public async Task<IGenericResult<IReadOnlyList<EffectiveSetting>>> InForce(
         SettingScope scope, IReadOnlyCollection<string> settingNames, CancellationToken cancellationToken = default)
     {
-        var loaded = await Load(scope, OrganizationRights.Read, cancellationToken).ConfigureAwait(false);
+        var loaded = await Load(scope, OrganizationRights.Read, settingNames, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailure || loaded.Value is not { } layers)
         {
             return loaded.ToNewResult<IReadOnlyList<EffectiveSetting>>();
@@ -126,7 +128,7 @@ public sealed class InheritedSettings : IInheritedSettings
     public async Task<IGenericResult<EffectiveSetting>> Set(
         SettingScope scope, string settingName, string value, bool locked, CancellationToken cancellationToken = default)
     {
-        var loaded = await Load(scope, OrganizationRights.Write, cancellationToken).ConfigureAwait(false);
+        var loaded = await Load(scope, OrganizationRights.Write, [settingName], cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailure || loaded.Value is not { } layers)
         {
             return loaded.ToNewResult<EffectiveSetting>();
@@ -157,7 +159,7 @@ public sealed class InheritedSettings : IInheritedSettings
     /// <inheritdoc />
     public async Task<IGenericResult<EffectiveSetting>> Lift(SettingScope scope, string settingName, CancellationToken cancellationToken = default)
     {
-        var loaded = await Load(scope, OrganizationRights.Write, cancellationToken).ConfigureAwait(false);
+        var loaded = await Load(scope, OrganizationRights.Write, [settingName], cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailure || loaded.Value is not { } layers)
         {
             return loaded.ToNewResult<EffectiveSetting>();
@@ -296,7 +298,9 @@ public sealed class InheritedSettings : IInheritedSettings
             : null;
     }
 
-    private async Task<IGenericResult<Layers>> Load(SettingScope scope, string organizationRight, CancellationToken cancellationToken)
+    // With no setting named every row of the three levels is read, which a list answers from. With settings named only their rows are read (FDW-10475).
+    private async Task<IGenericResult<Layers>> Load(
+        SettingScope scope, string organizationRight, IReadOnlyCollection<string>? settingNames, CancellationToken cancellationToken)
     {
         var tenantId = scope.TenantId;
         if (scope.OrganizationId is { } organizationId)
@@ -310,19 +314,21 @@ public sealed class InheritedSettings : IInheritedSettings
             tenantId = found.Value;
         }
 
-        var server = await _server.Get(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string>? named = settingNames is null ? null : [.. settingNames.Distinct(StringComparer.OrdinalIgnoreCase)];
+
+        var server = await PlatformRows(named, cancellationToken).ConfigureAwait(false);
         if (!server.IsSuccess || server.Value is null)
         {
             return GenericResult<Layers>.Failure(InheritedSettingsLog.ReadFailed(_logger, "The platform settings", server.CurrentMessage));
         }
 
-        var tenants = await _tenants.Get(cancellationToken).ConfigureAwait(false);
+        var tenants = await TenantRows(tenantId, named, cancellationToken).ConfigureAwait(false);
         if (!tenants.IsSuccess || tenants.Value is null)
         {
             return GenericResult<Layers>.Failure(InheritedSettingsLog.ReadFailed(_logger, "The tenant settings", tenants.CurrentMessage));
         }
 
-        var organizations = await _organizations.Get(cancellationToken).ConfigureAwait(false);
+        var organizations = await OrganizationRows(scope.OrganizationId, named, cancellationToken).ConfigureAwait(false);
         if (!organizations.IsSuccess || organizations.Value is null)
         {
             return GenericResult<Layers>.Failure(InheritedSettingsLog.ReadFailed(_logger, "The organization settings", organizations.CurrentMessage));
@@ -330,6 +336,76 @@ public sealed class InheritedSettings : IInheritedSettings
 
         return GenericResult<Layers>.Success(Narrow(tenantId, scope.OrganizationId, server.Value, tenants.Value, organizations.Value));
     }
+
+    // Every platform row, or those of the named settings, each read by its name. A name with no row is left out, as it is from the whole list.
+    private async Task<IGenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>> PlatformRows(
+        IReadOnlyList<string>? settingNames, CancellationToken cancellationToken)
+    {
+        if (settingNames is null)
+        {
+            return await _server.Get(cancellationToken).ConfigureAwait(false);
+        }
+
+        List<IServerSettingImplementationConfiguration> rows = [];
+        foreach (var name in settingNames)
+        {
+            var read = await _server.Get(name, cancellationToken).ConfigureAwait(false);
+            if (!read.IsSuccess)
+            {
+                return read.ToNewResult<IReadOnlyList<IServerSettingImplementationConfiguration>>();
+            }
+
+            if (read.Value is { } row)
+            {
+                rows.Add(row);
+            }
+        }
+
+        return GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success(rows);
+    }
+
+    // Every tenant row, or the tenant's own rows of the named settings; a scope that reaches no tenant reads none.
+    private Task<IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>> TenantRows(
+        Guid? tenantId, IReadOnlyList<string>? settingNames, CancellationToken cancellationToken)
+    {
+        if (settingNames is null)
+        {
+            return _tenants.Get(cancellationToken);
+        }
+
+        return tenantId is { } id && settingNames.Count > 0
+            ? SettingRecords.Holding(
+                _tenants, _tenants, _tenants,
+                [
+                    SettingRecords.Equal(nameof(ITenantSettingImplementationConfiguration.TenantId), id),
+                    Named(nameof(ITenantSettingImplementationConfiguration.SettingName), settingNames),
+                ],
+                settingNames.Count, cancellationToken)
+            : Task.FromResult(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([]));
+    }
+
+    // Every organization row, or the organization's own rows of the named settings; a scope that reaches no organization reads none.
+    private Task<IGenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>> OrganizationRows(
+        Guid? organizationId, IReadOnlyList<string>? settingNames, CancellationToken cancellationToken)
+    {
+        if (settingNames is null)
+        {
+            return _organizations.Get(cancellationToken);
+        }
+
+        return organizationId is { } id && settingNames.Count > 0
+            ? SettingRecords.Holding(
+                _organizations, _organizations, _organizations,
+                [
+                    SettingRecords.Equal(nameof(IOrganizationSettingImplementationConfiguration.OrganizationId), id),
+                    Named(nameof(IOrganizationSettingImplementationConfiguration.SettingName), settingNames),
+                ],
+                settingNames.Count, cancellationToken)
+            : Task.FromResult(GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([]));
+    }
+
+    private static FilterCondition Named(string field, IReadOnlyList<string> settingNames)
+        => new() { PropertyName = field, Operator = FilterOperators.ByName("In"), Value = settingNames.Cast<object?>().ToList() };
 
     // Keeps only the tenant's and the organization's own rows; the platform's apply to everyone.
     private static Layers Narrow(

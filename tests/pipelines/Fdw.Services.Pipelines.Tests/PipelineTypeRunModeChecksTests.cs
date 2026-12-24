@@ -35,6 +35,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// GraphPipelineType is collected in this assembly too (Fdw.Services.Pipelines.Endpoints references Fdw.Services.Etl), so every host here has its Queued
 /// runner and the services its registration needs; a Queued type is never the one without a runner.
 /// </remarks>
+[Collection(nameof(PipelineOperationalConnectionCollection))]
 public sealed class PipelineTypeRunModeChecksTests
 {
     // Why every assertion filters by code (FDW-6270): each test starts its own host, but option phases run once per process. Each host forces its

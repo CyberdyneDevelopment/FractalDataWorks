@@ -32,6 +32,11 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
 {
     public const string Trigger = "Test";
 
+    // Only a hang takes this long; a slow machine does not.
+    private static readonly TimeSpan HangLimit = TimeSpan.FromMinutes(5);
+
+    private readonly RunHostLog _hostLog = new();
+
     public Guid Tenant { get; } = Guid.CreateVersion7();
 
     public DataTestRunControl Control { get; } = new();
@@ -41,20 +46,38 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
     public static void Succeeds(IGenericResult result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
-    public static async Task<DataTestRunReport> Ended(IDataTestRuns runs, Guid runId)
+    /// <summary>The report of a run that has ended. Fails when the host is done with the run and its record is not ended, and when the run hangs.</summary>
+    public async Task<DataTestRunReport> Ended(IDataTestRuns runs, Guid runId)
     {
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        patience.CancelAfter(TimeSpan.FromSeconds(30));
-        while (true)
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(HangLimit);
+        DataTestRunReport? last = null;
+        try
         {
-            var read = await runs.Read(runId, patience.Token);
-            Succeeds(read);
-            if (read.Value!.CompletedAt is not null)
-                return read.Value;
+            while (true)
+            {
+                // Asked before the read: the host lets go of a run after it wrote the run's end.
+                var isHeld = Control.Holds(runId);
+                var read = await runs.Read(runId, limit.Token);
+                Succeeds(read);
+                last = read.Value.ShouldNotBeNull();
+                if (last.CompletedAt is not null)
+                    return last;
 
-            await Task.Delay(TimeSpan.FromMilliseconds(100), patience.Token);
+                isHeld.ShouldBeTrue($"the host is done with run {runId}, and its record reads {Progress(last)}. The host logged: {_hostLog}");
+                await Task.Delay(TimeSpan.FromMilliseconds(100), limit.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Run {runId} did not end in {HangLimit}; its record reads {Progress(last)}. The host logged: {_hostLog}");
         }
     }
+
+    private static string Progress(DataTestRunReport? report)
+        => report is null
+            ? "nothing"
+            : $"{report.State.Name} [{string.Join(", ", report.Scenarios.Select(scenario => $"{scenario.State.Name}, {scenario.Steps.Count} steps"))}]";
 
     private async Task<SqlServerConfigurationGateway> Gateway()
     {
@@ -127,7 +150,7 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
         DataTestRuns? runs = null;
         var services = new ServiceCollection();
         services.AddScoped(_ => runs!);
-        Host = new DataTestRunHost(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), places);
+        Host = new DataTestRunHost(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), places, _hostLog);
 
         runs = new DataTestRuns(
             await Suites(), tracker, Control, Host,
