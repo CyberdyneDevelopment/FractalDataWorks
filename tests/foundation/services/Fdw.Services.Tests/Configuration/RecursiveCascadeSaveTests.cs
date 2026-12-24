@@ -14,6 +14,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -1282,9 +1283,11 @@ public sealed class RecursiveCascadeSaveTests
     public sealed class TestRootImplementationProvider
         : ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>
     {
-        public TestRootImplementationProvider(IConfigurationGatewayProvider gatewayProvider)
+        public TestRootImplementationProvider(
+            IConfigurationGatewayProvider gatewayProvider,
+            ILogger<ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>>? logger = null)
             : base(
-                NullLogger<ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>>.Instance,
+                logger ?? NullLogger<ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>>.Instance,
                 gatewayProvider,
                 "PlatformConfiguration",
                 "pipe",
@@ -1324,9 +1327,11 @@ public sealed class RecursiveCascadeSaveTests
     public sealed class TestRootDomainProvider
         : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>
     {
-        public TestRootDomainProvider(IConfigurationGatewayProvider gatewayProvider)
+        public TestRootDomainProvider(
+            IConfigurationGatewayProvider gatewayProvider,
+            ILogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>? logger = null)
             : base(
-                NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
+                logger ?? NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
                 gatewayProvider,
                 "PlatformConfiguration",
                 "pipe",

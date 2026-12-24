@@ -14,6 +14,7 @@ using Fdw.Services.Settings;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Validation.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Tests;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -51,10 +52,15 @@ public sealed class InheritedSettingsTests
         _organizationProvider.Setup(p => p.Get(It.IsAny<CancellationToken>())).Returns(() =>
             Task.FromResult<IGenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>>(
                 GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([.. _organizations])));
+        _serverProvider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) =>
+            GenericResult<IServerSettingImplementationConfiguration>.Success(
+                _server.FirstOrDefault(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))!));
         // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so a setting that has no member is looked up as a record.
         _serverProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _tenantProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _organizationProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
+        _tenantProvider.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenants]));
+        _organizationProvider.HoldsRows(() => GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([.. _organizations]));
         _serverProvider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(_server, row))
             .ReturnsAsync(GenericResult.Success());
@@ -104,6 +110,109 @@ public sealed class InheritedSettingsTests
             IsActive = true,
             Name = $"{Finance}/{name}", TenantId = Tenant, OrganizationId = Finance, SettingName = name, SettingValue = value,
         });
+
+    // FDW-10475: a read of named settings reads their rows only. Every case below proves it answered without a read of a whole list.
+    private async Task<IGenericResult<EffectiveSetting>> ReadNamed(SettingScope scope)
+    {
+        var read = await Create().Get(scope, "MaxRows", TestContext.Current.CancellationToken);
+        _serverProvider.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
+        _tenantProvider.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
+        _organizationProvider.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);
+        return read;
+    }
+
+    [Theory]
+    [Trait("Category", "Settings.FDW10475")]
+    [InlineData(false, false, "500", SettingScope.PlatformLevel, null)]
+    [InlineData(true, false, "300", SettingScope.TenantLevel, null)]
+    [InlineData(true, true, "300", SettingScope.TenantLevel, SettingScope.TenantLevel)]
+    public async Task ATenantReadOfOneSettingReadsNoListOfRows(bool tenantStates, bool tenantLocks, string value, string setAt, string? lockedAt)
+    {
+        Platform("MaxRows", "500");
+        if (tenantStates)
+        {
+            ForTenant("MaxRows", "300", tenantLocks);
+        }
+
+        var read = await ReadNamed(SettingScope.ForTenant(Tenant));
+
+        read.Value!.Value.ShouldBe(value);
+        read.Value.SetAt.ShouldBe(setAt);
+        read.Value.LockedAt.ShouldBe(lockedAt);
+    }
+
+    [Theory]
+    [Trait("Category", "Settings.FDW10475")]
+    [InlineData(false, false, "100", SettingScope.OrganizationLevel, null)]
+    [InlineData(true, false, "500", SettingScope.PlatformLevel, SettingScope.PlatformLevel)]
+    [InlineData(false, true, "300", SettingScope.TenantLevel, SettingScope.TenantLevel)]
+    public async Task AnOrganizationReadOfOneSettingReadsNoListOfRows(bool platformLocks, bool tenantLocks, string value, string setAt, string? lockedAt)
+    {
+        Platform("MaxRows", "500", platformLocks);
+        ForTenant("MaxRows", "300", tenantLocks);
+        ForOrganization("MaxRows", "100");
+
+        var read = await ReadNamed(SettingScope.ForOrganization(Finance));
+
+        read.Value!.Value.ShouldBe(value);
+        read.Value.SetAt.ShouldBe(setAt);
+        read.Value.LockedAt.ShouldBe(lockedAt);
+    }
+
+    [Fact]
+    [Trait("Category", "Settings.FDW10475")]
+    public async Task AnInactiveTenantRowDoesNotCount()
+    {
+        Platform("MaxRows", "500");
+        ForTenant("MaxRows", "300", locked: true);
+        _tenants.Single().IsActive = false;
+
+        var read = await ReadNamed(SettingScope.ForTenant(Tenant));
+
+        read.Value!.Value.ShouldBe("500");
+        read.Value.LockedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Settings.FDW10475")]
+    public async Task ASwitchedOffOrMissingPlatformRowFailsTheRead()
+    {
+        ForTenant("MaxRows", "300");
+
+        var missing = await ReadNamed(SettingScope.ForTenant(Tenant));
+        Platform("MaxRows", "500");
+        _server.Single().IsActive = false;
+        var switchedOff = await ReadNamed(SettingScope.ForTenant(Tenant));
+
+        missing.IsFailure.ShouldBeTrue();
+        switchedOff.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Settings.FDW10475")]
+    public async Task AnOrganizationsRecordWithNoValueRowFailsTheReadOfTheSettingForThatOrganization()
+    {
+        Platform("MaxRows", "500");
+        _organizationProvider.Setup(p => p.Get(ServerSettingStore.AskingFor($"{Finance}/MaxRows"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{Finance}/MaxRows" }));
+
+        var read = await ReadNamed(SettingScope.ForOrganization(Finance));
+
+        read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Settings.FDW10475")]
+    public async Task ARowStoredUnderAnotherRecordNameStillCounts()
+    {
+        Platform("MaxRows", "500");
+        ForTenant("MaxRows", "300");
+        _tenants.Single().Name = string.Empty;
+
+        var read = await ReadNamed(SettingScope.ForTenant(Tenant));
+
+        read.Value!.Value.ShouldBe("300");
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -191,8 +300,7 @@ public sealed class InheritedSettingsTests
     public async Task InForceFailsWhenATenantReadFailsAndNeverAnswersThePlatformValue()
     {
         Platform("MaxRows", "500");
-        _tenantProvider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("The store is away")));
+        _tenantProvider.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("The store is away")));
 
         var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), ["MaxRows"], TestContext.Current.CancellationToken);
 

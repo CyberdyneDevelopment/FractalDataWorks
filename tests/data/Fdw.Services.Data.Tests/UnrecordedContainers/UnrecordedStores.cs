@@ -27,10 +27,10 @@ internal sealed class UnrecordedStores
         Accessor = accessor;
         Provider = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
         Provider
-            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, int _, ChildNarrowing narrowing, CancellationToken _) => Read(name, narrowing));
+            .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, int _, ChildNarrowing narrowing, ConfigurationReadOptions _, CancellationToken _) => Read(name, narrowing));
         Provider
-            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => AllForTheSystem());
     }
 

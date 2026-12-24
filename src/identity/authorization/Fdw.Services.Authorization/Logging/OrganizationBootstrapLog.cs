@@ -21,6 +21,8 @@ public static partial class OrganizationBootstrapLog
     public static partial IGenericMessage Cleared(ILogger logger, Guid organizationId);
 
     /// <summary>Logs that the organization to copy the roles from has none.</summary>
-    [MessageLogging(EventId = 22760, Level = LogLevel.Warning, Message = "Organization '{organizationId}' has no roles to copy")]
+    [MessageLogging(EventId = 22760, Level = LogLevel.Warning,
+        Message = "Organization '{organizationId}' has no roles to copy",
+        ClientMessage = "The organization to copy the roles from has none. Add a role to it first")]
     public static partial IGenericMessage NothingToCopy(ILogger logger, Guid organizationId);
 }

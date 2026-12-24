@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -40,7 +38,13 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
     /// <inheritdoc />
     protected override async Task<IGenericResult<RoleSettingSummaryDto?>> FindForUpdate(UpdateRoleSettingRequest request, CancellationToken ct)
     {
-        var setting = await FindRoleSetting(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        if (found.IsFailure)
+        {
+            return found.ToNewResult<RoleSettingSummaryDto?>();
+        }
+
+        var setting = found.Value;
 
         if (setting is null)
         {
@@ -67,7 +71,13 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
         RoleSettingSummaryDto existing,
         CancellationToken ct)
     {
-        var setting = await FindRoleSetting(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        if (found.IsFailure)
+        {
+            return found.ToNewResult<RoleSettingSummaryDto>();
+        }
+
+        var setting = found.Value;
 
         if (setting is null)
         {
@@ -97,16 +107,5 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
         };
 
         return GenericResult<RoleSettingSummaryDto>.Success(dto);
-    }
-
-    private async Task<IRoleSettingImplementationConfiguration?> FindRoleSetting(
-        Guid tenantId, string roleName, string settingName, CancellationToken ct)
-    {
-        var roleSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var roleSettings = roleSettingsResult.IsSuccess ? roleSettingsResult.Value! : (IReadOnlyList<IRoleSettingImplementationConfiguration>)[];
-        return roleSettings
-            .FirstOrDefault(s => s.TenantId == tenantId
-                                 && string.Equals(s.RoleName, roleName, StringComparison.OrdinalIgnoreCase)
-                                 && string.Equals(s.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -20,6 +20,7 @@ using Fdw.Services.Settings.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Tests;
 using Moq;
 
 namespace Fdw.Services.Settings.Tests.Steps;
@@ -126,8 +127,9 @@ internal sealed class PlatformSettingRoutesScenario
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerUnreadable
             ? GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer"))
             : GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. Server]));
-        provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) =>
-            GenericResult<IServerSettingImplementationConfiguration>.Success(
+        provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) => ServerUnreadable
+            ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new GenericMessage("the store did not answer"))
+            : GenericResult<IServerSettingImplementationConfiguration>.Success(
                 Server.SingleOrDefault(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))!));
         provider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(Server, row, row.Name));
@@ -142,6 +144,7 @@ internal sealed class PlatformSettingRoutesScenario
         provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. Tenants]));
+        provider.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. Tenants]));
         provider.Setup(p => p.Save(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ITenantSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(Tenants, row, row.Name));
         provider.Setup(p => p.Update(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -155,6 +158,7 @@ internal sealed class PlatformSettingRoutesScenario
         provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([]));
+        provider.HoldsRows(() => GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([]));
         return provider.Object;
     }
 

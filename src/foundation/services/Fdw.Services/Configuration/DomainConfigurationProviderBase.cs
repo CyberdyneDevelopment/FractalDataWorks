@@ -936,8 +936,12 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 if (hung.IsFailure) return hung.ToNewResult<TImplementationConfiguration>();
             }
 
-            DefaultConfigurationProviderLog.DomainRowComposed(
-                _logger, typeof(TImplementationConfiguration).Name, row.Name, row.Id, row.Implementation!);
+            // Why the level is checked here (FDW-10483): the log method builds the message it returns at every level, and nothing takes this one.
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                DefaultConfigurationProviderLog.DomainRowComposed(
+                    _logger, typeof(TImplementationConfiguration).Name, row.Name, row.Id, row.Implementation!);
+            }
         }
 
         return loaded;

@@ -15,6 +15,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// GraphPipelineTypeBase) and declares <c>[Implementation(typeof(PipelineTypes), ...)]</c> in another assembly is collected, found by the name a pipeline's
 /// domain row gives as its implementation, and registered once; the domain itself registers the pipe.Pipeline configuration provider.
 /// </summary>
+[Collection(nameof(PipelineOperationalConnectionCollection))]
 public sealed class PipelineTypesTests
 {
     private const bool Force = true;

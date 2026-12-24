@@ -116,4 +116,10 @@ public static partial class ConfiguredDataStoreProviderLog
     [MessageLogging(EventId = 71100, Level = LogLevel.Error,
         Message = "[ConfiguredDataStoreProvider] Failed to load all DataStore configurations from the configuration provider")]
     public static partial IGenericMessage LoadAllFailed(ILogger logger);
+
+    /// <summary>The message of a load of all stores that stopped on a store it could not read (FDW-10477).</summary>
+    [MessageLogging(EventId = 71101, Level = LogLevel.Error,
+        Message = "[ConfiguredDataStoreProvider] DataStore '{name}' cannot be read, so the data stores cannot be listed: {reason}",
+        ClientMessage = "Data store '{name}' cannot be read, so the data stores cannot be listed.")]
+    public static partial IGenericMessage StoreUnreadableInLoad(ILogger logger, string name, string reason);
 }

@@ -7,6 +7,11 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Messages;
+using Microsoft.AspNetCore.Http;
+using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Data;
+using Fdw.Services.Connections;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Calculations;
@@ -379,4 +384,29 @@ public class CatalogSearchTests
 
         found.IsFailure.ShouldBeTrue();
     }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AStoreThatCannotBeReadIsNamedInTheAnswerOfTheSearch()
+    {
+        var configuration = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
+        configuration.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
+                [new DataStoreImplementationConfiguration { Name = "SalesDb" }]));
+        configuration.Setup(p => p.Get("SalesDb", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("a description is missing a part")));
+        var stores = new ConfigurationGatewayDataStoreProvider(
+            NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,
+            new ConfiguredDataStoreProvider(
+                NullLogger<ConfiguredDataStoreProvider>.Instance, configuration.Object, Mock.Of<IDataStoreBuilderSelector>()),
+            configuration.Object);
+
+        var found = await new CatalogSearch(
+                DataSets().Object, stores, Pipelines().Object, Calculations().Object, Transformations().Object, [], NullLogger.Instance)
+            .Run(Kinds("DataStore"), string.Empty, 0, 50, TestContext.Current.CancellationToken);
+
+        found.IsFailure.ShouldBeTrue();
+        ResultHttpStatusMapper.Map(found, new DefaultHttpContext()).Response.Detail.ShouldNotBeNull().ShouldContain("SalesDb");
+    }
+
 }

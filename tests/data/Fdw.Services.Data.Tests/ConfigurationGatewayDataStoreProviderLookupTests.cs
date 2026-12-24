@@ -45,7 +45,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
     {
         var id = Guid.NewGuid();
         _configuration
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
         var sut = CreateSut();
 
@@ -85,7 +85,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
     {
         var id = Guid.NewGuid();
         _configuration
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(default!));
         var sut = CreateSut();
 
@@ -102,7 +102,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
     {
         var id = Guid.NewGuid();
         _configuration
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure("TST-31100")));
         var sut = CreateSut();
 
@@ -121,7 +121,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
     {
         var id = Guid.NewGuid();
         _configuration
-            .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = name }));
         var sut = CreateSut();
 

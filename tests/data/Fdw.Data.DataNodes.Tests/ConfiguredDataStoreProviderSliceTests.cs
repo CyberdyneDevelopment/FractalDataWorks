@@ -77,7 +77,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
     private void Answers(string names, DataStoreImplementationConfiguration store)
         => _configurations
-            .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => string.Join(",", n.Values) == names), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => string.Join(",", n.Values) == names), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
 
     [Fact]
@@ -95,8 +95,9 @@ public sealed class ConfiguredDataStoreProviderSliceTests
         result.Value.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(
-            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _configurations.Verify(
-            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()), Times.Once);
+            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -121,14 +122,14 @@ public sealed class ConfiguredDataStoreProviderSliceTests
         Answers("A,C", StoreHolding("A", pointsAt: null));
         // The store holds no C, so the other data stores of its connection are read for it (FDW-9967); here there are none.
         _configurations
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", ["C"], TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _configurations.Verify(
-            p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => n.Values.SequenceEqual(new[] { "A", "C" })), It.IsAny<CancellationToken>()),
+            p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => n.Values.SequenceEqual(new[] { "A", "C" })), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -150,7 +151,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     public async Task AReadThatBrokeKeepsItsOwnFailure()
     {
         _configurations
-            .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the configuration read broke")));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);

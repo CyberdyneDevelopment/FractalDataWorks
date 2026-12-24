@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -36,17 +35,12 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
     /// <inheritdoc />
     protected override async Task<IGenericResult<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
     {
-        var roleSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
 
-        // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a list that could not be read (FDW-7144).
-        if (roleSettingsResult.IsFailure)
-            return roleSettingsResult.ToNewResult<bool>();
-
-        var existing = roleSettingsResult.Value!
-            .FirstOrDefault(s => s.TenantId == request.TenantId
-                                 && string.Equals(s.RoleName, request.RoleName, StringComparison.OrdinalIgnoreCase)
-                                 && string.Equals(s.SettingName, request.SettingName, StringComparison.OrdinalIgnoreCase));
-        return GenericResult<bool>.Success(existing is not null);
+        // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a row that could not be read (FDW-7144).
+        return found.IsSuccess
+            ? GenericResult<bool>.Success(found.Value is not null)
+            : found.ToNewResult<bool>();
     }
 
     /// <inheritdoc />

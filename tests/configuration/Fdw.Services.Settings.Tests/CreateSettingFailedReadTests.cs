@@ -6,6 +6,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Services.Settings.Endpoints;
+using Fdw.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -48,14 +49,14 @@ public sealed class CreateSettingFailedReadTests
     private static RoleProbe Roles(IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<IRoleSettingConfigurationProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(read);
+        provider.HoldsRows(() => read);
         return new RoleProbe(provider.Object);
     }
 
     private static TenantProbe Tenants(IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<ITenantSettingConfigurationProvider>(MockBehavior.Strict);
-        provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(read);
+        provider.HoldsRows(() => read);
         return new TenantProbe(provider.Object);
     }
 
@@ -108,12 +109,9 @@ public sealed class CreateSettingFailedReadTests
     [Fact]
     public async Task ARoleSettingAnOverrideHoldsIsTaken()
     {
-        var row = new Mock<IRoleSettingImplementationConfiguration>();
-        row.SetupGet(r => r.TenantId).Returns(Tenant);
-        row.SetupGet(r => r.RoleName).Returns("admin");
-        row.SetupGet(r => r.SettingName).Returns("theme");
+        var row = new RoleSettingImplementationConfiguration { TenantId = Tenant, RoleName = "admin", SettingName = "theme" };
 
-        var exists = await Roles(Held(row.Object)).Exists(TestContext.Current.CancellationToken);
+        var exists = await Roles(Held<IRoleSettingImplementationConfiguration>(row)).Exists(TestContext.Current.CancellationToken);
 
         exists.IsSuccess.ShouldBeTrue();
         exists.Value.ShouldBeTrue();
@@ -122,11 +120,9 @@ public sealed class CreateSettingFailedReadTests
     [Fact]
     public async Task ATenantSettingAnOverrideHoldsIsTaken()
     {
-        var row = new Mock<ITenantSettingImplementationConfiguration>();
-        row.SetupGet(r => r.TenantId).Returns(Tenant);
-        row.SetupGet(r => r.SettingName).Returns("theme");
+        var row = new TenantSettingImplementationConfiguration { TenantId = Tenant, SettingName = "theme" };
 
-        var exists = await Tenants(Held(row.Object)).Exists(TestContext.Current.CancellationToken);
+        var exists = await Tenants(Held<ITenantSettingImplementationConfiguration>(row)).Exists(TestContext.Current.CancellationToken);
 
         exists.IsSuccess.ShouldBeTrue();
         exists.Value.ShouldBeTrue();

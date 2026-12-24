@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -128,13 +127,13 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
 
     private async Task<IGenericResult<Level>> ReadTenant(string settingName, Guid tenantId, string inherited, CancellationToken cancellationToken)
     {
-        var read = await _tenant.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
+        var read = await _tenant.OwnRow(tenantId, settingName, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure)
         {
             return read.ToNewResult<Level>();
         }
 
-        var own = rows.FirstOrDefault(row => row.TenantId == tenantId && string.Equals(row.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        var own = read.Value;
         if (own is null)
         {
             var none = await SettingRecords.RequireNone(_tenant, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken)
@@ -153,16 +152,13 @@ public sealed class DefaultEffectiveSettingsProvider : IEffectiveSettingsProvide
 
     private async Task<IGenericResult<Level>> ReadRole(string settingName, Guid tenantId, string roleName, string inherited, CancellationToken cancellationToken)
     {
-        var read = await _role.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
+        var read = await _role.OwnRow(tenantId, roleName, settingName, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure)
         {
             return read.ToNewResult<Level>();
         }
 
-        var own = rows.FirstOrDefault(row =>
-            row.TenantId == tenantId
-            && string.Equals(row.RoleName, roleName, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(row.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        var own = read.Value;
         if (own is null)
         {
             var name = string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", roleName, "/", settingName);

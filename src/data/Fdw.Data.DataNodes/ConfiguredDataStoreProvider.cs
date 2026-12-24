@@ -56,7 +56,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The store's own row, read at the record level (no paths, containers or fields), so a store of any size costs one statement. This core
+    /// The store's own row, read at the record level (no paths, containers or fields) and without its description, so a store of any size costs one statement. This core
     /// provider merges in no host-declared store, so what it answers is never declared by the host.
     /// </remarks>
     public async Task<IGenericResult<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default)
@@ -65,7 +65,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         if (string.IsNullOrWhiteSpace(name))
             return GenericResult<DataStoreReference>.Failure(ConfiguredDataStoreProviderLog.StoreNameRequired(_logger));
 
-        var cfgResult = await _configurationProvider.Get(name, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        var cfgResult = await _configurationProvider.Get(name, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
 
         // As Get(name) does (FDW-4281): a read that failed for a reason other than the row being absent is not "no such store", and a caller
         // that asks whether a store is the host's (the ETL gateway's guard) must not read a broken lookup as a negative answer.
@@ -125,7 +125,9 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         CancellationToken cancellationToken = default)
     {
         ConfiguredDataStoreProviderLog.TraceGetByIdEntry(logger, id);
-        var cfgResult = await configurationProvider.Get(id, cancellationToken).ConfigureAwait(false);
+        var cfgResult = await configurationProvider
+            .Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
+            .ConfigureAwait(false);
 
         if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
             return cfgResult.ToNewResult<string>();
@@ -167,8 +169,23 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
             if (string.IsNullOrWhiteSpace(shallowCfg.Name))
                 continue;
 
+            // A store that cannot be read fails the load: listed without its containers it would be a wrong model, and the load is kept (FDW-10477).
+            // One deleted since the list was read is no longer a store (FDW-10105).
             var composed = await _configurationProvider.Get(shallowCfg.Name, cancellationToken).ConfigureAwait(false);
-            composedConfigs.Add(composed.IsSuccess && composed.Value is not null ? composed.Value : shallowCfg);
+            if (composed.IsFailure && !FailureCategory.IsMissing(composed))
+            {
+                return GenericResult
+                    .Caused(composed, ConfiguredDataStoreProviderLog.StoreUnreadableInLoad(_logger, shallowCfg.Name, composed.FailureReason().Message))
+                    .ToNewResult<IReadOnlyList<IDataStore>>();
+            }
+
+            if (!composed.IsSuccess || composed.Value is null)
+            {
+                ConfiguredDataStoreProviderLog.StoreSkippedInLoad(_logger, shallowCfg.Name);
+                continue;
+            }
+
+            composedConfigs.Add(composed.Value);
         }
 
         foreach (var shallowCfg in composedConfigs)
@@ -183,6 +200,9 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
                 ConfiguredDataStoreProviderLog.StoreSkippedInLoad(_logger, shallowCfg.Name);
             }
         }
+
+        // A load its caller cancelled part way has stores left out, and must not be answered or kept.
+        cancellationToken.ThrowIfCancellationRequested();
 
         ConfiguredDataStoreProviderLog.AllStoresRetrieved(_logger, stores.Count);
         return GenericResult<IReadOnlyList<IDataStore>>.Success(stores);
@@ -206,7 +226,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the named containers, then the containers their keys refer to, each with its fields, keys and key fields in a statement per table (FDW-4254), and builds
-    /// those only. A container name is unique within its path, not within the store (FDW-8880): the containers of the name are read from every path and built each under its own path, and the container returned is the one of the path stated.
+    /// those only. The reads are a command's, so no node of the built container carries a description. A container name is unique within its path, not within the store (FDW-8880): the containers of the name are read from every path and built each under its own path, and the container returned is the one of the path stated.
     /// </remarks>
     public async Task<IGenericResult<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default)
@@ -269,7 +289,10 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         if (store.ConnectionId is not { } connectionId)
             return GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]);
 
-        var rows = await _configurationProvider.Get(cancellationToken).ConfigureAwait(false);
+        // The rows filter on the connection alone, so they are read as records and without descriptions.
+        var rows = await _configurationProvider
+            .Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
+            .ConfigureAwait(false);
         if (rows.IsFailure)
             return rows.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>();
 
@@ -388,7 +411,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         string dataStoreName, ChildNarrowing narrowing, CancellationToken cancellationToken)
     {
         var cfgResult = await _configurationProvider
-            .Get(dataStoreName, ConfigurationLevels.WholeAggregate, narrowing, cancellationToken)
+            .Get(dataStoreName, ConfigurationLevels.WholeAggregate, narrowing, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
             .ConfigureAwait(false);
 
         // As Get(name) does (FDW-4281): a read that failed for a reason other than the row being absent is not "no such store".

@@ -33,7 +33,7 @@ public sealed class RunHeldContainersTests
     // The recorded read: no store answers the narrowed read, which the core provider says in the Missing category.
     private void NotRecorded()
         => _configuration
-            .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
 
     private ConfigurationGatewayDataStoreProvider Build() => new(
@@ -188,7 +188,7 @@ public sealed class RunHeldContainersTests
     public async Task ARecordedReadThatBrokeIsNotLookedUp()
     {
         _configuration
-            .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("the configuration read broke")));
         using (RunContainers.Open(Guid.NewGuid()))
         {

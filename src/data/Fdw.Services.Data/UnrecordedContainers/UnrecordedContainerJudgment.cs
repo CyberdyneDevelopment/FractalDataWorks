@@ -71,7 +71,7 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     private async Task<IGenericResult<UnrecordedContainerStanding>> Seen(
         string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken)
     {
-        var seen = await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, Narrowed(containerName), cancellationToken).ConfigureAwait(false);
+        var seen = await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (seen.IsFailure && !FailureCategory.IsMissing(seen))
             return Broke(seen, cancellationToken);
 
@@ -103,13 +103,13 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     {
         using (new SystemAuthenticationContextScope(_accessor))
         {
-            var stores = await _stores.Get(ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+            var stores = await _stores.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
             if (stores.IsFailure || stores.Value is not { } all)
                 return Broke(stores, cancellationToken).ToNewResult<bool>();
 
             foreach (var name in all.Where(store => store.ConnectionId == connectionId).Select(store => store.Name))
             {
-                var read = await _stores.Get(name, ConfigurationLevels.WholeAggregate, Narrowed(containerName), cancellationToken).ConfigureAwait(false);
+                var read = await _stores.Get(name, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
                 if (read.IsFailure && !FailureCategory.IsMissing(read))
                     return Broke(read, cancellationToken).ToNewResult<bool>();
 

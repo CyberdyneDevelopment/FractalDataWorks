@@ -74,38 +74,75 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// <param name="cacheKey">The key the read is cached under, which carries the caller's partition.</param>
     /// <param name="execute">The read. The call that leads runs it, and caches its own success.</param>
     /// <param name="cancellationToken">
-    /// Passed to the read a waiter has to make for itself, and it ends a waiter's wait on the read that leads.
-    /// It never cancels the read for other callers.
+    /// The token of this call's own read. It ends a waiter's wait on the read that leads, and never cancels the read for other callers.
     /// </param>
     /// <returns>
     /// The result of the shared read. A failure is shared with the callers waiting on it and is not cached.
-    /// When the leading call did not finish (it was cancelled, or its read threw) a waiter makes the read itself.
+    /// When the leading call did not finish (it was cancelled, or its read threw) one waiter leads and the others wait for it.
     /// </returns>
-    public async Task<IGenericResult<T>> Coalesce<T>(
+    public Task<IGenericResult<T>> Coalesce<T>(
         string cacheKey,
         Func<Task<IGenericResult<T>>> execute,
         CancellationToken cancellationToken = default)
-    {
-        var mine = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var flight = _inFlight.GetOrAdd(cacheKey, mine);
+        => Shared(cacheKey, execute, retriesAFailure: false, cancellationToken);
 
-        if (!ReferenceEquals(flight, mine))
+    /// <summary>
+    /// <see cref="Coalesce{T}"/> for a value built from several reads: a waiter is not failed by the failure of the build it joined, and makes
+    /// one more shared build instead (FDW-10477). The second build's answer is final.
+    /// </summary>
+    /// <typeparam name="T">The result type the key was built for.</typeparam>
+    /// <param name="cacheKey">The key, which carries the caller's partition.</param>
+    /// <param name="build">The build.</param>
+    /// <param name="cancellationToken">The token of this call's own build.</param>
+    /// <returns>The result of a shared build.</returns>
+    public Task<IGenericResult<T>> CoalesceBuild<T>(
+        string cacheKey,
+        Func<Task<IGenericResult<T>>> build,
+        CancellationToken cancellationToken = default)
+        => Shared(cacheKey, build, retriesAFailure: true, cancellationToken);
+
+    private async Task<IGenericResult<T>> Shared<T>(
+        string cacheKey,
+        Func<Task<IGenericResult<T>>> execute,
+        bool retriesAFailure,
+        CancellationToken cancellationToken)
+    {
+        var retried = false;
+        while (true)
         {
+            var mine = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var flight = _inFlight.GetOrAdd(cacheKey, mine);
+            if (ReferenceEquals(flight, mine))
+                return await Lead(cacheKey, mine, execute, cancellationToken).ConfigureAwait(false);
+
             DataGatewayCacheLog.InFlightJoined(_logger, cacheKey);
 
             // The wait on the read never throws, whatever became of it: a faulted or cancelled flight is one the
-            // leader did not finish, and the read is this call's to make. It ends when THIS call is cancelled,
-            // not only when the leader is done, and that never cancels the leader's read.
+            // leader did not finish. It ends when THIS call is cancelled, not only when the leader is done, and
+            // that never cancels the leader's read.
             _ = await Task.WhenAny(flight.Task.WaitAsync(cancellationToken)).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            return flight.Task.Status == TaskStatus.RanToCompletion
-                ? (IGenericResult<T>)await flight.Task.ConfigureAwait(false)
-                : await execute().ConfigureAwait(false);
-        }
+            // The leader took its flight out before it ended it, so the next pass leads or joins a new one.
+            if (flight.Task.Status != TaskStatus.RanToCompletion)
+                continue;
 
-        // The result the leader has, if it has one: an exception or a cancellation leaves it null, which is
-        // how the waiters are told to read for themselves.
+            var shared = (IGenericResult<T>)await flight.Task.ConfigureAwait(false);
+            if (shared.IsSuccess || !retriesAFailure || retried)
+                return shared;
+
+            retried = true;
+        }
+    }
+
+    private async Task<IGenericResult<T>> Lead<T>(
+        string cacheKey,
+        TaskCompletionSource<object> mine,
+        Func<Task<IGenericResult<T>>> execute,
+        CancellationToken cancellationToken)
+    {
+        // The result the leader has, if it has one: an exception or a cancellation leaves the flight unfinished,
+        // which is how the waiters are told that one of them has to lead.
         IGenericResult<T>? result = null;
         try
         {
@@ -114,16 +151,17 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
         }
         finally
         {
-            if (result is not null)
+            _ = _inFlight.TryRemove(new KeyValuePair<string, TaskCompletionSource<object>>(cacheKey, mine));
+
+            // A failure of a call that was cancelled is its own cancellation reaching the read, and no one else's answer.
+            if (result is not null && !(cancellationToken.IsCancellationRequested && !result.IsSuccess))
             {
                 _ = mine.TrySetResult(result);
             }
             else
             {
-                _ = mine.TrySetCanceled(cancellationToken);
+                _ = mine.TrySetCanceled(CancellationToken.None);
             }
-
-            _ = _inFlight.TryRemove(cacheKey, out _);
         }
     }
 

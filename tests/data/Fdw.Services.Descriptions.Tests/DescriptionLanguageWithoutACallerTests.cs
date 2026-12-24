@@ -13,6 +13,7 @@ using Fdw.Services.Settings.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Configuration;
 using Fdw.Services.Abstractions;
+using Fdw.Tests;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -39,14 +40,8 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     public DescriptionLanguageWithoutACallerTests()
     {
-        _tenant
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>>(
-                GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenantSettings])));
-        _role
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>>(
-                GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([])));
+        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenantSettings]));
+        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([]));
     }
 
     // The server states the setting as given (a blank value is a server row that states no language), or has no row for it at all when none is given.

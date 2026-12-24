@@ -90,6 +90,12 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
         }
 
         var tenant = tenantResult.Value;
+        if (!tenant.IsSelectable)
+        {
+            OnAccessDenied(userId, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.SwitchTenantNotSelectable(EndpointLogger, req.TenantId)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         var tokenResult = await GenerateNewToken(userId, tenant, ct).ConfigureAwait(false);
         if (!tokenResult.IsSuccess)

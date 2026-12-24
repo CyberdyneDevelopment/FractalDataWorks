@@ -201,13 +201,13 @@ public sealed class ForeignKeysAcrossDataStoresTests
         var elsewhere = Store("Elsewhere", OtherConnection, "ref", Region());
         var configurations = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         configurations
-            .Setup(p => p.Get("Sales", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Sales", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
         configurations
-            .Setup(p => p.Get("Reference", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Reference", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(reference));
         configurations
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([sales, reference, elsewhere]));
         var selector = new Mock<IDataStoreBuilderSelector>();
         selector
@@ -233,7 +233,7 @@ public sealed class ForeignKeysAcrossDataStoresTests
         var reference = Store("Reference", Connection, "ref", Region());
         var configurations = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         configurations
-            .Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
                 [sales, Store("Gone", Connection, "gone", Region(Guid.NewGuid())), reference]));
         foreach (var (name, answer) in new[]
@@ -245,7 +245,7 @@ public sealed class ForeignKeysAcrossDataStoresTests
         {
             configurations.Setup(p => p.Get(name, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
             configurations
-                .Setup(p => p.Get(name, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(name, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(answer);
         }
 
