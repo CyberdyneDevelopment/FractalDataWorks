@@ -16,6 +16,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Organizations;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Logging;
 
 namespace Fdw.Services.Multitenancy;
 
@@ -71,11 +74,12 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
                 .SelectMany(path => path.Containers)
                 .Select(container => container.Name)
                 .ToList();
-            List<IGenericMessage> gaps = [.. new[]
-                {
-                    TenantsContainer, GlobalTenantsContainer, NormalTenantsContainer, SystemTenantsContainer,
-                    TenantFeaturesContainer, TenantRolesContainer, UserTenantsContainer, OrganizationsContainer, OrganizationImplementationContainer
-                }
+            List<IGenericMessage> gaps = [.. ((string[])
+                [
+                    TenantTypes.DomainContainer, .. TenantTypes.All().Values.Select(type => type.Container),
+                    TenantFeaturesContainer, TenantRolesContainer, UserTenantsContainer,
+                    OrganizationTypes.DomainContainer, .. OrganizationTypes.All().Values.Select(type => type.Container)
+                ])
                 .Where(name => !declared.Contains(name, StringComparer.OrdinalIgnoreCase))
                 .Select(name => TenantLookupLog.ContainerNotDeclared(logger, MultitenancyTypes.ConfigurationConnection, TenantPath, name))];
             return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);

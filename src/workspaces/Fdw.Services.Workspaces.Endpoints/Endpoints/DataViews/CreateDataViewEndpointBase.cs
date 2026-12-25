@@ -19,7 +19,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <remarks>
 /// A data view is a data set variation a user owns (FDW-1032): a view of a data set, or of another view, with its own
 /// filter and a chart to draw it with. It is not a workspace's child and has no workspace owner; membership in a workspace
-/// is by <c>WorkspaceResource</c>, as for a data set (DataView is a registered WorkspaceResourceKinds option). The create may
+/// is by <c>WorkspaceResource</c>, as for a data set (DataView is a registered WorkspaceItemTypes option). The create may
 /// state the workspace that owns it (<see cref="CreateDataViewRequest.OwningWorkspace"/>, FDW-9475), and the Owns row is then
 /// written in the unit that makes the view; otherwise attaching it is a separate call to POST /workspaces/{Name}/resources.
 /// <para>

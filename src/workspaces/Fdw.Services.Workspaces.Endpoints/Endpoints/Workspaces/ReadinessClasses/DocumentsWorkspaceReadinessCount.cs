@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Fdw.Services.Workspaces.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -29,7 +30,7 @@ public sealed class DocumentsWorkspaceReadinessCount : WorkspaceReadinessCountBa
         IWorkspaceImplementationConfiguration workspace, WorkspaceReadinessResponse response, IServiceProvider services, ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        var permitted = await services.GetRequiredService<IWorkspaceAccessPolicy>().MayRead(workspace, cancellationToken).ConfigureAwait(false);
+        var permitted = await services.GetRequiredService<IWorkspaceAccessPolicy>().MayReadItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
         if (permitted.IsFailure)
             return WorkspaceAccessRefusals.IsUndetermined(permitted) ? permitted : GenericResult.Success();
 

@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Data.Tests.Ownership;
 
@@ -65,7 +66,7 @@ public sealed class DataStoreOwnerOverrideTests
         fixture.Events.ShouldBe(["record", "update"]);
         var entry = fixture.Recorded.ShouldHaveSingleItem();
         entry.ChangeKind.ShouldBe("DataStoreOwnerOverrideChange");
-        entry.ItemKind.ShouldBe(DataContainerResourceKind.KindName);
+        entry.ItemKind.ShouldBe(DataContainerItemType.KindName);
         entry.ItemId.ShouldBe(FeedId.ToString("D"));
         entry.Level.Name.ShouldBe("Platform");
         entry.OldValue!.ShouldContain("VendorTeam");
@@ -625,11 +626,11 @@ public sealed class DataStoreOwnerOverrideTests
             workspaces.HoldsWorkspaces(() => Reads.Add("workspaces"), vendorTeam, analysts);
 
             var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
-            owners.Setup(o => o.Owned(DataPathResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+            owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("path owners"))
                 .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
                     ownedPath ? [new WorkspaceResourceOwner(Guid.CreateVersion7(), PathId, VendorTeamId)] : []));
-            owners.Setup(o => o.Owned(DataContainerResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+            owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("container owners"))
                 .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
                     ownedContainer ? [new WorkspaceResourceOwner(Guid.CreateVersion7(), FeedId, containerOfAnalysts ? AnalystsId : VendorTeamId)] : []));
@@ -700,11 +701,11 @@ public sealed class DataStoreOwnerOverrideTests
 
         public List<AdministrativeChangeEntry> Recorded { get; } = [];
 
-        private static DataWorkspaceConfiguration Workspace(Guid id, string name, List<WorkspaceMemberConfiguration> members) => new()
+        private static WorkspaceConfiguration Workspace(Guid id, string name, List<WorkspaceMemberConfiguration> members) => new WorkspaceConfiguration
         {
             Id = id, Name = name, OwnerUserId = Guid.CreateVersion7(), TenantId = TenantId, OrganizationId = Guid.CreateVersion7(),
             Status = "Active", Visibility = "Private", Members = members,
-        };
+        }.WithDataContents();
     }
 
     // The provider's unchecked writes: the stored store is read fresh each time, and each write is noted and answers as the fixture states.

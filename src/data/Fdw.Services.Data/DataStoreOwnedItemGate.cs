@@ -179,7 +179,7 @@ internal sealed class DataStoreOwnedItemGate : IWorkspaceOwnedItemGate
     private static DataStoreOwnedItem? Find(IReadOnlyList<IDataStoreImplementationConfiguration> stores, WorkspaceResourceConfiguration row)
     {
         var paths = stores.SelectMany(store => store.Paths.Select(path => (Store: store, Path: path)));
-        return string.Equals(row.ResourceType, DataPathResourceKind.KindName, StringComparison.Ordinal)
+        return string.Equals(row.ResourceType, DataPathItemType.KindName, StringComparison.Ordinal)
             ? paths.Where(entry => entry.Path.Id == row.ResourceId)
                 .Select(entry => new DataStoreOwnedItem(entry.Store, new DataStoreItemTarget(entry.Path, null), row))
                 .FirstOrDefault()

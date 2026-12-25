@@ -185,7 +185,7 @@ internal static class TypeCollectionResolver
     /// </summary>
     public static TypeCollectionValueSummaryDto ToSummary(ITypeOption typeOption)
     {
-        return WithPipelineTypeShape(typeOption, WithWorkspacePromotionShape(typeOption, WithWorkspaceNoteShape(typeOption, WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
+        return WithPipelineTypeShape(typeOption, WithWorkspaceJoinPolicyShape(typeOption, WithWorkspacePromotionShape(typeOption, WithWorkspaceNoteShape(typeOption, WithDataSetShapes(typeOption, new TypeCollectionValueSummaryDto
         {
             Id = IdOf(typeOption),
             Name = typeOption.Name,
@@ -208,7 +208,7 @@ internal static class TypeCollectionResolver
             HoldsComponents = typeOption is IComponentType holder ? holder.HoldsComponents : null,
             IsDecision = typeOption is IComponentType kind ? kind is IDecisionComponentType : null,
             SummarySeparator = typeOption is IComponentType joined ? joined.SummarySeparator : null
-        }))));
+        })))));
     }
 
     // The component types a graph pipeline type takes (FDW-10371), by the same rule its save applies; an option that is not a graph pipeline type takes none, so it stays null.
@@ -232,17 +232,23 @@ internal static class TypeCollectionResolver
         return summary;
     }
 
-    // The facts a promotion reads (FDW-9069): of a workspace type, whether it holds development work and whether it accepts promotions; of a workspace resource
-    // kind, whether it can be promoted. An option of another collection states none, so all three stay null.
-    private static TypeCollectionValueSummaryDto WithWorkspacePromotionShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    // The two facts of a workspace join policy (FDW-10585); an option of another collection has neither, so both stay null.
+    private static TypeCollectionValueSummaryDto WithWorkspaceJoinPolicyShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
     {
-        if (typeOption is IWorkspacePromotionShape workspaceType)
+        if (typeOption is IWorkspaceJoinPolicy policy)
         {
-            summary.HoldsDevelopmentWork = workspaceType.HoldsDevelopmentWork;
-            summary.AcceptsPromotions = workspaceType.AcceptsPromotions;
+            summary.AutoApproves = policy.AutoApproves;
+            summary.AcceptsRequests = policy.AcceptsRequests;
         }
 
-        if (typeOption is IWorkspaceResourceKind resourceKind)
+        return summary;
+    }
+
+    // The facts a promotion reads (FDW-9069): of a workspace item
+    // type, whether it can be promoted. An option of another collection states none, so all three stay null.
+    private static TypeCollectionValueSummaryDto WithWorkspacePromotionShape(ITypeOption typeOption, TypeCollectionValueSummaryDto summary)
+    {
+        if (typeOption is IWorkspaceItemType resourceKind)
             summary.CanBePromoted = resourceKind.CanBePromoted;
 
         return summary;

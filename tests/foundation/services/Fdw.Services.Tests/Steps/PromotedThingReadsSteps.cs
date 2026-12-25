@@ -27,12 +27,12 @@ internal sealed class PromotedThingReadsSteps
     [Given("a Data Development workspace {string} and a Data workspace {string}")]
     public void TwoWorkspaces(string development, string permanent)
     {
-        _scenario.AddWorkspace(development, "DataDevelopmentWorkspace");
-        _scenario.AddWorkspace(permanent, "DataWorkspace");
+        _scenario.AddWorkspace(development, holdsDevelopmentWork: true);
+        _scenario.AddWorkspace(permanent, holdsDevelopmentWork: false);
     }
 
     [Given("a Data Development workspace {string}")]
-    public void ADevelopmentWorkspace(string name) => _scenario.AddWorkspace(name, "DataDevelopmentWorkspace");
+    public void ADevelopmentWorkspace(string name) => _scenario.AddWorkspace(name, holdsDevelopmentWork: true);
 
     [Given("the {word} {string} was promoted from {string} into {string} by {string} on {string}")]
     public void Promoted(string kind, string thing, string from, string into, string by, string on) => _scenario.Promote(kind, thing, from, into, by, on);
@@ -250,7 +250,7 @@ internal sealed class PromotedThingReadsSteps
             [.. things.Select(name =>
             {
                 var (kind, id) = _scenario.Thing(name);
-                return new PromotionItem(Fdw.Services.Workspaces.Abstractions.WorkspaceResourceKinds.ByName(kind), id);
+                return new PromotionItem(Fdw.Services.Workspaces.Abstractions.WorkspaceItemTypes.ByName(kind), id);
             })],
             new Mock<IWorkspaceResourceMovers>(MockBehavior.Strict).Object, NullLogger.Instance, services);
 

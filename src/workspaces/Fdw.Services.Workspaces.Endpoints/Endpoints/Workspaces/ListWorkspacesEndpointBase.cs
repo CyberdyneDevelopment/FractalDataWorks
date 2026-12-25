@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
@@ -59,15 +59,6 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
     /// </remarks>
     protected override Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
-    {
-        // A name that is not a workspace type is refused before any page is read, so a list with no workspace in it is refused too, never answered as empty.
-        var asked = WorkspaceLifecycleValidator.ValidateImplementation("(list)", AskedImplementation(), Logger);
-        return asked.IsFailure
-            ? Task.FromResult(asked.ToNewResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>())
-            : LoadSelected(paging, ct);
-    }
-
-    private Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> LoadSelected(PaginatedListRequest paging, CancellationToken ct)
         => Search.Search is null && Search.Ids.Count == 0 && !Search.IncludeTotal
             ? _provider.Get(paging.Skip, paging.Take, ConfigurationLevels.Children, ct)
             : new WorkspaceListSelection(_provider, _access, Admits, Logger)
@@ -89,8 +80,8 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
         var inOrganization = InOrganization(item);
         if (inOrganization.IsFailure || !inOrganization.Value) return inOrganization;
 
-        var inType = InImplementation(item);
-        if (inType.IsFailure || !inType.Value) return inType;
+        var holds = HoldsItemType(item);
+        if (holds.IsFailure || !holds.Value) return holds;
 
         var views = await _access.MayView(item, ct).ConfigureAwait(false);
         return WorkspaceAccessRefusals.IsUndetermined(views)
@@ -98,28 +89,6 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
             : GenericResult<bool>.Success(views.IsSuccess);
     }
 
-    // The implementation the request asks for, or null when it asks for none (an empty ?implementation= asks for none, as an empty ?organizationId= does).
-    private string? AskedImplementation()
-    {
-        var asked = HttpContext.Request.Query["implementation"].FirstOrDefault();
-        return string.IsNullOrWhiteSpace(asked) ? null : asked;
-    }
-
-    /// <summary>Whether the workspace is of the type the request asks for; with none asked, every workspace is.</summary>
-    /// <remarks>?implementation= lists one type's workspaces (FDW-9443); the name is checked once, before the page is read (<see cref="AskedImplementation"/>). The type read is the one the row's domain row names, so a row naming none that is registered ends the list with its coded failure.</remarks>
-    private IGenericResult<bool> InImplementation(IWorkspaceImplementationConfiguration item)
-    {
-        var asked = AskedImplementation();
-        if (asked is null) return GenericResult<bool>.Success(true);
-
-        var stored = WorkspaceTypeReader.Read(item, Logger);
-        return stored.IsFailure
-            ? stored.ToNewResult<bool>()
-            : GenericResult<bool>.Success(ReferenceEquals(stored.Value, WorkspaceTypes.ByName(asked)));
-    }
-
-    /// <summary>Whether the workspace belongs to the organization the request asks for; with no organization asked, every workspace does. An organization that is not a Guid is refused.</summary>
-    /// <remarks>Each item carries the tenant that owns it and the organization that names it as its default (FDW-1101).</remarks>
     // ?organizationId= lists one organization's workspaces (FDW-2338); left out, every workspace the caller may view is listed.
     private IGenericResult<bool> InOrganization(IWorkspaceImplementationConfiguration item)
     {
@@ -133,11 +102,26 @@ public abstract class ListWorkspacesEndpointBase : CrudPageEndpointBase<IWorkspa
                 ResultDetails.Create("name", "(list)", "value", asked, "reason", "is not a Guid"));
     }
 
+    // ?itemType= lists the workspaces that may hold items of one type; left out, every workspace the caller may view is listed.
+    private IGenericResult<bool> HoldsItemType(IWorkspaceImplementationConfiguration item)
+    {
+        var asked = HttpContext.Request.Query["itemType"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(asked)) return GenericResult<bool>.Success(true);
+
+        var itemType = WorkspaceItemTypes.ByName(asked);
+        return ReferenceEquals(itemType, WorkspaceItemTypes.NotFound)
+            ? GenericResult<bool>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
+                ResultDetails.Create("name", "(list)", "value", asked, "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(known => known.Name))))
+            : GenericResult<bool>.Success(WorkspaceItemAllowance.Holds(item, itemType));
+    }
+
+    /// <inheritdoc />
     protected override async Task<IGenericResult<WorkspaceSummaryResponse>> ToSummary(IWorkspaceImplementationConfiguration item, CancellationToken ct)
     {
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), item, Logger, ct).ConfigureAwait(false);
         return ownership.IsFailure
             ? ownership.ToNewResult<WorkspaceSummaryResponse>()
-            : WorkspaceResponseMapper.ToSummary(item, ownership.Value!, Logger);
+            : GenericResult<WorkspaceSummaryResponse>.Success(WorkspaceResponseMapper.ToSummary(item, ownership.Value!));
     }
 }

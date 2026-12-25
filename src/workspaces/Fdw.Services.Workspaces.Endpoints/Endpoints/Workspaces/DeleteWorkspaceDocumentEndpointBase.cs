@@ -49,7 +49,7 @@ public abstract class DeleteWorkspaceDocumentEndpointBase : CrudDeleteEndpointBa
     protected override async Task<IGenericResult<bool>> CheckExistsForDelete(WorkspaceDocumentRouteRequest request, CancellationToken ct)
     {
         // The workspace is looked up and judged here, once: the document's own existence is the service's answer (the layer's not-found, a 404) when it is asked to delete.
-        var workspace = await WorkspaceDocumentAccess.ToWrite(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
+        var workspace = await WorkspaceDocumentAccess.ToManage(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
         if (workspace.IsFailure || workspace.Value is not { } writable)
             return workspace.ToNewResult<bool>();
 

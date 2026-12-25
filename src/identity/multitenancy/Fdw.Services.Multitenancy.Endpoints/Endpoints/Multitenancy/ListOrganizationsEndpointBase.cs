@@ -3,11 +3,12 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Models;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 

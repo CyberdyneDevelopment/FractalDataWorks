@@ -16,6 +16,10 @@ namespace Fdw.Data.MsSql.Tests.RealMsSql;
 public sealed class RealMsSqlPipelineRunClaimTests(ClaimDatabaseFixture fixture) : IClassFixture<ClaimDatabaseFixture>
 {
     private const string Host = "FdwReference.Etl.Server";
+
+    // Longer than any test of the class takes.
+    private const int LeaseSeconds = 3600;
+
     private static readonly Guid Tenant = Guid.Parse("22222222-0000-0000-0000-000000000002");
     private static readonly Guid OtherTenant = Guid.Parse("22222222-0000-0000-0000-000000000003");
     private static readonly Guid Pipeline = Guid.Parse("44444444-0000-0000-0000-000000000004");
@@ -35,7 +39,7 @@ public sealed class RealMsSqlPipelineRunClaimTests(ClaimDatabaseFixture fixture)
     }
 
     private Task<List<List<Dictionary<string, object?>>>> Claim(
-        Guid execution, string keys, Guid? tenant = null, string host = Host, string? slot = null, int leaseSeconds = 60, Guid? pipeline = null)
+        Guid execution, string keys, Guid? tenant = null, string host = Host, string? slot = null, int leaseSeconds = LeaseSeconds, Guid? pipeline = null)
         => fixture.Execute(
             "ClaimPipelineRun",
             ("TenantId", tenant ?? Tenant), ("ExecutionId", execution), ("PipelineId", pipeline ?? Pipeline), ("Keys", keys),
@@ -47,7 +51,7 @@ public sealed class RealMsSqlPipelineRunClaimTests(ClaimDatabaseFixture fixture)
     private Task<List<List<Dictionary<string, object?>>>> Renew(string executionIds, string host = Host, string? slot = null)
         => fixture.Execute(
             "RenewPipelineRunClaims",
-            ("ExecutionIds", executionIds), ("ExecutingHost", host), ("ExecutingSlot", slot), ("LeaseSeconds", 60), ("LockTimeoutMilliseconds", 30000));
+            ("ExecutionIds", executionIds), ("ExecutingHost", host), ("ExecutingSlot", slot), ("LeaseSeconds", LeaseSeconds), ("LockTimeoutMilliseconds", 30000));
 
     private static string StateOf(List<List<Dictionary<string, object?>>> answer) => (string)answer[0][0]["State"]!;
 
@@ -79,6 +83,7 @@ public sealed class RealMsSqlPipelineRunClaimTests(ClaimDatabaseFixture fixture)
         for (var i = 0; i < 31; i++)
         {
             var released = await Release(order[i]);
+            released[1].ShouldBeEmpty("Claims lapsed while the test ran.");
             released[0].Count.ShouldBe(1);
             ((Guid)released[0][0]["ExecutionId"]!).ShouldBe(order[i + 1]);
         }

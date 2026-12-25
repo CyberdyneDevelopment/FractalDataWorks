@@ -30,13 +30,13 @@ internal sealed class PromotionSteps
     [Given("a person who may promote items")]
     public void Person() => _state.Person = Permission.Promote;
 
-    // A promotion comes from a workspace that holds development work and goes into one that accepts promotions: the types' own two properties (WorkspaceTypes), so the source
-    // is a DataDevelopmentWorkspace and the target a DataWorkspace; the host refuses any other pair (PromotionKindNotAllowed).
+    // A promotion comes from a workspace that holds development work and goes into one that accepts promotions, two settings
+    // of a workspace; the host refuses any other pair (PromotionKindNotAllowed).
     [Given("a Data development workspace as the source and a Data workspace as the target")]
     public async Task TwoWorkspaces()
     {
-        _promotion.Source = await MakeWorkspace("DataDevelopmentWorkspace").ConfigureAwait(false);
-        _promotion.Target = await MakeWorkspace("DataWorkspace").ConfigureAwait(false);
+        _promotion.Source = await MakeWorkspace(holdsDevelopmentWork: true).ConfigureAwait(false);
+        _promotion.Target = await MakeWorkspace(holdsDevelopmentWork: false).ConfigureAwait(false);
     }
 
     [Given("a data set owned by the source workspace over the orders container")]
@@ -119,12 +119,12 @@ internal sealed class PromotionSteps
     [Then("the data store is listed as arrived in the target and as left from the source")]
     public Task StoreListed() => Listed(_promotion.Moved ?? throw new InvalidOperationException("The scenario checks the lists before it promoted."));
 
-    private async Task<PromotionState.Workspace> MakeWorkspace(string implementation)
+    private async Task<PromotionState.Workspace> MakeWorkspace(bool holdsDevelopmentWork)
     {
         var name = $"ScenarioPromo{Guid.NewGuid():N}"[..28];
         var created = await _state.SendAsAsync(
             Permission.Promote, HttpMethod.Post, $"{Routes}/workspaces",
-            JsonSerializer.Serialize(new { name, implementation, status = "Active", visibility = "Private", joinPolicy = "Closed" }), CancellationToken.None).ConfigureAwait(false);
+            JsonSerializer.Serialize(new { name, template = "Data", holdsDevelopmentWork, acceptsPromotions = !holdsDevelopmentWork, status = "Active", visibility = "Private", joinPolicy = "Closed" }), CancellationToken.None).ConfigureAwait(false);
         created.Status.ShouldBeOneOf([200, 201], created.Body);
         using var detail = created.Json();
         return new PromotionState.Workspace(name, detail.RootElement.GetProperty("id").GetGuid());

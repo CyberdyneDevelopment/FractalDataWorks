@@ -31,7 +31,7 @@ public sealed class ConnectionSubjectLabelSource : IWorkspaceSubjectLabelSource
     }
 
     /// <inheritdoc />
-    public string Kind => ConnectionResourceKind.KindName;
+    public string Kind => ConnectionItemType.KindName;
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)

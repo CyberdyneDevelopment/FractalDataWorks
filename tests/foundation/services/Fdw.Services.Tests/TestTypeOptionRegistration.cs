@@ -46,7 +46,8 @@ internal static class TestTypeOptionRegistration
         PocoMapperCollection.RegisterMember(new ConnectionDomainConfigurationPocoMapper());
 
         // DataStoreOwnership.feature (FDW-8980): a workspace resource kind that states it cannot be owned.
-        WorkspaceResourceKinds.RegisterMember(new TestUnownedWorkspaceResourceKind());
+        WorkspaceItemTypes.RegisterMember(new TestUnownedWorkspaceItemType());
+        WorkspaceItemTypes.RegisterMember(new TestMembersOnlyWorkspaceItemType());
 
         PocoMapperCollection.RegisterMember(new TestDualConfigPocoMapper());
         PocoMapperCollection.RegisterMember(new TestUncopiedConfigMapper());

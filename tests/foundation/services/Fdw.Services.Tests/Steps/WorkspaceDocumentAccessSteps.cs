@@ -14,6 +14,7 @@ using Moq;
 using Reqnroll;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Steps;
 
@@ -81,7 +82,7 @@ internal sealed class WorkspaceDocumentAccessSteps
         workspace.SetupGet(d => d.OwnerUserId).Returns(Guid.NewGuid());
         workspace.SetupGet(d => d.Visibility).Returns("Private");
         workspace.SetupGet(d => d.Members).Returns(new List<WorkspaceMemberConfiguration>(members));
-        return workspace.Object;
+        return workspace.WithDataContents().Object;
     }
 
     private static WorkspaceAccessPolicy Policy()
@@ -107,7 +108,7 @@ internal sealed class WorkspaceDocumentAccessSteps
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(_workspace.ShouldNotBeNull()));
         var cancellationToken = TestContext.Current.CancellationToken;
         return write
-            ? await WorkspaceDocumentAccess.ToWrite(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken)
+            ? await WorkspaceDocumentAccess.ToAdd(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken)
             : await WorkspaceDocumentAccess.ToRead(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken);
     }
 }

@@ -22,7 +22,7 @@ public sealed class SeeWorkspaceQuestion : WorkspaceQuestionBase
     /// <inheritdoc />
     /// <remarks>Viewing it, any membership at all, or a visibility that lists it.</remarks>
     public override bool Grants(WorkspaceStanding held)
-        => WorkspaceQuestions.View.Grants(held) || held.Roles.Any(role => role.MayWrite) || held.Visibility.IsListed;
+        => WorkspaceQuestions.View.Grants(held) || held.Roles.Any(role => role.MayChangeWorkspace) || held.Visibility.IsListed;
 
     /// <inheritdoc />
     /// <remarks>Always a 404: a refusal never confirms a workspace the caller does not have.</remarks>

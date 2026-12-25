@@ -13,7 +13,7 @@ namespace Fdw.Services.Workspaces.Promotions;
 public interface IWorkspaceResourceMover
 {
     /// <summary>Gets the kind this mover moves.</summary>
-    IWorkspaceResourceKind Kind { get; }
+    IWorkspaceItemType Kind { get; }
 
     /// <summary>Reads and judges one item's move, writing nothing.</summary>
     /// <param name="request">The item and the two workspaces.</param>

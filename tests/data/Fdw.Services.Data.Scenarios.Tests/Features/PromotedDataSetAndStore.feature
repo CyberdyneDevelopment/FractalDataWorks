@@ -5,8 +5,8 @@ Feature: A promoted data set and a promoted data store move to the target worksp
 
   What the scenarios assert is what the host answers; none of it is settled by reading source (FDW-9165). The questions a red here answers:
   - Does a data set made with the owner {Workspace, source} come to hold that stored pair, so the mover does not refuse PromotionOwnerNotReconciled?
-  - Does POST /workspaces accept the body Implementation DataDevelopmentWorkspace (the source, which holds development work) and DataWorkspace (the target, which accepts
-    promotions), Status Active, Visibility Private, JoinPolicy Closed?
+  - Does POST /workspaces make a workspace from the Data template whose body states holdsDevelopmentWork true and acceptsPromotions false (the source), and one that states
+    the reverse (the target), Status Active, Visibility Private, JoinPolicy Closed?
   - Does attaching a data store with the relationship Owns write the one Owns row the promotion claims of the source?
   - Does the person who holds datasets:write pass the mover's update check, which asks the permission the data set update route asks (FDW-8982)?
 

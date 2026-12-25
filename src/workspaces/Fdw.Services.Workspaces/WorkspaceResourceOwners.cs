@@ -120,12 +120,16 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
     public async Task<IGenericResult<WorkspaceResourceConfiguration>> Own(
         IWorkspaceImplementationConfiguration workspace, string kind, Guid resourceId, string label, CancellationToken cancellationToken = default)
     {
-        var declared = WorkspaceResourceKinds.ByName(kind);
-        if (ReferenceEquals(declared, WorkspaceResourceKinds.NotFound))
+        var declared = WorkspaceItemTypes.ByName(kind);
+        if (ReferenceEquals(declared, WorkspaceItemTypes.NotFound))
             return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.KindUnknown(_logger, workspace.Name, kind));
 
         if (!declared.CanBeOwned)
             return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.KindNotOwnable(_logger, workspace.Name, kind));
+
+        var allowed = WorkspaceItemAllowance.Check(workspace, declared, _logger);
+        if (allowed.IsFailure)
+            return allowed.ToNewResult<WorkspaceResourceConfiguration>();
 
         if (_accessor.Current is not { } caller || !Guid.TryParse(caller.UserId, out var addedByUserId))
             return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.CallerUnresolved(_logger, workspace.Name));
@@ -182,7 +186,7 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
         var owns = WorkspaceResourceRelationships.ByName("Owns").Name;
         List<WorkspaceResourceConfiguration> released = [.. workspace.Resources.Where(resource =>
             string.Equals(resource.Relationship, owns, StringComparison.Ordinal)
-            && WorkspaceResourceKinds.ByName(resource.ResourceType).ReleasedOnArchive)];
+            && WorkspaceItemTypes.ByName(resource.ResourceType).ReleasedOnArchive)];
 
         if (released.Count > 0 && _pathName.Length == 0)
             return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(

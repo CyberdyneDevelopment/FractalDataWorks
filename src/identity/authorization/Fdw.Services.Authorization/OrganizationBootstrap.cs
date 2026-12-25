@@ -23,9 +23,7 @@ namespace Fdw.Services.Authorization;
 /// </remarks>
 public sealed class OrganizationBootstrap : IOrganizationBootstrap
 {
-    private const string RoleDomain = "OrganizationRole";
-
-    private readonly IOrganizationRoleConfigurationProvider _roles;
+    private readonly OrganizationRoleRows _roles;
     private readonly TenantOrgAccessConfigurationProvider _access;
     private readonly IGrantRule _grantRule;
     private readonly ILogger<OrganizationBootstrap> _logger;
@@ -41,17 +39,17 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
         IGrantRule grantRule,
         ILogger<OrganizationBootstrap>? logger)
     {
-        _roles = roles;
         _access = access;
         _grantRule = grantRule;
         _logger = logger ?? NullLogger<OrganizationBootstrap>.Instance;
+        _roles = new OrganizationRoleRows(roles, _logger);
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> CopyRoles(
         Guid tenantId, Guid fromOrganizationId, Guid toOrganizationId, CancellationToken cancellationToken = default)
     {
-        var read = await RolesOf(fromOrganizationId, cancellationToken).ConfigureAwait(false);
+        var read = await _roles.Of(fromOrganizationId, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } templates)
         {
             return read.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
@@ -72,13 +70,10 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
             }
         }
 
-        foreach (var template in templates)
+        var copied = await _roles.Copy(templates, toOrganizationId, cancellationToken).ConfigureAwait(false);
+        if (copied.IsFailure)
         {
-            var saved = await Save(toOrganizationId, template, cancellationToken).ConfigureAwait(false);
-            if (saved.IsFailure)
-            {
-                return saved.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
-            }
+            return copied.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
         }
 
         OrganizationBootstrapLog.RolesCopied(_logger, fromOrganizationId, toOrganizationId, templates.Count);
@@ -89,7 +84,7 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
     public async Task<IGenericResult<OrganizationMemberChange>> GiveRole(
         Guid tenantId, Guid organizationId, Guid userId, string roleName, CancellationToken cancellationToken = default)
     {
-        var read = await RolesOf(organizationId, cancellationToken).ConfigureAwait(false);
+        var read = await _roles.Of(organizationId, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } roles)
         {
             return read.ToNewResult<OrganizationMemberChange>();
@@ -136,59 +131,19 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
             }
         }
 
-        var read = await RolesOf(organizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } roles)
+        var removed = await _roles.Remove(organizationId, cancellationToken).ConfigureAwait(false);
+        if (removed.IsFailure)
         {
-            return read;
-        }
-
-        foreach (var role in roles)
-        {
-            var removed = await _roles.Delete(NameOf(organizationId, role.RoleName), cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure)
-            {
-                return GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{organizationId}'", removed.CurrentMessage));
-            }
+            return removed;
         }
 
         OrganizationBootstrapLog.Cleared(_logger, organizationId);
         return GenericResult.Success();
     }
 
-    private static string NameOf(Guid organizationId, string roleName) => $"{organizationId}:{roleName}";
-
     private static IReadOnlyList<string> PermissionsOf(IOrganizationRoleImplementationConfiguration role)
         => [.. role.Permissions.Select(permission => permission.PermissionName)];
 
     private static OrganizationRoleView ViewOf(IOrganizationRoleImplementationConfiguration role)
         => new(role.RoleName, role.Description, role.IsBuiltIn, PermissionsOf(role));
-
-    private async Task<IGenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>> RolesOf(Guid organizationId, CancellationToken cancellationToken)
-    {
-        var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
-        return all.IsSuccess && all.Value is { } roles
-            ? GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success(
-                [.. roles.Where(role => role.OrganizationId == organizationId && role.IsCurrent && !role.IsDeleted)])
-            : UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
-                .ToNewResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
-    }
-
-    private async Task<IGenericResult> Save(Guid organizationId, IOrganizationRoleImplementationConfiguration template, CancellationToken cancellationToken)
-    {
-        var name = NameOf(organizationId, template.RoleName);
-        var saved = await _roles.Save(
-            new OrganizationRoleImplementationConfiguration
-            {
-                Name = name,
-                OrganizationId = organizationId,
-                RoleName = template.RoleName,
-                Description = template.Description,
-                IsBuiltIn = template.IsBuiltIn,
-                Permissions = [.. template.Permissions.Select(permission => new OrganizationRolePermissionConfiguration { PermissionName = permission.PermissionName })],
-            },
-            RoleDomain, RoleDomain, name, cancellationToken).ConfigureAwait(false);
-        return saved.IsSuccess
-            ? saved
-            : GenericResult.Caused(saved, OrganizationAccessLog.WriteFailed(_logger, $"Role '{template.RoleName}' of organization '{organizationId}'", saved.CurrentMessage));
-    }
 }

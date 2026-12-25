@@ -405,7 +405,7 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
         bodySb.AppendLine("            {");
         bodySb.AppendLine("                if (_all != null) return;");
         bodySb.AppendLine();
-        bodySb.AppendLine($"                var items = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Cast<{collection.InterfaceTypeName}>(Options));");
+        bodySb.AppendLine($"                var items = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Cast<{collection.InterfaceTypeName}>(Options));");
         bodySb.AppendLine();
         // Why _all is assigned last, and through Volatile.Write (FDW-9830): _all is the guard of the lock-free fast path above, so a thread that reads it non-null goes on to
         // read the other dictionaries without the lock. Assigned first, as it was, it let a second thread past the guard while ByName's dictionary was still null (a

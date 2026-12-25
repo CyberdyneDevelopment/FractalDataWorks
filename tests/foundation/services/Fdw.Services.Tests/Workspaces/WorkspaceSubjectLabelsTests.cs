@@ -33,7 +33,7 @@ public class WorkspaceSubjectLabelsTests
     [Fact]
     public void ASourceOfAKindNoNoteMayBeAboutIsRefused()
     {
-        var result = WorkspaceSubjectLabelSources.Check([new FirstSource("NotAResourceKind")], NullLogger.Instance);
+        var result = WorkspaceSubjectLabelSources.Check([new FirstSource("NotAItemType")], NullLogger.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBeOfType<WorkspaceSubjectLabelKindUnknownCode>();

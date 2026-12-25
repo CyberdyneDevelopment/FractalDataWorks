@@ -47,7 +47,7 @@ public abstract class WorkspaceReferenceDocumentEndpointBase : WorkspaceDocument
     public override void Configure()
     {
         Get("/openapi/data/{WorkspaceName}");
-        // Signed in is the only gate: MayRead decides, so a member without workspaces:query still
+        // Signed in is the only gate: MayReadItems decides, so a member without workspaces:query still
         // gets the document for a workspace they may query (FDW-936).
         Description(builder => builder.ExcludeFromDescription());
     }
@@ -65,7 +65,7 @@ public abstract class WorkspaceReferenceDocumentEndpointBase : WorkspaceDocument
         if (workspace.Value is not { } found)
             return NotReadable(request.WorkspaceName);
 
-        var permitted = await Access.MayRead(found, cancellationToken).ConfigureAwait(false);
+        var permitted = await Access.MayReadItems(found, "DataSet", cancellationToken).ConfigureAwait(false);
         if (WorkspaceAccessRefusals.IsUndetermined(permitted))
             return permitted;
         if (permitted.IsFailure)

@@ -24,7 +24,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// set: the query is the one <c>POST /data/{DataSetName}</c> runs
 /// (<see cref="DataQueryEndpointBase{TRequest, TResponse}"/>), and this route decides only which data
 /// set the name reaches (FDW-975). Any signed-in caller may ask; two gates decide, in order:
-/// <see cref="IWorkspaceAccessPolicy.MayRead"/> (the owner, an in-effect membership whose role reads,
+/// <see cref="IWorkspaceAccessPolicy.MayReadItems"/> (the owner, an in-effect membership whose role reads,
 /// <c>workspaces:query</c>, or <c>workspaces/{id}:query</c>), then the data set must be attached to
 /// this workspace as a <c>DataSet</c> resource. Membership in the workspace is the grant: it reaches
 /// every data set attached to it and nothing else. There is no platform permission of its own

@@ -12,7 +12,7 @@
 
   <!--
     Why this package is dependency-light: every domain that owns a resource kind attaches its own
-    [TypeOption] to WorkspaceResourceKinds, so those packages reference this one. Anything heavier
+    [TypeOption] to WorkspaceItemTypes, so those packages reference this one. Anything heavier
     here would push a transitive dependency onto Fdw.Data.DataSets and its siblings.
   -->
   <ItemGroup>

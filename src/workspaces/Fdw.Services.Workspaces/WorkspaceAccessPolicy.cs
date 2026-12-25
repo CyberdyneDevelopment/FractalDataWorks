@@ -40,10 +40,16 @@ namespace Fdw.Services.Workspaces;
 /// confined by membership to one workspace cannot read another just because it is Open (FDW-876).
 /// </para>
 /// <para>
-/// Every answer is read off an option -- <see cref="WorkspaceQuestionBase"/> carries each question's rule,
-/// refusal code and reason, <see cref="WorkspaceMemberStateBase"/> says whether someone is
-/// here, <see cref="WorkspaceMemberRoleBase"/> what they may do, <see cref="WorkspaceVisibilityBase"/>
-/// what a non-member gets -- so a state, role or visibility added later arrives with its own answer.
+/// One person's own workspace (<see cref="IWorkspaceImplementationConfiguration.IsPersonal"/>) is the other exception: only its owner is answered,
+/// and only about the items in it. The workspace itself is a 404 for everyone, so no list, page or request names it.
+/// </para>
+/// <para>
+/// What a member may do is their role's: <see cref="WorkspaceRoles"/> finds it among Owner, Steward and the
+/// roles the workspace states itself. A role opens the workspace, may change it or manage its members, and
+/// states for each type of item whether it lists, reads, adds and changes them. The other answers are read off
+/// an option -- <see cref="WorkspaceQuestionBase"/> and <see cref="WorkspaceItemQuestionBase"/> carry each
+/// question's rule, refusal code and reason, <see cref="WorkspaceMemberStateBase"/> says whether someone is
+/// here, <see cref="WorkspaceVisibilityBase"/> what a non-member gets -- so one added later arrives with its own answer.
 /// Fail-closed throughout: an unresolvable caller or a name this deployment does not know is a refusal
 /// with the reason, never an assumption that it was probably fine. An unreadable role list is not a
 /// refusal but <c>WorkspaceAccessUndetermined</c>: answering an outage as "no access" would hide it.
@@ -100,56 +106,98 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> WritesAsMember(
-        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<bool>> ManagesAsMember(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
         var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
         return undetermined
             ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
-            : GenericResult<bool>.Success(held is { WritesByStanding: true });
+            : GenericResult<bool>.Success(held is not null && held.RightsByStanding(WorkspaceItemTypes.ByName(itemType)).MayManage);
     }
 
     /// <inheritdoc />
     public async Task<IGenericResult<bool>> StandsAsMember(
-        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
         var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
         return undetermined
             ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
-            : GenericResult<bool>.Success(held is { StandsAsMember: true });
+            : GenericResult<bool>.Success(
+                held is not null && (held.RightsByStanding(WorkspaceItemTypes.ByName(itemType)).MayManage || held.Roles.Any(role => role.MayManageMembers)));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>> WriteStandings(
-        IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> ManageStandings(
+        IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, string itemType, CancellationToken cancellationToken = default)
     {
-        var answers = new Dictionary<Guid, WorkspaceWriteStanding>();
+        var answers = new Dictionary<Guid, WorkspaceItemStanding>();
         if (workspaces.Count == 0)
-            return GenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>.Success(answers);
+            return GenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Success(answers);
 
         var caller = await Caller(cancellationToken).ConfigureAwait(false);
         if (caller.Undetermined)
         {
             return Deny("WorkspaceAccessUndetermined", workspaces[0].Name, caller.Unresolved)
-                .ToNewResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>();
+                .ToNewResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>();
         }
 
+        var asked = WorkspaceItemTypes.ByName(itemType);
         foreach (var workspace in workspaces)
         {
             var held = caller.Resolved is { } resolved ? StandingIn(workspace, resolved) : null;
-            answers[workspace.Id] = new WorkspaceWriteStanding(
-                held is { WritesByStanding: true }, held is not null && WorkspaceQuestions.Write.Grants(held));
+            answers[workspace.Id] = new WorkspaceItemStanding(
+                held is not null && held.RightsByStanding(asked).MayManage, held is not null && held.RightsOn(asked).MayManage);
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>.Success(answers);
+        return GenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Success(answers);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayRead(
+    public Task<IGenericResult> MayViewItems(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+        => Answer(workspace, itemType, WorkspaceItemQuestions.View, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult> MayReadItems(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+        => Answer(workspace, itemType, WorkspaceItemQuestions.Read, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult> MayAddItems(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+        => Answer(workspace, itemType, WorkspaceItemQuestions.Add, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult> MayManageItems(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+        => Answer(workspace, itemType, WorkspaceItemQuestions.Manage, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<WorkspaceItemAccess>> ItemAccess(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
-        return Answer(workspace, WorkspaceQuestions.Read, cancellationToken);
+        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        var viewed = Decide(workspace, WorkspaceQuestions.View, held, unresolved, undetermined);
+        return viewed.IsFailure || held is null
+            ? viewed.ToNewResult<WorkspaceItemAccess>()
+            : GenericResult<WorkspaceItemAccess>.Success(new WorkspaceItemAccess(held));
     }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<WorkspaceItemRights>> ItemRights(
+        IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+    {
+        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        var viewed = Decide(workspace, itemType, WorkspaceItemQuestions.View, held, unresolved, undetermined);
+        return viewed.IsFailure || held is null
+            ? viewed.ToNewResult<WorkspaceItemRights>()
+            : GenericResult<WorkspaceItemRights>.Success(held.RightsOn(WorkspaceItemTypes.ByName(itemType)));
+    }
+
+    /// <inheritdoc />
+    public Task<IGenericResult> MayManageRoles(
+        IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+        => Answer(workspace, WorkspaceQuestions.ManageRoles, cancellationToken);
 
     /// <inheritdoc />
     public Task<IGenericResult> MayManageMembers(
@@ -160,7 +208,7 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
 
     /// <inheritdoc />
     public async Task<IGenericResult> MayManageRole(
-        IWorkspaceImplementationConfiguration workspace, IWorkspaceMemberRole role, CancellationToken cancellationToken = default)
+        IWorkspaceImplementationConfiguration workspace, IWorkspaceRole role, CancellationToken cancellationToken = default)
     {
         var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
         var manages = Decide(workspace, WorkspaceQuestions.ManageMembers, held, unresolved, undetermined);
@@ -179,8 +227,8 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         var dataSetText = dataSetId.ToString("D", CultureInfo.InvariantCulture);
         DataSetGrantLog.DecidingGrant(_logger, workspace.Name, dataSetText);
 
-        var writes = await Answer(workspace, WorkspaceQuestions.Write, cancellationToken).ConfigureAwait(false);
-        if (writes.IsFailure) return writes;
+        var adds = await Answer(workspace, "DataSet", WorkspaceItemQuestions.Add, cancellationToken).ConfigureAwait(false);
+        if (adds.IsFailure) return adds;
 
         var dataSet = await _dataSets.Get(dataSetId, cancellationToken).ConfigureAwait(false);
         if (dataSet.IsFailure) return dataSet;
@@ -221,6 +269,26 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         return Decide(workspace, question, held, unresolved, undetermined);
     }
 
+    private async Task<IGenericResult> Answer(
+        IWorkspaceImplementationConfiguration workspace, string itemType, IWorkspaceItemQuestion question, CancellationToken cancellationToken)
+    {
+        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return Decide(workspace, itemType, question, held, unresolved, undetermined);
+    }
+
+    private IGenericResult Decide(
+        IWorkspaceImplementationConfiguration workspace, string itemType, IWorkspaceItemQuestion question, WorkspaceStanding? held, string unresolved, bool undetermined)
+    {
+        if (undetermined)
+            return Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved);
+        if (held is null)
+            return Deny(question.RefusalCode(views: false), workspace.Name, unresolved);
+
+        return question.Grants(held.RightsOn(WorkspaceItemTypes.ByName(itemType)))
+            ? GenericResult.Success()
+            : Deny(question.RefusalCode(views: WorkspaceQuestions.View.Grants(held)), workspace.Name, string.Concat(question.Reason, " (item type ", itemType, ")"));
+    }
+
     // One question answered from a standing already worked out, so a caller asking a second thing of the
     // same standing (MayManageRole's rank) does not read the roles twice.
     private IGenericResult Decide(
@@ -230,6 +298,10 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
             return Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved);
         if (held is null)
             return Deny(question.RefusalCode(views: false), workspace.Name, unresolved);
+
+        // Every question about the workspace itself is asked to show or change it, and a personal one is shown to nobody. Its owner is answered about the items only.
+        if (workspace.IsPersonal)
+            return Deny(question.RefusalCode(views: false), workspace.Name, "it is one person's own workspace, which is shown to nobody");
 
         if (question.Grants(held))
             return GenericResult.Success();
@@ -269,18 +341,21 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     }
 
     private static WorkspaceStanding StandingIn(IWorkspaceImplementationConfiguration workspace, ResolvedCaller caller)
-        => new(
+        => workspace.IsPersonal
+        ? new(workspace.Id, workspace.OwnerUserId == caller.UserId, [], [], WorkspaceVisibilities.NotFound) // nothing but owning it opens it
+        : new(
             workspace.Id,
             workspace.OwnerUserId == caller.UserId,
             caller.Permissions,
             [.. workspace.Members
                 .Where(m => InEffectFor(m, caller.UserId, caller.RoleIds))
-                .Select(m => (IWorkspaceMemberRole)WorkspaceMemberRoles.ByName(m.MemberRole))],
+                .Select(m => WorkspaceRoles.ByName(workspace, m.MemberRole))
+                .Where(WorkspaceRoles.IsKnown)],
             VisibilityOf(workspace));
 
     // A membership counts only while current, undeleted, in a state that grants membership, and held
-    // by this caller -- directly or through a role they hold. Its role is judged by the question; an
-    // unknown role name resolves to the NotFound option, which grants nothing.
+    // by this caller -- directly or through a role they hold. A role the workspace does not have grants
+    // nothing, so such a membership is left out.
     private static bool InEffectFor(
         WorkspaceMemberConfiguration member, Guid callerUserId, IReadOnlyCollection<Guid> callerRoleIds)
     {

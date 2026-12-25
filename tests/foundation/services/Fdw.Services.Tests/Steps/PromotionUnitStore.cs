@@ -1,3 +1,4 @@
+using Fdw.Services.Workspaces;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,7 +29,7 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
     public const string OwnsContainer = "WorkspaceResource";
 
     /// <summary>The container of the workspace's own row, which the unit's save of the target writes.</summary>
-    public const string WorkspaceContainer = "DataWorkspaceConfiguration";
+    public const string WorkspaceContainer = "WorkspaceConfiguration";
 
     /// <summary>The container a mover writes to move an item.</summary>
     public const string MovedContainer = "PromotedItem";
@@ -97,7 +98,7 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
     public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-            return Answer<T>(new[] { new DomainConfiguration { Id = targetWorkspaceId, Name = targetWorkspaceName, Domain = "Workspace", Implementation = "DataWorkspace" } });
+            return Answer<T>(new[] { new DomainConfiguration { Id = targetWorkspaceId, Name = targetWorkspaceName, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
 
         if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
             return Answer<T>(string.Equals(target.Container, OwnsContainer, StringComparison.Ordinal) ? Held(command) : WorkspaceRow());

@@ -35,4 +35,12 @@ public static partial class WorkspaceRegistrationLog
         Message = "The workspace domain is registered but nothing registered IDocumentStores, which it stores each workspace document's file in; register the Connections service type",
         ClientMessage = "The workspace domain needs the Connections service type to be registered, and it is not")]
     public static partial IGenericMessage DocumentStoresNotRegistered(ILogger logger);
+
+    /// <summary>Logs that the host registered the workspace service type but nothing registered the inherited settings, which say what item types a tenant's workspaces may hold.</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 60397, Level = LogLevel.Critical,
+        Message = "The workspace domain is registered but nothing registered IInheritedSettings, which say what item types a tenant's workspaces may hold; register the Settings service type",
+        ClientMessage = "The workspace domain needs the Settings service type to be registered, and it is not")]
+    public static partial IGenericMessage InheritedSettingsNotRegistered(ILogger logger);
 }

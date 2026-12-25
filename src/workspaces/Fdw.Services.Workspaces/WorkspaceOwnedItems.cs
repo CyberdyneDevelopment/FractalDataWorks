@@ -24,8 +24,8 @@ public static class WorkspaceOwnedItems
         {
             if (!string.Equals(resource.Relationship, owns, System.StringComparison.Ordinal)) continue;
 
-            var kind = WorkspaceResourceKinds.ByName(resource.ResourceType);
-            if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+            var kind = WorkspaceItemTypes.ByName(resource.ResourceType);
+            if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
                 return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
                     WorkspaceOwnedItemGateLog.KindUnknown(logger ?? NullLogger.Instance, workspaceName, resource.ResourceType));

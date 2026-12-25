@@ -20,10 +20,10 @@ namespace Fdw.Services.Tests.Steps;
 /// <param name="items">What the scenario states about each item, by id.</param>
 /// <param name="store">The unit's store, told which workspace each prepared item moves to.</param>
 internal sealed class PromotionTestMover(
-    IWorkspaceResourceKind kind, IReadOnlyDictionary<Guid, PromotionItemSpec> items, PromotionUnitStore store) : IWorkspaceResourceMover
+    IWorkspaceItemType kind, IReadOnlyDictionary<Guid, PromotionItemSpec> items, PromotionUnitStore store) : IWorkspaceResourceMover
 {
     /// <inheritdoc />
-    public IWorkspaceResourceKind Kind => kind;
+    public IWorkspaceItemType Kind => kind;
 
     /// <inheritdoc />
     public Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)

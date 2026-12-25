@@ -49,22 +49,36 @@ public sealed class AppLinks : IConfigurationAppLinks
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Attach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
-        => await Attach(
-            request, app, null,
-            async row => await _gateways.Execute<int>(
-                _tables.DataStoreName, Insert.Into<AppResourceRow>(_tables.LinkTable).DataStore(_tables.DataStoreName).Path(_tables.PathName).Value(row), cancellationToken)
-                .ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
-
-    /// <inheritdoc />
     public async Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => await Attach(
-            request, app, unit,
-            async row => await unit.Write(
-                new ConfigurationSaveCommand<AppResourceRow>(row, replacesCurrent: false),
-                new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
+    {
+        var tenant = Tenant();
+        if (tenant.IsFailure)
+            return tenant;
+
+        var found = await Find(app, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } wanted)
+            return found;
+
+        var has = await TenantHas(tenant.Value, wanted, unit, cancellationToken).ConfigureAwait(false);
+        if (has.IsFailure)
+            return has;
+
+        var held = await Links(
+            tenant.Value, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), unit, cancellationToken)
+            .ConfigureAwait(false);
+        if (held.IsFailure || held.Value is { Count: > 0 })
+            return held;
+
+        var written = await unit.Write(
+            new ConfigurationSaveCommand<AppResourceRow>(
+                new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = tenant.Value, AppId = wanted.Id, ResourceType = request.Kind, ResourceId = request.Id },
+                replacesCurrent: false),
+            new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false);
+        if (written.IsSuccess)
+            AppAccessLog.PutInApp(_logger, request.Kind, request.Name, wanted.Name, tenant.Value);
+
+        return written;
+    }
 
     /// <inheritdoc />
     public async Task<IGenericResult> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
@@ -163,36 +177,6 @@ public sealed class AppLinks : IConfigurationAppLinks
             new ConfigurationRetireCommand(
                 new Dictionary<string, object?>(StringComparer.Ordinal) { ["ResourceType"] = request.Kind, ["ResourceId"] = request.Id }, markDeleted: true),
             new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false);
-    }
-
-    // Puts the thing in the app, reading in the unit when there is one.
-    private async Task<IGenericResult> Attach(
-        AppLinkRequest request, string app, ConfigurationWriteScope? unit, Func<AppResourceRow, Task<IGenericResult>> write, CancellationToken cancellationToken)
-    {
-        var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant;
-
-        var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } wanted)
-            return found;
-
-        var has = await TenantHas(tenant.Value, wanted, unit, cancellationToken).ConfigureAwait(false);
-        if (has.IsFailure)
-            return has;
-
-        var held = await Links(
-            tenant.Value, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), unit, cancellationToken)
-            .ConfigureAwait(false);
-        if (held.IsFailure || held.Value is { Count: > 0 })
-            return held;
-
-        var written = await write(
-            new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = tenant.Value, AppId = wanted.Id, ResourceType = request.Kind, ResourceId = request.Id }).ConfigureAwait(false);
-        if (written.IsSuccess)
-            AppAccessLog.PutInApp(_logger, request.Kind, request.Name, wanted.Name, tenant.Value);
-
-        return written;
     }
 
     private static FilterCondition Equal(string column, object value)

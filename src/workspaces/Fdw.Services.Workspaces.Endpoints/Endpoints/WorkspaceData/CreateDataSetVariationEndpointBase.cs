@@ -102,7 +102,7 @@ public abstract class CreateDataSetVariationEndpointBase
         if (workspace.IsFailure) return workspace.ToNewResult<bool>();
         if (workspace.Value is null) return GenericResult<bool>.Success(false);
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayAddItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
         if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
         if (permitted.IsFailure) return GenericResult<bool>.Success(false);
 

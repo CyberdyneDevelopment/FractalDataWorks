@@ -358,7 +358,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             await recording.Records.FailureKind(request.ExecutionId, runAs, stoppingToken).ConfigureAwait(false);
             await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                 request.ExecutionId, request.PipelineName, orgId,
-                false, PipelineRunOutcomes.RunIdentityRefused.Name, runAs.CurrentMessage, 0, 0, 0, 0).ConfigureAwait(false);
+                false, CodeOfIdentityNotResolved(runAs), runAs.CurrentMessage, 0, 0, 0, 0).ConfigureAwait(false);
             return;
         }
 
@@ -482,6 +482,14 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // Why two codes: a run a store outage stopped is not recorded as a run of a missing pipeline.
     internal static string? CodeOfPipelineNotRead(IGenericResult read) => read.IsSuccess ? PipelineRunOutcomes.PipelineNotFound.Name : read.ReasonCode();
 
+    /// <summary>The code a run closes with when its run identity was not resolved.</summary>
+    /// <param name="resolved">The failed resolution of the run's identity.</param>
+    /// <returns><c>RunIdentityUnreadable</c> when the failure's category is one a new try can pass; <c>RunIdentityRefused</c> otherwise.</returns>
+    // Why two codes: a store or a service that did not answer is not a refusal of the person, and a caller tells the two apart by the code, not by the text. The run never
+    // starts with permissions that could not be read either way.
+    internal static string CodeOfIdentityNotResolved(IGenericResult resolved) =>
+        FailureCategory.Of(resolved) is { IsRetryable: true } ? PipelineRunOutcomes.RunIdentityUnreadable.Name : PipelineRunOutcomes.RunIdentityRefused.Name;
+
     internal static PipelineExecutionOptions OptionsOf(PipelineExecutionRequest request) => OptionsOf(request, null, null);
 
     // The same, for a run the host started: it states when the run started (RunStarted) and, when the pipeline has a successful run on record,
@@ -604,8 +612,11 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             .Get(request.RunRoles, stoppingToken).ConfigureAwait(false);
         if (!granted.IsSuccess || granted.Value is null)
         {
-            return GenericResult<TenantRunAuthenticationContext>.Failure(
-                EtlLog.ExecutionRefusedRunRoles(logger, request.ExecutionId, request.PipelineName, granted.CurrentMessage));
+            // Why the read's own failure is kept under the refusal: its category tells a role that no longer exists from a store that did not answer.
+            var notResolved = EtlLog.ExecutionRefusedRunRoles(logger, request.ExecutionId, request.PipelineName, granted.CurrentMessage);
+            return granted.IsFailure
+                ? GenericResult.Caused(granted, notResolved).ToNewResult<TenantRunAuthenticationContext>()
+                : GenericResult<TenantRunAuthenticationContext>.Failure(notResolved);
         }
 
         EtlLog.ExecutionActingAsTenantRun(logger, request.ExecutionId, request.PipelineId, tenantId,

@@ -141,7 +141,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         // change how one joins is that rule's. This asks what it does not.
         var verdict = await Verdict(
             new DataStoreOwnerFacts(
-                token => _access.StandsAsMember(workspace, token),
+                token => _access.StandsAsMember(workspace, DataStoreItemType.KindName, token),
                 token => HoldsOverride(caller, token),
                 token => _stores.PermitWriteOf(tenantId, token),
                 _ => Task.FromResult(GenericResult.Success()),
@@ -384,11 +384,11 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
             });
     }
 
-    // Whether the caller owns the workspace or is a member who may write it. A workspace the caller cannot see has no such caller.
+    // Whether the caller owns the workspace or is a member whose role changes its data stores. A workspace the caller cannot see has no such caller.
     private async Task<IGenericResult<bool>> IsMember(IWorkspaceImplementationConfiguration? workspace, CancellationToken cancellationToken) =>
         workspace is null
             ? GenericResult<bool>.Success(false)
-            : await _access.WritesAsMember(workspace, cancellationToken).ConfigureAwait(false);
+            : await _access.ManagesAsMember(workspace, DataStoreItemType.KindName, cancellationToken).ConfigureAwait(false);
 
     // The override is the platform's: the permission, held by a caller acting in the global tenant. The permission alone would not do, because the
     // Admin role that carries it is shared by every tenant, so each tenant's administrator holds it too.
@@ -409,7 +409,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         if (workspace is null)
             return GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(_logger, owner.WorkspaceName));
 
-        return await _access.MayWrite(workspace, cancellationToken).ConfigureAwait(false);
+        return await _access.MayManageItems(workspace, DataStoreItemType.KindName, cancellationToken).ConfigureAwait(false);
     }
 
     private static IGenericResult<DataStoreWritePermit> Permitted(IAuthenticationContext caller) =>
@@ -436,18 +436,18 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
 
     // The caller's standing in every workspace that owns one of the items: the workspaces read as the caller in one set (one the caller cannot see is
     // absent, and holds nothing), and the caller's roles read once.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>> OwningStandings(
+    private async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> OwningStandings(
         IReadOnlyList<ScopedItem> items, CancellationToken cancellationToken)
     {
         var ids = items.Where(item => item.Owner is not null).Select(item => item.Owner!.WorkspaceId).Distinct().ToList();
         if (ids.Count == 0)
-            return await _access.WriteStandings([], cancellationToken).ConfigureAwait(false);
+            return await _access.ManageStandings([], DataStoreItemType.KindName, cancellationToken).ConfigureAwait(false);
 
         // One level down: the standing is read from a workspace's members.
         var workspaces = await _workspaces.Get(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return workspaces.IsFailure
-            ? workspaces.ToNewResult<IReadOnlyDictionary<Guid, WorkspaceWriteStanding>>()
-            : await _access.WriteStandings(workspaces.Value!, cancellationToken).ConfigureAwait(false);
+            ? workspaces.ToNewResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>()
+            : await _access.ManageStandings(workspaces.Value!, DataStoreItemType.KindName, cancellationToken).ConfigureAwait(false);
     }
 
     // What the caller's token says about the store's permission and the override, asked once for all the items.
@@ -464,7 +464,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
 
     // Each item's answer: the decision asked once for each scope, a tenant's store rule or a workspace's, then read for the item.
     private async Task<IGenericResult<IReadOnlyList<DataStoreItemStanding>>> Answer(
-        IAuthenticationContext caller, IReadOnlyList<ScopedItem> items, IReadOnlyDictionary<Guid, WorkspaceWriteStanding> standings,
+        IAuthenticationContext caller, IReadOnlyList<ScopedItem> items, IReadOnlyDictionary<Guid, WorkspaceItemStanding> standings,
         (bool StoreWrite, bool Override) permissions, CancellationToken cancellationToken)
     {
         var decided = new Dictionary<(Guid Tenant, Guid? Workspace), (bool Allowed, bool ByOverride, bool Recorded)>();
@@ -500,7 +500,7 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
 
     // The same questions answered from what was read in sets.
     private DataStoreWriteFacts AsRead(
-        ScopedItem item, IReadOnlyDictionary<Guid, WorkspaceWriteStanding> standings, (bool StoreWrite, bool Override) permissions,
+        ScopedItem item, IReadOnlyDictionary<Guid, WorkspaceItemStanding> standings, (bool StoreWrite, bool Override) permissions,
         DataStoreNonMemberWriteReads settings) =>
         new(
             (owner, _) => Task.FromResult(GenericResult<bool>.Success(standings.TryGetValue(owner.WorkspaceId, out var held) && held.AsMember)),
@@ -539,15 +539,15 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
             : string.Create(CultureInfo.InvariantCulture, $"'{items[0].Address}' and {items.Count - 1} more");
 
     // Lending the item is a change of it, decided where its writes are decided now (its path's owner for a container under an owned path, else the
-    // store), and a change of the workspace that takes it.
+    // store), and an addition to the workspace that takes it.
     private async Task<IGenericResult<DataStoreWritePermit>> MayLend(
         Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? current, IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
     {
         var mayChangeItem = await MayWrite(storeId, item, current, cancellationToken).ConfigureAwait(false);
         if (mayChangeItem.IsFailure) return mayChangeItem;
 
-        var mayChangeWorkspace = await _access.MayWrite(workspace, cancellationToken).ConfigureAwait(false);
-        return mayChangeWorkspace.IsFailure ? mayChangeWorkspace.ToNewResult<DataStoreWritePermit>() : mayChangeItem;
+        var mayAdd = await _access.MayAddItems(workspace, DataStoreItemType.KindName, cancellationToken).ConfigureAwait(false);
+        return mayAdd.IsFailure ? mayAdd.ToNewResult<DataStoreWritePermit>() : mayChangeItem;
     }
 
     // Writes the Owns row, recording first when the caller takes the item out of the scope of a path owner they are no member of, and the permit says
@@ -563,8 +563,8 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
         if (recorded.IsFailure) return recorded.ToNewResult<WorkspaceResourceConfiguration>();
 
         var owned = target.Container is { } container
-            ? await _owners.Own(workspace, DataContainerResourceKind.KindName, container.Id, container.Name, cancellationToken).ConfigureAwait(false)
-            : await _owners.Own(workspace, DataPathResourceKind.KindName, target.Path.Id, target.Path.Name, cancellationToken).ConfigureAwait(false);
+            ? await _owners.Own(workspace, DataContainerItemType.KindName, container.Id, container.Name, cancellationToken).ConfigureAwait(false)
+            : await _owners.Own(workspace, DataPathItemType.KindName, target.Path.Id, target.Path.Name, cancellationToken).ConfigureAwait(false);
         return await _recorded.Settle(records, owned).ConfigureAwait(false);
     }
 
@@ -616,10 +616,10 @@ public sealed class DataStoreItemOwnership : IDataStoreItemOwnership
     // workspaces and their organizations, each in one set read as the tenant. Only the items asked about are kept, when any are given.
     private async Task<IGenericResult<DataStoreItemOwners>> OwnersIn(Guid tenantId, IReadOnlySet<Guid>? asked, CancellationToken cancellationToken)
     {
-        var paths = await OwnerRows(DataPathResourceKind.KindName, tenantId, asked, cancellationToken).ConfigureAwait(false);
+        var paths = await OwnerRows(DataPathItemType.KindName, tenantId, asked, cancellationToken).ConfigureAwait(false);
         if (paths.IsFailure) return paths.ToNewResult<DataStoreItemOwners>();
 
-        var containers = await OwnerRows(DataContainerResourceKind.KindName, tenantId, asked, cancellationToken).ConfigureAwait(false);
+        var containers = await OwnerRows(DataContainerItemType.KindName, tenantId, asked, cancellationToken).ConfigureAwait(false);
         if (containers.IsFailure) return containers.ToNewResult<DataStoreItemOwners>();
 
         var held = await HeldBy([.. paths.Value!.Concat(containers.Value!)], tenantId, cancellationToken).ConfigureAwait(false);

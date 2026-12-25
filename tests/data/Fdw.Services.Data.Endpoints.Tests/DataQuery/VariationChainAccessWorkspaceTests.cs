@@ -36,10 +36,10 @@ public sealed class VariationChainAccessWorkspaceTests
         return provider.Object;
     }
 
-    private static IWorkspaceAccessPolicy MayWrite(IGenericResult answer)
+    private static IWorkspaceAccessPolicy MayManage(IGenericResult answer)
     {
         var policy = new Mock<IWorkspaceAccessPolicy>();
-        policy.Setup(p => p.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+        policy.Setup(p => p.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
         return policy.Object;
     }
 
@@ -56,14 +56,14 @@ public sealed class VariationChainAccessWorkspaceTests
         return new VariationChainAccess(workspaces, policy, accessor);
     }
 
-    private static DataWorkspaceConfiguration Workspace() => new DataWorkspaceConfiguration { Id = WorkspaceId, Name = "West team" };
+    private static WorkspaceConfiguration Workspace() => new WorkspaceConfiguration { Id = WorkspaceId, Name = "West team" };
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataSets.FDW5446")]
     public async Task ACallerWhoMayChangeTheOwningWorkspaceOwnsAScopedVariationsChain()
     {
-        var answer = await Access(Holding(Workspace(), out _), MayWrite(GenericResult.Success())).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
+        var answer = await Access(Holding(Workspace(), out _), MayManage(GenericResult.Success())).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
         answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
         answer.Value.ShouldBeTrue();
@@ -76,7 +76,7 @@ public sealed class VariationChainAccessWorkspaceTests
     {
         var refused = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance);
 
-        var answer = await Access(Holding(Workspace(), out _), MayWrite(refused)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
+        var answer = await Access(Holding(Workspace(), out _), MayManage(refused)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
         answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
         answer.Value.ShouldBeFalse();
@@ -89,7 +89,7 @@ public sealed class VariationChainAccessWorkspaceTests
     {
         var undecided = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance);
 
-        var answer = await Access(Holding(Workspace(), out _), MayWrite(undecided)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
+        var answer = await Access(Holding(Workspace(), out _), MayManage(undecided)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
     }

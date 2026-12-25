@@ -42,8 +42,11 @@ public class WorkspaceDetailResponse
     /// <summary>Gets or sets the question this project exists to answer.</summary>
     public string? Purpose { get; set; }
 
-    /// <summary>Gets or sets the workspace's implementation: its type, the name of an option of <c>WorkspaceTypes</c> (DataWorkspace or DataDevelopmentWorkspace).</summary>
-    public string Implementation { get; set; } = string.Empty;
+    /// <summary>Gets or sets whether data work is developed here before it is finished, so that a promotion may come from this workspace.</summary>
+    public bool HoldsDevelopmentWork { get; set; }
+
+    /// <summary>Gets or sets whether finished data work may be promoted into this workspace.</summary>
+    public bool AcceptsPromotions { get; set; }
 
     /// <summary>Gets or sets the lifecycle status.</summary>
     public string Status { get; set; } = string.Empty;
@@ -60,6 +63,9 @@ public class WorkspaceDetailResponse
     /// <summary>Gets or sets the owning user.</summary>
     public Guid OwnerUserId { get; set; }
 
+    /// <summary>Gets or sets the owner's name; null when the account is not found or has no name.</summary>
+    public string? OwnerName { get; set; }
+
     /// <summary>Gets or sets the project-wide seed for generated stand-in values.</summary>
     public string? StandInSeed { get; set; }
 
@@ -74,6 +80,24 @@ public class WorkspaceDetailResponse
 
     /// <summary>Gets or sets the declared relationships.</summary>
     public IList<WorkspaceRelationshipDto> Relationships { get; set; } = [];
+
+    /// <summary>Gets or sets the names of the types of item the workspace may hold.</summary>
+    public IList<string> ItemTypes { get; set; } = [];
+
+    /// <summary>Gets or sets the roles a member may hold in the workspace.</summary>
+    public IList<WorkspaceRoleDto> Roles { get; set; } = [];
+
+    /// <summary>Gets or sets what the caller may do with the items of each type the workspace holds.</summary>
+    public IList<WorkspaceRoleRightDto> ItemRights { get; set; } = [];
+
+    /// <summary>Gets or sets whether the caller may change the workspace; null in the answer of a change made by a caller who may not view it.</summary>
+    public bool? MayChangeWorkspace { get; set; }
+
+    /// <summary>Gets or sets whether the caller decides who is in the workspace; null as <see cref="MayChangeWorkspace"/> is.</summary>
+    public bool? MayManageMembers { get; set; }
+
+    /// <summary>Gets or sets whether the caller changes the workspace's roles and the types of item it holds; null as <see cref="MayChangeWorkspace"/> is.</summary>
+    public bool? MayManageRoles { get; set; }
 
     /// <summary>Gets or sets when the project was created.</summary>
     public DateTimeOffset CreatedAt { get; set; }

@@ -7,4 +7,4 @@ namespace Fdw.Services.Workspaces.Promotions;
 /// <param name="Kind">The kind of what is read.</param>
 /// <param name="Id">Its Id.</param>
 /// <param name="Label">Its name, for the refusal that lists it.</param>
-public sealed record PromotionDependency(IWorkspaceResourceKind Kind, Guid Id, string Label);
+public sealed record PromotionDependency(IWorkspaceItemType Kind, Guid Id, string Label);

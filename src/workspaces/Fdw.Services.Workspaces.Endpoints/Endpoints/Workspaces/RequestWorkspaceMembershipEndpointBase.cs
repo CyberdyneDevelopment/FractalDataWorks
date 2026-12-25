@@ -107,32 +107,27 @@ public abstract class RequestWorkspaceMembershipEndpointBase
             ? base.DuplicateMessage(request)
             : $"{_conflict.SubjectType} '{_conflict.SubjectId}' already has a pending request on '{request.Name}'";
 
-    /// <summary>Validates RequestedRole against its closed set.</summary>
-    private IGenericResult ValidateFields(RequestWorkspaceMembershipRequest request)
-    {
-        if (ReferenceEquals(WorkspaceMemberRoles.ByName(request.RequestedRole), WorkspaceMemberRoles.NotFound))
-        {
-            return GenericResult.Failure(
+    // The role asked for must be one of the workspace's. Asked once the caller is known to see the workspace, so its roles are told to nobody else.
+    private IGenericResult RoleAskedFor(IWorkspaceImplementationConfiguration workspace, string requestedRole)
+        => WorkspaceRoles.IsKnown(WorkspaceRoles.ByName(workspace, requestedRole))
+            ? GenericResult.Success()
+            : GenericResult.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "field", "requestedRole", "value", request.RequestedRole));
-        }
-
-        return GenericResult.Success();
-    }
+                ResultDetails.Create("name", workspace.Name, "field", "requestedRole", "value", requestedRole));
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<WorkspaceMembershipRequestDto>> Create(
         RequestWorkspaceMembershipRequest request, CancellationToken ct)
     {
-        var validated = ValidateFields(request);
-        if (validated.IsFailure) return validated.ToNewResult<WorkspaceMembershipRequestDto>();
-
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
         if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMembershipRequestDto>();
         if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMembershipRequestDto>(request.Name, Logger);
 
         var sees = await _access.MaySee(workspace.Value, ct).ConfigureAwait(false);
         if (sees.IsFailure) return sees.ToNewResult<WorkspaceMembershipRequestDto>();
+
+        var asked = RoleAskedFor(workspace.Value, request.RequestedRole);
+        if (asked.IsFailure) return asked.ToNewResult<WorkspaceMembershipRequestDto>();
 
         var policy = WorkspaceJoinPolicies.ByName(workspace.Value.JoinPolicy);
         if (ReferenceEquals(policy, WorkspaceJoinPolicies.NotFound) || !policy.AcceptsRequests)
@@ -173,7 +168,7 @@ public abstract class RequestWorkspaceMembershipEndpointBase
     // with the reason rather than granting the role asked for (FDW-1070). Nothing to check otherwise.
     private IGenericResult AutoApprovalGrantable(IWorkspaceImplementationConfiguration workspace, bool autoApproved)
         => autoApproved
-            ? WorkspaceLifecycleValidator.ValidateAutoApproveRole(workspace.Name, workspace.JoinPolicy, workspace.AutoApproveRole, Logger)
+            ? WorkspaceLifecycleValidator.ValidateAutoApproveRole(workspace, workspace.JoinPolicy, workspace.AutoApproveRole, Logger)
             : GenericResult.Success();
 
     private static WorkspaceMembershipRequestConfiguration BuildRequestRow(

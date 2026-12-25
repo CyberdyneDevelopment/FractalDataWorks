@@ -16,7 +16,7 @@ namespace Fdw.Services.Data;
 
 /// <summary>The label of a workspace note whose subject is a data set: the data set's name (FDW-8978).</summary>
 /// <remarks>
-/// The data set is this package's own resource kind (<c>DataSetResourceKind</c>), so this package states its label and registers the source, as the owner of
+/// The data set is this package's own resource kind (<c>DataSetItemType</c>), so this package states its label and registers the source, as the owner of
 /// a kind does for its place parent.
 /// </remarks>
 public sealed class DataSetSubjectLabelSource : IWorkspaceSubjectLabelSource
@@ -38,7 +38,7 @@ public sealed class DataSetSubjectLabelSource : IWorkspaceSubjectLabelSource
     }
 
     /// <inheritdoc />
-    public string Kind => DataSetResourceKind.KindName;
+    public string Kind => DataSetItemType.KindName;
 
     /// <inheritdoc />
     /// <remarks>

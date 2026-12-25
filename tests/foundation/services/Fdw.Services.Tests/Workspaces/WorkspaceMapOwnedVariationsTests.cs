@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -29,7 +30,7 @@ public class WorkspaceMapOwnedVariationsTests
         }
 
         public static WorkspaceMapResponse Map(IWorkspaceImplementationConfiguration workspace, IReadOnlyList<DataSetVariationDomainConfiguration> owned)
-            => ToMap(workspace, MapVariationCounts.Of(owned), owned);
+            => ToMap(workspace, new WorkspaceItemAccess(new WorkspaceStanding(Guid.NewGuid(), IsOwner: true, [], [], WorkspaceVisibilities.ByName("Private"))), MapVariationCounts.Of(owned), owned);
     }
 
     private static IWorkspaceImplementationConfiguration Workspace()

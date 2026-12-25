@@ -6,6 +6,7 @@ using Fdw.Services.Apps;
 using Fdw.Services.Apps.Configuration;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -60,7 +61,7 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
         var orders = Thing("DataSet");
         Succeeds(await host.Access.SetForTenant(host.Tenant, host.Second, false, TestContext.Current.CancellationToken));
 
-        (await host.Links.Attach(orders, host.Second, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await Attach(host.Gateway, host.Links, orders, host.Second)).IsFailure.ShouldBeTrue();
 
         (await In(host, orders)).ShouldBeEmpty();
     }
@@ -110,7 +111,23 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
     private static async Task PutIn(AppHost host, AppLinkRequest thing, params string[] apps)
     {
         foreach (var app in apps)
-            Succeeds(await host.Links.Attach(thing, app, TestContext.Current.CancellationToken));
+            Succeeds(await Attach(host.Gateway, host.Links, thing, app));
+    }
+
+    // Puts a thing in an app in a unit of its own, which is kept only when the link is taken.
+    internal static async Task<IGenericResult> Attach(IConfigurationGateway gateway, AppLinks links, AppLinkRequest thing, string app)
+    {
+        var begun = await ConfigurationWriteScope.Begin(gateway, AppDatabaseFixture.StoreName, NullLogger.Instance, TestContext.Current.CancellationToken);
+        Succeeds(begun);
+        await using var unit = begun.Value.ShouldNotBeNull();
+
+        var attached = await links.Attach(thing, app, unit, TestContext.Current.CancellationToken);
+        if (attached.IsSuccess)
+            Succeeds(await unit.Commit(TestContext.Current.CancellationToken));
+        else
+            await unit.Rollback(TestContext.Current.CancellationToken);
+
+        return attached;
     }
 
     private static async Task<string[]> In(AppHost host, AppLinkRequest thing)

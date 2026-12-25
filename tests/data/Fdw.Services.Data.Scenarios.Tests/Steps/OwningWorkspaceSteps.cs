@@ -206,7 +206,7 @@ internal sealed class OwningWorkspaceSteps
             Permission.Promote, HttpMethod.Post, $"{Routes}/workspaces",
             JsonSerializer.Serialize(new
             {
-                name, implementation = "DataWorkspace", status = "Active", visibility = "Discoverable", joinPolicy = "AutoApprove", autoApproveRole = "Contributor",
+                name, acceptsPromotions = true, status = "Active", visibility = "Discoverable", joinPolicy = "AutoApprove", autoApproveRole = "Contributor",
             }), CancellationToken.None)
             .ConfigureAwait(false);
         made.Status.ShouldBeOneOf([200, 201], made.Body);

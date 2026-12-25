@@ -5,7 +5,7 @@ using Fdw.Results.Abstractions;
 
 namespace Fdw.Services.Workspaces.Results;
 
-/// <summary>A note named a subject kind that is neither a WorkspaceResourceKinds option nor the workspace itself (FDW-8978).</summary>
+/// <summary>A note named a subject kind that is neither a WorkspaceItemTypes option nor the workspace itself (FDW-8978).</summary>
 /// <remarks>HTTP 400. The same refusal answers a blank subject kind, which the old check refused as WorkspaceNoteInvalid.</remarks>
 [TypeOption(typeof(WorkspacesResultCodes), "WorkspaceNoteSubjectKindUnknown", RestrictToCurrentCompilation = true)]
 [ExcludeFromCodeCoverage]

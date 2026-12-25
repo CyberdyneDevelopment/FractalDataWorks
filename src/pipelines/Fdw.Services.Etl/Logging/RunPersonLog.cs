@@ -51,7 +51,10 @@ public static partial class RunPersonLog
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: person '{personId}' may not act in tenant '{tenantId}': {reason}")]
     public static partial IGenericMessage RunPersonIneligible(ILogger logger, Guid? executionId, string pipeline, Guid personId, Guid tenantId, string reason);
 
-    /// <summary>Logs a run whose person's permissions in the run's tenant cannot be read: the person is refused, never run as nobody.</summary>
+    /// <summary>
+    /// Logs a run whose person's permissions in the run's tenant cannot be read: the person is refused, never run as nobody. The failure of the read is kept under this
+    /// message, so its category says whether a new try can pass.
+    /// </summary>
     [MessageLogging(EventId = 100831, Level = LogLevel.Error,
         Message = "Run '{executionId}' of pipeline '{pipeline}' is refused: the permissions of person '{personId}' in tenant '{tenantId}' could not be read: {reason}")]
     public static partial IGenericMessage RunPersonNotPermitted(ILogger logger, Guid? executionId, string pipeline, Guid personId, Guid tenantId, string? reason);

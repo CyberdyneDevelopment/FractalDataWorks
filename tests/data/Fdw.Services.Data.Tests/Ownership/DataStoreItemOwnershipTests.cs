@@ -79,7 +79,7 @@ public sealed class DataStoreItemOwnershipTests
         assigned.IsSuccess.ShouldBeTrue(assigned.CurrentMessage);
         assigned.Value!.WorkspaceId.ShouldBe(VendorTeamId);
         assigned.Value.OrganizationId.ShouldBe(OrganizationId);
-        fixture.Owned.ShouldHaveSingleItem().ShouldBe((VendorTeamId, DataContainerResourceKind.KindName, FeedId));
+        fixture.Owned.ShouldHaveSingleItem().ShouldBe((VendorTeamId, DataContainerItemType.KindName, FeedId));
         // Once as the store is found for the write (FDW-5598), once by the store's rule.
         fixture.TenantGateAsks.ShouldBe(2);
     }
@@ -164,7 +164,7 @@ public sealed class DataStoreItemOwnershipTests
         assigned.IsSuccess.ShouldBeTrue(assigned.CurrentMessage);
         // Only as the store is found for the write (FDW-5598).
         fixture.TenantGateAsks.ShouldBe(1);
-        fixture.Owned.ShouldHaveSingleItem().ShouldBe((AnalystsId, DataContainerResourceKind.KindName, FeedId));
+        fixture.Owned.ShouldHaveSingleItem().ShouldBe((AnalystsId, DataContainerItemType.KindName, FeedId));
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class DataStoreItemOwnershipTests
             bool holdsStoreWrite = true)
         {
             IReadOnlyCollection<Guid> allowed = writable is null ? [VendorTeamId, AnalystsId] : writable;
-            var workspaces = new Dictionary<Guid, DataWorkspaceConfiguration>
+            var workspaces = new Dictionary<Guid, WorkspaceConfiguration>
             {
                 [VendorTeamId] = new() { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = OrganizationId, TenantId = TenantId },
                 [AnalystsId] = new() { Id = AnalystsId, Name = "Analysts", OrganizationId = OrganizationId, TenantId = TenantId },
@@ -290,17 +290,21 @@ public sealed class DataStoreItemOwnershipTests
 
             // The caller is a member of exactly the workspaces it may write, and acts in no global tenant, so no override is ever asked.
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-            access.Setup(a => a.WritesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) => GenericResult<bool>.Success(allowed.Contains(w.Id)));
-            access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) => allowed.Contains(w.Id)
+            access.Setup(a => a.ManagesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => GenericResult<bool>.Success(allowed.Contains(w.Id)));
+            access.Setup(a => a.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => allowed.Contains(w.Id)
+                    ? GenericResult.Success()
+                    : GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
+            access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => allowed.Contains(w.Id)
                     ? GenericResult.Success()
                     : GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
 
             var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
-            owners.Setup(o => o.Owned(DataPathResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+            owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(Rows(pathOwners)));
-            owners.Setup(o => o.Owned(DataContainerResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+            owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(Rows(containerOwners)));
             owners.Setup(o => o.Own(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IWorkspaceImplementationConfiguration w, string kind, Guid id, string label, CancellationToken _) =>

@@ -16,6 +16,7 @@ using Fdw.Services.Workspaces.Promotions;
 using Fdw.Services.Workspaces.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Steps;
 
@@ -82,34 +83,25 @@ internal sealed class WorkspacePromotionScenario
     public IWorkspaceImplementationConfiguration Workspace(string name) =>
         _workspaces.TryGetValue(name, out var found) ? found : throw new InvalidOperationException($"The scenario states no workspace named '{name}'.");
 
-    /// <summary>States a workspace of a type, Active, in the one tenant and organization.</summary>
+    /// <summary>States a workspace, Active, in the one tenant and organization: one that holds development work, or one that accepts promotions.</summary>
     /// <param name="name">Its name.</param>
-    /// <param name="implementation">The name of its workspace type.</param>
+    /// <param name="holdsDevelopmentWork">Whether it holds development work; one that does not accepts promotions.</param>
     /// <returns>The workspace.</returns>
-    public IWorkspaceImplementationConfiguration Add(string name, string implementation)
+    public IWorkspaceImplementationConfiguration Add(string name, bool holdsDevelopmentWork)
     {
-        var workspace = WorkspaceTypes.ByName(implementation).NewConfiguration();
-        workspace.Id = Guid.CreateVersion7();
-        workspace.Name = name;
-        workspace.Domain = "Workspace";
-        workspace.Implementation = implementation;
-        workspace.Status = "Active";
-        workspace.TenantId = TenantId;
-        workspace.OrganizationId = OrganizationId;
+        var workspace = new WorkspaceConfiguration
+        {
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            HoldsDevelopmentWork = holdsDevelopmentWork,
+            AcceptsPromotions = !holdsDevelopmentWork,
+            Domain = "Workspace",
+            Implementation = WorkspaceConfigurationProvider.ImplementationName,
+            Status = "Active",
+            TenantId = TenantId,
+            OrganizationId = OrganizationId,
+        }.WithDataContents();
         return _workspaces[name] = workspace;
-    }
-
-    /// <summary>Makes a workspace the scenario stated one of another type, keeping its identity, its status and where it is.</summary>
-    /// <param name="name">Its name.</param>
-    /// <param name="implementation">The name of the type it becomes.</param>
-    public void Retype(string name, string implementation)
-    {
-        var stated = Workspace(name);
-        var retyped = Add(name, implementation);
-        retyped.Id = stated.Id;
-        retyped.Status = stated.Status;
-        retyped.TenantId = stated.TenantId;
-        retyped.OrganizationId = stated.OrganizationId;
     }
 
     /// <summary>Makes a workspace belong to another tenant.</summary>
@@ -134,7 +126,7 @@ internal sealed class WorkspacePromotionScenario
         if (_ids.TryGetValue(Key(kind, name), out var known))
             return _specs[known];
 
-        var spec = new PromotionItemSpec(name, WorkspaceResourceKinds.ByName(kind), Guid.CreateVersion7());
+        var spec = new PromotionItemSpec(name, WorkspaceItemTypes.ByName(kind), Guid.CreateVersion7());
         _ids[Key(kind, name)] = spec.Id;
         _specs[spec.Id] = spec;
         return spec;
@@ -276,7 +268,7 @@ internal sealed class WorkspacePromotionScenario
             .ReturnsAsync(GenericResult.Success());
 
         var implementation = new Mock<IConfigurationWriteParticipant<IWorkspaceImplementationConfiguration>>();
-        implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(DataWorkspaceConfiguration));
+        implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(WorkspaceConfiguration));
         implementation.Setup(p => p.Save(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
@@ -293,8 +285,7 @@ internal sealed class WorkspacePromotionScenario
         var provider = new WorkspaceConfigurationProvider(
             Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkspaceConfigurationProvider>.Instance, gateways.Object, Store, Path, "Workspace", writer.Object,
             Mock.Of<IDescriptionQueries>());
-        foreach (var type in WorkspaceTypes.All().Values)
-            provider.Register(type.Name, implementation.Object);
+        provider.Register(WorkspaceConfigurationProvider.ImplementationName, implementation.Object);
         return provider;
     }
 
@@ -317,6 +308,10 @@ internal sealed class WorkspacePromotionScenario
         policy.Setup(p => p.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Returns((IWorkspaceImplementationConfiguration workspace, CancellationToken _) =>
                 Task.FromResult(_writeRefusals.TryGetValue(workspace.Name, out var refusal) ? refusal : GenericResult.Success()));
+        policy.Setup(p => p.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult(GenericResult.Success()));
+        policy.Setup(p => p.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult(GenericResult.Success()));
         policy.Setup(p => p.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult(GenericResult.Success()));
         return policy.Object;
@@ -372,13 +367,13 @@ internal sealed class WorkspacePromotionScenario
     {
         List<IWorkspaceResourceMover> movers =
         [
-            new PromotionTestMover(WorkspaceResourceKinds.ByName("DataSet"), _specs, unit),
-            new PromotionTestMover(WorkspaceResourceKinds.ByName("DataStore"), _specs, unit),
+            new PromotionTestMover(WorkspaceItemTypes.ByName("DataSet"), _specs, unit),
+            new PromotionTestMover(WorkspaceItemTypes.ByName("DataStore"), _specs, unit),
         ];
         if (RegistersItemMovers)
         {
-            movers.Add(new PromotionTestMover(WorkspaceResourceKinds.ByName("DataPath"), _specs, unit));
-            movers.Add(new PromotionTestMover(WorkspaceResourceKinds.ByName("DataContainer"), _specs, unit));
+            movers.Add(new PromotionTestMover(WorkspaceItemTypes.ByName("DataPath"), _specs, unit));
+            movers.Add(new PromotionTestMover(WorkspaceItemTypes.ByName("DataContainer"), _specs, unit));
         }
 
         return movers;

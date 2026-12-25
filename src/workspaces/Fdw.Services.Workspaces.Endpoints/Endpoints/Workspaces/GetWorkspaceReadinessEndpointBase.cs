@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -63,7 +63,7 @@ public abstract class GetWorkspaceReadinessEndpointBase : CrudGetEndpointBase<Wo
         if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceReadinessResponse?>();
         if (workspace.Value is null) return GenericResult<WorkspaceReadinessResponse?>.Success(null);
 
-        var permitted = await _access.MayView(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayViewItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
         if (permitted.IsFailure)
         {
             // Hidden answers as absent; an undetermined decision is passed on.

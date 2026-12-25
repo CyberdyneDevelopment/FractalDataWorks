@@ -12,7 +12,6 @@ using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Results;
@@ -22,6 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -382,7 +382,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         var hidden = Guid.Parse("0193a3e0-2222-7d4e-8f50-6a7b8c9d0e1f");
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-            [new DataWorkspaceConfiguration { Id = OwnerId, Name = "Scouting" }, new DataWorkspaceConfiguration { Id = hidden, Name = "Secret" }]));
+            [new WorkspaceConfiguration { Id = OwnerId, Name = "Scouting" }, new WorkspaceConfiguration { Id = hidden, Name = "Secret" }]));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == OwnerId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == hidden), It.IsAny<CancellationToken>()))

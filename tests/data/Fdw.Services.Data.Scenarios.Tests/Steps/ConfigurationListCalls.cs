@@ -166,7 +166,7 @@ internal static class ConfigurationListCalls
             transformationType = "Trim",
             parameters = Array.Empty<object>(),
         }),
-        "workspace" => JsonSerializer.Serialize(new { name, description, implementation = "DataWorkspace", status = "Active", visibility = "Private", joinPolicy = "Closed" }),
+        "workspace" => JsonSerializer.Serialize(new { name, description, acceptsPromotions = true, status = "Active", visibility = "Private", joinPolicy = "Closed" }),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The scenario names a list this run does not know."),
     };
 

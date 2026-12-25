@@ -4,7 +4,7 @@ Feature: A thing made with an owning workspace is owned by it, and the workspace
   the default placement does not run, and a stated workspace the caller may not add to refuses the create; it never falls back to the default workspace. The two read routes
   answer it: GET /workspaces/{Name}/resources lists what a workspace holds, and GET /workspaces/resources/{ResourceType}/{ResourceId}/owners lists who owns a thing.
 
-  The source workspace is a DataDevelopmentWorkspace, so these scenarios also prove that the placement reads a workspace's row in the table of its own type. A calculation
+  The source workspace holds development work and accepts no promotions. A calculation
   and a data view are made the same way: the calculation through the reference host's create, the data view through the data set provider, which owns it as a DataView.
 
   Background:

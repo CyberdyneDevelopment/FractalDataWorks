@@ -12,6 +12,7 @@ using Fdw.Services.Users.Services;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
+using Fdw.Services.Organizations.Logging;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -22,7 +23,7 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// </summary>
 public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizationRequest, OrganizationSummaryResponse>
 {
-    private readonly IOrganizationFounding _founding;
+    private readonly IOrganizationWriter _writer;
     private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IAdministrativeAudit _audit;
 
@@ -30,10 +31,10 @@ public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizati
     protected ILogger EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateOrganizationEndpointBase"/> class.</summary>
-    protected CreateOrganizationEndpointBase(ILogger logger, IOrganizationFounding founding, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
+    protected CreateOrganizationEndpointBase(ILogger logger, IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
-        _founding = founding;
+        _writer = writer;
         _organizations = organizations;
         _audit = audit;
     }
@@ -58,17 +59,22 @@ public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizati
             return;
         }
 
-        var founded = await _founding.Found(new NewOrganization(tenantId, req.Name, req.Slug), req.CopyRolesFrom, req.FirstAdministrator, req.AdministratorRole, ct)
-            .ConfigureAwait(false);
-        if (founded.IsFailure)
+        var request = new NewOrganization(tenantId, req.Name, req.Slug, new NewOrganizationWorkspace(req.FirstAdministrator, req.DefaultWorkspaceTemplate))
         {
-            await Send.ResultAsync(TenantProblem.Of(founded, HttpContext)).ConfigureAwait(false);
+            Administrator = new NewOrganizationAdministrator(req.FirstAdministrator, req.AdministratorRole, req.CopyRolesFrom),
+        };
+        if (!string.IsNullOrWhiteSpace(req.Implementation))
+            request = request with { Type = req.Implementation };
+        var created = await _writer.Create(request, ct).ConfigureAwait(false);
+        if (created.IsFailure)
+        {
+            await Send.ResultAsync(TenantProblem.Of(created, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var organizationId = founded.Value;
+        var organizationId = created.Value;
         var audited = await OrganizationChangeAudit.Record(_audit, "OrganizationMade", organizationId, null,
-            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{req.FirstAdministrator}'; Role='{req.AdministratorRole}'; RolesFrom='{req.CopyRolesFrom}'", ct)
+            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{req.FirstAdministrator}'; Role='{req.AdministratorRole}'; RolesFrom='{req.CopyRolesFrom}'; DefaultWorkspace='{req.DefaultWorkspaceTemplate}'", ct)
             .ConfigureAwait(false);
         if (audited.IsFailure)
         {

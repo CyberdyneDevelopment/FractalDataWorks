@@ -150,15 +150,21 @@ internal static class PipelineRunPerson
         var held = await Held(services, access, personId, tenantId, cancellationToken).ConfigureAwait(false);
         if (held.IsFailure || held.Value is not { } authorization)
         {
-            return GenericResult<IReadOnlyCollection<string>>.Failure(RunPersonLog.RunPersonNotPermitted(
-                logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, held.CurrentMessage));
+            // Why the read's own failure is kept under the refusal (as UpstreamFailure does, FDW-8484): its category says whether the read failed for an outage, which a new try
+            // can pass, or refused the person. The run is refused either way.
+            var refused = RunPersonLog.RunPersonNotPermitted(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, held.CurrentMessage);
+            return held.IsFailure
+                ? GenericResult.Caused(held, refused).ToNewResult<IReadOnlyCollection<string>>()
+                : GenericResult<IReadOnlyCollection<string>>.Failure(refused);
         }
 
         var granted = await services.GetRequiredService<IRoleGrants>().Get(subject.RunRoles, cancellationToken).ConfigureAwait(false);
         if (granted.IsFailure || granted.Value is not { } carried)
         {
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                EtlLog.ExecutionRefusedRunRoles(logger, subject.ExecutionId, subject.PipelineName, granted.CurrentMessage));
+            var notResolved = EtlLog.ExecutionRefusedRunRoles(logger, subject.ExecutionId, subject.PipelineName, granted.CurrentMessage);
+            return granted.IsFailure
+                ? GenericResult.Caused(granted, notResolved).ToNewResult<IReadOnlyCollection<string>>()
+                : GenericResult<IReadOnlyCollection<string>>.Failure(notResolved);
         }
 
         var personPermissions = authorization.Permissions.ToList();

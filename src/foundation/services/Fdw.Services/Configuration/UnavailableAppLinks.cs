@@ -27,12 +27,8 @@ public sealed class UnavailableAppLinks : IConfigurationAppLinks
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Attach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
-
-    /// <inheritdoc />
     public Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => Attach(request, app, cancellationToken);
+        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
 
     /// <inheritdoc />
     public Task<IGenericResult> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)

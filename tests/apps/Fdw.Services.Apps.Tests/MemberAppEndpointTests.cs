@@ -25,6 +25,9 @@ public sealed class MemberAppEndpointTests
 
     private readonly Mock<IConfigurationAppLinks> _links = new(MockBehavior.Strict);
 
+    // The id the store holds under the name; null when it holds none.
+    private Guid? _stored = Orders.Id;
+
     /// <summary>A domain whose members can be put in apps; which contract its members have does not matter to the routes.</summary>
     public interface IThings : IDomainConfigurationProvider<IAppImplementationConfiguration>, IAppLinkedConfigurationProvider<IAppImplementationConfiguration>;
 
@@ -47,6 +50,15 @@ public sealed class MemberAppEndpointTests
         var things = new Mock<IThings>();
         things.Setup(t => t.AppLinkKind).Returns("Thing");
         things.Setup(t => t.AppLinks).Returns(_links.Object);
+        things.Setup(t => t.WriteHolding("Orders", It.IsAny<Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken _) =>
+            {
+                if (_stored is not { } id)
+                    return GenericResult<Guid?>.Success(null);
+
+                var written = await write(id, "Orders", null!);
+                return written.IsSuccess ? GenericResult<Guid?>.Success(id) : written.ToNewResult<Guid?>();
+            });
         things.Setup(t => t.Get("Orders", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(there ? Orders : null!));
         _links.Setup(l => l.AppsOf(OrdersLink, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<System.Collections.Generic.IReadOnlyList<AppLink>>.Success([Portal]));
@@ -77,14 +89,44 @@ public sealed class MemberAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task EnabledPutsTheThingInTheAppAndAnswersTheAppsItIsIn()
     {
-        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
         var endpoint = await Set(true);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
         endpoint.AskedPolicy.ShouldBe("things:write");
         endpoint.Response.ShouldHaveSingleItem().Id.ShouldBe(Portal.AppId);
-        _links.Verify(l => l.Attach(OrdersLink, "data-portal", It.IsAny<CancellationToken>()), Times.Once);
+        _links.Verify(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // FDW-10293: the cached read still answers the thing that was deleted; the link is for the one the store holds under the name now.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AThingMadeAgainUnderItsNameIsTheOnePutInTheApp()
+    {
+        var made = new AppLinkRequest("Thing", Guid.Parse("00000000-0000-0000-0000-0000000000d2"), "Orders");
+        _stored = made.Id;
+        _links.Setup(l => l.Attach(made, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        var things = Things();
+        _links.Setup(l => l.AppsOf(made, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<System.Collections.Generic.IReadOnlyList<AppLink>>.Success([Portal]));
+        var endpoint = Factory.Create<SetProbe>(things);
+
+        await endpoint.HandleAsync(new SetMemberAppRequest { Name = "Orders", App = "data-portal", Enabled = true }, TestContext.Current.CancellationToken);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
+        endpoint.Response.ShouldHaveSingleItem().Id.ShouldBe(Portal.AppId);
+        _links.Verify(l => l.Attach(made, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AThingTheStoreNoLongerHoldsIsNotFoundAndChangesNothing()
+    {
+        _stored = null;
+
+        (await Set(true)).HttpContext.Response.StatusCode.ShouldBe(404);
+
+        _links.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -120,7 +162,7 @@ public sealed class MemberAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ARefusalOfTheAppIsPassedOn()
     {
-        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("the tenant does not have the app")));
+        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("the tenant does not have the app")));
 
         (await Set(true)).HttpContext.Response.StatusCode.ShouldNotBe(200);
 

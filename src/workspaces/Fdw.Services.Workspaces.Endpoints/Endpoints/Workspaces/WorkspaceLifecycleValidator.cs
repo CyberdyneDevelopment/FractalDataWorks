@@ -16,40 +16,6 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </remarks>
 internal static class WorkspaceLifecycleValidator
 {
-    /// <summary>Validates the implementation a create states: required, so none at all is refused as not stated, and one that is not a workspace type as unknown (FDW-9443).</summary>
-    /// <param name="workspaceName">The workspace being made, for the message.</param>
-    /// <param name="implementation">The implementation; null (a JSON <c>"implementation": null</c>) or empty is refused.</param>
-    /// <param name="logger">The logger.</param>
-    internal static IGenericResult ValidateImplementationRequired(string workspaceName, string? implementation, ILogger logger) =>
-        string.IsNullOrWhiteSpace(implementation)
-            ? GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceImplementationNotStated"), logger,
-                ResultDetails.Create("name", workspaceName))
-            : ValidateImplementation(workspaceName, implementation, logger);
-
-    /// <summary>Validates an implementation, if one was supplied (an update or a list leaves it out).</summary>
-    /// <param name="workspaceName">The workspace being written, for the message.</param>
-    /// <param name="implementation">The implementation, or null to skip.</param>
-    /// <param name="logger">The logger.</param>
-    internal static IGenericResult ValidateImplementation(string workspaceName, string? implementation, ILogger logger) =>
-        implementation is null || !ReferenceEquals(WorkspaceTypes.ByName(implementation), WorkspaceTypes.NotFound)
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceImplementationUnknown"), logger,
-                ResultDetails.Create("name", workspaceName, "value", implementation));
-
-    /// <summary>Refuses an implementation that is not the one the workspace was made with: a workspace's type is set when it is made (FDW-9443).</summary>
-    /// <param name="workspaceName">The workspace being written, for the message.</param>
-    /// <param name="requestedImplementation">The implementation the update stated, or null when it left it out.</param>
-    /// <param name="stored">The type the workspace is, as <see cref="WorkspaceTypeReader"/> read it from the row.</param>
-    /// <param name="logger">The logger.</param>
-    internal static IGenericResult ValidateImplementationUnchanged(string workspaceName, string? requestedImplementation, IWorkspaceType stored, ILogger logger) =>
-        requestedImplementation is null || ReferenceEquals(WorkspaceTypes.ByName(requestedImplementation), stored)
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceImplementationChangeRefused"), logger,
-                ResultDetails.Create("name", workspaceName, "value", requestedImplementation, "current", stored.Name));
-
     /// <summary>Validates a status, if one was supplied.</summary>
     /// <param name="workspaceName">The workspace being written, for the message.</param>
     /// <param name="status">The status, or null to skip.</param>
@@ -85,28 +51,28 @@ internal static class WorkspaceLifecycleValidator
     /// what the policy does with it (FDW-1070). A role that manages members (Owner, Steward) is never
     /// handed to whoever asks: that would let anyone who can find the workspace decide who else is in it.
     /// </remarks>
-    /// <param name="workspaceName">The workspace being written, for the message.</param>
+    /// <param name="workspace">The workspace being written, with the roles it will have.</param>
     /// <param name="joinPolicy">The join policy the workspace will have.</param>
     /// <param name="autoApproveRole">The role it will grant on auto-approval, or null.</param>
     /// <param name="logger">The logger.</param>
-    internal static IGenericResult ValidateAutoApproveRole(string workspaceName, string joinPolicy, string? autoApproveRole, ILogger logger)
+    internal static IGenericResult ValidateAutoApproveRole(IWorkspaceImplementationConfiguration workspace, string joinPolicy, string? autoApproveRole, ILogger logger)
     {
         if (!WorkspaceJoinPolicies.ByName(joinPolicy).AutoApproves)
         {
             return autoApproveRole is null
                 ? GenericResult.Success()
-                : RejectAutoApproveRole(workspaceName, autoApproveRole, $"applies only to an AutoApprove join policy, not '{joinPolicy}'", logger);
+                : RejectAutoApproveRole(workspace.Name, autoApproveRole, $"applies only to an AutoApprove join policy, not '{joinPolicy}'", logger);
         }
 
         if (string.IsNullOrWhiteSpace(autoApproveRole))
-            return RejectAutoApproveRole(workspaceName, string.Empty, "is required when the join policy is AutoApprove", logger);
+            return RejectAutoApproveRole(workspace.Name, string.Empty, "is required when the join policy is AutoApprove", logger);
 
-        var role = WorkspaceMemberRoles.ByName(autoApproveRole);
-        if (ReferenceEquals(role, WorkspaceMemberRoles.NotFound))
-            return RejectAutoApproveRole(workspaceName, autoApproveRole, "is not a member role", logger);
+        var role = WorkspaceRoles.ByName(workspace, autoApproveRole);
+        if (!WorkspaceRoles.IsKnown(role))
+            return RejectAutoApproveRole(workspace.Name, autoApproveRole, "is not a role of the workspace", logger);
 
         return role.MayManageMembers
-            ? RejectAutoApproveRole(workspaceName, autoApproveRole, "manages members, and is never granted to whoever asks", logger)
+            ? RejectAutoApproveRole(workspace.Name, autoApproveRole, "manages members, and is never granted to whoever asks", logger)
             : GenericResult.Success();
     }
 

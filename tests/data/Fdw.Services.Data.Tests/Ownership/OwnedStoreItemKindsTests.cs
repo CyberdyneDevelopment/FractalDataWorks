@@ -15,19 +15,19 @@ public sealed class OwnedStoreItemKindsTests
     [Trait("Priority", "P1")]
     public void APathAndAContainerCanBeOwnedAndAreReleasedOnArchive()
     {
-        new DataPathResourceKind().CanBeOwned.ShouldBeTrue();
-        new DataPathResourceKind().ReleasedOnArchive.ShouldBeTrue();
-        new DataContainerResourceKind().CanBeOwned.ShouldBeTrue();
-        new DataContainerResourceKind().ReleasedOnArchive.ShouldBeTrue();
+        new DataPathItemType().CanBeOwned.ShouldBeTrue();
+        new DataPathItemType().ReleasedOnArchive.ShouldBeTrue();
+        new DataContainerItemType().CanBeOwned.ShouldBeTrue();
+        new DataContainerItemType().ReleasedOnArchive.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AStoreCanBeOwnedButIsNotReleasedOnArchiveAndADataSetStaysWithItsWorkspace()
     {
-        new DataStoreResourceKind().CanBeOwned.ShouldBeTrue();
-        new DataStoreResourceKind().ReleasedOnArchive.ShouldBeFalse();
-        new DataSetResourceKind().ReleasedOnArchive.ShouldBeFalse();
+        new DataStoreItemType().CanBeOwned.ShouldBeTrue();
+        new DataStoreItemType().ReleasedOnArchive.ShouldBeFalse();
+        new DataSetItemType().ReleasedOnArchive.ShouldBeFalse();
     }
 
     [Fact]

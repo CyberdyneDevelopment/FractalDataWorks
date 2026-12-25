@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Workspaces.Abstractions;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -16,7 +17,7 @@ namespace Fdw.Services.Tests.Workspaces;
 [Collection(nameof(ServicesTestCollection))]
 public sealed class WorkspaceReadinessCountsTests
 {
-    private static DataWorkspaceConfiguration Workspace() => new() { Id = Guid.NewGuid(), Name = "Sketch" };
+    private static WorkspaceConfiguration Workspace() => new() { Id = Guid.NewGuid(), Name = "Sketch" };
 
     private static ServiceProvider Services(IGenericResult<IReadOnlyList<WorkspaceOpenQuestion>> answer)
     {
@@ -72,7 +73,7 @@ public sealed class WorkspaceReadinessCountsTests
     private static ServiceProvider DocumentServices(IGenericResult mayRead, IGenericResult<int> count)
     {
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.MayRead(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(mayRead);
+        access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(mayRead);
         var documents = new Mock<IWorkspaceDocuments>(MockBehavior.Strict);
         documents.Setup(d => d.Count(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(count);
         return new ServiceCollection().AddSingleton(access.Object).AddSingleton(documents.Object).BuildServiceProvider();
@@ -97,7 +98,7 @@ public sealed class WorkspaceReadinessCountsTests
         var denied = GenericResult.Failure(
             WorkspacesResultCodes.ByName("WorkspaceReadNotPermitted"), NullLogger.Instance, ResultDetails.Create("name", "Sketch"));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.MayRead(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(denied);
+        access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(denied);
         using var services = new ServiceCollection().AddSingleton(access.Object).BuildServiceProvider();
         var report = new WorkspaceReadinessResponse();
 

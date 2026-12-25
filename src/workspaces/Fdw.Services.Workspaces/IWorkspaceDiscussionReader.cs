@@ -18,7 +18,7 @@ public interface IWorkspaceDiscussionReader
 {
     /// <summary>Reads the notes about one subject raised in a workspace and in the workspaces the subject was promoted out of that the caller may view, newest first.</summary>
     /// <param name="workspace">The workspace, which the caller has already been checked to view, </param>
-    /// <param name="subjectKind">The subject's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="subjectKind">The subject's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="subjectId">The subject's Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The notes, none when there are none; the failure reading them or deciding who may view a source, passed up as it was.</returns>

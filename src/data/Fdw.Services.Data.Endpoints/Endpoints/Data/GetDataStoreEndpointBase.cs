@@ -85,7 +85,7 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
         if (shown.IsFailure) return shown.ToNewResult<DataStoreDetailResponse?>();
 
         // Where it came from when it was promoted into its workspace (FDW-8984).
-        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataStoreResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataStoreItemType.KindName, detail, ct).ConfigureAwait(false);
         return promoted.IsFailure
             ? promoted.ToNewResult<DataStoreDetailResponse?>()
             : GenericResult<DataStoreDetailResponse?>.Success(detail);

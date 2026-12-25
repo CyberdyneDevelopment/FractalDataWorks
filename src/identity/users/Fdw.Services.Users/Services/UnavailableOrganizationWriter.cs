@@ -31,6 +31,14 @@ public sealed class UnavailableOrganizationWriter : IOrganizationWriter
     }
 
     /// <inheritdoc />
+    public Task<IGenericResult> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "made")));
+
+    /// <inheritdoc />
+    public Task<IGenericResult> Remove(NewOrganization organization, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "removed")));
+
+    /// <inheritdoc />
     public Task<IGenericResult> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "changed")));
@@ -38,5 +46,9 @@ public sealed class UnavailableOrganizationWriter : IOrganizationWriter
 
     /// <inheritdoc />
     public Task<IGenericResult> Delete(Guid organizationId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "deleted")));
+
+    /// <inheritdoc />
+    public Task<IGenericResult> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default)
         => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "deleted")));
 }

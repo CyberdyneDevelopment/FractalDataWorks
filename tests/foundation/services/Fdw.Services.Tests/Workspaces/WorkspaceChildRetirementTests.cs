@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -124,9 +125,9 @@ public sealed class WorkspaceChildRetirementTests
         var policy = Policy();
         var ct = TestContext.Current.CancellationToken;
 
-        var before = await policy.MayRead(workspace, ct);
+        var before = await policy.MayReadItems(workspace, "DataSet", ct);
         var removed = await Retirement(new RecordingGateway(succeeds: true)).RemoveMember(workspace, member, ct);
-        var after = await policy.MayRead(workspace, ct);
+        var after = await policy.MayReadItems(workspace, "DataSet", ct);
 
         before.IsSuccess.ShouldBeTrue(before.CurrentMessage);
         removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
@@ -150,7 +151,7 @@ public sealed class WorkspaceChildRetirementTests
         State = "Active",
     };
 
-    private static DataWorkspaceConfiguration Workspace(params WorkspaceMemberConfiguration[] members) => new()
+    private static WorkspaceConfiguration Workspace(params WorkspaceMemberConfiguration[] members) => new WorkspaceConfiguration()
     {
         Id = Guid.CreateVersion7(),
         Name = "VendorTeam",
@@ -158,7 +159,7 @@ public sealed class WorkspaceChildRetirementTests
         Status = "Active",
         Visibility = "Private",
         Members = [.. members],
-    };
+    }.WithDataContents();
 
     // The caller holds no platform permission: whatever they may do in the workspace comes from their membership alone. The caller's context is a
     // plain data stand-in; the role provider, a result-returning FDW contract, is strict and states its answer.

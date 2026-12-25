@@ -16,7 +16,6 @@ using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
@@ -25,6 +24,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -63,8 +64,8 @@ public sealed class DataOptionOwnersRealProviderTests
                 NullLogger<WorkspaceConfigurationProvider>.Instance, gateways, RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.StoreName, "workspace", "Workspace",
                 Mock.Of<IDescriptionWriter>(), NoDescriptions()),
             "Workspaces");
-        store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new DataWorkspaceConfiguration { Id = Scouting, Name = "Scouting" });
-        store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new DataWorkspaceConfiguration { Id = Hidden, Name = "Secret" });
+        store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new WorkspaceConfiguration { Id = Scouting, Name = "Scouting" });
+        store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new WorkspaceConfiguration { Id = Hidden, Name = "Secret" });
         return store;
     }
 

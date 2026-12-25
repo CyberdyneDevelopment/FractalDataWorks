@@ -51,13 +51,13 @@ Feature: A person promotes finished data sets and data stores from a Data Develo
     And nothing was written
 
   Scenario: The source workspace is not a Data Development workspace
-    Given "Sandbox" is a workspace of a type that holds no development work
+    Given "Sandbox" is a workspace that holds no development work
     When the caller promotes the data set "Sales" from "Sandbox" to "Production"
     Then the promotion is refused with "PromotionKindNotAllowed"
     And nothing was written
 
   Scenario: The target workspace does not accept promotions
-    Given "Production" is a workspace of a type that accepts no promotions
+    Given "Production" is a workspace that accepts no promotions
     When the caller promotes the data set "Sales" from "Sandbox" to "Production"
     Then the promotion is refused with "PromotionKindNotAllowed"
     And nothing was written
@@ -95,7 +95,7 @@ Feature: A person promotes finished data sets and data stores from a Data Develo
 
   Scenario: A kind that is not registered at all
     When the caller promotes an item of the kind "Nonsense" from "Sandbox" to "Production"
-    Then the promotion is refused with "WorkspaceResourceKindUnknown"
+    Then the promotion is refused with "WorkspaceItemTypeUnknown"
     And nothing was written
 
   Scenario: A data set that reads something the source owns and that is not in the set

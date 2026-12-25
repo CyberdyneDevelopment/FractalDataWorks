@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -11,6 +11,7 @@ using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Claims.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 

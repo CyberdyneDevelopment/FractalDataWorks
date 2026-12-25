@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -238,6 +239,9 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
     {
         _access.Setup(access => access.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(view));
         _access.Setup(access => access.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(write));
+        _access.Setup(access => access.MayViewItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(view));
+        _access.Setup(access => access.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(write));
+        _access.Setup(access => access.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(write));
     }
 
     private static IGenericResult Answer(bool allowed) => allowed ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the caller may not"));
@@ -257,9 +261,11 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
         {
             await fixture.Rows(
                 "IF NOT EXISTS (SELECT 1 FROM workspace.Workspace WHERE Id = @id) BEGIN "
-                + "INSERT INTO workspace.Workspace (Id, [Name], Domain, Implementation, TenantId) VALUES (@id, @name, 'Workspace', 'DataWorkspace', @tenant); "
-                + "INSERT INTO workspace.DataWorkspaceConfiguration (Id, WorkspaceRowId, Status, Visibility, JoinPolicy, OwnerUserId, OrganizationId, TenantId) "
-                + "VALUES (@id, SCOPE_IDENTITY(), 'Active', 'Private', 'Closed', @person, NEWID(), @tenant); END",
+                + "INSERT INTO workspace.Workspace (Id, [Name], Domain, Implementation, TenantId) VALUES (@id, @name, 'Workspace', 'Workspace', @tenant); "
+                + "INSERT INTO workspace.WorkspaceConfiguration (Id, WorkspaceRowId, HoldsDevelopmentWork, AcceptsPromotions, IsPersonal, Status, Visibility, JoinPolicy, OwnerUserId, OrganizationId, TenantId) "
+                + "VALUES (@id, SCOPE_IDENTITY(), 0, 1, 0, 'Active', 'Private', 'Closed', @person, NEWID(), @tenant); "
+                + "INSERT INTO workspace.WorkspaceItemType (Id, [Name], WorkspaceConfigurationId, TenantId) "
+                + "SELECT NEWID(), held.[Name], @id, @tenant FROM (VALUES ('Connection'), ('DataSet'), ('Pipeline')) held ([Name]); END",
                 ("@id", id), ("@name", name), ("@person", _person), ("@tenant", _tenant));
         }
     }
@@ -282,23 +288,21 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
     }
 
     // Nothing is placed by default, so a link is there because the scope made it.
-    private DefaultWorkspacePlacement Placement()
+    private NothingPlacedByDefault Placement()
     {
-        var policy = new Mock<IWorkspaceFoundingPolicy>();
-        policy.Setup(p => p.FoundingMakesDefaultWorkspace(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         foreach (var (id, name) in new[] { (_sales, Sales), (_finance, Finance) })
         {
             workspaces.Setup(w => w.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new DataWorkspaceConfiguration { Id = id, Name = name, Implementation = "DataWorkspace" }));
+                .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = name, Implementation = "Workspace" }.WithDataContents()));
         }
 
         var services = new ServiceCollection();
         services.AddSingleton(workspaces.Object);
         services.AddSingleton(_access.Object);
-        return new DefaultWorkspacePlacement(
-            Caller(), policy.Object, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), ScopedDomainsFixture.StoreName, "workspace", "tenant",
-            NullLogger<DefaultWorkspacePlacement>.Instance);
+        return new NothingPlacedByDefault(new DefaultWorkspacePlacement(
+            Caller(), services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), ScopedDomainsFixture.StoreName, "workspace", "tenant",
+            NullLogger<DefaultWorkspacePlacement>.Instance));
     }
 
     private async Task<AppLinks> Links()

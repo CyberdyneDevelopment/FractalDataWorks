@@ -9,7 +9,6 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Multitenancy;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -18,6 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 

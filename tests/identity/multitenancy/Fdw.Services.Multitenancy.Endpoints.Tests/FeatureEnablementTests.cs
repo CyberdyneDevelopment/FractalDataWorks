@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 

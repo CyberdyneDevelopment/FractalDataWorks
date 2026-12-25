@@ -9,7 +9,7 @@ namespace Fdw.Services.Workspaces.Abstractions;
 public sealed class OwnerWorkspaceMemberRoleOption : WorkspaceMemberRoleBase
 {
     /// <summary>Initializes a new instance of the <see cref="OwnerWorkspaceMemberRoleOption"/> class.</summary>
-    public OwnerWorkspaceMemberRoleOption() : base("Owner", mayView: true, mayRead: true, mayWrite: true, mayManageMembers: true, rank: 50)
+    public OwnerWorkspaceMemberRoleOption() : base("Owner", holdsEveryRight: true, rank: 50)
     {
     }
 }

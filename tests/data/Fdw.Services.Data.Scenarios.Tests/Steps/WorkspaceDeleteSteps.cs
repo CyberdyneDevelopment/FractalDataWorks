@@ -151,7 +151,7 @@ internal sealed class WorkspaceDeleteSteps
         Permission.Promote, HttpMethod.Post, $"{Routes}/workspaces",
         JsonSerializer.Serialize(new
         {
-            name = workspace.Name, implementation = "DataWorkspace", status = "Active", visibility = "Private", joinPolicy = "Closed",
+            name = workspace.Name, acceptsPromotions = true, status = "Active", visibility = "Private", joinPolicy = "Closed",
             description = $"A workspace the delete race scenario makes, marked {workspace.Word}",
         }),
         CancellationToken.None);

@@ -31,7 +31,7 @@ namespace Fdw.Services.Tests.Workspaces;
 public sealed class WorkspaceUpdateAlongsideTests
 {
     private const string Store = "PlatformConfiguration";
-    private const string WorkspaceRow = "DataWorkspaceConfiguration";
+    private const string WorkspaceRow = "WorkspaceConfiguration";
     private const string ResourceRow = "WorkspaceResource";
     private static readonly Guid WorkspaceId = Guid.Parse("0193f200-0000-7000-8000-0000000000f1");
 
@@ -85,7 +85,7 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         var implementation = new Mock<IConfigurationWriteParticipant<IWorkspaceImplementationConfiguration>>();
         // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
-        implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(DataWorkspaceConfiguration));
+        implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(WorkspaceConfiguration));
         implementation.Setup(p => p.Save(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
@@ -96,14 +96,13 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         var provider = new WorkspaceConfigurationProvider(
             NullLogger<WorkspaceConfigurationProvider>.Instance, gateways.Object, Store, "workspace", "Workspace", writer.Object, Mock.Of<IDescriptionQueries>());
-        foreach (var type in WorkspaceTypes.All().Values)
-            provider.Register(type.Name, implementation.Object).IsSuccess.ShouldBeTrue();
+        provider.Register(WorkspaceConfigurationProvider.ImplementationName, implementation.Object).IsSuccess.ShouldBeTrue();
         var owners = new WorkspaceResourceOwners(
             gateways.Object, provider, Mock.Of<IAuthenticationContextAccessor>(), Store, "workspace", NullLogger<WorkspaceResourceOwners>.Instance);
 
-        var workspace = new DataWorkspaceConfiguration
+        var workspace = new WorkspaceConfiguration
         {
-            Id = WorkspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = "DataWorkspace", Status = "Archived",
+            Id = WorkspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName, Status = "Archived",
             Resources = [Owns("DataPath"), Owns("DataContainer")],
         };
 
@@ -154,7 +153,7 @@ public sealed class WorkspaceUpdateAlongsideTests
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-                return Answer<T>(new[] { new DomainConfiguration { Id = workspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = "DataWorkspace" } });
+                return Answer<T>(new[] { new DomainConfiguration { Id = workspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
 
             if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
                 return Answer<T>(new[] { new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7, ["Id"] = workspaceId } });

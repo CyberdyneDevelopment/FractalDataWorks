@@ -28,20 +28,25 @@ internal sealed class WorkspaceMapSelection : MapSelection
     private readonly IWorkspaceImplementationConfiguration _workspace;
     private readonly ILogger _logger;
     private readonly bool _mayEdit;
+    private readonly bool _showsDataSets;
+    private readonly IReadOnlyList<WorkspaceResourceConfiguration> _shown;
     private readonly Dictionary<Guid, WorkspaceResourceConfiguration> _attachments = [];
 
     /// <summary>Initializes a selection of one workspace.</summary>
     /// <param name="workspace">The workspace, with its resources and relationships loaded.</param>
+    /// <param name="access">What the caller may do with the workspace's items; an item of a type the caller is not shown is left off the map.</param>
     /// <param name="logger">Records what could not be resolved.</param>
     /// <param name="mayEdit">Whether the caller may write to the workspace, as the access policy decided.</param>
-    public WorkspaceMapSelection(IWorkspaceImplementationConfiguration workspace, ILogger logger, bool mayEdit)
+    public WorkspaceMapSelection(IWorkspaceImplementationConfiguration workspace, WorkspaceItemAccess access, ILogger logger, bool mayEdit)
     {
         _workspace = workspace;
         _logger = logger;
         _mayEdit = mayEdit;
+        _shown = [.. workspace.Resources.Where(resource => access.On(resource.ResourceType).MayView)];
+        _showsDataSets = access.On(MapKinds.DataSet).MayView;
 
         // The same object can be attached twice under different relationships; it is still one node, placed by the first.
-        foreach (var resource in workspace.Resources)
+        foreach (var resource in _shown)
             _attachments.TryAdd(resource.ResourceId, resource);
     }
 
@@ -160,10 +165,10 @@ internal sealed class WorkspaceMapSelection : MapSelection
             .Select(MapNodes.Attached);
 
     /// <inheritdoc />
-    public override IEnumerable<MapEdgeDto> Declared() => _workspace.Relationships.Select(MapEdges.Declared);
+    public override IEnumerable<MapEdgeDto> Declared() => _showsDataSets ? _workspace.Relationships.Select(MapEdges.Declared) : [];
 
     private IEnumerable<Guid> Attached(string kind)
-        => _workspace.Resources
+        => _shown
             .Where(resource => string.Equals(resource.ResourceType, kind, StringComparison.Ordinal))
             .Select(resource => resource.ResourceId)
             .Distinct();

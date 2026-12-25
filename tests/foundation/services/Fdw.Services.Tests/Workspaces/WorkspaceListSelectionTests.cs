@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Endpoints;
@@ -59,9 +60,9 @@ public sealed class WorkspaceListSelectionTests
             });
     }
 
-    private static DomainConfiguration Row(Guid id, string name) => new() { Id = id, Name = name, Domain = "Workspace", Implementation = "DataWorkspace" };
+    private static DomainConfiguration Row(Guid id, string name) => new() { Id = id, Name = name, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName };
 
-    private static DataWorkspaceConfiguration Workspace(Guid id) => new() { Id = id, Name = id.ToString() };
+    private static WorkspaceConfiguration Workspace(Guid id) => new() { Id = id, Name = id.ToString() };
 
     private static ConfigurationPage<T> Page<T>(List<T> items) => new(0, items.Count, false, _ => Stream(items));
 

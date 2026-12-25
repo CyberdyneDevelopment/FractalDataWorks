@@ -11,7 +11,6 @@ using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Tests.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,6 +18,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -162,6 +163,7 @@ public sealed class OrganizationConfigurationProviderTests
         builder.Services.AddLogging();
 
         new SingleTenantMultitenancyType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        OrganizationTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         using var services = builder.Services.BuildServiceProvider();
         services.GetRequiredService<IOrganizationConfigurationProvider>().ShouldBeSameAs(services.GetRequiredService<OrganizationConfigurationProvider>());

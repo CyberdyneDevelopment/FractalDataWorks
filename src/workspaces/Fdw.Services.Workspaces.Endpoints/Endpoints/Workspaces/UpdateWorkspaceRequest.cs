@@ -27,11 +27,11 @@ public class UpdateWorkspaceRequest
     /// <summary>Gets or sets a new purpose, or null to leave it.</summary>
     public string? Purpose { get; set; }
 
-    /// <summary>
-    /// Gets or sets the workspace's implementation (its type), or null to leave it. A workspace's type is set when it is made: stating the one it already has changes
-    /// nothing, and stating another is refused (FDW-9443).
-    /// </summary>
-    public string? Implementation { get; set; }
+    /// <summary>Gets or sets whether data work is developed here before it is finished, so that a promotion may come from this workspace. Null leaves it as it is.</summary>
+    public bool? HoldsDevelopmentWork { get; set; }
+
+    /// <summary>Gets or sets whether finished data work may be promoted into this workspace. Null leaves it as it is.</summary>
+    public bool? AcceptsPromotions { get; set; }
 
     /// <summary>Gets or sets a new status, or null to leave it.</summary>
     public string? Status { get; set; }

@@ -35,7 +35,7 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
         "pipe.PipelineTransform", "pipe.PipelineTransformAggregation", "pipe.PipelineTransformCalculation", "pipe.PipelineTransformCheck", "pipe.PipelineTransformComputeInput",
         "pipe.PipelineTransformComputeOutput", "pipe.PipelineTransformComputeScalar", "pipe.PipelineTransformComputeTable", "pipe.PipelineTransformGroupByField",
         "pipe.PipelineTransformLookup", "pipe.PipelineTransformSortField",
-        "app.TenantApp", "app.AppResource", "workspace.Workspace", "workspace.DataWorkspaceConfiguration", "workspace.WorkspaceResource",
+        "app.TenantApp", "app.AppResource", "workspace.Workspace", "workspace.WorkspaceConfiguration", "workspace.WorkspaceResource", "workspace.WorkspaceItemType",
     ];
 
     private IDataStore? _store;
@@ -63,10 +63,10 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
                 var owners = references
                     .Where(row => string.Equals((string?)row["TableSchema"], tables.Key, System.StringComparison.Ordinal) && string.Equals((string?)row["TableName"], table, System.StringComparison.Ordinal))
                     .Select(row => Owned(table, (string)row["OwnerName"]!, (string)row["FieldName"]!));
-                // A workspace's links hold its durable id, so no foreign key of the database shows them. The table declares the workspace as their owner (FdwOwner).
-                if (string.Equals(table, "WorkspaceResource", System.StringComparison.Ordinal))
+                // A workspace's links and item types hold its durable id, so no foreign key of the database shows them. The table declares the workspace as their owner (FdwOwner).
+                if (table is "WorkspaceResource" or "WorkspaceItemType")
                 {
-                    var workspace = Owned(table, "DataWorkspaceConfiguration_Logical", "WorkspaceConfigurationId");
+                    var workspace = Owned(table, "WorkspaceConfiguration_Logical", "WorkspaceConfigurationId");
                     workspace.IsOwner = true;
                     owners = owners.Append(workspace);
                 }

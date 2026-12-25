@@ -38,7 +38,7 @@ public sealed class PlacementOptInTests
             new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
             new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
 
-        WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
+        WorkspaceItemTypes.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceItemTypes.NotFound);
         provider.PlacementKind.ShouldBe("DataStore");
     }
 
@@ -51,7 +51,7 @@ public sealed class PlacementOptInTests
             NullLogger<CalculationConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "calc", "CalculationEntity", Placing(),
             new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
 
-        WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
+        WorkspaceItemTypes.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceItemTypes.NotFound);
         provider.PlacementKind.ShouldBe("Calculation");
     }
 
@@ -104,7 +104,7 @@ public sealed class PlacementOptInTests
             new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new UnavailableAppLinks());
         var connection = Mock.Of<IConnectionImplementationConfiguration>();
 
-        WorkspaceResourceKinds.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceResourceKinds.NotFound);
+        WorkspaceItemTypes.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceItemTypes.NotFound);
         provider.PlacementKind.ShouldBe("Connection");
         provider.Needs(connection).ShouldBeFalse();
         provider.TakesStatedPlace(connection).ShouldBeTrue();

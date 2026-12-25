@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Configuration;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -140,38 +141,13 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
             builder.Services.TryAddScoped<IUserCredentialService, UserCredentialService>();
 
-            // The workspaces domain implements the default-workspace founding and its endpoint group registers it. A host that maps these
-            // endpoints without that group gets the refusing one, so it starts and a founding fails with a message (FDW-4178). The group's
-            // real registration is added with AddScoped, which replaces this one whichever of the two registers first.
-            builder.Services.TryAddScoped<IDefaultWorkspaceFounding, UnavailableDefaultWorkspaceFounding>();
-            // The same for the tenant and organization writers, which only the SQL multitenancy type implements (FDW-4180): a single-tenant host
-            // that maps the tenant endpoints starts and a write fails with a message. That type's AddScoped replaces these in either order.
+            // Only the SQL multitenancy type implements the tenant and organization writers (FDW-4180): a single-tenant host that maps the tenant endpoints starts and a
+            // write fails with a message. That type's AddScoped replaces these in either order.
             builder.Services.TryAddScoped<ITenantWriter, UnavailableTenantWriter>();
             builder.Services.TryAddScoped<IOrganizationWriter, UnavailableOrganizationWriter>();
-            // Scoped: the tenant writer it uses is scoped, as the tenant provider is (FDW-1578).
-            builder.Services.TryAddScoped<ITenantFounding>(sp =>
-                new TenantFounding(
-                    sp.GetRequiredService<ITenantWriter>(),
-                    sp.GetRequiredService<IOrganizationWriter>(),
-                    sp.GetRequiredService<IDefaultWorkspaceFounding>(),
-                    sp.GetRequiredService<IWorkspaceFoundingPolicy>(),
-                    sp.GetRequiredService<IUserConfigurationProvider>(),
-                    sp.GetRequiredService<IUserTenantConfigurationProvider>(),
-                    sp.GetRequiredService<IGrantRule>(),
-                    sp.GetRequiredService<IUserRoleAssignment>(),
-                    sp.GetService<ILoggerFactory>()?.CreateLogger<TenantFounding>()));
-            // Scoped, as the writer and bootstrap it uses are (FDW-1758).
-            builder.Services.TryAddScoped<IOrganizationFounding>(sp =>
-                new OrganizationFounding(
-                    sp.GetRequiredService<IOrganizationWriter>(),
-                    sp.GetRequiredService<IDefaultWorkspaceFounding>(),
-                    sp.GetRequiredService<IWorkspaceFoundingPolicy>(),
-                    sp.GetRequiredService<IOrganizationConfigurationProvider>(),
-                    sp.GetRequiredService<IOrganizationBootstrap>(),
-                    sp.GetRequiredService<IUserConfigurationProvider>(),
-                    sp.GetRequiredService<ITenantProvider>(),
-                    sp.GetRequiredService<ITenantAccess>(),
-                    sp.GetService<ILoggerFactory>()?.CreateLogger<OrganizationFounding>()));
+            // What this domain makes with a new tenant or organization: its first administrator. The writers find these by the part's name.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewTenant>, AdministratorOfTenant>());
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewOrganization>, AdministratorOfOrganization>());
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });
 

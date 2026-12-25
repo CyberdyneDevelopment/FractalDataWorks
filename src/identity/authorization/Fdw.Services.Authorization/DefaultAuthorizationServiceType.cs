@@ -7,6 +7,7 @@ using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Authorization;
@@ -254,6 +255,8 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                     sp.GetRequiredService<TenantOrgAccessConfigurationProvider>(),
                     sp.GetRequiredService<IGrantRule>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<OrganizationBootstrap>()));
+            // What this domain makes with a new tenant's default organization. The organization writer finds it by the part's name.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewOrganization>, StartingRolesOfDefaultOrganization>());
             builder.Services.TryAddScoped<IOrganizationMembers>(sp =>
                 new OrganizationMembers(
                     sp.GetRequiredService<IOrganizationScope>(),

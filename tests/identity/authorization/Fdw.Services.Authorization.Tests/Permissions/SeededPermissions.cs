@@ -199,6 +199,8 @@ internal static class SeededPermissions
         "workflows:delete",
         "workflows:read",
         "workflows:write",
+        // Listed ahead of its seed: databases-seed adds it, with its role grants, before a host of 1.12.0 starts (FDW 1.12.0, workspace templates).
+        "workspace-templates:write",
         "workspaces:delegate",
         "workspaces:delete",
         "workspaces:members",

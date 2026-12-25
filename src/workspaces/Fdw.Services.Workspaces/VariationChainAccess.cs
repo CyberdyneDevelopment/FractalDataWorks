@@ -43,7 +43,7 @@ public sealed class VariationChainAccess : IVariationChainAccess
         if (workspace.IsFailure) return workspace.ToNewResult<bool>();
         if (workspace.Value is not { } found) return GenericResult<bool>.Success(false);
 
-        var permitted = await _access.MayWrite(found, cancellationToken).ConfigureAwait(false);
+        var permitted = await _access.MayManageItems(found, "DataSet", cancellationToken).ConfigureAwait(false);
         return WorkspaceAccessRefusals.IsUndetermined(permitted)
             ? permitted.ToNewResult<bool>()
             : GenericResult<bool>.Success(permitted.IsSuccess);

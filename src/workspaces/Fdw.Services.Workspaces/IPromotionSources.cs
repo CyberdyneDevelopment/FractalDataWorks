@@ -24,7 +24,7 @@ public interface IPromotionSources
 {
     /// <summary>Reads every move of one thing that led to <paramref name="workspace"/>, newest first.</summary>
     /// <param name="workspace">The workspace the thing is in now.</param>
-    /// <param name="resourceType">The thing's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="resourceType">The thing's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="resourceId">The thing's Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The hops, none when the thing was never promoted into it; a failure when a workspace on the way cannot be read or the record returns to one.</returns>
@@ -33,7 +33,7 @@ public interface IPromotionSources
 
     /// <summary>Reads the workspaces one thing was promoted out of, that the calling user may view.</summary>
     /// <param name="workspace">The workspace the thing is in now.</param>
-    /// <param name="resourceType">The thing's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="resourceType">The thing's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="resourceId">The thing's Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
@@ -44,7 +44,7 @@ public interface IPromotionSources
         IWorkspaceImplementationConfiguration workspace, string resourceType, Guid resourceId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads where one thing came from: its newest hop.</summary>
-    /// <param name="resourceType">The thing's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="resourceType">The thing's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="resourceId">The thing's Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>

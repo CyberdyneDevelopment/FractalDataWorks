@@ -16,7 +16,7 @@ public sealed class DefaultWorkspaceMissingCode : WorkspacesResultCodeBase
     public DefaultWorkspaceMissingCode()
         : base(20042, "DefaultWorkspaceMissing",
             ResultSeverities.ByName("Error"),
-            "'{name}' cannot be placed: organization '{organization}' names a default workspace that has no current configuration ({reason})",
+            "'{name}' cannot be placed: the default workspace of organization '{organization}' cannot be used ({reason})",
             isRetryable: false)
     {
     }

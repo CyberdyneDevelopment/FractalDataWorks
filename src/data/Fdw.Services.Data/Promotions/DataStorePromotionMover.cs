@@ -30,7 +30,7 @@ internal sealed class DataStorePromotionMover : IWorkspaceResourceMover
     }
 
     /// <inheritdoc />
-    public IWorkspaceResourceKind Kind => WorkspaceResourceKinds.ByName(DataStoreResourceKind.KindName);
+    public IWorkspaceItemType Kind => WorkspaceItemTypes.ByName(DataStoreItemType.KindName);
 
     /// <inheritdoc />
     public async Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)

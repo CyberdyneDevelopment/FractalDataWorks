@@ -69,7 +69,7 @@ public sealed class ConnectionConfigurationProvider
     public IConfigurationPlacement Placement => _placement.Value;
 
     /// <inheritdoc />
-    public string PlacementKind => ConnectionResourceKind.KindName;
+    public string PlacementKind => ConnectionItemType.KindName;
 
     /// <inheritdoc />
     /// <remarks>A connection is put in a workspace only when its write states one.</remarks>

@@ -1,13 +1,16 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Data.Abstractions.Results;
 using Fdw.Data.Abstractions;
+using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Logging;
 using Fdw.Services.Workspaces.Results;
-using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -47,20 +50,16 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
     }
 
     /// <summary>
-    /// Rejects an Implementation, Status, Visibility or JoinPolicy that is not a registered option, and an AutoApproveRole
-    /// that does not fit the join policy.
+    /// Rejects a Status, Visibility or JoinPolicy that is not a registered option.
     /// </summary>
     /// <remarks>
-    /// All four are required on create, and an empty string is not a registered option, so the
+    /// All three are required on create, and an empty string is not a registered option, so the
     /// same check that rejects a typo also rejects an omission. Nothing is substituted: a project
     /// silently created Private and Closed, or silently Open, is a decision the caller did not make.
     /// </remarks>
     /// <param name="request">The create request.</param>
     protected virtual IGenericResult ValidateLifecycle(CreateWorkspaceRequest request)
     {
-        var implementation = WorkspaceLifecycleValidator.ValidateImplementationRequired(request.Name, request.Implementation, Logger);
-        if (implementation.IsFailure) return implementation;
-
         var status = WorkspaceLifecycleValidator.ValidateStatus(request.Name, request.Status, Logger);
         if (status.IsFailure) return status;
 
@@ -68,9 +67,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         if (visibility.IsFailure) return visibility;
 
         var joinPolicy = WorkspaceLifecycleValidator.ValidateJoinPolicy(request.Name, request.JoinPolicy, Logger);
-        return joinPolicy.IsFailure
-            ? joinPolicy
-            : WorkspaceLifecycleValidator.ValidateAutoApproveRole(request.Name, request.JoinPolicy, request.AutoApproveRole, Logger);
+        return joinPolicy;
     }
 
     /// <inheritdoc />
@@ -108,12 +105,9 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         var organization = await ResolveOrganization(request, caller.ActiveTenantId, ct).ConfigureAwait(false);
         if (organization.IsFailure) return organization.ToNewResult<WorkspaceDetailResponse>();
 
-        // The type the request states makes its own record: validated above, so the name is one of WorkspaceTypes' options, and no type is assumed for a request that states none.
-        var type = WorkspaceTypes.ByName(request.Implementation);
-        var config = type.NewConfiguration();
-        config.Id = Guid.CreateVersion7();
+        var config = new WorkspaceConfiguration { Id = Guid.CreateVersion7() };
         // The implementation the domain provider is registered under. A new record names it or the save refuses it: Save looks the name up before writing, and '' is registered for nothing.
-        config.Implementation = type.Name;
+        config.Implementation = WorkspaceConfigurationProvider.ImplementationName;
         // Why stamped here rather than left to the column DEFAULT: MsSqlInsertTranslator writes
         // every mapped column explicitly, including ones nobody set, so the unset CLR default
         // (0001-01-01) overwrites DEFAULT (sysdatetimeoffset()) rather than deferring to it. Same
@@ -132,20 +126,20 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         config.StandInSeed = request.StandInSeed;
         config.OrganizationId = organization.Value;
 
+        var filled = await FromTemplate(request, config, caller.ActiveTenantId, ct).ConfigureAwait(false);
+        if (filled.IsFailure) return filled.ToNewResult<WorkspaceDetailResponse>();
+
         // Resolved before anything is written, so a host that has not registered it refuses cleanly
         // instead of saving a workspace it then cannot give permissions (FDW-937).
-        if (TryResolve<IWorkspacePermissions>() is not { } permissions)
+        if (TryResolve<IWorkspaceWriter>() is not { } workspaces)
         {
             return GenericResult<WorkspaceDetailResponse>.Failure(
                 WorkspacesResultCodes.ByName("WorkspacePermissionsUnavailable"), Logger,
                 ResultDetails.Create("name", request.Name, "step", "created"));
         }
 
-        var saved = await _provider.Create(config, "Workspace", config.Implementation, config.Name, ct).ConfigureAwait(false);
+        var saved = await workspaces.Create(new NewWorkspace(config), ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceDetailResponse>();
-
-        var permitted = await WorkspacePermissionsOrUndo.Create(permissions, _provider, config.Id, config.Name, Logger, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceDetailResponse>();
 
         // The owning tenant is the one the row was written in, which the database stamps from the session, so it is
         // read back rather than assumed (FDW-1101).
@@ -158,10 +152,44 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
                 ResultDetails.Create("name", request.Name));
         }
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), stored.Value, Logger, ct).ConfigureAwait(false);
-        return ownership.IsFailure
-            ? ownership.ToNewResult<WorkspaceDetailResponse>()
-            : WorkspaceResponseMapper.ToDetail(stored.Value, ownership.Value!, Logger);
+        return await Detail(stored.Value, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<WorkspaceDetailResponse>> Detail(IWorkspaceImplementationConfiguration stored, CancellationToken ct)
+    {
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), stored, Logger, ct).ConfigureAwait(false);
+        if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse>();
+
+        var access = await Resolve<IWorkspaceAccessPolicy>().ItemAccess(stored, ct).ConfigureAwait(false);
+        if (access.IsFailure || access.Value is not { } items) return access.ToNewResult<WorkspaceDetailResponse>();
+
+        var detail = WorkspaceResponseMapper.ToDetail(stored, ownership.Value!, items);
+        var named = await WorkspacePeople.Fill(
+            detail, Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        return named.IsFailure ? named.ToNewResult<WorkspaceDetailResponse>() : GenericResult<WorkspaceDetailResponse>.Success(detail);
+    }
+
+    // What the workspace may hold, its roles and the two settings come from the template; a setting the request states is the request's. The role an AutoApprove
+    // workspace grants is one of the template's, so it is checked once they are on the workspace.
+    private async Task<IGenericResult> FromTemplate(
+        CreateWorkspaceRequest request, WorkspaceConfiguration config, Guid? activeTenantId, CancellationToken ct)
+    {
+        if (activeTenantId is not { } tenantId)
+        {
+            return GenericResult.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
+                ResultDetails.Create("name", request.Name, "reason", "the caller is acting in no tenant"));
+        }
+
+        var templates = Resolve<IWorkspaceTemplates>();
+        var chosen = await templates.Choose(new WorkspaceTemplateRequest(request.Name, tenantId, request.Template, OfferedOnly: true), ct).ConfigureAwait(false);
+        if (chosen.IsFailure || chosen.Value is not { } template) return chosen;
+
+        templates.Apply(template, config);
+        if (request.HoldsDevelopmentWork is { } develops) config.HoldsDevelopmentWork = develops;
+        if (request.AcceptsPromotions is { } accepts) config.AcceptsPromotions = accepts;
+
+        return WorkspaceLifecycleValidator.ValidateAutoApproveRole(config, request.JoinPolicy, request.AutoApproveRole, Logger);
     }
 
     // The organization the workspace goes in (FDW-3668). The workspace is written in the caller's active tenant, so that is the tenant a named

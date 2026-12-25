@@ -36,7 +36,7 @@ public sealed class DataSetOwnerServiceTests
 
     private void WorkspaceExists(Guid id)
         => _workspaces.Setup(w => w.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new DataWorkspaceConfiguration { Id = id, Name = "Scouting" }));
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = "Scouting" }));
 
     [Fact]
     public async Task AKindNoDataSetAcceptsIsRefusedWithTheOwnerKindCodeAndNothingIsRead()
@@ -134,7 +134,7 @@ public sealed class DataSetOwnerServiceTests
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => message.Code == "DATA-101682");
-        _access.Verify(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()), Times.Never);
+        _access.Verify(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class DataSetOwnerServiceTests
         var workspace = Guid.NewGuid();
         WorkspaceExists(workspace);
         _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+        _access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
@@ -158,7 +158,7 @@ public sealed class DataSetOwnerServiceTests
         var workspace = Guid.NewGuid();
         WorkspaceExists(workspace);
         _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 

@@ -67,7 +67,7 @@ public sealed class DetachReleasesOwnershipTests
         stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
         stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
 
-        var vendorTeam = new DataWorkspaceConfiguration { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = Guid.CreateVersion7(), TenantId = TenantId };
+        var vendorTeam = new WorkspaceConfiguration { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = Guid.CreateVersion7(), TenantId = TenantId };
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(vendorTeam));
@@ -75,10 +75,10 @@ public sealed class DetachReleasesOwnershipTests
         workspaces.HoldsWorkspaces(vendorTeam);
 
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.WritesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+        access.Setup(a => a.ManagesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<bool>.Success(false));
-        access.Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) =>
+        access.Setup(a => a.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) =>
                 GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
 
         var caller = new Mock<IAuthenticationContext>(MockBehavior.Strict);
@@ -109,7 +109,7 @@ public sealed class DetachReleasesOwnershipTests
         public Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owned(string kind, Guid tenantId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>>(
                 GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
-                    string.Equals(kind, DataContainerResourceKind.KindName, StringComparison.Ordinal) ? [.. Rows] : []));
+                    string.Equals(kind, DataContainerItemType.KindName, StringComparison.Ordinal) ? [.. Rows] : []));
 
         public Task<IGenericResult<WorkspaceResourceConfiguration>> Own(
             IWorkspaceImplementationConfiguration workspace, string kind, Guid resourceId, string label, CancellationToken cancellationToken = default) =>

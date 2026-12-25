@@ -10,21 +10,22 @@ Feature: The kinds a run closes as, and the code a run whose pipeline was not re
     And an evaluation <counts> count it
 
     Examples:
-      | kind                 | state     | succeeds | counts  |
-      | Success              | Completed | does     | cannot  |
-      | Failed               | Failed    | does not | can     |
-      | TimedOut             | TimedOut  | does not | can     |
-      | Cancelled            | Cancelled | does not | cannot  |
-      | EvaluationStopped    | Cancelled | does not | cannot  |
-      | ExecutionFailed      | Failed    | does not | cannot  |
-      | Exception            | Failed    | does not | cannot  |
-      | RunIdentityRefused   | Failed    | does not | cannot  |
-      | PipelineNotFound     | Failed    | does not | cannot  |
-      | WatermarkReadFailed  | Failed    | does not | cannot  |
-      | WatermarkWriteFailed | Failed    | does not | cannot  |
-      | RunLimitRefused      | Failed    | does not | cannot  |
-      | RunClaimRefused      | Failed    | does not | cannot  |
-      | RunRefused           | Failed    | does not | cannot  |
+      | kind                  | state     | succeeds | counts |
+      | Success               | Completed | does     | cannot |
+      | Failed                | Failed    | does not | can    |
+      | TimedOut              | TimedOut  | does not | can    |
+      | Cancelled             | Cancelled | does not | cannot |
+      | EvaluationStopped     | Cancelled | does not | cannot |
+      | ExecutionFailed       | Failed    | does not | cannot |
+      | Exception             | Failed    | does not | cannot |
+      | RunIdentityRefused    | Failed    | does not | cannot |
+      | RunIdentityUnreadable | Failed    | does not | cannot |
+      | PipelineNotFound      | Failed    | does not | cannot |
+      | WatermarkReadFailed   | Failed    | does not | cannot |
+      | WatermarkWriteFailed  | Failed    | does not | cannot |
+      | RunLimitRefused       | Failed    | does not | cannot |
+      | RunClaimRefused       | Failed    | does not | cannot |
+      | RunRefused            | Failed    | does not | cannot |
 
   Scenario: Only Failed and TimedOut are close kinds an evaluation counts
     When the close kinds are read

@@ -73,7 +73,7 @@ public abstract class GetDataSetEndpointBase : CrudGetEndpointBase<DataSetNameRe
         if (described.IsFailure) return described.ToNewResult<DataSetDetailResponse?>();
 
         // Where it came from when it was promoted into its workspace (FDW-8984); a variation's Id was never promoted, so it answers none.
-        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataSetResourceKind.KindName, described.Value!, ct).ConfigureAwait(false);
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataSetItemType.KindName, described.Value!, ct).ConfigureAwait(false);
         if (promoted.IsFailure) return promoted.ToNewResult<DataSetDetailResponse?>();
 
         var shown = await ShowChainToOwner(_chainAccess, result.Value, described.Value!, ct).ConfigureAwait(false);

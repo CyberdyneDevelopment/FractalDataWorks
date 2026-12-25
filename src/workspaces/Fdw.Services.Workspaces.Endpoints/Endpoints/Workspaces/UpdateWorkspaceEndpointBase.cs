@@ -1,17 +1,20 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Data.Abstractions.Results;
+using Fdw.Conventions;
 using Fdw.Data.Abstractions;
-using Fdw.Services.Workspaces.Abstractions;
+using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
-using Fdw.Services.Workspaces.Results;
+using Fdw.Services.Authorization;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Users;
+using Fdw.Services.Workspaces.Abstractions;
+using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
-using Fdw.Conventions;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
@@ -61,14 +64,12 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
 
-        var existing = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, Logger);
-        return existing.IsFailure
-            ? existing.ToNewResult<WorkspaceDetailResponse?>()
-            : GenericResult<WorkspaceDetailResponse?>.Success(existing.Value);
+        // Only what tells the caller the workspace is there; the update answers with the detail the caller may see.
+        return GenericResult<WorkspaceDetailResponse?>.Success(WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, WorkspaceItemAccess.None));
     }
 
     /// <summary>
-    /// Rejects a supplied Implementation, Status, Visibility or JoinPolicy that is not a registered option.
+    /// Rejects a supplied Status, Visibility or JoinPolicy that is not a registered option.
     /// </summary>
     /// <remarks>
     /// Only what was supplied is checked. A null field means "leave it alone", so validating it
@@ -77,9 +78,6 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
     /// <param name="request">The update request.</param>
     protected virtual IGenericResult ValidateLifecycle(UpdateWorkspaceRequest request)
     {
-        var implementation = WorkspaceLifecycleValidator.ValidateImplementation(request.Name, request.Implementation, Logger);
-        if (implementation.IsFailure) return implementation;
-
         var status = WorkspaceLifecycleValidator.ValidateStatus(request.Name, request.Status, Logger);
         if (status.IsFailure) return status;
 
@@ -114,14 +112,6 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var permitted = await _access.MayWrite(config, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceDetailResponse>();
 
-        // After the access decision (a caller who may not write is refused as such, never told about the row's type) and before ApplyFields and any save: a row whose
-        // implementation is no registered type ends the update here, never after a save the caller is then told failed (FDW-9443).
-        var storedType = WorkspaceTypeReader.Read(config, Logger);
-        if (storedType.IsFailure) return storedType.ToNewResult<WorkspaceDetailResponse>();
-
-        var typeUnchanged = WorkspaceLifecycleValidator.ValidateImplementationUnchanged(request.Name, request.Implementation, storedType.Value!, Logger);
-        if (typeUnchanged.IsFailure) return typeUnchanged.ToNewResult<WorkspaceDetailResponse>();
-
         var classification = DataClassificationValidator.Validate(request.ClassificationId, Logger);
         if (classification.IsFailure) return classification.ToNewResult<WorkspaceDetailResponse>();
 
@@ -136,21 +126,30 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var changed = await SaveThroughGate(config, joining.Value, ct).ConfigureAwait(false);
         if (!changed.IsSuccess || changed.Value is null) return changed.ToNewResult<WorkspaceDetailResponse>();
 
+        return await Detail(config, changed.Value, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<WorkspaceDetailResponse>> Detail(
+        IWorkspaceImplementationConfiguration config, IReadOnlyList<WorkspaceResourceConfiguration> released, CancellationToken ct)
+    {
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), config, Logger, ct).ConfigureAwait(false);
         if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse>();
 
-        var mapped = WorkspaceResponseMapper.ToDetail(config, ownership.Value!, Logger);
-        if (mapped.IsFailure) return mapped;
+        // Someone who may change the workspace by a permission alone may not be shown what it holds: the answer then lists none of it.
+        var access = await _access.ItemAccess(config, ct).ConfigureAwait(false);
+        if (WorkspaceAccessRefusals.IsUndetermined(access)) return access.ToNewResult<WorkspaceDetailResponse>();
 
-        var detail = mapped.Value!;
-        detail.Released = [.. changed.Value.Select(resource => new WorkspaceResourceDto
+        var detail = WorkspaceResponseMapper.ToDetail(config, ownership.Value!, access.IsSuccess && access.Value is { } shown ? shown : WorkspaceItemAccess.None);
+        detail.Released = [.. released.Select(resource => new WorkspaceResourceDto
         {
             Id = resource.Id,
             ResourceType = resource.ResourceType,
             ResourceId = resource.ResourceId,
             Relationship = resource.Relationship,
         })];
-        return GenericResult<WorkspaceDetailResponse>.Success(detail);
+        var named = await WorkspacePeople.Fill(
+            detail, Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        return named.IsFailure ? named.ToNewResult<WorkspaceDetailResponse>() : GenericResult<WorkspaceDetailResponse>.Success(detail);
     }
 
     // Applies the join policy, the role it gives and the stand-in seed; answers the standing the change opens, or null when it opens none.
@@ -162,7 +161,7 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var joinPolicy = request.JoinPolicy ?? config.JoinPolicy;
         var autoApproveRole = request.AutoApproveRole
             ?? (WorkspaceJoinPolicies.ByName(joinPolicy).AutoApproves ? config.AutoApproveRole : null);
-        var autoApprove = WorkspaceLifecycleValidator.ValidateAutoApproveRole(request.Name, joinPolicy, autoApproveRole, Logger);
+        var autoApprove = WorkspaceLifecycleValidator.ValidateAutoApproveRole(config, joinPolicy, autoApproveRole, Logger);
         if (autoApprove.IsFailure) return autoApprove.ToNewResult<WorkspaceStandingGrant?>();
 
         var opened = OpensAutoApproval(config, joinPolicy, autoApproveRole);
@@ -223,6 +222,8 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         config.Members = [];
         config.Resources = [];
         config.Relationships = [];
+        var (itemTypes, roles, roleRights) = (config.ItemTypes, config.Roles, config.RoleRights);
+        (config.ItemTypes, config.Roles, config.RoleRights) = ([], [], []);
 
         var saved = WorkspaceStatuses.ByName(config.Status).IsClosed
             ? await CloseInOneWrite(config, resources, ct).ConfigureAwait(false)
@@ -231,6 +232,7 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         config.Members = members;
         config.Resources = resources;
         config.Relationships = relationships;
+        (config.ItemTypes, config.Roles, config.RoleRights) = (itemTypes, roles, roleRights);
 
         if (!saved.IsSuccess || saved.Value is null) return saved;
 
@@ -296,6 +298,8 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         }
 
         config.Purpose = request.Purpose ?? config.Purpose;
+        config.HoldsDevelopmentWork = request.HoldsDevelopmentWork ?? config.HoldsDevelopmentWork;
+        config.AcceptsPromotions = request.AcceptsPromotions ?? config.AcceptsPromotions;
         config.OrganizationId = request.OrganizationId ?? config.OrganizationId;
         config.Status = request.Status ?? config.Status;
         config.Visibility = request.Visibility ?? config.Visibility;

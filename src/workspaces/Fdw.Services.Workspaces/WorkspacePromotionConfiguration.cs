@@ -24,7 +24,7 @@ public sealed partial class WorkspacePromotionConfiguration : IGenericConfigurat
     /// <summary>Gets or sets the Id of the workspace the item left.</summary>
     public Guid FromWorkspaceId { get; set; }
 
-    /// <summary>Gets or sets the kind of the promoted item, a <c>WorkspaceResourceKinds</c> name.</summary>
+    /// <summary>Gets or sets the kind of the promoted item, a <c>WorkspaceItemTypes</c> name.</summary>
     public string ResourceType { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the promoted item's logical identity, which the move does not change.</summary>

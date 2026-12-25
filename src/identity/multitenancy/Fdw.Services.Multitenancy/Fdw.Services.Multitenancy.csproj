@@ -23,6 +23,8 @@
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
     <ProjectReference Include="..\..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
     <ProjectReference Include="..\..\authentication\Fdw.Services.Authentication.Abstractions\Fdw.Services.Authentication.Abstractions.csproj" />
+    <ProjectReference Include="..\..\tenants\Fdw.Services.Tenants\Fdw.Services.Tenants.csproj" />
+    <ProjectReference Include="..\..\organizations\Fdw.Services.Organizations\Fdw.Services.Organizations.csproj" />
     <ProjectReference Include="..\Fdw.Services.Multitenancy.Abstractions\Fdw.Services.Multitenancy.Abstractions.csproj" />
     <!-- Fdw.Services.Data supplies ConfigurationSchema — MultitenancyTypes.Configure reads the host's
          declared Multitenancy choice off it. No cycle: Fdw.Services.Data does not reference Multitenancy. -->

@@ -35,4 +35,9 @@ public sealed record WorkspaceStandingGrant(string Kind, string? SubjectType, Gu
     /// <param name="role">The member role whoever joins is given.</param>
     /// <returns>The grant.</returns>
     public static WorkspaceStandingGrant AutoApprovalOpened(string role) => new("AutoApproveOpen", null, null, role);
+
+    /// <summary>What a role may do is changed, so whoever holds it may do more.</summary>
+    /// <param name="role">The member role.</param>
+    /// <returns>The grant.</returns>
+    public static WorkspaceStandingGrant RoleChanged(string role) => new("RoleChange", null, null, role);
 }

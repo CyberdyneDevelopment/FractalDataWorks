@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -13,6 +14,7 @@ using Fdw.Services.Workspaces.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -69,7 +71,7 @@ public class WorkspaceMemberManagementPolicyTests
         var policy = Policy([]);
         var workspace = Workspace(Member(CallerId, "Steward"));
 
-        var result = await policy.MayManageRole(workspace, WorkspaceMemberRoles.ByName(role), TestContext.Current.CancellationToken);
+        var result = await policy.MayManageRole(workspace, WorkspaceRoles.ByName(workspace, role), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBe(allowed);
         if (!allowed) result.Code.ShouldBeOfType<WorkspaceMemberRankExceededCode>();
@@ -96,15 +98,13 @@ public class WorkspaceMemberManagementPolicyTests
     }
 
     [Fact]
-    public void OnlyOwnerAndStewardManageMembersAndTheyRankAboveTheRest()
+    public void OwnerAndStewardManageMembersAndRankAboveEveryRoleAWorkspaceCanState()
     {
+        WorkspaceMemberRoles.All().Select(role => role.Name).ShouldBe(["Owner", "Steward"], ignoreOrder: true);
         WorkspaceMemberRoles.Owner.MayManageMembers.ShouldBeTrue();
         WorkspaceMemberRoles.Steward.MayManageMembers.ShouldBeTrue();
-        WorkspaceMemberRoles.Contributor.MayManageMembers.ShouldBeFalse();
         WorkspaceMemberRoles.Owner.Rank.ShouldBeGreaterThan(WorkspaceMemberRoles.Steward.Rank);
-        WorkspaceMemberRoles.Steward.Rank.ShouldBeGreaterThan(WorkspaceMemberRoles.Contributor.Rank);
-        WorkspaceMemberRoles.Contributor.Rank.ShouldBeGreaterThan(WorkspaceMemberRoles.Consumer.Rank);
-        WorkspaceMemberRoles.Consumer.Rank.ShouldBeGreaterThan(WorkspaceMemberRoles.Observer.Rank);
+        WorkspaceMemberRoles.Steward.Rank.ShouldBeGreaterThan(WorkspaceContentRules.HighestRank);
     }
 
     private static WorkspaceAccessPolicy Policy(string[] permissions)
@@ -134,7 +134,7 @@ public class WorkspaceMemberManagementPolicyTests
         workspace.SetupGet(d => d.OwnerUserId).Returns(owner);
         workspace.SetupGet(d => d.Visibility).Returns("Private");
         workspace.SetupGet(d => d.Members).Returns(new List<WorkspaceMemberConfiguration>(members));
-        return workspace.Object;
+        return workspace.WithDataContents().Object;
     }
 
     private static WorkspaceMemberConfiguration Member(Guid userId, string role)

@@ -113,17 +113,21 @@ public abstract class AddWorkspaceMemberEndpointBase
                 ResultDetails.Create("name", request.Name, "field", "subjectType", "value", request.SubjectType));
         }
 
-        var role = WorkspaceMemberRoles.ByName(request.MemberRole);
-        if (ReferenceEquals(role, WorkspaceMemberRoles.NotFound))
+        var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
+        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMemberDto>();
+        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMemberDto>(request.Name, Logger);
+
+        // Who may decide the members is asked first, so a caller who may not learns nothing of which roles the workspace has.
+        var manages = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
+        if (manages.IsFailure) return manages.ToNewResult<WorkspaceMemberDto>();
+
+        var role = WorkspaceRoles.ByName(workspace.Value, request.MemberRole);
+        if (!WorkspaceRoles.IsKnown(role))
         {
             return GenericResult<WorkspaceMemberDto>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
                 ResultDetails.Create("name", request.Name, "field", "memberRole", "value", request.MemberRole));
         }
-
-        var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMemberDto>();
-        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMemberDto>(request.Name, Logger);
 
         var permitted = await _access.MayManageRole(workspace.Value, role, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto>();

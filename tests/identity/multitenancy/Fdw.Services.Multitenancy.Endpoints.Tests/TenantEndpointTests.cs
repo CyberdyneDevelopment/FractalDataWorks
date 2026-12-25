@@ -38,8 +38,8 @@ public sealed class TenantEndpointTests
     private static readonly Guid TenantId = new("11111111-0000-0000-0000-000000000009");
 
     private sealed class CreateTenant(
-        ITenantFounding founding, ITenantProvider tenants, IUserConfigurationProvider users, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : CreateTenantEndpointBase(NullLogger.Instance, founding, tenants, users, audit, roles)
+        ITenantWriter writer, ITenantProvider tenants, IUserConfigurationProvider users, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
+        : CreateTenantEndpointBase(NullLogger.Instance, writer, tenants, users, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -106,37 +106,37 @@ public sealed class TenantEndpointTests
         Name = "Beta", Slug = "beta", Implementation = "Normal", OrganizationSlug = "main", FirstAdministrator = administrator, AdministratorRole = "Admin",
     };
 
-    private static Mock<ITenantFounding> Founding(IGenericResult<Guid> outcome)
+    private static Mock<ITenantWriter> Writer(IGenericResult<Guid> outcome)
     {
-        var founding = new Mock<ITenantFounding>();
-        founding.Setup(f => f.Found(It.IsAny<NewTenant>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(outcome);
-        return founding;
+        var writer = new Mock<ITenantWriter>();
+        writer.Setup(f => f.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>())).ReturnsAsync(outcome);
+        return writer;
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ACallerWhoIsNotAPlatformAdministratorMakesNoTenant()
     {
-        var founding = Founding(GenericResult<Guid>.Success(TenantId));
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit().Object, Roles(false).Object);
+        var writer = Writer(GenericResult<Guid>.Success(TenantId));
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit().Object, Roles(false).Object);
 
         await endpoint.HandleAsync(Request(), CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(403);
-        founding.Verify(f => f.Found(It.IsAny<NewTenant>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        writer.Verify(f => f.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task AFirstAdministratorWithNoAccountMakesNoTenant()
     {
-        var founding = Founding(GenericResult<Guid>.Success(TenantId));
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(false).Object, Audit().Object, Roles(true).Object);
+        var writer = Writer(GenericResult<Guid>.Success(TenantId));
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(false).Object, Audit().Object, Roles(true).Object);
 
         await endpoint.HandleAsync(Request("vera"), CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(404);
-        founding.Verify(f => f.Found(It.IsAny<NewTenant>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        writer.Verify(f => f.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -144,13 +144,13 @@ public sealed class TenantEndpointTests
     public async Task ATenantIsMadeByTheAdministratorsIdOrNameAndRecordedInTheAudit()
     {
         var recorded = new List<AdministrativeChangeEntry>();
-        var founding = Founding(GenericResult<Guid>.Success(TenantId));
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(recorded).Object, Roles(true).Object);
+        var writer = Writer(GenericResult<Guid>.Success(TenantId));
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(recorded).Object, Roles(true).Object);
 
         await endpoint.HandleAsync(Request("vera"), CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(201);
-        founding.Verify(f => f.Found(It.Is<NewTenant>(t => t.Name == "Beta" && t.Slug == "beta"), Administrator, "Admin", It.IsAny<CancellationToken>()), Times.Once);
+        writer.Verify(f => f.Create(It.Is<NewTenant>(t => t.Name == "Beta" && t.Slug == "beta" && t.Administrator == new NewTenantAdministrator(Administrator, "Admin")), It.IsAny<CancellationToken>()), Times.Once);
         var entry = recorded.ShouldHaveSingleItem();
         entry.ChangeKind.ShouldBe("TenantMade");
         entry.ItemId.ShouldBe(TenantId.ToString());
@@ -162,12 +162,12 @@ public sealed class TenantEndpointTests
     public async Task ATenantMadeWhileItsRequestWasDroppedIsStillRecordedInTheAudit()
     {
         using var dropped = new CancellationTokenSource();
-        var founding = new Mock<ITenantFounding>();
-        founding.Setup(f => f.Found(It.IsAny<NewTenant>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        var writer = new Mock<ITenantWriter>();
+        writer.Setup(f => f.Create(It.IsAny<NewTenant>(), It.IsAny<CancellationToken>()))
             .Callback(() => dropped.Cancel())
             .ReturnsAsync(GenericResult<Guid>.Success(TenantId));
         var audit = Audit();
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, audit.Object, Roles(true).Object);
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, audit.Object, Roles(true).Object);
 
         // The answer to a dropped request may not be written; the audit entry is what must be kept.
         try
@@ -183,11 +183,11 @@ public sealed class TenantEndpointTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFoundingThatFailsIsAnsweredFromItsFailureAndRecordsNothing()
+    public async Task ACreationThatFailsIsAnsweredFromItsFailureAndRecordsNothing()
     {
         var recorded = new List<AdministrativeChangeEntry>();
-        var founding = Founding(GenericResult<Guid>.Failure(new GenericMessage("the slug is taken")));
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(recorded).Object, Roles(true).Object);
+        var writer = Writer(GenericResult<Guid>.Failure(new GenericMessage("the slug is taken")));
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(recorded).Object, Roles(true).Object);
 
         await endpoint.HandleAsync(Request(), CancellationToken.None);
 
@@ -199,8 +199,8 @@ public sealed class TenantEndpointTests
     [Trait("Priority", "P0")]
     public async Task AChangeThatCannotBeRecordedIsAnsweredWith500()
     {
-        var founding = Founding(GenericResult<Guid>.Success(TenantId));
-        var endpoint = Factory.Create<CreateTenant>(Caller(), founding.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(succeeds: false).Object, Roles(true).Object);
+        var writer = Writer(GenericResult<Guid>.Success(TenantId));
+        var endpoint = Factory.Create<CreateTenant>(Caller(), writer.Object, Tenants(Tenant("Beta", true, null)).Object, Users(true).Object, Audit(succeeds: false).Object, Roles(true).Object);
 
         await endpoint.HandleAsync(Request(), CancellationToken.None);
 

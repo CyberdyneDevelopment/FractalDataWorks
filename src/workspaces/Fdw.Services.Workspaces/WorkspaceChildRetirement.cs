@@ -14,13 +14,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Workspaces;
 
 /// <summary>
-/// Retires one member, relationship or resource row of a workspace by its Id through the gateway (FDW-7024, FDW-7093).
+/// Retires one member, relationship, resource, role or item type row of a workspace by its Id through the gateway (FDW-7024, FDW-7093).
 /// </summary>
 public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
 {
     private const string MemberContainer = "WorkspaceMember";
     private const string RelationshipContainer = "WorkspaceRelationship";
     private const string ResourceContainer = "WorkspaceResource";
+    private const string RoleContainer = "WorkspaceRole";
+    private const string RoleRightContainer = "WorkspaceRoleRight";
+    private const string ItemTypeContainer = "WorkspaceItemType";
 
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly string _dataStoreName;
@@ -70,6 +73,46 @@ public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
         if (retired.IsFailure) return retired;
 
         workspace.Resources.Remove(resource);
+        return retired;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The role first: once it is gone its rights give nobody anything, so a failure after that leaves rows that mean nothing and is still reported.</remarks>
+    public async Task<IGenericResult> RemoveRole(
+        IWorkspaceImplementationConfiguration workspace, WorkspaceRoleConfiguration role, CancellationToken cancellationToken = default)
+    {
+        var retired = await Retire(workspace.Name, RoleContainer, role.Id, cancellationToken).ConfigureAwait(false);
+        if (retired.IsFailure) return retired;
+
+        workspace.Roles.Remove(role);
+        foreach (var right in WorkspaceRoles.RightsOf(workspace, role.Name))
+        {
+            var removed = await RemoveRoleRight(workspace, right, cancellationToken).ConfigureAwait(false);
+            if (removed.IsFailure) return removed;
+        }
+
+        return retired;
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult> RemoveRoleRight(
+        IWorkspaceImplementationConfiguration workspace, WorkspaceRoleRightConfiguration right, CancellationToken cancellationToken = default)
+    {
+        var retired = await Retire(workspace.Name, RoleRightContainer, right.Id, cancellationToken).ConfigureAwait(false);
+        if (retired.IsFailure) return retired;
+
+        workspace.RoleRights.Remove(right);
+        return retired;
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult> RemoveItemType(
+        IWorkspaceImplementationConfiguration workspace, WorkspaceItemTypeConfiguration itemType, CancellationToken cancellationToken = default)
+    {
+        var retired = await Retire(workspace.Name, ItemTypeContainer, itemType.Id, cancellationToken).ConfigureAwait(false);
+        if (retired.IsFailure) return retired;
+
+        workspace.ItemTypes.Remove(itemType);
         return retired;
     }
 

@@ -26,7 +26,7 @@ Feature: One rule for who owns a data store
 
   Scenario: A kind that states it cannot be owned is refused when attached as owned
     When a "TestUnowned" is attached to a workspace as "Owns"
-    Then the attach is refused with the code "WorkspaceResourceKindNotOwnable"
+    Then the attach is refused with the code "WorkspaceItemTypeNotOwnable"
 
   Scenario: A kind that states it cannot be owned is not refused for that when attached as used
     When a "TestUnowned" is attached to a workspace as "Uses"

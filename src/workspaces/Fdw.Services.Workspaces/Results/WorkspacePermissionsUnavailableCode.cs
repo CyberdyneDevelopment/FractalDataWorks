@@ -20,7 +20,7 @@ public sealed class WorkspacePermissionsUnavailableCode : WorkspacesResultCodeBa
     public WorkspacePermissionsUnavailableCode()
         : base(60000, "WorkspacePermissionsUnavailable",
             ResultSeverities.ByName("Critical"),
-            "Workspace '{name}' was not {step}: no IWorkspacePermissions is registered",
+            "Workspace '{name}' was not {step}: the workspace services are not registered on this host",
             isRetryable: false)
     {
     }

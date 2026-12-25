@@ -26,7 +26,7 @@ internal static class WorkspaceOwnerMembership
     /// <param name="newRole">The role it would hold.</param>
     /// <param name="logger">The logger.</param>
     internal static IGenericResult MayChange(
-        IWorkspaceImplementationConfiguration workspace, WorkspaceMemberConfiguration member, IWorkspaceMemberRole newRole, ILogger logger)
+        IWorkspaceImplementationConfiguration workspace, WorkspaceMemberConfiguration member, IWorkspaceRole newRole, ILogger logger)
         => IsOwners(workspace, member) && !ReferenceEquals(newRole, WorkspaceMemberRoles.Owner)
             ? Refuse(workspace, "demoted", logger)
             : GenericResult.Success();

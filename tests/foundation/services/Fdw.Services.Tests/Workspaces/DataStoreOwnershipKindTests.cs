@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -27,9 +28,9 @@ public sealed class DataStoreOwnershipKindTests
     [Trait("Category", "Workspaces.FDW8980")]
     public void TheDataStoreKindStatesThatAStoreCanBeOwnedAndIsNotReleasedOnArchive()
     {
-        var kind = WorkspaceResourceKinds.ByName(DataStoreResourceKind.KindName);
+        var kind = WorkspaceItemTypes.ByName(DataStoreItemType.KindName);
 
-        ReferenceEquals(kind, WorkspaceResourceKinds.NotFound).ShouldBeFalse("the data store kind is declared");
+        ReferenceEquals(kind, WorkspaceItemTypes.NotFound).ShouldBeFalse("the data store kind is declared");
         kind.CanBeOwned.ShouldBeTrue();
         kind.ReleasedOnArchive.ShouldBeFalse();
         kind.ReleaseIsDecided.ShouldBeFalse();
@@ -48,7 +49,7 @@ public sealed class DataStoreOwnershipKindTests
         workspaces
             .Setup(w => w.Update(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
-        var workspace = new Mock<IWorkspaceImplementationConfiguration>();
+        var workspace = new Mock<IWorkspaceImplementationConfiguration>().WithDataContents();
         workspace.SetupGet(w => w.Name).Returns("Quakes");
         workspace.SetupGet(w => w.Domain).Returns("Workspace");
         workspace.SetupGet(w => w.Implementation).Returns("Workspace");
@@ -58,11 +59,11 @@ public sealed class DataStoreOwnershipKindTests
             Mock.Of<IConfigurationGatewayProvider>(), workspaces.Object, accessor.Object, "PlatformConfiguration", "workspace", NullLogger<WorkspaceResourceOwners>.Instance);
         var storeId = Guid.CreateVersion7();
 
-        var owned = await owners.Own(workspace.Object, DataStoreResourceKind.KindName, storeId, "Weather store", TestContext.Current.CancellationToken);
+        var owned = await owners.Own(workspace.Object, DataStoreItemType.KindName, storeId, "Weather store", TestContext.Current.CancellationToken);
 
         owned.IsSuccess.ShouldBeTrue(owned.CurrentMessage);
         var link = resources.ShouldHaveSingleItem();
-        link.ResourceType.ShouldBe(DataStoreResourceKind.KindName);
+        link.ResourceType.ShouldBe(DataStoreItemType.KindName);
         link.ResourceId.ShouldBe(storeId);
         link.Relationship.ShouldBe("Owns");
         workspaces.Verify(

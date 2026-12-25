@@ -94,8 +94,8 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
         // _existing there already short-circuits to 404 before Update is ever called.
         var row = _existing!;
 
-        var newRole = WorkspaceMemberRoles.ByName(request.MemberRole);
-        if (ReferenceEquals(newRole, WorkspaceMemberRoles.NotFound))
+        var newRole = WorkspaceRoles.ByName(_workspace!, request.MemberRole);
+        if (!WorkspaceRoles.IsKnown(newRole))
         {
             return GenericResult<WorkspaceMemberDto>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
@@ -106,7 +106,7 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto>();
 
         // A role that stands higher than the one held gives standing, which passes the owned item gate, asked before the role is changed (FDW-8121).
-        var saved = Raises(WorkspaceMemberRoles.ByName(row.MemberRole), newRole)
+        var saved = WorkspaceRoles.GivesMore(WorkspaceRoles.ByName(_workspace!, row.MemberRole), newRole)
             ? await Resolve<IWorkspaceOwnedItemGate>().Admit(
                 _workspace!, WorkspaceStandingGrant.RoleRaised(row.SubjectType, row.SubjectId, request.MemberRole),
                 token => Save(row, request.MemberRole, token), ct).ConfigureAwait(false)
@@ -115,10 +115,6 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
 
         return GenericResult<WorkspaceMemberDto>.Success(ToDto(row));
     }
-
-    // Whether the new role stands higher than the one held: it ranks higher, or it writes or manages members where the held one did not.
-    private static bool Raises(IWorkspaceMemberRole from, IWorkspaceMemberRole to) =>
-        to.Rank > from.Rank || (to.MayWrite && !from.MayWrite) || (to.MayManageMembers && !from.MayManageMembers);
 
     // row is the instance inside the aggregate's Members, so saving the aggregate carries the change.
     private async Task<IGenericResult> Save(WorkspaceMemberConfiguration row, string role, CancellationToken ct)
@@ -133,9 +129,9 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
     }
 
     // Both ends of the move are inside the caller's rank, and the owner's own membership stays Owner.
-    private async Task<IGenericResult> MayMove(WorkspaceMemberConfiguration row, IWorkspaceMemberRole newRole, CancellationToken ct)
+    private async Task<IGenericResult> MayMove(WorkspaceMemberConfiguration row, IWorkspaceRole newRole, CancellationToken ct)
     {
-        var from = await _access.MayManageRole(_workspace!, WorkspaceMemberRoles.ByName(row.MemberRole), ct).ConfigureAwait(false);
+        var from = await _access.MayManageRole(_workspace!, WorkspaceRoles.ByName(_workspace!, row.MemberRole), ct).ConfigureAwait(false);
         if (from.IsFailure) return from;
 
         var to = await _access.MayManageRole(_workspace!, newRole, ct).ConfigureAwait(false);

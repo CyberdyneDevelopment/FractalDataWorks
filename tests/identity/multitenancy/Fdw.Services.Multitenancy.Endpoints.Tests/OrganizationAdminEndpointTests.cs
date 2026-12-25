@@ -10,13 +10,13 @@ using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Users.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 
@@ -33,8 +33,8 @@ public sealed class OrganizationAdminEndpointTests
     private static readonly Guid Legal = new("44444444-0000-0000-0000-000000000009");
     private static readonly Guid Jo = new("22222222-0000-0000-0000-000000000001");
 
-    private sealed class Create(IOrganizationFounding founding, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
-        : CreateOrganizationEndpointBase(NullLogger.Instance, founding, organizations, audit)
+    private sealed class Create(IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
+        : CreateOrganizationEndpointBase(NullLogger.Instance, writer, organizations, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -80,10 +80,12 @@ public sealed class OrganizationAdminEndpointTests
     public async Task AnOrganizationIsMadeInTheCallersTenantAndRecordedAtTheOrganizationLevel()
     {
         var recorded = new List<AdministrativeChangeEntry>();
-        var founding = new Mock<IOrganizationFounding>();
-        founding.Setup(f => f.Found(It.Is<NewOrganization>(o => o.TenantId == Tenant && o.Slug == "legal"), Finance, Jo, "Administrator", It.IsAny<CancellationToken>()))
+        var writer = new Mock<IOrganizationWriter>();
+        writer.Setup(f => f.Create(
+                It.Is<NewOrganization>(o => o.TenantId == Tenant && o.Slug == "legal" && o.Administrator == new NewOrganizationAdministrator(Jo, "Administrator", Finance) && o.DefaultWorkspace == new NewOrganizationWorkspace(Jo, null)),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Guid>.Success(Legal));
-        var endpoint = Factory.Create<Create>(ActingIn(Tenant), founding.Object, Organizations().Object, Audit(recorded).Object);
+        var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
 
@@ -97,26 +99,42 @@ public sealed class OrganizationAdminEndpointTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task ACallerWhoActsInNoTenantMakesNothing()
+    public async Task ARequestThatNamesAWorkspaceTemplateGetsAWorkspaceMadeFromItThatTheFirstAdministratorOwns()
     {
-        var founding = new Mock<IOrganizationFounding>();
-        var endpoint = Factory.Create<Create>(ActingIn(null), founding.Object, Organizations().Object, Audit().Object);
+        var writer = new Mock<IOrganizationWriter>();
+        writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Legal));
+        var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit().Object);
+        var request = MakeLegal();
+        request.DefaultWorkspaceTemplate = "Content";
 
-        await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
+        await endpoint.HandleAsync(request, CancellationToken.None);
 
-        endpoint.HttpContext.Response.StatusCode.ShouldBe(403);
-        founding.Verify(f => f.Found(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(201);
+        writer.Verify(f => f.Create(It.Is<NewOrganization>(o => o.DefaultWorkspace == new NewOrganizationWorkspace(Jo, "Content")), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AFoundingThatFailsIsAnsweredFromItsFailureAndRecordsNothing()
+    public async Task ACallerWhoActsInNoTenantMakesNothing()
+    {
+        var writer = new Mock<IOrganizationWriter>();
+        var endpoint = Factory.Create<Create>(ActingIn(null), writer.Object, Organizations().Object, Audit().Object);
+
+        await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(403);
+        writer.Verify(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ACreationThatFailsIsAnsweredFromItsFailureAndRecordsNothing()
     {
         var recorded = new List<AdministrativeChangeEntry>();
-        var founding = new Mock<IOrganizationFounding>();
-        founding.Setup(f => f.Found(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        var writer = new Mock<IOrganizationWriter>();
+        writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the person has no account")));
-        var endpoint = Factory.Create<Create>(ActingIn(Tenant), founding.Object, Organizations().Object, Audit(recorded).Object);
+        var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
 
@@ -128,10 +146,10 @@ public sealed class OrganizationAdminEndpointTests
     [Trait("Priority", "P0")]
     public async Task AnOrganizationMadeButNotRecordedIsAnswered500()
     {
-        var founding = new Mock<IOrganizationFounding>();
-        founding.Setup(f => f.Found(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        var writer = new Mock<IOrganizationWriter>();
+        writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<Guid>.Success(Legal));
-        var endpoint = Factory.Create<Create>(ActingIn(Tenant), founding.Object, Organizations().Object, Audit(succeeds: false).Object);
+        var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(succeeds: false).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
 

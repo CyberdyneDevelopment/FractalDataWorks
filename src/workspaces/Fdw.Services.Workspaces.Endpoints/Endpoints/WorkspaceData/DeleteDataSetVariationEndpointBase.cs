@@ -85,7 +85,7 @@ public abstract class DeleteDataSetVariationEndpointBase : CrudDeleteEndpointBas
         if (workspace.IsFailure) return workspace.ToNewResult<bool>();
         if (workspace.Value is null) return GenericResult<bool>.Success(false);
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayManageItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
         if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
         if (permitted.IsFailure) return GenericResult<bool>.Success(true);
 
@@ -102,7 +102,7 @@ public abstract class DeleteDataSetVariationEndpointBase : CrudDeleteEndpointBas
         if (workspace.IsFailure) return workspace;
         if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<bool>(request.WorkspaceName, Logger);
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayManageItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted;
 
         var variation = await DataSetVariationQueries.Named(_variations, workspace.Value.Id, request.Name, ct).ConfigureAwait(false);

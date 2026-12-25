@@ -60,6 +60,8 @@ internal sealed class PipelineRunHostRig
 
     private IAuthenticationContextAccessor Accessor => _services.GetRequiredService<IAuthenticationContextAccessor>();
 
+    public IExecutionTracker Tracker => _services.GetRequiredService<IExecutionTracker>();
+
     public PipelineExecutionQueue Queue => _services.GetRequiredService<PipelineExecutionQueue>();
 
     /// <summary>Makes a host.</summary>
@@ -215,6 +217,28 @@ internal sealed class PipelineRunHostRig
             },
             TestContext.Current.CancellationToken);
     }
+
+    /// <summary>Waits for a task of a run; a timeout has the report of the run.</summary>
+    /// <param name="run">The run's task, or null when it is not started.</param>
+    /// <param name="awaited">The task to wait for.</param>
+    /// <returns>A task that completes with the awaited one.</returns>
+    public async Task InTime(Task? run, Task awaited)
+    {
+        try
+        {
+            await awaited;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"{exception.Message} {Report(run)}", exception);
+        }
+    }
+
+    /// <summary>The state of a run's task, the SQL errors and the longest calls to SQL Server.</summary>
+    /// <param name="run">The run's task, or null when it is not started.</param>
+    /// <returns>The report.</returns>
+    public string Report(Task? run)
+        => $"The run's task is {(run is null ? "not started" : run.Status.ToString())}. SQL errors: [{string.Join(", ", Gateway.Errors)}]. The host made {Gateway.Calls}.";
 
     /// <summary>Cancels a run this host is running.</summary>
     /// <param name="run">The run.</param>

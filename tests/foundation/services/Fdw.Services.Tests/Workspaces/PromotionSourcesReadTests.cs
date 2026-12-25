@@ -30,7 +30,7 @@ public sealed class PromotionSourcesReadTests
         new(id, "promotion", from, to, "DataSet", Thing, Person, Moment);
 
     private static PromotionSources Sources(
-        IReadOnlyList<WorkspacePromotionRecord> records, IReadOnlyList<DataWorkspaceConfiguration> workspaces, IGenericResult<IUserImplementationConfiguration> user)
+        IReadOnlyList<WorkspacePromotionRecord> records, IReadOnlyList<WorkspaceConfiguration> workspaces, IGenericResult<IUserImplementationConfiguration> user)
     {
         var recordReads = new Mock<IWorkspacePromotionRecords>(MockBehavior.Strict);
         recordReads.Setup(r => r.Of(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -60,8 +60,8 @@ public sealed class PromotionSourcesReadTests
     [Fact]
     public async Task TwoRecordsOfOneInstantAnswerTheSameWhicheverOrderTheReadGivesThem()
     {
-        var older = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Older" };
-        var newer = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Newer" };
+        var older = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Older" };
+        var newer = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Newer" };
         var small = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var large = Guid.Parse("00000000-0000-0000-0000-000000000002");
         var smaller = Record(small, older.Id, Guid.NewGuid());
@@ -79,7 +79,7 @@ public sealed class PromotionSourcesReadTests
     [Fact]
     public async Task AUserReadThatFailsEndsTheReadAsItWasGivenAndIsNotADepartedAccount()
     {
-        var source = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sketch" };
+        var source = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sketch" };
         var failed = GenericResult<IUserImplementationConfiguration>.Failure(
             WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "users"));
 
@@ -107,7 +107,7 @@ public sealed class PromotionSourcesReadTests
     [Fact]
     public async Task ABlankUserNameAnswersNullNeverEmpty()
     {
-        var source = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sketch" };
+        var source = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sketch" };
 
         var read = await Sources([Record(Guid.NewGuid(), source.Id, Guid.NewGuid())], [source], Named(string.Empty))
             .PromotedFrom("DataSet", Thing, TestContext.Current.CancellationToken);

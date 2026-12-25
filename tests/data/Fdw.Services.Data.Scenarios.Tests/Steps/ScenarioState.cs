@@ -38,11 +38,15 @@ internal sealed class ScenarioState : System.IDisposable
             ? SendAsAsync(person, method, relativeUrl, json, cancellationToken)
             : throw new System.InvalidOperationException("The scenario sends a request before it says who asks. Start it with a step that names a person.");
 
-    internal async Task<Answer> SendAsAsync(Permission person, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken)
+    internal Task<Answer> SendAsAsync(Permission person, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken) =>
+        SendWithTokenAsync(ScenarioHost.Required(ScenarioHost.TokenVariable(person)), method, relativeUrl, json, cancellationToken);
+
+    /// <summary>Sends a request with a token the scenario was given by the host, such as the one a tenant switch answers. Never write the token to a message.</summary>
+    internal async Task<Answer> SendWithTokenAsync(string token, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken)
     {
         var host = ScenarioHost.Required(Address());
         using var request = new HttpRequestMessage(method, new System.Uri(new System.Uri(host), relativeUrl));
-        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ScenarioHost.Required(ScenarioHost.TokenVariable(person)));
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         if (json is not null)
             request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
