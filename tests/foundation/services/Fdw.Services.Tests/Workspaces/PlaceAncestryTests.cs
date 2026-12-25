@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 

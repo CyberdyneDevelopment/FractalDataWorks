@@ -25,6 +25,18 @@ public interface IWorkspaceImplementationConfiguration : IImplementationConfigur
     /// <summary>Gets or sets the Workspace Purpose.</summary>
     string? Purpose { get; set; }
 
+    /// <summary>Gets or sets whether data work is developed here before it is finished, so that what is promoted may come from this workspace.</summary>
+    bool HoldsDevelopmentWork { get; set; }
+
+    /// <summary>Gets or sets whether finished data work may be promoted into this workspace.</summary>
+    bool AcceptsPromotions { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether this is one person's own workspace: its owner is given the items in it, and nobody is shown the workspace, the owner included. No permission, membership or
+    /// visibility opens it, and it takes no members and no requests to join. Only code makes one; no request states it.
+    /// </summary>
+    bool IsPersonal { get; set; }
+
     /// <summary>Gets or sets the Workspace Status.</summary>
     string Status { get; set; }
 
@@ -70,6 +82,15 @@ public interface IWorkspaceImplementationConfiguration : IImplementationConfigur
 
     /// <summary>Gets or sets the items promoted into this workspace from another, as the record of each (FDW-8982).</summary>
     IList<WorkspacePromotionConfiguration> Promotions { get; set; }
+
+    /// <summary>Gets or sets the types of item the workspace may hold.</summary>
+    IList<WorkspaceItemTypeConfiguration> ItemTypes { get; set; }
+
+    /// <summary>Gets or sets the roles of the workspace other than Owner and Steward.</summary>
+    IList<WorkspaceRoleConfiguration> Roles { get; set; }
+
+    /// <summary>Gets or sets what each of those roles may do with the items of each type.</summary>
+    IList<WorkspaceRoleRightConfiguration> RoleRights { get; set; }
 
     /// <summary>Gets or sets the Workspace IsCurrent.</summary>
     bool IsCurrent { get; set; }

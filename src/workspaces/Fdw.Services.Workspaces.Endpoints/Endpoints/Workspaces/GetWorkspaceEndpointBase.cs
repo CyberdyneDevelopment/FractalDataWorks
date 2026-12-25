@@ -1,8 +1,12 @@
-﻿using System.Threading;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Authorization;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
@@ -42,8 +46,8 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
 
         // A workspace the caller may not view answers exactly as an absent one (the base's 404). The only
         // other failure is an access decision that could not be made, which is passed on (FDW-937).
-        var permitted = await _access.MayView(result.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.ItemAccess(result.Value, ct).ConfigureAwait(false);
+        if (permitted.IsFailure || permitted.Value is not { } access)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
                 ? GenericResult<WorkspaceDetailResponse?>.Success(null)
@@ -61,17 +65,14 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
         var promoted = await Resolve<IPromotionSources>().PromotedFromIn(result.Value, ct).ConfigureAwait(false);
         if (promoted.IsFailure) return promoted.ToNewResult<WorkspaceDetailResponse?>();
 
-        var mapped = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, Logger);
-        if (mapped.IsFailure) return mapped.ToNewResult<WorkspaceDetailResponse?>();
-
-        var detail = mapped.Value!;
+        var detail = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, access);
         foreach (var resource in detail.Resources)
         {
             if (promoted.Value!.TryGetValue((resource.ResourceType, resource.ResourceId), out var from))
                 resource.PromotedFrom = from;
         }
 
-        foreach (var variation in owned.Value!)
+        foreach (var variation in owned.Value!.Where(_ => access.On(MapKinds.DataSet).MayView))
         {
             detail.Resources.Add(new WorkspaceResourceDto
             {
@@ -82,6 +83,8 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
             });
         }
 
-        return GenericResult<WorkspaceDetailResponse?>.Success(detail);
+        var named = await WorkspacePeople.Fill(
+            detail, Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        return named.IsFailure ? named.ToNewResult<WorkspaceDetailResponse?>() : GenericResult<WorkspaceDetailResponse?>.Success(detail);
     }
 }

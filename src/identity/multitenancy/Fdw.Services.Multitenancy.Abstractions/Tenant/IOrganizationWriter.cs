@@ -9,15 +9,21 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// The write side of organizations (FDW-1758), beside the reads of <see cref="IOrganizationConfigurationProvider"/>.
 /// </summary>
 /// <remarks>
-/// It writes the organization and nothing around it. Who may make one, who becomes its first administrator and which roles it starts with
-/// are the caller's to settle first; the writer refuses only what would damage the organizations themselves: a slug another organization of
-/// the tenant has, a change to an organization that does not exist, and disabling or removing the default organization of a tenant, which
+/// It is the one way an organization is made, with what the request asks to have made with it (<see cref="NewOrganization.Parts"/>): its default workspace, its starting
+/// roles and first administrator. Who may make one is the caller's to settle first. It refuses what would damage the organizations themselves: a slug another organization
+/// of the tenant has, a change to an organization that does not exist, and disabling or removing the default organization of a tenant, which
 /// the tenant's people act in until they choose another.
 /// </remarks>
 public interface IOrganizationWriter
 {
-    /// <summary>Makes an organization.</summary>
-    /// <param name="organization">What the organization is.</param>
+    /// <summary>Says whether what a request asks to have made with an organization can be made, before anything is written.</summary>
+    /// <param name="organization">What the organization is to be.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or the refusal.</returns>
+    Task<IGenericResult> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default);
+
+    /// <summary>Makes an organization and what the request asks to have made with it: all of it or none.</summary>
+    /// <param name="organization">What the organization is, and what is made with it.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The new organization's id, or the reason it was not made.</returns>
     Task<IGenericResult<Guid>> Create(NewOrganization organization, CancellationToken cancellationToken = default);
@@ -29,9 +35,21 @@ public interface IOrganizationWriter
     /// <returns>Success, or the reason the organization was not changed.</returns>
     Task<IGenericResult> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes an organization that was just made and could not be finished.</summary>
+    /// <summary>Removes an organization that was just made, with what was made with it, because the thing it was made for could not be finished.</summary>
+    /// <param name="organization">The request it was made from, which states its <see cref="NewOrganization.Id"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, also when there is no such organization; or a failure that names what was left.</returns>
+    Task<IGenericResult> Remove(NewOrganization organization, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes an organization.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the reason the organization was not removed.</returns>
     Task<IGenericResult> Delete(Guid organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes every organization of a tenant, the default one too, because the tenant itself is being deleted.</summary>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns>Success when none is left, or the first failure.</returns>
+    Task<IGenericResult> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default);
 }

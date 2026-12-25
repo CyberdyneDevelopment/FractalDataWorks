@@ -69,12 +69,14 @@ internal sealed class MapScopeSelector
 
             await foreach (var workspace in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
             {
-                var permitted = await _access.MayView(workspace, ct).ConfigureAwait(false);
-                if (permitted.IsFailure)
+                var permitted = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
+                if (permitted.IsFailure || permitted.Value is not { } items)
                 {
                     if (WorkspaceAccessRefusals.Hides(permitted)) continue;
                     return permitted.ToNewResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
                 }
+
+                if (!items.On(MapKinds.DataSet).MayView) continue;
 
                 foreach (var resource in workspace.Resources.Where(r =>
                     string.Equals(r.ResourceType, MapKinds.DataSet, StringComparison.Ordinal) && string.Equals(r.Relationship, owns, StringComparison.Ordinal)))
@@ -96,8 +98,8 @@ internal sealed class MapScopeSelector
         if (found.IsFailure) return found.ToNewResult<MapSelection>();
         if (found.Value is null) return WorkspaceAccessRefusals.Absent<MapSelection>(name, _logger);
 
-        var permitted = await _access.MayView(found.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.ItemAccess(found.Value, ct).ConfigureAwait(false);
+        if (permitted.IsFailure || permitted.Value is not { } items)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
                 ? WorkspaceAccessRefusals.Absent<MapSelection>(name, _logger)
@@ -110,6 +112,6 @@ internal sealed class MapScopeSelector
         if (write.IsFailure && WorkspaceAccessRefusals.IsUndetermined(write))
             return write.ToNewResult<MapSelection>();
 
-        return GenericResult<MapSelection>.Success(new WorkspaceMapSelection(found.Value, _logger, write.IsSuccess));
+        return GenericResult<MapSelection>.Success(new WorkspaceMapSelection(found.Value, items, _logger, write.IsSuccess));
     }
 }

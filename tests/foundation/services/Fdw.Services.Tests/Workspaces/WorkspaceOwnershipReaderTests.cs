@@ -3,13 +3,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -109,7 +109,7 @@ public sealed class WorkspaceOwnershipReaderTests
         FailureCategory.IsMissing(result).ShouldBeTrue();
     }
 
-    private static DataWorkspaceConfiguration Workspace()
+    private static WorkspaceConfiguration Workspace()
         => new() { Id = Guid.NewGuid(), Name = "afc-default", TenantId = Tenant, OrganizationId = Organization };
 
     private static IOrganizationConfigurationProvider Organizations(IOrganizationImplementationConfiguration organization)

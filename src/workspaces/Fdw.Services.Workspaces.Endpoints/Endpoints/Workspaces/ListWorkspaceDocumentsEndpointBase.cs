@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Logging;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.Crud;
@@ -89,7 +90,7 @@ public abstract class ListWorkspaceDocumentsEndpointBase : CrudGetEndpointBase<L
         List<IWorkspaceImplementationConfiguration> readable = [workspace];
         foreach (var source in sources.Value!)
         {
-            var permitted = await _access.MayRead(source, ct).ConfigureAwait(false);
+            var permitted = await _access.MayReadItems(source, DocumentItemType.KindName, ct).ConfigureAwait(false);
             if (permitted.IsSuccess)
             {
                 readable.Add(source);

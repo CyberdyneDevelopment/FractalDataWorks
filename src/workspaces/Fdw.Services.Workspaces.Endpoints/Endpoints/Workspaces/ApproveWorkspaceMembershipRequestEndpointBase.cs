@@ -103,23 +103,23 @@ public abstract class ApproveWorkspaceMembershipRequestEndpointBase : Endpoint<A
 
     // The role the reviewer grants, checked against the reviewer's own rank, and the reviewer as a User:
     // everything the grant needs that the request itself cannot be trusted to say (FDW-1070).
-    private async Task<IGenericResult<(IWorkspaceMemberRole Role, Guid ReviewerId)>> AuthorizeGrant(
+    private async Task<IGenericResult<(IWorkspaceRole Role, Guid ReviewerId)>> AuthorizeGrant(
         IWorkspaceImplementationConfiguration workspace, ApproveWorkspaceMembershipRequestRequest req, CancellationToken ct)
     {
-        var grantedRole = WorkspaceMemberRoles.ByName(req.GrantedRole);
-        if (ReferenceEquals(grantedRole, WorkspaceMemberRoles.NotFound))
+        var grantedRole = WorkspaceRoles.ByName(workspace, req.GrantedRole);
+        if (!WorkspaceRoles.IsKnown(grantedRole))
         {
-            return GenericResult<(IWorkspaceMemberRole, Guid)>.Failure(
+            return GenericResult<(IWorkspaceRole, Guid)>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), _logger,
                 ResultDetails.Create("name", req.Name, "field", "grantedRole", "value", req.GrantedRole));
         }
 
         var permitted = await _access.MayManageRole(workspace, grantedRole, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<(IWorkspaceMemberRole, Guid)>();
+        if (permitted.IsFailure) return permitted.ToNewResult<(IWorkspaceRole, Guid)>();
 
         return _authContext.Current is { } caller && Guid.TryParse(caller.UserId, out var reviewedByUserId)
-            ? GenericResult<(IWorkspaceMemberRole, Guid)>.Success((grantedRole, reviewedByUserId))
-            : GenericResult<(IWorkspaceMemberRole, Guid)>.Failure(
+            ? GenericResult<(IWorkspaceRole, Guid)>.Success((grantedRole, reviewedByUserId))
+            : GenericResult<(IWorkspaceRole, Guid)>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), _logger,
                 ResultDetails.Create("name", req.Name, "reason", "the caller could not be resolved"));
     }

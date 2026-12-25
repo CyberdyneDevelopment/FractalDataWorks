@@ -36,7 +36,7 @@ public sealed class TagScope : ITagScope
     public async Task<IGenericResult> Allows(TagDomainConfiguration tag, ITaggableKind kind, Guid thingId, CancellationToken cancellationToken = default)
     {
         if (string.Equals(tag.OwnerKind, TagOwnerKinds.Tenant.Name, StringComparison.Ordinal)) return GenericResult.Success();
-        if (kind.WorkspaceResourceKind.Length == 0) return Refuse(tag, kind, thingId, "this kind is in no workspace, so it takes tenant tags only");
+        if (kind.WorkspaceItemType.Length == 0) return Refuse(tag, kind, thingId, "this kind is in no workspace, so it takes tenant tags only");
 
         var held = string.Equals(tag.OwnerKind, TagOwnerKinds.Workspace.Name, StringComparison.Ordinal)
             ? await HeldByWorkspace(tag.OwnerId, kind, thingId, cancellationToken).ConfigureAwait(false)
@@ -65,7 +65,7 @@ public sealed class TagScope : ITagScope
     }
 
     private static bool Matches(WorkspaceResourceConfiguration resource, ITaggableKind kind, Guid thingId)
-        => resource.ResourceId == thingId && string.Equals(resource.ResourceType, kind.WorkspaceResourceKind, StringComparison.Ordinal);
+        => resource.ResourceId == thingId && string.Equals(resource.ResourceType, kind.WorkspaceItemType, StringComparison.Ordinal);
 
     private IGenericResult Refuse(TagDomainConfiguration tag, ITaggableKind kind, Guid thingId, string reason)
         => GenericResult<bool>.Failure(

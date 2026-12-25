@@ -68,15 +68,15 @@ public abstract class ListWorkspaceResourceOwnersEndpointBase
     {
         WorkspaceResourceRoutesLog.ReadingOwners(Logger, request.ResourceType, request.ResourceId);
 
-        var kind = WorkspaceResourceKinds.ByName(request.ResourceType);
-        if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+        var kind = WorkspaceItemTypes.ByName(request.ResourceType);
+        if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
         {
             return GenericResult<List<WorkspaceResourceOwnerDto>>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown"), Logger,
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
                 ResultDetails.Create(
                     "name", request.ResourceId.ToString("D"),
                     "value", request.ResourceType,
-                    "kinds", string.Join(", ", WorkspaceResourceKinds.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
+                    "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
         }
 
         if (_authContext.Current is not { ActiveTenantId: { } tenantId })
@@ -107,10 +107,10 @@ public abstract class ListWorkspaceResourceOwnersEndpointBase
                 continue;
             }
 
-            var permitted = await _access.MayView(workspace, ct).ConfigureAwait(false);
-            if (permitted.IsFailure)
+            var permitted = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
+            if (permitted.IsFailure || permitted.Value is not { } access || !access.On(kind.Name).MayView)
             {
-                if (!WorkspaceAccessRefusals.Hides(permitted)) return permitted.ToNewResult<List<WorkspaceResourceOwnerDto>>();
+                if (permitted.IsFailure && !WorkspaceAccessRefusals.Hides(permitted)) return permitted.ToNewResult<List<WorkspaceResourceOwnerDto>>();
                 WorkspaceResourceRoutesLog.OwnerLeftOut(Logger, kind.Name, request.ResourceId, row.WorkspaceId);
                 continue;
             }

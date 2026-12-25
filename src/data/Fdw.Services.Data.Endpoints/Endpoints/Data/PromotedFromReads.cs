@@ -14,7 +14,7 @@ internal static class PromotedFromReads
 {
     /// <summary>Asks where one thing came from and sets it on the answer.</summary>
     /// <param name="sources">Reads the promotion record.</param>
-    /// <param name="resourceType">The thing's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="resourceType">The thing's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="answer">The answer about the thing.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success; the failure of the read, passed up as it was.</returns>

@@ -94,7 +94,7 @@ public sealed class DataSetOwnerService : IDataSetOwnerChecks
         return account.IsSuccess ? GenericResult.Success() : account;
     }
 
-    // The data set is put in a workspace that owns it, so the caller must be allowed to write there; the policy's own refusal is passed up.
+    // The data set is put in a workspace that owns it, so the caller must be allowed to add data sets there; the policy's own refusal is passed up.
     private async Task<IGenericResult> WorkspaceWriteRefusal(DataSetOwner stated, CancellationToken cancellationToken)
     {
         // A failed read is passed up with its own messages; only a workspace that is not there answers OwnerNotFound (FDW-8952).
@@ -103,6 +103,6 @@ public sealed class DataSetOwnerService : IDataSetOwnerChecks
         if (found.IsFailure)
             return found;
 
-        return await _workspaceAccess.MayWrite(found.Value!, cancellationToken).ConfigureAwait(false);
+        return await _workspaceAccess.MayAddItems(found.Value!, "DataSet", cancellationToken).ConfigureAwait(false);
     }
 }

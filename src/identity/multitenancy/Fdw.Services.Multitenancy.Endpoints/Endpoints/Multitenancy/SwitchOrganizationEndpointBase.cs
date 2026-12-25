@@ -11,6 +11,7 @@ using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Organizations.Logging;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 

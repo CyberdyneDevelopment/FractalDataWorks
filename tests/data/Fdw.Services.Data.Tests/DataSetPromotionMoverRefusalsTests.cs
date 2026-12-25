@@ -29,7 +29,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     private static readonly Guid TargetId = Guid.Parse("00000000-0000-0000-0000-0000000000a2");
 
     private static readonly PromotionMoveRequest Request = new(
-        new DataWorkspaceConfiguration { Id = SourceId, Name = "Sandbox" }, new DataWorkspaceConfiguration { Id = TargetId, Name = "Production" }, DataSetId);
+        new WorkspaceConfiguration { Id = SourceId, Name = "Sandbox" }, new WorkspaceConfiguration { Id = TargetId, Name = "Production" }, DataSetId);
 
     private static SimpleDataSetConfiguration DataSetOwnedBy(string ownerKind, Guid ownerId)
     {

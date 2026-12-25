@@ -13,7 +13,7 @@ CREATE TABLE tenant.Organization
         ,IsDefault           BIT                NOT NULL DEFAULT 0
         ,IsAdminOrg          BIT                NOT NULL DEFAULT 0
         ,IsActive            BIT                NOT NULL DEFAULT 1
-        ,DefaultWorkspaceId  UNIQUEIDENTIFIER   NULL
+        ,DefaultWorkspaceId  UNIQUEIDENTIFIER   NOT NULL
         ,VisibilityGroupId   UNIQUEIDENTIFIER   NULL
         ,IsCurrent           BIT                NOT NULL DEFAULT 1
         ,IsDeleted           BIT                NOT NULL DEFAULT 0

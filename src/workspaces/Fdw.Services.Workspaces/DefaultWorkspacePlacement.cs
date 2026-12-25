@@ -30,9 +30,7 @@ namespace Fdw.Services.Workspaces;
 /// The owner of a thing is the tenant the caller is acting in. The tenant's default organization names its default workspace
 /// (<c>DefaultWorkspaceId</c>), and the thing goes there. Nothing here guesses: a caller in no tenant, a tenant without a default
 /// organization, a default workspace that is not there and a kind that is not a workspace resource kind each fail with a code that says
-/// so, and the failure takes the thing with it. With the setting <c>FoundingMakesDefaultWorkspace</c> off (FDW-4600) no organization has a
-/// default workspace to name: nothing is placed and nothing is refused for the lack of one (a kind that is not a workspace resource kind
-/// is still refused, as it is the request's own fault). The default organization is read from <c>tenant.Organization</c> in the same unit of work,
+/// so, and the failure takes the thing with it. Every organization has a default workspace, so one that names none is a failure too. The default organization is read from <c>tenant.Organization</c> in the same unit of work,
 /// not through <c>IOrganizationConfigurationProvider</c>, whose reads are not part of that unit. The
 /// row is inserted under the workspace's current configuration row without re-saving the workspace, so making a thousand data sets does not
 /// rewrite the workspace a thousand times.
@@ -40,12 +38,12 @@ namespace Fdw.Services.Workspaces;
 public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
 {
     private const string OrganizationContainer = "Organization";
-    private const string WorkspaceContainer = "Workspace";
+    private const string ConfigurationContainer = "WorkspaceConfiguration";
     private const string ResourceContainer = "WorkspaceResource";
+    private const string ItemTypeContainer = "WorkspaceItemType";
     private const string OwnsRelationship = "Owns";
 
     private readonly IAuthenticationContextAccessor _authentication;
-    private readonly IWorkspaceFoundingPolicy _policy;
     private readonly string _dataStoreName;
     private readonly string _pathName;
     private readonly string _organizationPathName;
@@ -54,7 +52,6 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
 
     /// <summary>Initializes a new instance of the <see cref="DefaultWorkspacePlacement"/> class.</summary>
     /// <param name="authentication">The accessor of the caller's authentication context: the tenant it acts in and the user it is.</param>
-    /// <param name="policy">Says whether founding makes a default workspace; when it does not, nothing is placed.</param>
     /// <param name="dataStoreName">The configuration connection the workspace and organization rows live on.</param>
     /// <param name="pathName">The schema the workspace rows live in.</param>
     /// <param name="organizationPathName">The schema the organization rows live in.</param>
@@ -62,18 +59,16 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     /// <remarks>A placement built here places no member in a place its write states: <see cref="PlaceIn"/> refuses, as it cannot ask who may add to a workspace.</remarks>
     public DefaultWorkspacePlacement(
         IAuthenticationContextAccessor authentication,
-        IWorkspaceFoundingPolicy policy,
         string dataStoreName,
         string pathName,
         string organizationPathName,
         ILogger<DefaultWorkspacePlacement>? logger = null)
-        : this(authentication, policy, null, dataStoreName, pathName, organizationPathName, logger)
+        : this(authentication, null, dataStoreName, pathName, organizationPathName, logger)
     {
     }
 
     /// <summary>Initializes a new instance of the <see cref="DefaultWorkspacePlacement"/> class that also places a member in the workspace its write states (FDW-9475).</summary>
     /// <param name="authentication">The accessor of the caller's authentication context: the tenant it acts in and the user it is.</param>
-    /// <param name="policy">Says whether founding makes a default workspace; when it does not, nothing is placed.</param>
     /// <param name="scopes">Opens the scope a stated workspace is read and judged in: the workspace provider and <see cref="IWorkspaceAccessPolicy"/>, which is scoped.
     /// <see langword="null"/> when the host gives none, and then a stated workspace is refused.</param>
     /// <param name="dataStoreName">The configuration connection the workspace and organization rows live on.</param>
@@ -82,7 +77,6 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     /// <param name="logger">The logger.</param>
     public DefaultWorkspacePlacement(
         IAuthenticationContextAccessor authentication,
-        IWorkspaceFoundingPolicy policy,
         IServiceScopeFactory? scopes,
         string dataStoreName,
         string pathName,
@@ -91,7 +85,6 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     {
         _authentication = authentication;
         _scopes = scopes;
-        _policy = policy;
         _dataStoreName = dataStoreName;
         _pathName = pathName;
         _organizationPathName = organizationPathName;
@@ -104,22 +97,13 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
         var refused = KindRefusal(request);
         if (refused.IsFailure) return refused;
 
-        var makesWorkspace = await _policy.FoundingMakesDefaultWorkspace(cancellationToken).ConfigureAwait(false);
-        if (makesWorkspace.IsFailure) return makesWorkspace;
-
-        if (!makesWorkspace.Value)
-        {
-            DefaultWorkspaceLog.NotPlaced(_logger, request.Name, request.Kind);
-            return GenericResult.Success();
-        }
-
         var caller = Caller(request);
         if (caller.IsFailure) return caller;
 
         var organization = await DefaultOrganization(request, caller.Value.TenantId, unit, cancellationToken).ConfigureAwait(false);
         if (organization.IsFailure || organization.Value is not { } defaultOrganization) return organization;
 
-        // Setting on: every organization names its default workspace, and one that names none is a failure that says so, as before.
+        // Every organization has a default workspace. One that names none is refused, so nothing is made that sits in no workspace.
         if (defaultOrganization.DefaultWorkspaceId is not { } workspaceId || workspaceId == Guid.Empty)
         {
             return GenericResult.Failure(
@@ -137,7 +121,7 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     /// <inheritdoc />
     /// <remarks>
     /// The stated workspace is read by its name as the caller, so a workspace that is not there or is another tenant's is the same refusal (<c>WorkspaceNotVisible</c>), and the
-    /// caller must be one who may change it (<see cref="IWorkspaceAccessPolicy.MayWrite"/>): its owner, a member whose role writes, or a holder of <c>workspaces:write</c>. Asked
+    /// caller must be one who may add items of the type to it (<see cref="IWorkspaceAccessPolicy.MayAddItems"/>): its owner, a member whose role adds them, or a holder of <c>workspaces:write</c>. Asked
     /// before the unit that makes the member opens: the read and the policy use connections of their own, and one opened while the unit holds locks can wait on a second write that
     /// waits on the unit, a deadlock the server cannot see (FDW-9475, scn4). Every refusal refuses the member; none places it in the default workspace.
     /// </remarks>
@@ -155,8 +139,7 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
 
     /// <inheritdoc />
     /// <remarks>
-    /// One <c>Owns</c> row is inserted under the workspace's current configuration row, read in the unit, as a default placement would be. Nothing is read outside the unit. The
-    /// founding setting is not asked: a person stated the place.
+    /// One <c>Owns</c> row is inserted under the workspace's current configuration row, read in the unit, as a default placement would be. Nothing is read outside the unit.
     /// </remarks>
     public async Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
@@ -178,7 +161,7 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     public async Task<IGenericResult<IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
     {
         var viewed = await Judged(
-            workspace, (access, read) => access.MayView(read, cancellationToken), () => DefaultWorkspaceLog.WorkspaceReadUnavailable(_logger, workspace), cancellationToken)
+            workspace, (access, read) => SeesAll(access, read, kinds, cancellationToken), () => DefaultWorkspaceLog.WorkspaceReadUnavailable(_logger, workspace), cancellationToken)
             .ConfigureAwait(false);
         return viewed.IsFailure
             ? viewed.ToNewResult<IFilterNode>()
@@ -206,8 +189,21 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     // The workspace a write states, which the caller must be allowed to add to. Its Id, or the refusal.
     private Task<IGenericResult<Guid>> StatedWorkspace(PlacementRequest request, string place, CancellationToken cancellationToken)
         => Judged(
-            place, (access, workspace) => access.MayWrite(workspace, cancellationToken),
+            place, (access, workspace) => access.MayAddItems(workspace, request.Kind, cancellationToken),
             () => DefaultWorkspaceLog.StatedPlacementUnavailable(_logger, request.Name, request.Kind, place), cancellationToken);
+
+    // A list limited to a workspace names what the workspace holds, so the caller must be shown the items of every type it lists.
+    private static async Task<IGenericResult> SeesAll(
+        IWorkspaceAccessPolicy access, IWorkspaceImplementationConfiguration workspace, IReadOnlyList<string> kinds, CancellationToken cancellationToken)
+    {
+        foreach (var kind in kinds)
+        {
+            var seen = await access.MayViewItems(workspace, kind, cancellationToken).ConfigureAwait(false);
+            if (seen.IsFailure) return seen;
+        }
+
+        return GenericResult.Success();
+    }
 
     // A workspace read by its name as the caller and judged by the access policy, in a scope of its own (the policy is scoped). Its Id, or the refusal.
     private async Task<IGenericResult<Guid>> Judged(
@@ -274,20 +270,17 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     private async Task<IGenericResult<IReadOnlyDictionary<string, object?>>> ParentKeys(
         PlacementRequest request, string organizationName, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
-        // A workspace's configuration row is in the table of its own type (FDW-9443), which its domain row's Implementation states: a DataDevelopmentWorkspace's rows are not
-        // in the DataWorkspace table, so a stated or re-owning workspace of that type is read where it is.
-        var type = await TypeOf(request, organizationName, workspaceId, unit, cancellationToken).ConfigureAwait(false);
-        if (type.IsFailure || type.Value is not { } workspaceType) return type.ToNewResult<IReadOnlyDictionary<string, object?>>();
-
-        var configurationContainer = workspaceType.Container;
-        var container = unit.Container(_pathName, configurationContainer);
+        var container = unit.Container(_pathName, ConfigurationContainer);
         if (container.IsFailure || container.Value is not { } parentContainer) return container.ToNewResult<IReadOnlyDictionary<string, object?>>();
 
-        // The two types' configuration rows have the same columns (FDW-9443), so this command reads the row from either table; the table is the type's own.
-        var configuration = new ImplementationConfigurationCommand<DataWorkspaceConfiguration>(configurationContainer);
+        var query = new QueryCommandBuilder<Dictionary<string, object?>>(_dataStoreName, _pathName, ConfigurationContainer)
+            .Where("Id", workspaceId)
+            .Where("IsCurrent", true)
+            .Where("IsDeleted", false)
+            .Build().Command;
         var rows = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
-            configuration.Get(_dataStoreName, _pathName, workspaceId),
-            new DataStoreTarget(_dataStoreName, _pathName, configurationContainer), cancellationToken).ConfigureAwait(false);
+            query,
+            new DataStoreTarget(_dataStoreName, _pathName, ConfigurationContainer), cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure) return rows.ToNewResult<IReadOnlyDictionary<string, object?>>();
 
         if (rows.Value?.FirstOrDefault() is not { } current)
@@ -297,36 +290,30 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
                 ResultDetails.Create("name", request.Name, "organization", organizationName, "reason", workspaceId.ToString("D")));
         }
 
-        return unit.ForeignKeyValues(parentContainer, ResourceContainer, current);
+        var held = await HoldsType(request, organizationName, workspaceId, unit, cancellationToken).ConfigureAwait(false);
+        return held.IsFailure
+            ? held.ToNewResult<IReadOnlyDictionary<string, object?>>()
+            : unit.ForeignKeyValues(parentContainer, ResourceContainer, current);
     }
 
-    // The type of a workspace, from the Implementation its current domain row states, read in the unit.
-    private async Task<IGenericResult<IWorkspaceType>> TypeOf(
-        PlacementRequest request, string organizationName, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    // A thing goes only into a workspace that holds things of its type, read in the unit like the rest of the workspace.
+    private async Task<IGenericResult> HoldsType(
+        PlacementRequest request, string place, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
-        var query = new QueryCommandBuilder<Dictionary<string, object?>>(_dataStoreName, _pathName, WorkspaceContainer)
-            .Where("Id", workspaceId)
+        var query = new QueryCommandBuilder<Dictionary<string, object?>>(_dataStoreName, _pathName, ItemTypeContainer)
+            .Where("WorkspaceConfigurationId", workspaceId)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
             .Build().Command;
-        var read = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
-            query, new DataStoreTarget(_dataStoreName, _pathName, WorkspaceContainer), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<IWorkspaceType>();
+        var rows = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
+            query, new DataStoreTarget(_dataStoreName, _pathName, ItemTypeContainer), cancellationToken).ConfigureAwait(false);
+        if (rows.IsFailure) return rows;
 
-        if (read.Value?.FirstOrDefault() is not { } row)
-        {
-            return GenericResult<IWorkspaceType>.Failure(
-                WorkspacesResultCodes.ByName("DefaultWorkspaceMissing"), _logger,
-                ResultDetails.Create("name", request.Name, "organization", organizationName, "reason", workspaceId.ToString("D")));
-        }
-
-        var implementation = row.TryGetValue("Implementation", out var stated) ? stated as string : null;
-        var type = string.IsNullOrEmpty(implementation) ? WorkspaceTypes.NotFound : WorkspaceTypes.ByName(implementation);
-        return ReferenceEquals(type, WorkspaceTypes.NotFound)
-            ? GenericResult<IWorkspaceType>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceImplementationUnregistered"), _logger,
-                ResultDetails.Create("name", workspaceId.ToString("D"), "value", implementation ?? string.Empty))
-            : GenericResult<IWorkspaceType>.Success(type);
+        var itemType = WorkspaceItemTypes.ByName(request.Kind);
+        List<string> held = [.. (rows.Value ?? []).Select(row => row.TryGetValue("Name", out var name) ? name as string : null).OfType<string>()];
+        return held.Contains(WorkspaceItemTypes.Governing(itemType).Name, StringComparer.Ordinal)
+            ? GenericResult.Success()
+            : WorkspaceItemAllowance.Refusal(place, itemType, held, _logger);
     }
 
     // One Owns row under the default workspace's current configuration row. It is inserted, never saved over a current row, so the workspace
@@ -356,12 +343,12 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the current links of the thing in the unit (every relationship: an attachment is a link as the owning row is), then retires each, marked
-    /// deleted, in the same unit. The founding setting is not asked: links made while it was on are taken away after it is off. Read as the caller, so
+    /// deleted, in the same unit.  Read as the caller, so
     /// a link the caller's tenant may not see is left by that read (FDW-8470); after the delete commits, the platform retires those in a unit of its own (FDW-8740).
     /// </remarks>
     public async Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        if (ReferenceEquals(WorkspaceResourceKinds.ByName(request.Kind), WorkspaceResourceKinds.NotFound))
+        if (ReferenceEquals(WorkspaceItemTypes.ByName(request.Kind), WorkspaceItemTypes.NotFound))
             return UnknownKind(request);
 
         var retired = await RetireLinks(request, null, unit, cancellationToken).ConfigureAwait(false);
@@ -391,8 +378,7 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     /// <remarks>
     /// A member that already has exactly one current <c>Owns</c> link, under the stated workspace, is left as it is. A member with an <c>Owns</c> link under the stated workspace and
     /// others besides keeps that link and the others are retired (an attach as owned writes the link first, then asks this in its unit; FDW-9475, scn4). Otherwise its
-    /// <c>Owns</c> links are retired and one is inserted under the stated workspace's current configuration row (the rows an attachment made are left). Not asked of the founding
-    /// setting: a person stated the owner. Either way the member ends with one owner.
+    /// <c>Owns</c> links are retired and one is inserted under the stated workspace's current configuration row (the rows an attachment made are left). Either way the member ends with one owner.
     /// </remarks>
     public async Task<IGenericResult> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
@@ -477,15 +463,15 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
     // states it cannot be owned, each with a code of its own, and nothing is written in its place.
     private IGenericResult KindRefusal(PlacementRequest request)
     {
-        var kind = WorkspaceResourceKinds.ByName(request.Kind);
-        if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+        var kind = WorkspaceItemTypes.ByName(request.Kind);
+        if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             return UnknownKind(request);
 
         return kind.CanBeOwned
             ? GenericResult.Success()
             : GenericResult.Failure(
                 WorkspacesResultCodes.ByName("PlacementKindNotOwnable"), _logger,
-                ResultDetails.Create("name", request.Name, "kind", request.Kind, "kinds", OwnableResourceKinds.Names()));
+                ResultDetails.Create("name", request.Name, "kind", request.Kind, "kinds", OwnableItemTypes.Names()));
     }
 
     private IGenericResult UnknownKind(PlacementRequest request) =>
@@ -494,5 +480,5 @@ public sealed class DefaultWorkspacePlacement : IConfigurationPlacement
             ResultDetails.Create(
                 "name", request.Name,
                 "kind", request.Kind,
-                "kinds", string.Join(", ", WorkspaceResourceKinds.All().Select(kind => kind.Name).OrderBy(name => name, StringComparer.Ordinal))));
+                "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(kind => kind.Name).OrderBy(name => name, StringComparer.Ordinal))));
 }

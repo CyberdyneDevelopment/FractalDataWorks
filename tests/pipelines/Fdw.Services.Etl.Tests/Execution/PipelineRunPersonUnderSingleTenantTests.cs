@@ -21,11 +21,12 @@ using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Users;
 using Fdw.Services.Users.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Etl.Tests.Execution;
 

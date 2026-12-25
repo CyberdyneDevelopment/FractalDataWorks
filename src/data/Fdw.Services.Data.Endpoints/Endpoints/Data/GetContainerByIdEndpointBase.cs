@@ -80,7 +80,7 @@ public abstract class GetContainerByIdEndpointBase : CrudGetEndpointBase<Contain
         if (shown.IsFailure) return shown.ToNewResult<DataStoreContainerDetailDto?>();
 
         // Where it came from when it was promoted into its workspace (FDW-8984).
-        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataContainerResourceKind.KindName, detail, ct).ConfigureAwait(false);
+        var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataContainerItemType.KindName, detail, ct).ConfigureAwait(false);
         return promoted.IsFailure
             ? promoted.ToNewResult<DataStoreContainerDetailDto?>()
             : GenericResult<DataStoreContainerDetailDto?>.Success(detail);

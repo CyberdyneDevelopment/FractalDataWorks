@@ -1,8 +1,10 @@
+using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Configuration;
 using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Fdw.Collections;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Documents.Records.Abstractions;
@@ -11,7 +13,9 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Settings;
 using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Logging;
@@ -69,16 +73,34 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
             "The workspace providers, the workspace permissions and the maker of a tenant's or organization's default workspace")
     {
         // The domain providers this service type builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<WorkspaceConfigurationProvider>();
         AttachesAtStart<NoteConfigurationProvider>();
+        AttachesAtStart<WorkspaceTemplateConfigurationProvider>();
+
+        // The workspace provider writes each workspace's description with the descriptions writer, in the unit of the write (FDW-6208): a host without the Descriptions service
+        // type is refused at Initialize with a coded message, never given a provider that fails on its first save.
+        Requires<IDescriptionWriter>(WorkspaceRegistrationLog.DescriptionWriterNotRegistered);
 
         // A workspace's documents are saved through the organization's record store and its file store (FDW-8981): a host without the Connections service type is refused at
         // Initialize with a coded message, never given a service that fails on its first upload.
         Requires<IDocumentRecordStores>(WorkspaceRegistrationLog.DocumentRecordStoresNotRegistered);
         Requires<IDocumentStores>(WorkspaceRegistrationLog.DocumentStoresNotRegistered);
 
-        // The workspace types collection checks what the workspace provider needs to search and describe (FDW-9443); what follows is this service type's own check.
+        // The item types a tenant lets its workspaces hold are an inherited setting: a host without the settings service type is refused at Initialize, never given a limit that
+        // is silently none.
+        Requires<IInheritedSettings>(WorkspaceRegistrationLog.InheritedSettingsNotRegistered);
+
         Initialization((host, loggerFactory) =>
         {
+            // The workspace list searches the descriptions and reads each workspace's own in its one query (FDW-8146): a store that holds workspaces and declares no
+            // descriptions is refused here, not at the first list. So is one whose workspace table, searched by display name and purpose, cannot be joined by its declared key (FDW-8168).
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(WorkspaceServiceTypes.ConfigurationConnection, "Workspace");
+            if (declared.IsFailure)
+                return declared.ToNewResult<IHost>();
+            var joined = host.Services.GetRequiredService<WorkspaceConfigurationProvider>().ImplementationSearchesDeclared();
+            if (joined.IsFailure)
+                return joined.ToNewResult<IHost>();
+
             // A subject kind has one label source and every source labels a kind a note may be about (FDW-8978): a kind two sources state is refused here, never
             // answered by whichever registered first. The sources are scoped, so they are asked of a scope.
             using var scope = host.Services.CreateScope();
@@ -89,9 +111,16 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
                 return labelled.ToNewResult<IHost>();
 
             // A kind that is held by another says how its links are found (FDW-8740): one whose holder cannot answer is refused here, never skipped at a delete.
-            var held = WorkspaceResourceKindHolders.Check(
-                [.. WorkspaceResourceKinds.All()], loggerFactory?.CreateLogger<DefaultWorkspaceServiceType>() ?? NullLogger<DefaultWorkspaceServiceType>.Instance);
-            return held.IsFailure ? held.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            var held = WorkspaceItemTypeHolders.Check(
+                [.. WorkspaceItemTypes.All()], loggerFactory?.CreateLogger<DefaultWorkspaceServiceType>() ?? NullLogger<DefaultWorkspaceServiceType>.Instance);
+            if (held.IsFailure)
+                return held.ToNewResult<IHost>();
+
+            // A workspace lists the items of every type the host has: a type whose package registered no source, or two, is refused here, never answered with an empty list.
+            var listed = WorkspaceItemSources.Check(
+                [.. WorkspaceItemTypes.All()], [.. scope.ServiceProvider.GetServices<IWorkspaceItemSource>().Select(source => source.ItemType)],
+                loggerFactory?.CreateLogger<DefaultWorkspaceServiceType>() ?? NullLogger<DefaultWorkspaceServiceType>.Instance);
+            return listed.IsFailure ? listed.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -113,7 +142,28 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
 
             builder.Services.TryAddSingleton(new PromotionSettings(promotion.Value));
 
-            // The workspace domain provider and the provider of each workspace type are registered by the WorkspaceTypes collection (FDW-9443).
+            builder.Services.TryAddSingleton<WorkspaceImplementationConfigurationProvider>(sp => new WorkspaceImplementationConfigurationProvider(
+                sp.GetRequiredService<ILogger<WorkspaceImplementationConfigurationProvider>>(),
+                sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                WorkspaceServiceTypes.ConfigurationConnection, "workspace", "WorkspaceConfiguration"));
+            // The concrete type is registered as well as the interface, and the interface resolves to it, so both are one instance.
+            builder.Services.TryAddSingleton<WorkspaceConfigurationProvider>(sp =>
+            {
+                var domain = new WorkspaceConfigurationProvider(
+                    sp.GetRequiredService<ILogger<WorkspaceConfigurationProvider>>(),
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                    WorkspaceServiceTypes.ConfigurationConnection, "workspace", "Workspace",
+                    sp.GetRequiredService<IDescriptionWriter>(),
+                    sp.GetRequiredService<IDescriptionQueries>());
+                domain.Register(WorkspaceConfigurationProvider.ImplementationName, sp.GetRequiredService<WorkspaceImplementationConfigurationProvider>());
+                return domain;
+            });
+            builder.Services.TryAddSingleton<IWorkspaceConfigurationProvider>(sp => sp.GetRequiredService<WorkspaceConfigurationProvider>());
+            // A cited domain (FDW-8979): a document link names a workspace's durable id, and the link target check asks this provider whether it is current. One line per cited
+            // domain, in the two-type form TryAddEnumerable needs; the factory hands out the one provider instance the rest of the host reads through.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainConfigurationProvider, WorkspaceConfigurationProvider>(sp => sp.GetRequiredService<WorkspaceConfigurationProvider>()));
+            builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceConfigurationProvider));
 
             // Scoped: the providers are singletons, the work is per request (FDW-937).
             builder.Services.TryAddScoped<IWorkspacePermissions>(sp =>
@@ -140,6 +190,33 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
             });
             builder.Services.TryAddSingleton<INoteConfigurationProvider>(sp => sp.GetRequiredService<NoteConfigurationProvider>());
             WorkspaceRegistrationLog.Registered(logger, nameof(INoteConfigurationProvider));
+
+            // The templates a workspace is made from: a domain of its own, whose rows a tenant may add to.
+            builder.Services.TryAddSingleton<IWorkspaceTemplateImplementationConfigurationProvider>(sp => new WorkspaceTemplateImplementationConfigurationProvider(
+                sp.GetRequiredService<ILoggerFactory>().CreateLogger<WorkspaceTemplateImplementationConfigurationProvider>(),
+                sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                WorkspaceServiceTypes.ConfigurationConnection, "workspace", "WorkspaceTemplateConfiguration"));
+            builder.Services.TryAddSingleton<WorkspaceTemplateConfigurationProvider>(sp =>
+            {
+                var domain = new WorkspaceTemplateConfigurationProvider(
+                    sp.GetRequiredService<ILogger<WorkspaceTemplateConfigurationProvider>>(),
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                    WorkspaceServiceTypes.ConfigurationConnection, "workspace", "WorkspaceTemplate");
+                domain.Register(WorkspaceTemplateConfigurationProvider.ImplementationName, sp.GetRequiredService<IWorkspaceTemplateImplementationConfigurationProvider>());
+                return domain;
+            });
+            builder.Services.TryAddSingleton<IWorkspaceTemplateConfigurationProvider>(sp => sp.GetRequiredService<WorkspaceTemplateConfigurationProvider>());
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceTemplateConfigurationProvider));
+            builder.Services.TryAddScoped<IWorkspaceTemplates, WorkspaceTemplates>();
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceTemplates));
+
+            // What a workspace holds, listed one type at a time. The documents are this package's own type with a source; another package adds its own the same way.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceItemSource, DocumentItemSource>());
+            WorkspaceRegistrationLog.Registered(logger, nameof(DocumentItemSource));
+            builder.Services.TryAddScoped<IWorkspaceItems, WorkspaceItems>();
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceItems));
+            builder.Services.TryAddScoped<IWorkspaceContents, WorkspaceContents>();
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceContents));
 
             // Scoped, like the permissions: it reads the ambient authentication context. Nothing registered it before (FDW-6346), so a service that took it, such as the data
             // configuration rule service, would have failed the host build; the workspace endpoints take it too.
@@ -264,16 +341,12 @@ public sealed class DefaultWorkspaceServiceType : WorkspaceServiceTypeBase
                     sp.GetRequiredService<IAuthenticationContextAccessor>()));
             WorkspaceRegistrationLog.Registered(logger, nameof(IVariationChainAccess));
 
-            // AddScoped, not TryAdd: Fdw.Services.Users registers a refusing IDefaultWorkspaceFounding for a host without this package (FDW-4178), and the last
-            // registration wins, so this one replaces it whichever of the two registers first. Scoped like the permissions it uses; it reads the ambient
-            // authentication context, because a new tenant's workspace is written as that tenant.
-            builder.Services.AddScoped<IDefaultWorkspaceFounding>(sp =>
-                new DefaultWorkspaceFounding(
-                    sp.GetRequiredService<IWorkspaceConfigurationProvider>(),
-                    sp.GetRequiredService<IWorkspacePermissions>(),
-                    sp.GetRequiredService<IAuthenticationContextAccessor>(),
-                    sp.GetService<ILogger<DefaultWorkspaceFounding>>()));
-            WorkspaceRegistrationLog.Registered(logger, nameof(IDefaultWorkspaceFounding));
+            // The one way a workspace is made, with its permissions; the create endpoint and a new organization that asks for a default workspace both use it.
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewWorkspace>, PermissionsOfWorkspace>());
+            builder.Services.TryAddScoped<IWorkspaceWriter, WorkspaceWriter>();
+            WorkspaceRegistrationLog.Registered(logger, nameof(IWorkspaceWriter));
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewOrganization>, DefaultWorkspaceOfOrganization>());
+            WorkspaceRegistrationLog.Registered(logger, nameof(DefaultWorkspaceOfOrganization));
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });

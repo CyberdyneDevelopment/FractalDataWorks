@@ -11,12 +11,13 @@ using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Multitenancy;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Workspaces;
 using Fdw.Web.Endpoints.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 

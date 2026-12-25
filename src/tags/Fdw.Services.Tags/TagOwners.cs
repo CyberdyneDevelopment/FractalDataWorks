@@ -7,13 +7,14 @@ using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Settings;
 using Fdw.Services.Tags.Abstractions;
 using Fdw.Services.Tags.Results;
 using Fdw.Services.Workspaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tags;
 

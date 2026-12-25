@@ -54,4 +54,10 @@ public sealed class CreateTenantRequest
     /// </summary>
     [Required, StringLength(256, MinimumLength = 1)]
     public string AdministratorRole { get; set; } = "";
+
+    /// <summary>
+    /// Gets or sets the name of the template the workspace made with the tenant's organization as its default is made from; the first administrator owns the workspace. Null for the template
+    /// that is the default.
+    /// </summary>
+    public string? DefaultWorkspaceTemplate { get; set; }
 }

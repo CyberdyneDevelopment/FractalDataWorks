@@ -33,7 +33,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <para>
 /// Each row is a workspace holding the data set that the caller may view
 /// (<see cref="IWorkspaceAccessPolicy.MayView"/>), flagged with whether the data route would serve
-/// them rows through it (<see cref="IWorkspaceAccessPolicy.MayRead"/>). A workspace the caller may not
+/// them rows through it (<see cref="IWorkspaceAccessPolicy.MayReadItems"/>). A workspace the caller may not
 /// view is left out, not shown as refused.
 /// </para>
 /// <para>
@@ -215,12 +215,12 @@ public abstract class ListDataSetWorkspacesEndpointBase
     private async Task<IGenericResult<DataSetWorkspaceDto?>> Row(
         IWorkspaceImplementationConfiguration workspace, string dataSetName, bool isVariation, CancellationToken ct)
     {
-        var viewable = await _access.MayView(workspace, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(viewable)) return viewable.ToNewResult<DataSetWorkspaceDto?>();
-        if (viewable.IsFailure) return GenericResult<DataSetWorkspaceDto?>.Success(null);
+        var access = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
+        if (WorkspaceAccessRefusals.IsUndetermined(access)) return access.ToNewResult<DataSetWorkspaceDto?>();
+        if (access.IsFailure || access.Value is not { } items) return GenericResult<DataSetWorkspaceDto?>.Success(null);
 
-        var queryable = await _access.MayRead(workspace, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(queryable)) return queryable.ToNewResult<DataSetWorkspaceDto?>();
+        var rights = items.On("DataSet");
+        if (!rights.MayView) return GenericResult<DataSetWorkspaceDto?>.Success(null);
 
         return GenericResult<DataSetWorkspaceDto?>.Success(new DataSetWorkspaceDto
         {
@@ -228,7 +228,7 @@ public abstract class ListDataSetWorkspacesEndpointBase
             DisplayName = workspace.DisplayName,
             DataSetName = dataSetName,
             IsVariation = isVariation,
-            CanQuery = queryable.IsSuccess,
+            CanQuery = rights.MayRead,
         });
     }
 

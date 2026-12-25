@@ -453,6 +453,18 @@ public static partial class MsSqlConnectionLogger
     public static partial IGenericMessage SqlReferenceViolation(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
+    /// Logs when a CHECK constraint refused a row (error 547, FDW-10588): the same row is refused again, so it is not a conflict.
+    /// Why 90004: the Internal category (500), as for a NULL in a required column; validation did not catch the row first.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The SQL exception.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="errorMessage">The server's own message, with the constraint's name.</param>
+    /// <returns>A generic message containing the error information.</returns>
+    [MessageLogging(EventId = 90004, Level = LogLevel.Error, Message = "SQL CHECK constraint violated on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage SqlCheckViolation(ILogger logger, Exception ex, string commandText, string errorMessage);
+
+    /// <summary>
     /// Logs when the server refused a statement because of how the application built it (a NULL for a column that
     /// requires a value, a request over the parameter limit): the same statement fails again, so it is not retryable.
     /// </summary>

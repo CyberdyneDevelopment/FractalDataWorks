@@ -22,4 +22,13 @@ public class CreateOrganizationRequest
 
     /// <summary>Gets or sets the role, among those copied, that the first administrator holds.</summary>
     public string AdministratorRole { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the name of the template the workspace made with the organization as its default is made from; the first administrator owns the workspace. Null for the template
+    /// that is the default.
+    /// </summary>
+    public string? DefaultWorkspaceTemplate { get; set; }
+
+    /// <summary>Gets or sets the type of the organization; null makes the one every tenant has, "Organization".</summary>
+    public string? Implementation { get; set; }
 }

@@ -9,9 +9,9 @@ namespace Fdw.Services.Workspaces;
 
 /// <summary>What a note may be about: any kind of resource a workspace can hold, or the workspace itself (FDW-8978).</summary>
 /// <remarks>
-/// The resource kinds are the <see cref="WorkspaceResourceKinds"/> options, declared by the packages that own the resources, so the set a host admits is the set of
+/// The resource kinds are the <see cref="WorkspaceItemTypes"/> options, declared by the packages that own the resources, so the set a host admits is the set of
 /// packages it references. The workspace is the one subject that is not a resource of itself, so it is stated here, once, as a kind's name is
-/// (<c>DataContainerResourceKind.KindName</c>).
+/// (<c>DataContainerItemType.KindName</c>).
 /// </remarks>
 public static class WorkspaceNoteSubjects
 {
@@ -22,15 +22,15 @@ public static class WorkspaceNoteSubjects
     /// <returns>The kind names, comma separated.</returns>
     public static string KindNames() => string.Join(
         ", ",
-        WorkspaceResourceKinds.All().Select(kind => kind.Name).Append(WorkspaceKind).OrderBy(name => name, StringComparer.Ordinal));
+        WorkspaceItemTypes.All().Select(kind => kind.Name).Append(WorkspaceKind).OrderBy(name => name, StringComparer.Ordinal));
 
     /// <summary>Decides whether a kind name is one a note may be about.</summary>
     /// <param name="subjectKind">The subject kind a note or a label source names.</param>
-    /// <returns>True for the workspace and for a registered <see cref="WorkspaceResourceKinds"/> option; false for blank or any other name.</returns>
+    /// <returns>True for the workspace and for a registered <see cref="WorkspaceItemTypes"/> option; false for blank or any other name.</returns>
     public static bool Admits(string? subjectKind) =>
         !string.IsNullOrWhiteSpace(subjectKind)
         && (string.Equals(subjectKind, WorkspaceKind, StringComparison.Ordinal)
-            || !ReferenceEquals(WorkspaceResourceKinds.ByName(subjectKind), WorkspaceResourceKinds.NotFound));
+            || !ReferenceEquals(WorkspaceItemTypes.ByName(subjectKind), WorkspaceItemTypes.NotFound));
 
     /// <summary>Decides whether a note may be about a subject of this kind.</summary>
     /// <param name="workspaceName">The workspace the note is written in.</param>

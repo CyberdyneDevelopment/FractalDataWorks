@@ -17,7 +17,7 @@ namespace Fdw.Services.Workspaces;
 /// </remarks>
 public interface IWorkspaceSubjectLabelSource
 {
-    /// <summary>Gets the subject kind this source labels: a <c>WorkspaceResourceKinds</c> name, or the workspace itself.</summary>
+    /// <summary>Gets the subject kind this source labels: a <c>WorkspaceItemTypes</c> name, or the workspace itself.</summary>
     string Kind { get; }
 
     /// <summary>Gets the labels of subjects of this kind.</summary>

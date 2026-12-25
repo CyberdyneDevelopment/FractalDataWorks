@@ -39,6 +39,7 @@
     <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestSuiteTag.sql" Link="DataTestTables\testing.DataTestSuiteTag.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\observability\testing\Fdw.Services.DataTests\Database\testing.DataTestCase.sql" Link="DataTestTables\testing.DataTestCase.sql" CopyToOutputDirectory="PreserveNewest" />
     <!-- Its row security, and what that reads, so the policy of the package is proven and not only the tables. -->
+    <Compile Include="..\..\workspaces\Shared\DataWorkspaceContents.cs" Link="Shared\DataWorkspaceContents.cs" />
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\security.sql" Link="DataTestTables\security.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.sql" Link="DataTestTables\tenant.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\tenant.UserTenantsConfiguration.sql" Link="DataTestTables\tenant.UserTenantsConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
@@ -71,6 +72,9 @@
     <None Include="..\..\..\src\scheduling\Fdw.Services.Scheduling\Database\sched.Schedule.sql" Link="TenantTables\sched.Schedule.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\configuration\Fdw.Services.Settings\Database\settings.RoleSetting.sql" Link="TenantTables\settings.RoleSetting.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\configuration\Fdw.Services.Settings\Database\settings.RoleSettingConfiguration.sql" Link="TenantTables\settings.RoleSettingConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\usr.sql" Link="TenantTables\usr.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The organization roles RealMsSqlStartingRolesTests writes, with every table their row security covers (FDW-10579). -->
+    <None Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Database\*.sql" Link="AuthorizationTables\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- The organization tables ship from reference-servicetypes, so the project holds a copy for its tests. -->
     <None Update="RealMsSql\Tables\tenant.Organization.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Update="RealMsSql\Tables\tenant.OrganizationConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
@@ -131,8 +135,9 @@
     <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.AppResource.sql" Link="ScopedTables\app.AppResource.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\workspace.sql" Link="ScopedTables\workspace.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.Workspace.sql" Link="ScopedTables\workspace.Workspace.sql" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.DataWorkspaceConfiguration.sql" Link="ScopedTables\workspace.DataWorkspaceConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.WorkspaceConfiguration.sql" Link="ScopedTables\workspace.WorkspaceConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.WorkspaceResource.sql" Link="ScopedTables\workspace.WorkspaceResource.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\workspaces\Fdw.Services.Workspaces\Database\workspace.WorkspaceItemType.sql" Link="ScopedTables\workspace.WorkspaceItemType.sql" CopyToOutputDirectory="PreserveNewest" />
     <!-- The catalog tables of the quality package and their row security (FDW-9918). -->
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\catalog.sql" Link="CatalogTables\catalog.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\observability\quality\Fdw.Services.Quality\Database\catalog.DataSetAnnotation.sql" Link="CatalogTables\catalog.DataSetAnnotation.sql" CopyToOutputDirectory="PreserveNewest" />

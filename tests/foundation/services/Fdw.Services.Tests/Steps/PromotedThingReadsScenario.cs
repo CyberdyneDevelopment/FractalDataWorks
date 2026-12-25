@@ -14,6 +14,7 @@ using Fdw.Services.Workspaces.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Steps;
 
@@ -56,16 +57,21 @@ internal sealed class PromotedThingReadsScenario
     /// <summary>Gets the report of the last readiness read.</summary>
     public Fdw.Services.Workspaces.Endpoints.WorkspaceReadinessResponse Readiness { get; } = new();
 
-    /// <summary>States a workspace of a type.</summary>
+    /// <summary>States a workspace: one that holds development work, or one that accepts promotions.</summary>
     /// <param name="name">Its name.</param>
-    /// <param name="implementation">The name of its workspace type.</param>
-    public void AddWorkspace(string name, string implementation)
+    /// <param name="holdsDevelopmentWork">Whether it holds development work.</param>
+    public void AddWorkspace(string name, bool holdsDevelopmentWork)
     {
-        var workspace = WorkspaceTypes.ByName(implementation).NewConfiguration();
-        workspace.Id = Guid.CreateVersion7();
-        workspace.Name = name;
-        workspace.Implementation = implementation;
-        workspace.Status = "Active";
+        var workspace = new WorkspaceConfiguration
+        {
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            HoldsDevelopmentWork = holdsDevelopmentWork,
+            AcceptsPromotions = !holdsDevelopmentWork,
+            Domain = "Workspace",
+            Implementation = WorkspaceConfigurationProvider.ImplementationName,
+            Status = "Active",
+        }.WithDataContents();
         _workspaces[name] = workspace;
     }
 
@@ -216,8 +222,8 @@ internal sealed class PromotedThingReadsScenario
                 string.Equals(w.Name, _undecidable, StringComparison.Ordinal)
                     ? GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", w.Name))
                     : _viewable.Contains(w.Name) ? GenericResult.Success() : Denied(w.Name));
-        access.Setup(a => a.MayRead(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) =>
+        access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) =>
                 _mayReadDocuments && _viewable.Contains(w.Name) ? GenericResult.Success() : Denied(w.Name));
         return access.Object;
     }

@@ -9,7 +9,7 @@ namespace Fdw.Services.Workspaces.Abstractions;
 public sealed class StewardWorkspaceMemberRoleOption : WorkspaceMemberRoleBase
 {
     /// <summary>Initializes a new instance of the <see cref="StewardWorkspaceMemberRoleOption"/> class.</summary>
-    public StewardWorkspaceMemberRoleOption() : base("Steward", mayView: true, mayRead: true, mayWrite: true, mayManageMembers: true, rank: 40)
+    public StewardWorkspaceMemberRoleOption() : base("Steward", holdsEveryRight: true, rank: 40)
     {
     }
 }

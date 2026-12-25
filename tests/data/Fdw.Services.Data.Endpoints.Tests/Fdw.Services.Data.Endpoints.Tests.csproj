@@ -30,4 +30,9 @@
     <ProjectReference Include="..\..\..\src\workspaces\Fdw.Services.Workspaces.Endpoints\Fdw.Services.Workspaces.Endpoints.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../../workspaces/Shared/DataWorkspaceContents.cs" Link="Shared/DataWorkspaceContents.cs" />
+    <Compile Include="../../workspaces/Shared/WorkspaceTemplateDoubles.cs" Link="Shared/WorkspaceTemplateDoubles.cs" />
+  </ItemGroup>
+
 </Project>

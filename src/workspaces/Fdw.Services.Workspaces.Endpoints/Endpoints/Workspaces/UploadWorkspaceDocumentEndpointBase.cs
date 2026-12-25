@@ -71,7 +71,7 @@ public abstract class UploadWorkspaceDocumentEndpointBase : Endpoint<UploadWorks
 
     private async Task<IGenericResult<WorkspaceDocumentItem>> Upload(UploadWorkspaceDocumentRequest request, CancellationToken ct)
     {
-        var workspace = await WorkspaceDocumentAccess.ToWrite(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
+        var workspace = await WorkspaceDocumentAccess.ToAdd(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
         if (workspace.IsFailure || workspace.Value is not { } writable)
             return workspace.ToNewResult<WorkspaceDocumentItem>();
 

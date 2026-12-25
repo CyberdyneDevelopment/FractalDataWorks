@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
@@ -17,72 +18,46 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
 /// <summary>
-/// FDW-4556: the workspaces package registers the default workspace maker from its own service type, so a host that references it and serves no workspace endpoint founds a
-/// tenant's default workspace. A host without the package keeps the refusing stub (FDW-4178) that Fdw.Services.Users registers with TryAdd; the maker replaces it whichever of
-/// the two registers first.
+/// FDW-4556: the workspaces package registers what it does from its own service type, so a host that references it and serves no workspace endpoint makes the workspace an
+/// organization asks for. A host without the package has no maker, and such a request is refused before anything is written (FDW-4178).
 /// </summary>
 public sealed class DefaultWorkspaceServiceTypeTests
 {
-    [Theory]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Api")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TheMakerReplacesTheRefusingStubWhicheverRegistersFirst(bool stubFirst)
-    {
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        Doubles(builder.Services);
-        if (stubFirst) builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
-
-        new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
-        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
-
-        if (!stubFirst) builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
-        using var provider = builder.Services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IDefaultWorkspaceFounding>().ShouldBeOfType<DefaultWorkspaceFounding>();
-    }
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Api")]
-    public async Task AHostWithThePackageAndNoWorkspaceEndpointFoundsATenantsDefaultWorkspace()
+    public async Task AHostWithThePackageAndNoWorkspaceEndpointMakesTheWorkspaceAnOrganizationAsksFor()
     {
-        // The host holds the Users stub and the workspaces package's service type and nothing of the endpoint group; what founding resolves is what a tenant founding gets.
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         var permissions = new Mock<IWorkspacePermissions>();
-        DataWorkspaceConfiguration? saved = null;
+        IWorkspaceImplementationConfiguration? saved = null;
         workspaces
-            .Setup(w => w.Save(It.IsAny<DataWorkspaceConfiguration>(), "Workspace", "DataWorkspace", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((DataWorkspaceConfiguration workspace, string _, string _, string _, CancellationToken _) =>
-            {
-                saved = workspace;
-                return Task.FromResult(GenericResult.Success());
-            });
+            .Setup(w => w.Create(It.IsAny<IWorkspaceImplementationConfiguration>(), "Workspace", WorkspaceConfigurationProvider.ImplementationName, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback((IWorkspaceImplementationConfiguration workspace, string _, string _, string _, CancellationToken _) => saved = workspace)
+            .ReturnsAsync(GenericResult.Success());
         permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         Doubles(builder.Services);
         builder.Services.AddSingleton(workspaces.Object);
         builder.Services.AddScoped(_ => permissions.Object);
-        builder.Services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
+        builder.Services.AddSingleton(WorkspaceTemplateDoubles.Reading(WorkspaceTemplateDoubles.Template("Data", isDefault: true)));
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
-        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
-        var request = new NewDefaultWorkspace(WorkspaceId: Guid.NewGuid(), TenantId: Guid.NewGuid(), OwnerName: "Beta", OrganizationId: Guid.NewGuid(), OwnerUserId: Guid.NewGuid());
+        var request = new NewOrganization(Guid.NewGuid(), "Beta", "beta", new NewOrganizationWorkspace(Guid.NewGuid())) { DefaultWorkspaceId = Guid.NewGuid() };
 
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var made = await scope.ServiceProvider.GetRequiredService<IDefaultWorkspaceFounding>().Found(request, TestContext.Current.CancellationToken);
+        var maker = scope.ServiceProvider.GetServices<ICreatedWith<NewOrganization>>().ShouldHaveSingleItem();
+        maker.Part.ShouldBe(OrganizationParts.DefaultWorkspace);
+        var made = await maker.Make(request, Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        made.IsSuccess.ShouldBeTrue();
-        made.Value.ShouldBe(request.WorkspaceId);
+        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
         saved.ShouldNotBeNull().Name.ShouldBe("Beta");
-        permissions.Verify(p => p.Create(request.WorkspaceId, "Beta", It.IsAny<CancellationToken>()), Times.Once);
+        permissions.Verify(p => p.Create(request.DefaultWorkspaceId!.Value, "Beta", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -97,15 +72,13 @@ public sealed class DefaultWorkspaceServiceTypeTests
         option.Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         option.Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
 
-        // The workspace domain provider and the provider of each type are the WorkspaceTypes collection's to register (FDW-9443), also once however often it runs.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
-
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IWorkspaceConfigurationProvider>()
             .ShouldBeSameAs(scope.ServiceProvider.GetRequiredService<WorkspaceConfigurationProvider>());
         scope.ServiceProvider.GetRequiredService<IWorkspacePermissions>().ShouldBeOfType<WorkspacePermissions>();
+        scope.ServiceProvider.GetServices<ICreatedWith<NewWorkspace>>().ShouldHaveSingleItem();
+        scope.ServiceProvider.GetServices<ICreatedWith<NewOrganization>>().ShouldHaveSingleItem();
     }
 
     // FDW-6346: nothing registered the access policy, so a service that took it (the data configuration rule service) failed the host build. The package registers it, scoped.
@@ -120,8 +93,6 @@ public sealed class DefaultWorkspaceServiceTypeTests
         builder.Services.AddSingleton(Mock.Of<IDataSetConfigurationProvider>());
 
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
-        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         var descriptor = builder.Services.Single(d => d.ServiceType == typeof(IWorkspaceAccessPolicy));
         descriptor.Lifetime.ShouldBe(ServiceLifetime.Scoped);
@@ -146,8 +117,6 @@ public sealed class DefaultWorkspaceServiceTypeTests
         builder.Services.AddScoped(_ => Mock.Of<IWorkspaceAccessPolicy>());
 
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
-        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         using var scope = provider.CreateScope();
@@ -170,28 +139,13 @@ public sealed class DefaultWorkspaceServiceTypeTests
         builder.Services.AddScoped(_ => hosts);
 
         new DefaultWorkspaceServiceType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
-        // The workspace domain provider is the WorkspaceTypes collection's to register (FDW-9443); a host of the package registers both.
-        WorkspaceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IWorkspaceOpenQuestions>().ShouldBeSameAs(hosts);
     }
 
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Api")]
-    public void AHostWithoutThePackageRegistrationKeepsTheRefusingStub()
-    {
-        var services = new ServiceCollection();
-        services.TryAddScoped<IDefaultWorkspaceFounding, RefusingFounding>();
-
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IDefaultWorkspaceFounding>().ShouldBeOfType<RefusingFounding>();
-    }
-
-    // What a founding host holds besides the workspaces package: the gateway provider, the authorization providers, the ambient authentication context and the
+    // What a host holds besides the workspaces package: the gateway provider, the authorization providers, the ambient authentication context and the
     // descriptions writer and query parts the workspace provider describes and searches each workspace with (FDW-6208, FDW-8146).
     private static void Doubles(IServiceCollection services)
     {
@@ -203,15 +157,6 @@ public sealed class DefaultWorkspaceServiceTypeTests
         services.AddSingleton(Mock.Of<IPermissionConfigurationProvider>());
         services.AddSingleton(Mock.Of<IRolePermissionConfigurationProvider>());
         services.AddSingleton(Mock.Of<IAuthenticationContextAccessor>());
-    }
-
-    // Stands for Fdw.Services.Users' UnavailableDefaultWorkspaceFounding, which this project does not reference.
-    private sealed class RefusingFounding : IDefaultWorkspaceFounding
-    {
-        public Task<IGenericResult<Guid>> Found(NewDefaultWorkspace workspace, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public Task<IGenericResult> Remove(NewDefaultWorkspace workspace, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        services.AddSingleton(WorkspaceTemplateDoubles.Limit(null));
     }
 }

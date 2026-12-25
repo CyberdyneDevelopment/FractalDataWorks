@@ -9,12 +9,12 @@ using Fdw.Messages;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 

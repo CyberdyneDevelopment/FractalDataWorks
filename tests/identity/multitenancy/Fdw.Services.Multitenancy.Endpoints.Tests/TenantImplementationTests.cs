@@ -1,8 +1,10 @@
 using System;
 using System.Linq;
-using Fdw.Services.Multitenancy.Configuration;
+using System.Reflection;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 
@@ -17,9 +19,9 @@ public sealed class TenantImplementationTests
     [InlineData("System", false, false)]
     public void EachImplementationSaysWhetherItIsTheHomeTenantAndWhetherAUserMaySwitchIntoIt(string name, bool isGlobal, bool isSelectable)
     {
-        var implementation = TenantImplementations.ByName(name);
+        var implementation = TenantTypes.ByName(name);
 
-        implementation.ShouldNotBeSameAs(TenantImplementations.NotFound);
+        implementation.ShouldNotBeSameAs(TenantTypes.NotFound);
         implementation.IsGlobal.ShouldBe(isGlobal);
         implementation.IsSelectable.ShouldBe(isSelectable);
     }
@@ -28,11 +30,18 @@ public sealed class TenantImplementationTests
     [InlineData("")]
     [InlineData("Sql")]
     public void ANameThatIsNoImplementationIsNotFoundAndNoneIsAssumed(string name)
-        => TenantImplementations.ByName(name).ShouldBeSameAs(TenantImplementations.NotFound);
+        => TenantTypes.ByName(name).ShouldBeSameAs(TenantTypes.NotFound);
 
     [Fact]
     public void OnlyOneImplementationIsTheHomeTenant()
-        => TenantImplementations.All().Count(implementation => implementation.IsGlobal).ShouldBe(1);
+        => TenantTypes.All().Values.Count(implementation => implementation.IsGlobal).ShouldBe(1);
+
+    [Fact]
+    public void ATypeOfAnotherPackageHasNoWayToSayItIsTheHomeTenant()
+        => typeof(TenantType).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+            .Where(constructor => constructor.IsPublic || constructor.IsFamily || constructor.IsFamilyOrAssembly)
+            .SelectMany(constructor => constructor.GetParameters())
+            .ShouldAllBe(parameter => parameter.Name != "isGlobal");
 
     [Fact]
     public void ATenantWithItsWholePaletteIsAccepted()

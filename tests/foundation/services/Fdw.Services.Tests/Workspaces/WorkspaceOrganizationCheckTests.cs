@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Endpoints;
@@ -14,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -86,11 +86,11 @@ public sealed class WorkspaceOrganizationCheckTests
     public void TheResponsesCarryTheOrganizationOfTheWorkspace()
     {
         var organizationId = Guid.NewGuid();
-        var workspace = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Quakes", Implementation = "DataWorkspace", OrganizationId = organizationId };
+        var workspace = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Quakes", Implementation = WorkspaceConfigurationProvider.ImplementationName, OrganizationId = organizationId };
         var ownership = new WorkspaceOwnership(Tenant, null);
 
-        WorkspaceResponseMapper.ToSummary(workspace, ownership, NullLogger.Instance).Value.ShouldNotBeNull().OrganizationId.ShouldBe(organizationId);
-        WorkspaceResponseMapper.ToDetail(workspace, ownership, NullLogger.Instance).Value.ShouldNotBeNull().OrganizationId.ShouldBe(organizationId);
+        WorkspaceResponseMapper.ToSummary(workspace, ownership).OrganizationId.ShouldBe(organizationId);
+        WorkspaceResponseMapper.ToDetail(workspace, ownership, WorkspaceItemAccess.None).OrganizationId.ShouldBe(organizationId);
     }
 
     private static Task<IGenericResult> Check(IOrganizationConfigurationProvider organizations, Guid organizationId, Guid? tenantId)

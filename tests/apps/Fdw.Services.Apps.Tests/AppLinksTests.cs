@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Data.Abstractions;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ public sealed class AppLinksTests
     private static readonly AppLinkRequest Orders = new("DataSet", Guid.Parse("00000000-0000-0000-0000-0000000000d1"), "Orders");
 
     private readonly Mock<IConfigurationGateway> _gateway = new();
+    private readonly Mock<IDataGatewayTransaction> _unit = new();
 
     private static AppImplementationConfiguration App(string name, string slug)
         => new() { Id = Guid.CreateVersion7(), Name = name, Slug = slug, DisplayName = $"The {name}", Domain = "App", Implementation = "DataPortal" };
@@ -38,6 +40,14 @@ public sealed class AppLinksTests
                 [.. linked.Select(app => new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app, ResourceType = Orders.Kind, ResourceId = Orders.Id })]));
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<int>.Success(1));
+        _gateway.Setup(g => g.BeginTransaction("PlatformConfiguration", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(_unit.Object));
+        _unit.Setup(u => u.Execute<IEnumerable<TenantAppRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => _gateway.Object.Execute<IEnumerable<TenantAppRow>>(command, target, token));
+        _unit.Setup(u => u.Execute<IEnumerable<AppResourceRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => _gateway.Object.Execute<IEnumerable<AppResourceRow>>(command, target, token));
+        _unit.Setup(u => u.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
 
@@ -55,14 +65,25 @@ public sealed class AppLinksTests
             apps.Object, gateways.Object, new AppLinkTables("PlatformConfiguration", "app", "AppResource", "TenantApp"), caller.Object, NullLogger<AppLinks>.Instance);
     }
 
+    // The writes made: the links put in through a unit, and those taken out.
     private void Writes(int times)
-        => _gateway.Verify(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Exactly(times));
+        => (_gateway.Invocations.Count(made => Answers(made, typeof(int))) + _unit.Invocations.Count(made => Answers(made, typeof(ConfigurationWriteResult)))).ShouldBe(times);
+
+    private static bool Answers(IInvocation made, Type answer)
+        => made.Method.IsGenericMethod && made.Method.GetGenericArguments()[0] == answer;
+
+    private async Task<IGenericResult> Attach(AppLinks links, string app)
+    {
+        var begun = await ConfigurationWriteScope.Begin(_gateway.Object, "PlatformConfiguration", NullLogger.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.Value.ShouldNotBeNull();
+        return await links.Attach(Orders, app, unit, TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task AThingIsPutInAnAppTheTenantHas()
     {
-        (await Links(Tenant, [Portal.Id]).Attach(Orders, "Portal", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await Attach(Links(Tenant, [Portal.Id]), "Portal")).IsSuccess.ShouldBeTrue();
 
         Writes(1);
     }
@@ -71,7 +92,7 @@ public sealed class AppLinksTests
     [Trait("Priority", "P0")]
     public async Task AnAppTheTenantDoesNotHaveIsRefused()
     {
-        var refused = await Links(Tenant, []).Attach(Orders, "Portal", TestContext.Current.CancellationToken);
+        var refused = await Attach(Links(Tenant, []), "Portal");
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("does not have the app");
@@ -84,7 +105,7 @@ public sealed class AppLinksTests
     {
         var links = Links(Tenant, [Portal.Id]);
 
-        (await links.Attach(Orders, "Nowhere", TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("no app 'Nowhere'");
+        (await Attach(links, "Nowhere")).CurrentMessage.ShouldNotBeNull().ShouldContain("no app 'Nowhere'");
         (await links.Detach(Orders, "Nowhere", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.MembersOf(Orders.Kind, "Nowhere", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         Writes(0);
@@ -96,7 +117,7 @@ public sealed class AppLinksTests
     {
         var links = Links(null, [Portal.Id], Portal.Id);
 
-        (await links.Attach(Orders, "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await Attach(links, "Portal")).IsFailure.ShouldBeTrue();
         (await links.Detach(Orders, "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.AppsOf(Orders, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.MembersOf(Orders.Kind, "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
@@ -107,7 +128,7 @@ public sealed class AppLinksTests
     [Trait("Priority", "P1")]
     public async Task WhatIsAlreadySoWritesNothing()
     {
-        (await Links(Tenant, [Portal.Id], Portal.Id).Attach(Orders, "Portal", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await Attach(Links(Tenant, [Portal.Id], Portal.Id), "Portal")).IsSuccess.ShouldBeTrue();
         (await Links(Tenant, [Portal.Id]).Detach(Orders, "Portal", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         Writes(0);

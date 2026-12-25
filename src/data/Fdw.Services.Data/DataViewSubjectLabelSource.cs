@@ -34,7 +34,7 @@ public sealed class DataViewSubjectLabelSource : IWorkspaceSubjectLabelSource
     }
 
     /// <inheritdoc />
-    public string Kind => DataViewResourceKind.KindName;
+    public string Kind => DataViewItemType.KindName;
 
     /// <inheritdoc />
     /// <remarks>One read for all the variations of a list; only those of kind <c>DataView</c> are labelled.</remarks>

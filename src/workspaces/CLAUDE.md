@@ -9,7 +9,7 @@ This folder, `public/src/workspaces/`, holds the domain's fractaldataworks proje
 fractaldataworks:
 
 - `Fdw.Protocols.Tds`
-- `Fdw.Services.Workspaces`
+- `Fdw.Services.Workspaces`: the workspace domain. There is one kind of workspace; what it may hold, its roles and their rights are its rows, copied from a template when it is made.
 - `Fdw.Services.Workspaces.Abstractions`
 - `Fdw.Services.Workspaces.Endpoints`
 - `Fdw.Services.Workspaces.Tds`
@@ -23,11 +23,13 @@ reference-servicetypes:
 
 The public interfaces and abstract bases the domain's `.Abstractions` projects declare, most used across the repo first:
 
+- `IWorkspaceItemType` (Fdw.Services.Workspaces.Abstractions): a type of thing a workspace may hold. The package that has the thing adds the option.
+- `IWorkspaceItemSource` (Fdw.Services.Workspaces): lists the items of a type whose rows name their workspace themselves. A type with `WorkspaceItemListing.FromSource` needs exactly one.
 - `IWorkspaceMemberRole` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMemberRoleBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMemberStateBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMembershipRequestStatusBase` (Fdw.Services.Workspaces.Abstractions)
-- `WorkspaceResourceKindBase` (Fdw.Services.Workspaces.Abstractions)
+- `WorkspaceItemTypeBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceStatusBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceVisibilityBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceJoinPolicyBase` (Fdw.Services.Workspaces.Abstractions)
@@ -39,7 +41,7 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 - `IWorkspaceMemberState` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceMembershipRequestStatus` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceRelationshipCardinality` (Fdw.Services.Workspaces.Abstractions)
-- `IWorkspaceResourceKind` (Fdw.Services.Workspaces.Abstractions)
+- `IWorkspaceItemType` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceResourceRelationship` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceStatus` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceSubjectType` (Fdw.Services.Workspaces.Abstractions)

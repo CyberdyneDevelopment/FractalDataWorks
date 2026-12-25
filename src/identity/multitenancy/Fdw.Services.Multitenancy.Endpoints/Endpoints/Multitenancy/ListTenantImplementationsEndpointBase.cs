@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Microsoft.Extensions.Logging;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -40,7 +41,7 @@ public abstract class ListTenantImplementationsEndpointBase : EndpointWithoutReq
         await Send.OkAsync(
             new TenantImplementationsResponse
             {
-                Implementations = [.. TenantImplementations.All().Where(implementation => !implementation.IsGlobal).Select(implementation => new TenantImplementationEntry
+                Implementations = [.. TenantTypes.All().Values.Where(implementation => !implementation.IsGlobal).Select(implementation => new TenantImplementationEntry
                 {
                     Name = implementation.Name, Description = implementation.Description,
                     IsSelectable = implementation.IsSelectable, IsPermanent = implementation.IsPermanent,

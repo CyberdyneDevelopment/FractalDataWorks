@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -112,8 +112,8 @@ public abstract class AttachWorkspaceResourceEndpointBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// <see cref="IWorkspaceAccessPolicy.MayWrite"/> decides: the owner, a member whose role may
-    /// change it, or a holder of <c>workspaces:write</c> -- so the platform permission is not the gate
+    /// <see cref="IWorkspaceAccessPolicy.MayAddItems"/> decides: the owner, a member whose role adds
+    /// items of the type, or a holder of <c>workspaces:write</c> -- so the platform permission is not the gate
     /// in front of it (FDW-936). A data set asks <see cref="IWorkspaceAccessPolicy.MayAttachDataSet"/>
     /// instead, which also needs the caller to see the set and hold a grant for it (FDW-937).
     /// </remarks>
@@ -135,7 +135,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
     /// <summary>Resolves a human label for the attached resource, from the package that owns its kind.</summary>
     /// <remarks>
     /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view, a connection and a
-    /// data store have one. A registered kind whose owner states none (Pipeline and Calculation, today) refuses with <c>WorkspaceResourceKindNotAttachable</c>, which says so, rather than falling back
+    /// data store have one. A registered kind whose owner states none (Pipeline and Calculation, today) refuses with <c>WorkspaceItemTypeNotAttachable</c>, which says so, rather than falling back
     /// to the raw resource id as a label: inventing a name would read as a real label rather than as the gap it is. A resource that is not there, or was retired, refuses with
     /// <c>WorkspaceChildNotFound</c>.
     /// </remarks>
@@ -155,7 +155,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
         if (ReferenceEquals(read.Value.State, WorkspaceSubjectLabelStates.KindStatesNoLabel))
         {
             return GenericResult<string>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceResourceKindNotAttachable"), Logger,
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeNotAttachable"), Logger,
                 ResultDetails.Create("name", workspaceName, "kind", resourceType));
         }
 
@@ -182,7 +182,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
         // Asked before any conflict is reported: the base answers 409 ahead of Create, and a 409 naming
         // what is already here would confirm a workspace the caller may not see. A refused caller goes
         // on to Create, which refuses them with the policy's own answer (FDW-937).
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayAddItems(workspace.Value, request.ResourceType, ct).ConfigureAwait(false);
         if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
         if (permitted.IsFailure) return GenericResult<bool>.Success(false);
 
@@ -207,26 +207,26 @@ public abstract class AttachWorkspaceResourceEndpointBase
             : $"'{_conflict.Name}' is already attached to '{request.Name}' as {_conflict.Relationship}";
 
     // An attach as owned writes an Owns link, which a kind that states it cannot be owned is refused (FDW-8980), as placement and the owner service refuse it.
-    private IGenericResult NotOwnable(AttachWorkspaceResourceRequest request, IWorkspaceResourceKind kind) =>
+    private IGenericResult NotOwnable(AttachWorkspaceResourceRequest request, IWorkspaceItemType kind) =>
         !kind.CanBeOwned && ReferenceEquals(WorkspaceResourceRelationships.ByName(request.Relationship), WorkspaceResourceRelationships.ByName("Owns"))
             ? GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceResourceKindNotOwnable"), Logger,
-                ResultDetails.Create("name", request.Name, "kind", request.ResourceType, "kinds", OwnableResourceKinds.Names()))
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeNotOwnable"), Logger,
+                ResultDetails.Create("name", request.Name, "kind", request.ResourceType, "kinds", OwnableItemTypes.Names()))
             : GenericResult.Success();
 
     /// <inheritdoc />
     protected override async Task<IGenericResult<WorkspaceMapNodeDto>> Create(
         AttachWorkspaceResourceRequest request, CancellationToken ct)
     {
-        var kind = WorkspaceResourceKinds.ByName(request.ResourceType);
-        if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+        var kind = WorkspaceItemTypes.ByName(request.ResourceType);
+        if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
         {
             return GenericResult<WorkspaceMapNodeDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown"), Logger,
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
                 ResultDetails.Create(
                     "name", request.Name,
                     "value", request.ResourceType,
-                    "kinds", string.Join(", ", WorkspaceResourceKinds.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
+                    "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
         }
 
         if (ReferenceEquals(WorkspaceResourceRelationships.ByName(request.Relationship), WorkspaceResourceRelationships.NotFound))
@@ -234,6 +234,12 @@ public abstract class AttachWorkspaceResourceEndpointBase
             return GenericResult<WorkspaceMapNodeDto>.Failure(
                 WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
                 ResultDetails.Create("name", request.Name, "field", "relationship", "value", request.Relationship ?? string.Empty));
+        }
+
+        if (kind.Listing.ReadByOwnSource)
+        {
+            return GenericResult<WorkspaceMapNodeDto>.Failure(
+                WorkspacesResultCodes.ByName("WorkspaceItemTypeNotLinked"), Logger, ResultDetails.Create("name", request.Name, "kind", kind.Name));
         }
 
         var notOwnable = NotOwnable(request, kind);
@@ -245,8 +251,11 @@ public abstract class AttachWorkspaceResourceEndpointBase
 
         var permitted = string.Equals(request.ResourceType, "DataSet", StringComparison.Ordinal)
             ? await _access.MayAttachDataSet(workspace.Value, request.ResourceId, ct).ConfigureAwait(false)
-            : await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+            : await _access.MayAddItems(workspace.Value, request.ResourceType, ct).ConfigureAwait(false);
         if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMapNodeDto>();
+
+        var held = WorkspaceItemAllowance.Check(workspace.Value, kind, Logger);
+        if (held.IsFailure) return held.ToNewResult<WorkspaceMapNodeDto>();
 
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var addedByUserId))
         {
@@ -360,7 +369,7 @@ public abstract class AttachWorkspaceResourceEndpointBase
                 return MoveRefused(request);
             }
 
-            var permitted = await _access.MayWrite(current, ct).ConfigureAwait(false);
+            var permitted = await _access.MayManageItems(current, request.ResourceType, ct).ConfigureAwait(false);
             if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<IReadOnlyList<Guid>>();
             if (permitted.IsFailure)
             {

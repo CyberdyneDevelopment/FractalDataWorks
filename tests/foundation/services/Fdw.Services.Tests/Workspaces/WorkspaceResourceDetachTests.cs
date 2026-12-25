@@ -63,7 +63,7 @@ public sealed class WorkspaceResourceDetachTests
         return new WorkspaceChildRetirement(gateways.Object, "ConfigurationDb", "workspace", NullLogger<WorkspaceChildRetirement>.Instance);
     }
 
-    private static DataWorkspaceConfiguration Workspace() => new()
+    private static WorkspaceConfiguration Workspace() => new()
     {
         Id = Guid.CreateVersion7(),
         Name = "VendorTeam",

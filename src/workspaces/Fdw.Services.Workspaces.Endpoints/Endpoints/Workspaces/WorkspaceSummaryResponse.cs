@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using Fdw.Web.Endpoints.Contracts;
 
 namespace Fdw.Services.Workspaces.Endpoints;
@@ -53,8 +54,11 @@ public class WorkspaceSummaryResponse : ResourceSummary
     /// </remarks>
     public string? Purpose { get; set; }
 
-    /// <summary>Gets or sets the workspace's implementation: its type, the name of an option of <c>WorkspaceTypes</c> (DataWorkspace or DataDevelopmentWorkspace).</summary>
-    public string Implementation { get; set; } = string.Empty;
+    /// <summary>Gets or sets whether data work is developed here before it is finished, so that a promotion may come from this workspace.</summary>
+    public bool HoldsDevelopmentWork { get; set; }
+
+    /// <summary>Gets or sets whether finished data work may be promoted into this workspace.</summary>
+    public bool AcceptsPromotions { get; set; }
 
     /// <summary>Gets or sets the lifecycle status.</summary>
     public string Status { get; set; } = string.Empty;
@@ -73,4 +77,7 @@ public class WorkspaceSummaryResponse : ResourceSummary
 
     /// <summary>Gets or sets when the project was created.</summary>
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Gets or sets the names of the types of item the workspace may hold.</summary>
+    public IList<string> ItemTypes { get; set; } = [];
 }

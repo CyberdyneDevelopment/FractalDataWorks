@@ -33,7 +33,7 @@ public sealed class DataStorePromotionMoverTests
     private readonly Mock<IConfigurationPlacement> _placement = new();
 
     private static PromotionMoveRequest Request() => new(
-        new DataWorkspaceConfiguration { Id = SourceId, Name = "Sandbox" }, new DataWorkspaceConfiguration { Id = TargetId, Name = "Production" }, StoreId);
+        new WorkspaceConfiguration { Id = SourceId, Name = "Sandbox" }, new WorkspaceConfiguration { Id = TargetId, Name = "Production" }, StoreId);
 
     private PreparedDataStoreMove Prepared()
     {

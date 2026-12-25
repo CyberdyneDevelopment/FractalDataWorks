@@ -21,11 +21,11 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// <remarks>
 /// Only a platform administrator makes a tenant. The permission policy on the host's endpoint says who may call at all; the platform
 /// administrator check here is the second half, because the policy is held by roles below the platform too. The endpoint resolves the
-/// person, hands the work to <see cref="ITenantFounding"/>, records the change in the audit and answers with the tenant as it now is.
+/// person, hands the work to <see cref="ITenantWriter"/>, records the change in the audit and answers with the tenant as it now is.
 /// </remarks>
 public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, TenantDetailPayload>
 {
-    private readonly ITenantFounding _founding;
+    private readonly ITenantWriter _writer;
     private readonly ITenantProvider _tenants;
     private readonly IUserConfigurationProvider _users;
     private readonly IAdministrativeAudit _audit;
@@ -37,14 +37,14 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
     /// <summary>Initializes a new instance of the <see cref="CreateTenantEndpointBase"/> class.</summary>
     protected CreateTenantEndpointBase(
         ILogger logger,
-        ITenantFounding founding,
+        ITenantWriter writer,
         ITenantProvider tenants,
         IUserConfigurationProvider users,
         IAdministrativeAudit audit,
         ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
-        _founding = founding;
+        _writer = writer;
         _tenants = tenants;
         _users = users;
         _audit = audit;
@@ -84,17 +84,20 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
             return;
         }
 
-        var founded = await _founding
-            .Found(new NewTenant(req.Name, req.Slug, req.OrgPrefix, req.ConnectionName, req.Implementation, req.OrganizationSlug), administratorId, req.AdministratorRole, ct)
-            .ConfigureAwait(false);
-        if (founded.IsFailure)
+        var request = new NewTenant(
+            req.Name, req.Slug, req.OrgPrefix, req.ConnectionName, req.Implementation, req.OrganizationSlug, new NewOrganizationWorkspace(administratorId, req.DefaultWorkspaceTemplate))
         {
-            await Send.ResultAsync(TenantProblem.Of(founded, HttpContext)).ConfigureAwait(false);
+            Administrator = new NewTenantAdministrator(administratorId, req.AdministratorRole),
+        };
+        var created = await _writer.Create(request, ct).ConfigureAwait(false);
+        if (created.IsFailure)
+        {
+            await Send.ResultAsync(TenantProblem.Of(created, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        TenantEndpointLog.TenantMade(EndpointLogger, founded.Value, req.Slug, administratorId);
-        await Answer(founded.Value, req, administratorId, ct).ConfigureAwait(false);
+        TenantEndpointLog.TenantMade(EndpointLogger, created.Value, req.Slug, administratorId);
+        await Answer(created.Value, req, administratorId, ct).ConfigureAwait(false);
     }
 
     // The route and the body name the person by id or by user name; either way they must already have an account.
@@ -111,7 +114,7 @@ public abstract class CreateTenantEndpointBase : Endpoint<CreateTenantRequest, T
     {
         // A tenant that was made is recorded whatever the caller does; a dropped request must not leave a made tenant unaudited (FDW-5271).
         var audited = await TenantChangeAudit.Record(_audit, "TenantMade", tenantId, null,
-            $"Slug='{req.Slug}'; Name='{req.Name}'; Implementation='{req.Implementation}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'", CancellationToken.None).ConfigureAwait(false);
+            $"Slug='{req.Slug}'; Name='{req.Name}'; Implementation='{req.Implementation}'; FirstAdministrator='{administratorId}'; Role='{req.AdministratorRole}'; DefaultWorkspace='{req.DefaultWorkspaceTemplate}'", CancellationToken.None).ConfigureAwait(false);
         if (audited.IsFailure)
         {
             TenantEndpointLog.ChangeNotAudited(EndpointLogger, tenantId, audited.CurrentMessage);

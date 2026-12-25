@@ -9,5 +9,5 @@ public interface IWorkspaceResourceMovers
     /// <summary>Finds the one mover of a kind.</summary>
     /// <param name="kind">The kind to move.</param>
     /// <returns>The mover; a failure when none is registered for the kind, or more than one is.</returns>
-    IGenericResult<IWorkspaceResourceMover> Find(IWorkspaceResourceKind kind);
+    IGenericResult<IWorkspaceResourceMover> Find(IWorkspaceItemType kind);
 }

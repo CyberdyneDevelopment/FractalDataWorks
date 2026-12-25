@@ -16,7 +16,8 @@ namespace Fdw.Services.Workspaces;
 /// <remarks>
 /// A workspace's <c>Description</c> is not a column of <c>workspace.WorkspaceConfiguration</c> (FDW-6208): it is a row of the descriptions table under the
 /// description type <c>Workspace</c>, written in the unit of the workspace's save, read with every workspace this provider composes with its filled members, and removed with the
-/// workspace. A list search finds a workspace by its name and its description (FDW-8146).
+/// workspace. A list search finds a workspace by its name and its description (FDW-8146). A workspace of a type this host does not have is left out of a list and reported in
+/// the answer, so one type a host lacks does not stop every other workspace being listed; a read or a change of that one workspace is still refused.
 /// </remarks>
 public sealed class WorkspaceConfigurationProvider
     : DomainConfigurationProviderBase<IWorkspaceImplementationConfiguration>,
@@ -25,6 +26,9 @@ public sealed class WorkspaceConfigurationProvider
       IConfigurationOwnText<IWorkspaceImplementationConfiguration>,
       IReferencedConfigurationProvider<IWorkspaceImplementationConfiguration>
 {
+    /// <summary>The name the one workspace implementation is registered under, which every workspace's domain row states.</summary>
+    public const string ImplementationName = "Workspace";
+
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
     private readonly IDescriptionWriter _writer;

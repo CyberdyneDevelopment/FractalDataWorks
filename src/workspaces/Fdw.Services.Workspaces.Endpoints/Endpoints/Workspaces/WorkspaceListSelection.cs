@@ -28,6 +28,10 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// policy decides from its id. Its organization cannot be read, so it is kept whatever organization the request asks for. On the page it fails that page
 /// (SERVICES-91006, the member page read); a row deleted meanwhile is left out of the page and of the total.
 /// </para>
+/// <para>
+/// A selected workspace of a type this host does not have is left out of the page and of the total, whoever asks: nothing of it can be read, so nobody is told of it here.
+/// The provider logs each one it leaves out, with the type its row names.
+/// </para>
 /// </remarks>
 public sealed class WorkspaceListSelection
 {
@@ -123,7 +127,7 @@ public sealed class WorkspaceListSelection
     // can grant. A decision that could not be made ends the request; it is never answered as a shorter list.
     private async Task<IGenericResult<bool>> ViewedWithoutImplementation(DomainConfiguration row, CancellationToken ct)
     {
-        var views = await _access.MayView(new DataWorkspaceConfiguration { Id = row.Id, Name = row.Name }, ct).ConfigureAwait(false);
+        var views = await _access.MayView(new WorkspaceConfiguration { Id = row.Id, Name = row.Name }, ct).ConfigureAwait(false);
         return WorkspaceAccessRefusals.IsUndetermined(views)
             ? views.ToNewResult<bool>()
             : GenericResult<bool>.Success(views.IsSuccess);

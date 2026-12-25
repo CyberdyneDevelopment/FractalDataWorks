@@ -79,16 +79,26 @@ public abstract class SetMemberAppEndpointBase<TConfiguration> : Endpoint<SetMem
             return;
         }
 
-        var set = enabled
-            ? await _links.AppLinks.Attach(member.Value!, req.App, ct).ConfigureAwait(false)
-            : await _links.AppLinks.Detach(member.Value!, req.App, ct).ConfigureAwait(false);
-        if (set.IsFailure)
+        // The read above can be of a member another host has since made again, so the link is written on the member as the store holds it (FDW-10293).
+        AppLinkRequest? linked = null;
+        var set = await _links.WriteHolding(
+            req.Name,
+            async (id, name, unit) =>
+            {
+                linked = new AppLinkRequest(_links.AppLinkKind, id, name);
+                return enabled
+                    ? await _links.AppLinks.Attach(linked, req.App, unit, ct).ConfigureAwait(false)
+                    : await _links.AppLinks.Detach(linked, req.App, ct).ConfigureAwait(false);
+            },
+            ct).ConfigureAwait(false);
+        if (set.IsFailure || linked is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(set, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                set.IsFailure ? set : GenericResult.Failure(AppEndpointLog.MemberNotFound(_logger, _links.AppLinkKind, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var apps = await _links.AppLinks.AppsOf(member.Value!, ct).ConfigureAwait(false);
+        var apps = await _links.AppLinks.AppsOf(linked, ct).ConfigureAwait(false);
         if (apps.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(apps, HttpContext)).ConfigureAwait(false);

@@ -14,7 +14,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <summary>Lists what a workspace holds: each resource attached to it, with how it holds it (FDW-9475).</summary>
 /// <remarks>
 /// Reads the aggregate's composed Resources, as <see cref="ListWorkspaceMembersEndpointBase"/> reads its Members. Two filters narrow the rows, each checked against its
-/// collection (<see cref="WorkspaceResourceRelationships"/>, <see cref="WorkspaceResourceKinds"/>): a value neither knows is refused, never read as "no filter". The page is cut
+/// collection (<see cref="WorkspaceResourceRelationships"/>, <see cref="WorkspaceItemTypes"/>): a value neither knows is refused, never read as "no filter". The page is cut
 /// by the list base from the configured paging, like the other workspace lists.
 /// </remarks>
 public abstract class ListWorkspaceResourcesEndpointBase
@@ -66,8 +66,8 @@ public abstract class ListWorkspaceResourcesEndpointBase
         if (workspace.IsFailure) return workspace.ToNewResult<List<WorkspaceHeldResourceDto>>();
         if (workspace.Value is null) return Hidden(request.Name);
 
-        var permitted = await _access.MayView(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.ItemAccess(workspace.Value, ct).ConfigureAwait(false);
+        if (permitted.IsFailure || permitted.Value is not { } access)
         {
             // A hidden workspace answers as an absent one does here, holding nothing, so its name cannot be confirmed by probing; an undetermined decision is passed on.
             return WorkspaceAccessRefusals.Hides(permitted)
@@ -76,6 +76,7 @@ public abstract class ListWorkspaceResourcesEndpointBase
         }
 
         var rows = workspace.Value.Resources
+            .Where(r => access.On(r.ResourceType).MayView)
             .Where(r => filters.Value.Relationship is null || string.Equals(r.Relationship, filters.Value.Relationship, StringComparison.OrdinalIgnoreCase))
             .Where(r => filters.Value.ResourceType is null || string.Equals(r.ResourceType, filters.Value.ResourceType, StringComparison.OrdinalIgnoreCase))
             .Select(r => new WorkspaceHeldResourceDto
@@ -120,15 +121,15 @@ public abstract class ListWorkspaceResourcesEndpointBase
         string? resourceType = null;
         if (request.ResourceType is not null)
         {
-            var kind = WorkspaceResourceKinds.ByName(request.ResourceType);
-            if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+            var kind = WorkspaceItemTypes.ByName(request.ResourceType);
+            if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
                 return GenericResult<(string?, string?)>.Failure(
-                    WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown"), Logger,
+                    WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
                     ResultDetails.Create(
                         "name", request.Name,
                         "value", request.ResourceType,
-                        "kinds", string.Join(", ", WorkspaceResourceKinds.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
+                        "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(k => k.Name).OrderBy(n => n, StringComparer.Ordinal))));
             }
 
             resourceType = kind.Name;

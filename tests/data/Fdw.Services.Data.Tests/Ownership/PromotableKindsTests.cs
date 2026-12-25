@@ -15,16 +15,16 @@ public sealed class PromotableKindsTests
     [Trait("Priority", "P1")]
     public void ADataSetADataStoreADataContainerAndADataPathCanBePromoted()
     {
-        new DataSetResourceKind().CanBePromoted.ShouldBeTrue();
-        new DataStoreResourceKind().CanBePromoted.ShouldBeTrue();
-        new DataContainerResourceKind().CanBePromoted.ShouldBeTrue();
-        new DataPathResourceKind().CanBePromoted.ShouldBeTrue();
+        new DataSetItemType().CanBePromoted.ShouldBeTrue();
+        new DataStoreItemType().CanBePromoted.ShouldBeTrue();
+        new DataContainerItemType().CanBePromoted.ShouldBeTrue();
+        new DataPathItemType().CanBePromoted.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ADataViewCannotBePromoted()
     {
-        new DataViewResourceKind().CanBePromoted.ShouldBeFalse();
+        new DataViewItemType().CanBePromoted.ShouldBeFalse();
     }
 }

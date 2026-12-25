@@ -158,8 +158,6 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
             builder.Services.TryAddSingleton<IRecipientDomainPolicy, RecipientDomainPolicy>();
             // Decides whether an administrator of one tenant may change another tenant's object (FDW-4459); it reads the settings provider above.
             builder.Services.TryAddSingleton<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy, CrossTenantChangePolicy>();
-            // Says whether founding makes a default workspace (FDW-4599); it reads the settings provider above.
-            builder.Services.TryAddSingleton<Fdw.Services.Multitenancy.Abstractions.IWorkspaceFoundingPolicy, WorkspaceFoundingPolicy>();
             // Says whether a join run in memory ignores case when it matches text (FDW-8053); it reads the settings provider above.
             builder.Services.TryAddSingleton<Fdw.Data.Abstractions.IInMemoryJoinPolicy, InMemoryJoinPolicy>();
             // Says whether a pipeline run may use a table that is not recorded (FDW-7988); it reads the server and tenant setting providers above, no scope opened per read.

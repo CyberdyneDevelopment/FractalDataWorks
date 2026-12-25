@@ -36,4 +36,25 @@ public interface IWorkspaceChildRetirement
     /// <returns>Success; a coded failure when the row cannot be retired, the resource then still in the workspace.</returns>
     Task<IGenericResult> DetachResource(
         IWorkspaceImplementationConfiguration workspace, WorkspaceResourceConfiguration resource, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a role the workspace states: retires its row and those of its rights, and takes them out of the workspace as read.</summary>
+    /// <param name="workspace">The workspace, with its roles loaded.</param>
+    /// <param name="role">The role, as found among the workspace's roles.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success; a coded failure when a row cannot be retired.</returns>
+    Task<IGenericResult> RemoveRole(IWorkspaceImplementationConfiguration workspace, WorkspaceRoleConfiguration role, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one right of a role: retires its row and takes it out of the workspace as read.</summary>
+    /// <param name="workspace">The workspace, with its roles loaded.</param>
+    /// <param name="right">The right, as found among the workspace's rights.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success; a coded failure when the row cannot be retired.</returns>
+    Task<IGenericResult> RemoveRoleRight(IWorkspaceImplementationConfiguration workspace, WorkspaceRoleRightConfiguration right, CancellationToken cancellationToken = default);
+
+    /// <summary>Takes an item type off what the workspace may hold: retires its row and takes it out of the workspace as read.</summary>
+    /// <param name="workspace">The workspace, with its item types loaded.</param>
+    /// <param name="itemType">The item type, as found among the workspace's item types.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>Success; a coded failure when the row cannot be retired.</returns>
+    Task<IGenericResult> RemoveItemType(IWorkspaceImplementationConfiguration workspace, WorkspaceItemTypeConfiguration itemType, CancellationToken cancellationToken = default);
 }

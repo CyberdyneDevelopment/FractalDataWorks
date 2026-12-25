@@ -13,6 +13,8 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy;
 

@@ -21,6 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -43,12 +44,12 @@ public sealed class AttachWorkspaceResourceLabelTests
         var workspaces = Workspaces(resources);
         var placement = Placement();
 
-        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Owns");
+        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreItemType.KindName, storeId, "Owns");
 
         attached.IsSuccess.ShouldBeTrue(attached.CurrentMessage);
         var node = attached.Value.ShouldNotBeNull();
         node.Label.ShouldBe("Weather store");
-        node.NodeType.ShouldBe(DataStoreResourceKind.KindName);
+        node.NodeType.ShouldBe(DataStoreItemType.KindName);
         node.Category.ShouldBe("Owns");
         var link = resources.ShouldHaveSingleItem();
         link.ResourceId.ShouldBe(storeId);
@@ -60,7 +61,7 @@ public sealed class AttachWorkspaceResourceLabelTests
             w => w.UpdateAlongside(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()), Times.Once);
         placement.Verify(
-            p => p.Reown(It.Is<PlacementRequest>(r => r.Kind == DataStoreResourceKind.KindName && r.Id == storeId), WorkspaceId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
+            p => p.Reown(It.Is<PlacementRequest>(r => r.Kind == DataStoreItemType.KindName && r.Id == storeId), WorkspaceId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -74,7 +75,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var workspaces = Workspaces([]);
         var placement = Placement(GenericResult.Failure(new GenericMessage("re-owning refused")));
 
-        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Owns");
+        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreItemType.KindName, storeId, "Owns");
 
         // The workspace's own write and the re-owning are one unit: the refusal is the answer, and the provider rolls the unit back.
         attached.IsFailure.ShouldBeTrue();
@@ -91,7 +92,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var workspaces = Workspaces([]);
         var placement = Placement();
 
-        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Uses");
+        var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object).Attach("Quakes", DataStoreItemType.KindName, storeId, "Uses");
 
         attached.IsSuccess.ShouldBeTrue(attached.CurrentMessage);
         workspaces.Verify(
@@ -113,11 +114,11 @@ public sealed class AttachWorkspaceResourceLabelTests
         var access = Access(mayWriteCurrent: true);
 
         var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object, Owners(current.Object.Id), access.Object)
-            .Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Owns");
+            .Attach("Quakes", DataStoreItemType.KindName, storeId, "Owns");
 
         // FDW-9475: the move changes both workspaces, so both are asked; the old owner's link is retired in the unit that writes the new one.
         attached.IsSuccess.ShouldBeTrue(attached.CurrentMessage);
-        access.Verify(a => a.MayWrite(current.Object, It.IsAny<CancellationToken>()), Times.Once);
+        access.Verify(a => a.MayManageItems(current.Object, DataStoreItemType.KindName, It.IsAny<CancellationToken>()), Times.Once);
         placement.Verify(
             p => p.Reown(It.Is<PlacementRequest>(r => r.Id == storeId), WorkspaceId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -135,7 +136,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var placement = Placement();
 
         var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object, Owners(current.Object.Id), Access(mayWriteCurrent: false).Object)
-            .Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Owns");
+            .Attach("Quakes", DataStoreItemType.KindName, storeId, "Owns");
 
         // A non-member of the current owner cannot take ownership by attaching Owns: a coded 403 (10xxxx), and nothing changes.
         attached.IsFailure.ShouldBeTrue();
@@ -155,7 +156,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var placement = Placement();
 
         var attached = await Probe(workspaces.Object, Labels(stores: stores.Object), placement.Object, Owners(Guid.CreateVersion7()))
-            .Attach("Quakes", DataStoreResourceKind.KindName, storeId, "Owns");
+            .Attach("Quakes", DataStoreItemType.KindName, storeId, "Owns");
 
         attached.IsFailure.ShouldBeTrue();
         attached.Code!.Name.ShouldBe("WorkspaceOwnershipMoveNotPermitted");
@@ -175,7 +176,7 @@ public sealed class AttachWorkspaceResourceLabelTests
 
     private static Mock<IWorkspaceImplementationConfiguration> Workspace(Guid id, string name)
     {
-        var workspace = new Mock<IWorkspaceImplementationConfiguration>();
+        var workspace = new Mock<IWorkspaceImplementationConfiguration>().WithDataContents();
         workspace.SetupGet(w => w.Id).Returns(id);
         workspace.SetupGet(w => w.Name).Returns(name);
         return workspace;
@@ -197,8 +198,11 @@ public sealed class AttachWorkspaceResourceLabelTests
     {
         var access = new Mock<IWorkspaceAccessPolicy>();
         access
-            .Setup(a => a.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IWorkspaceImplementationConfiguration workspace, CancellationToken _) =>
+            .Setup(a => a.MayAddItems(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == WorkspaceId), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        access
+            .Setup(a => a.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IWorkspaceImplementationConfiguration workspace, string _, CancellationToken _) =>
                 mayWriteCurrent || workspace.Id == WorkspaceId ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("not a member")));
         return access;
     }
@@ -211,7 +215,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var resources = new List<WorkspaceResourceConfiguration>();
         var workspaces = Workspaces(resources);
 
-        var attached = await Probe(workspaces.Object, Labels(stores: Stores().Object)).Attach("Quakes", DataStoreResourceKind.KindName, Guid.CreateVersion7(), "Owns");
+        var attached = await Probe(workspaces.Object, Labels(stores: Stores().Object)).Attach("Quakes", DataStoreItemType.KindName, Guid.CreateVersion7(), "Owns");
 
         attached.IsFailure.ShouldBeTrue();
         attached.Code!.Name.ShouldBe("WorkspaceChildNotFound");
@@ -228,7 +232,7 @@ public sealed class AttachWorkspaceResourceLabelTests
         var label = await Probe(Workspaces([]).Object, Labels(stores: Stores().Object)).Label("Quakes", "Pipeline", Guid.CreateVersion7());
 
         label.IsFailure.ShouldBeTrue();
-        label.Code!.Name.ShouldBe("WorkspaceResourceKindNotAttachable");
+        label.Code!.Name.ShouldBe("WorkspaceItemTypeNotAttachable");
         label.Code.FormatClientMessage(label.Details)
             .ShouldBe("Workspace 'Quakes' rejected: a Pipeline cannot be attached yet; its kind is registered but no label resolver is wired for it");
     }
@@ -246,8 +250,8 @@ public sealed class AttachWorkspaceResourceLabelTests
             .ReturnsAsync(GenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>.Success([view, scoped]));
         var endpoint = Probe(Workspaces([]).Object, Labels(variations: variations.Object));
 
-        var named = await endpoint.Label("Quakes", DataViewResourceKind.KindName, view.Id);
-        var refused = await endpoint.Label("Quakes", DataViewResourceKind.KindName, scoped.Id);
+        var named = await endpoint.Label("Quakes", DataViewItemType.KindName, view.Id);
+        var refused = await endpoint.Label("Quakes", DataViewItemType.KindName, scoped.Id);
 
         named.IsSuccess.ShouldBeTrue(named.CurrentMessage);
         named.Value.ShouldBe("My view");
@@ -311,7 +315,7 @@ public sealed class AttachWorkspaceResourceLabelTests
     // The workspace attached to, "Quakes", and those that own a thing now, read as the caller sees them.
     private static Mock<IWorkspaceConfigurationProvider> Workspaces(List<WorkspaceResourceConfiguration> resources, params IWorkspaceImplementationConfiguration[] visible)
     {
-        var workspace = new Mock<IWorkspaceImplementationConfiguration>();
+        var workspace = new Mock<IWorkspaceImplementationConfiguration>().WithDataContents();
         workspace.SetupGet(w => w.Id).Returns(WorkspaceId);
         workspace.SetupGet(w => w.Name).Returns("Quakes");
         workspace.SetupGet(w => w.Domain).Returns("Workspace");
@@ -377,7 +381,7 @@ public sealed class AttachWorkspaceResourceLabelTests
             .ReturnsAsync(GenericResult<IReadOnlyList<ConnectionDomainConfiguration>>.Success([connection]));
         var labels = new WorkspaceSubjectLabels([new ConnectionSubjectLabelSource(() => connections.Object)], NullLogger<WorkspaceSubjectLabels>.Instance);
 
-        var attached = await Probe(Workspaces([]).Object, labels, Placement().Object).Attach("Quakes", ConnectionResourceKind.KindName, connection.Id, "Uses");
+        var attached = await Probe(Workspaces([]).Object, labels, Placement().Object).Attach("Quakes", ConnectionItemType.KindName, connection.Id, "Uses");
 
         attached.IsSuccess.ShouldBeTrue(attached.CurrentMessage);
         attached.Value.ShouldNotBeNull().Label.ShouldBe("Weather database");

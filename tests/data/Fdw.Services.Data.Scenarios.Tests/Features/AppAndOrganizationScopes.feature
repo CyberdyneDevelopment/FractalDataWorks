@@ -38,6 +38,19 @@ Feature: Data sets, connections and pipelines are scoped to an app and to an org
       | connection |
       | pipeline   |
 
+  Scenario Outline: A thing made again under a deleted one's name is put in an app at once
+    Given a <kind> of the scenario
+    And the <kind> is put in the app "data-portal"
+    When the <kind> is deleted and made again under its name
+    And the <kind> is put in the app "data-portal"
+    Then the list of the app "data-portal" holds the <kind>
+
+    Examples:
+      | kind       |
+      | data set   |
+      | connection |
+      | pipeline   |
+
   Scenario Outline: A request that cannot be carried out is refused, and the thing stays in no app
     Given a <kind> of the scenario
     When the <kind> is asked into the app "scenario-no-such-app"

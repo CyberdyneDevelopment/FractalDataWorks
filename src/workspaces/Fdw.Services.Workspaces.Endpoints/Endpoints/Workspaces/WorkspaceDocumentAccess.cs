@@ -1,13 +1,14 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Workspaces.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
 /// <summary>
-/// Decides who may reach a workspace's documents (FDW-8981), for every route of them: the caller must be able to view the workspace, and then to write it (an upload, a
-/// delete) or to read its rows (the list and a file).
+/// Decides who may reach a workspace's documents (FDW-8981), for every route of them: the caller must be able to view the workspace, and then to add documents to it (an
+/// upload), change them (a delete) or read them (the list and a file).
 /// </summary>
 /// <remarks>
 /// A caller who cannot view the workspace is answered as though it did not exist (404), so a route cannot be used to find out which workspaces there are. One who can view
@@ -15,25 +16,47 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </remarks>
 internal static class WorkspaceDocumentAccess
 {
-    /// <summary>Finds a workspace the caller may write.</summary>
+    /// <summary>Finds a workspace the caller may add a document to, which holds documents.</summary>
     /// <param name="workspaces">The workspaces.</param>
     /// <param name="access">The access policy.</param>
     /// <param name="name">The workspace's name.</param>
     /// <param name="logger">The logger the absence is written to.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The workspace, or the refusal.</returns>
-    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToWrite(
+    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToAdd(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
     {
-        var viewable = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
-        if (viewable.IsFailure || viewable.Value is not { } workspace)
-            return viewable;
+        var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } workspace)
+            return found;
 
-        var permitted = await access.MayWrite(workspace, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : viewable;
+        var permitted = await access.MayAddItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
+        if (permitted.IsFailure)
+            return permitted.ToNewResult<IWorkspaceImplementationConfiguration>();
+
+        var held = WorkspaceItemAllowance.Check(workspace, WorkspaceItemTypes.ByName(DocumentItemType.KindName), logger);
+        return held.IsFailure ? held.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
     }
 
-    /// <summary>Finds a workspace the caller may read the rows of.</summary>
+    /// <summary>Finds a workspace the caller may change the documents of.</summary>
+    /// <param name="workspaces">The workspaces.</param>
+    /// <param name="access">The access policy.</param>
+    /// <param name="name">The workspace's name.</param>
+    /// <param name="logger">The logger the absence is written to.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>The workspace, or the refusal.</returns>
+    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToManage(
+        IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
+    {
+        var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } workspace)
+            return found;
+
+        var permitted = await access.MayManageItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
+        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+    }
+
+    /// <summary>Finds a workspace the caller may read the documents of.</summary>
     /// <param name="workspaces">The workspaces.</param>
     /// <param name="access">The access policy.</param>
     /// <param name="name">The workspace's name.</param>
@@ -43,12 +66,12 @@ internal static class WorkspaceDocumentAccess
     public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToRead(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
     {
-        var viewable = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
-        if (viewable.IsFailure || viewable.Value is not { } workspace)
-            return viewable;
+        var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } workspace)
+            return found;
 
-        var permitted = await access.MayRead(workspace, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : viewable;
+        var permitted = await access.MayReadItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
+        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
     }
 
     private static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToView(
@@ -61,7 +84,8 @@ internal static class WorkspaceDocumentAccess
         if (found.Value is not { } workspace)
             return WorkspaceAccessRefusals.Absent<IWorkspaceImplementationConfiguration>(name, logger);
 
-        var viewed = await access.MayView(workspace, cancellationToken).ConfigureAwait(false);
+        // Asked first, so someone who may not view the workspace is told that it was not found, whatever they ask to do.
+        var viewed = await access.MayViewItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
         return viewed.IsFailure
             ? viewed.ToNewResult<IWorkspaceImplementationConfiguration>()
             : GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace);

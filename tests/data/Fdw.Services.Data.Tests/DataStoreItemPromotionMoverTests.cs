@@ -60,13 +60,13 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task A_container_reaches_the_path_it_sits_in()
     {
-        var prepared = await Prepare(DataContainerResourceKind.KindName, ContainerId);
+        var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
         prepared.IsSuccess.ShouldBeTrue(prepared.CurrentMessage);
         var move = prepared.Value.ShouldNotBeNull();
         move.Label.ShouldBe("SalesTable");
         var reached = move.Reaches.ShouldHaveSingleItem();
-        reached.Kind.Name.ShouldBe(DataPathResourceKind.KindName);
+        reached.Kind.Name.ShouldBe(DataPathItemType.KindName);
         reached.Id.ShouldBe(PathId);
         reached.Label.ShouldBe("SalesPath");
         move.Refusals.ShouldBeEmpty();
@@ -75,7 +75,7 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task A_path_reaches_the_store_it_belongs_to_and_no_container()
     {
-        var prepared = await Prepare(DataPathResourceKind.KindName, PathId);
+        var prepared = await Prepare(DataPathItemType.KindName, PathId);
 
         var move = prepared.Value.ShouldNotBeNull();
         move.Label.ShouldBe("SalesPath");
@@ -91,7 +91,7 @@ public sealed class DataStoreItemPromotionMoverTests
         _ownership.Setup(o => o.MayWrite(StoreId, new DataStoreItemAddress("SalesStore", "SalesPath", "SalesTable"), It.IsAny<DataStoreItemOwner?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
-        var prepared = await Prepare(DataContainerResourceKind.KindName, ContainerId);
+        var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
         var move = prepared.Value.ShouldNotBeNull();
         var refused = move.Refusals.ShouldHaveSingleItem();
@@ -104,7 +104,7 @@ public sealed class DataStoreItemPromotionMoverTests
         _ownership.Setup(o => o.Owners(StoreId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreItemOwners>.Failure(new GenericMessage(MessageSeverity.Error, "the owner rows could not be read", "Data-90001")));
 
-        var prepared = await Prepare(DataContainerResourceKind.KindName, ContainerId);
+        var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.Messages.ShouldContain(message => message.Code == "Data-90001");
@@ -115,7 +115,7 @@ public sealed class DataStoreItemPromotionMoverTests
     {
         _read = GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Failure(new GenericMessage(MessageSeverity.Error, "the stores could not be read", "Data-90002"));
 
-        var prepared = await Prepare(DataPathResourceKind.KindName, PathId);
+        var prepared = await Prepare(DataPathItemType.KindName, PathId);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.Messages.ShouldContain(message => message.Code == "Data-90002");
@@ -124,7 +124,7 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task An_item_no_store_holds_fails_the_preparation()
     {
-        var prepared = await Prepare(DataContainerResourceKind.KindName, Guid.NewGuid());
+        var prepared = await Prepare(DataContainerItemType.KindName, Guid.NewGuid());
 
         prepared.IsFailure.ShouldBeTrue();
     }
@@ -132,14 +132,14 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task The_move_writes_the_one_owning_link_under_the_target_and_records_nothing_when_the_permit_does_not_ask_for_it()
     {
-        var move = (await Prepare(DataContainerResourceKind.KindName, ContainerId)).Value.ShouldNotBeNull();
+        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).Value.ShouldNotBeNull();
 
         var moved = await move.Move(await Unit(), TestContext.Current.CancellationToken);
 
         moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
         _placement.Verify(
             p => p.Reown(
-                It.Is<PlacementRequest>(request => request.Kind == DataContainerResourceKind.KindName && request.Id == ContainerId && request.Name == "SalesTable"),
+                It.Is<PlacementRequest>(request => request.Kind == DataContainerItemType.KindName && request.Id == ContainerId && request.Name == "SalesTable"),
                 TargetId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _ownership.Verify(
@@ -159,7 +159,7 @@ public sealed class DataStoreItemPromotionMoverTests
                 StoreId, It.IsAny<DataStoreItemAddress>(), It.IsAny<DataPathConfiguration>(), It.IsAny<DataContainerConfiguration?>(),
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<DataStoreWritePermit>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the record could not be written", "Data-90003")));
-        var move = (await Prepare(DataContainerResourceKind.KindName, ContainerId)).Value.ShouldNotBeNull();
+        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).Value.ShouldNotBeNull();
 
         var moved = await move.Move(await Unit(), TestContext.Current.CancellationToken);
 
@@ -192,11 +192,11 @@ public sealed class DataStoreItemPromotionMoverTests
             Reads++;
             return Task.FromResult(_read);
         });
-        var mover = kindName == DataContainerResourceKind.KindName
+        var mover = kindName == DataContainerItemType.KindName
             ? new DataStoreItemPromotionMover(kindName, locator.FindContainer, DataStoreItemLocation.ReachedByContainer, _placement.Object, _ownership.Object, NullLogger.Instance)
             : new DataStoreItemPromotionMover(kindName, locator.FindPath, DataStoreItemLocation.ReachedByPath, _placement.Object, _ownership.Object, NullLogger.Instance);
-        var source = new DataWorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sandbox" };
-        var target = new DataWorkspaceConfiguration { Id = TargetId, Name = "Production" };
+        var source = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sandbox" };
+        var target = new WorkspaceConfiguration { Id = TargetId, Name = "Production" };
         return await mover.Prepare(new PromotionMoveRequest(source, target, itemId), TestContext.Current.CancellationToken);
     }
 

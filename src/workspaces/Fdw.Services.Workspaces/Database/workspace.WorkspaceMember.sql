@@ -42,10 +42,8 @@ ALTER TABLE workspace.WorkspaceMember
     CHECK (SubjectType IN ('User', 'Role'));
 GO
 
-ALTER TABLE workspace.WorkspaceMember
-    ADD CONSTRAINT CK_WorkspaceMember_MemberRole
-    CHECK (MemberRole IN ('Owner', 'Steward', 'Contributor', 'Consumer', 'Observer'));
-GO
+-- MemberRole carries no CHECK: Owner and Steward are roles of every workspace and the others are the workspace's own rows (workspace.WorkspaceRole). A name that is
+-- neither grants nothing.
 
 ALTER TABLE workspace.WorkspaceMember
     ADD CONSTRAINT CK_WorkspaceMember_State
@@ -84,9 +82,9 @@ CREATE UNIQUE INDEX UX_WorkspaceMember_Workspace_Subject_Current
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO
 
--- FDW-4239: the column holds the Id of the workspace (the Id of its row in workspace.DataWorkspaceConfiguration or workspace.DataDevelopmentWorkspaceConfiguration), not a RowId. No FOREIGN KEY: that Id is unique only through a filtered
+-- FDW-4239: the column holds the Id of the workspace (the Id of its row in workspace.Workspace, and of its row in workspace.WorkspaceConfiguration), not a RowId. No FOREIGN KEY: that Id is unique only through a filtered
 -- index, which a foreign key cannot reference. The property FdwOwner is how the datastore generator declares that the referenced row owns this one (DATASTORE-REPRESENTATION.md).
-EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.DataWorkspaceConfiguration,workspace.DataDevelopmentWorkspaceConfiguration',
+EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.WorkspaceConfiguration',
     @level0type = N'SCHEMA', @level0name = N'workspace',
     @level1type = N'TABLE',  @level1name = N'WorkspaceMember',
     @level2type = N'COLUMN', @level2name = N'WorkspaceConfigurationId';

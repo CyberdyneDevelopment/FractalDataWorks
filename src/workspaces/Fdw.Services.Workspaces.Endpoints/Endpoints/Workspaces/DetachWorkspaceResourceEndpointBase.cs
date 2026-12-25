@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -70,7 +70,12 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
             return;
         }
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
+        // Found in the workspace's composed resources: the row hangs from the workspace by its Id. What it is decides who may take it out; when it is not there, only a
+        // caller who may view the workspace is told so.
+        var found = workspace.Value.Resources.Where(x => x.Id == req.ResourceAttachmentId).ToList();
+        var permitted = found.Count == 0
+            ? await _access.MayView(workspace.Value, ct).ConfigureAwait(false)
+            : await _access.MayManageItems(workspace.Value, found[0].ResourceType, ct).ConfigureAwait(false);
         if (permitted.IsFailure)
         {
             // A workspace the caller may not view answers exactly as a missing one does.
@@ -81,8 +86,6 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
             return;
         }
 
-        // Found in the workspace's composed resources: the row hangs from the workspace by RowId.
-        var found = workspace.Value.Resources.Where(x => x.Id == req.ResourceAttachmentId).ToList();
         if (found.Count == 0)
         {
             var notFound = GenericResult.Failure(

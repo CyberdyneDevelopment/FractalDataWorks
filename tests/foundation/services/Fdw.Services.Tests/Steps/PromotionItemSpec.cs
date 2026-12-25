@@ -10,7 +10,7 @@ namespace Fdw.Services.Tests.Steps;
 /// <param name="Name">The label the item's mover answers.</param>
 /// <param name="Kind">The kind of the item.</param>
 /// <param name="Id">The item's id; a move keeps it.</param>
-internal sealed record PromotionItemSpec(string Name, IWorkspaceResourceKind Kind, Guid Id)
+internal sealed record PromotionItemSpec(string Name, IWorkspaceItemType Kind, Guid Id)
 {
     /// <summary>Gets what a read through the item reaches, as its mover answers it.</summary>
     public List<PromotionDependency> Reaches { get; } = [];

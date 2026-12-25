@@ -8,10 +8,13 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -34,12 +37,13 @@ public sealed class TenantWriterTests
         new() { Id = Platform, Name = "Platform", Slug = "platform", Implementation = "System", IsActive = false };
 
     private readonly Mock<ITenantConfigurationProvider> _tenants = new();
-    private readonly Mock<IOrganizationConfigurationProvider> _organizations = new();
-    private readonly Mock<IDomainRecordProvider<OrganizationDomainConfiguration>> _records = new();
+    private readonly Mock<IOrganizationWriter> _organizationWriter = new();
     private readonly List<string> _order = [];
 
     public TenantWriterTests()
     {
+        _organizationWriter.Setup(w => w.CheckParts(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _organizationWriter.Setup(w => w.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Guid.NewGuid()));
         ITenantImplementationConfiguration[] stored = [_global, _acme, _platform];
         _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success(stored));
@@ -56,16 +60,14 @@ public sealed class TenantWriterTests
             });
         _tenants.Setup(t => t.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success()).Callback(() => _order.Add("tenant"));
-        _organizations.Setup(o => o.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _organizationWriter.Setup(w => w.DeleteAll(Acme, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success()).Callback(() => _order.Add("organization"));
-        _records.Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync((DomainQuery query, CancellationToken _) =>
-            GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(
-                query.Skip, query.Take, false, _ => new[] { new OrganizationDomainConfiguration { Id = Guid.NewGuid(), Name = "Main" } }.ToAsyncEnumerable())));
     }
 
-    private TenantWriter Writer() => new(_tenants.Object, _organizations.Object, _records.Object);
+    private TenantWriter Writer() => new(_tenants.Object, _organizationWriter.Object, [new DefaultOrganizationOfTenant(_organizationWriter.Object)]);
 
-    private static NewTenant New(string name = "Beta", string slug = "beta", string implementation = "Normal") => new(name, slug, null, null, implementation, "main");
+    private static NewTenant New(string name = "Beta", string slug = "beta", string implementation = "Normal")
+        => new(name, slug, null, null, implementation, "main", new NewOrganizationWorkspace(Guid.NewGuid()));
 
     [Theory]
     [Trait("Priority", "P0")]

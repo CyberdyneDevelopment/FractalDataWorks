@@ -137,7 +137,7 @@ internal sealed record DataStoreRecordedWrite(
     }
 
     private static string KindOfItem(DataContainerConfiguration? container) =>
-        container is null ? DataPathResourceKind.KindName : DataContainerResourceKind.KindName;
+        container is null ? DataPathItemType.KindName : DataContainerItemType.KindName;
 
     private static Guid IdOfItem(DataPathConfiguration path, DataContainerConfiguration? container) =>
         container is null ? path.Id : container.Id;

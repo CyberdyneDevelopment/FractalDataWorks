@@ -229,6 +229,78 @@ public sealed class StoredChangeRefusalTests
         }
     }
 
+    // A write by name reads and claims the member in the unit, and is given the id and name the store holds (FDW-10293).
+    [Theory]
+    [InlineData("TheVersionRead", null)]
+    [InlineData("AnotherVersion", "SERVICES-42025")]
+    [InlineData("NoneAndNoRow", "SERVICES-31062")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task AWriteByNameIsMadeOnlyWhileTheStoreHoldsTheMember(string claim, string? refusal)
+    {
+        var (provider, gateway, _) = Dual(physicalKey: true);
+        var claimed = false;
+        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
+            {
+                if (command is IQueryCommand { ClaimsRows: true })
+                {
+                    claimed = true;
+                    return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(ClaimedRows(claim));
+                }
+
+                IEnumerable<Dictionary<string, object?>> plain = claimed && string.Equals(claim, "NoneAndNoRow", StringComparison.Ordinal) ? [] : [Row(("RowId", 7))];
+                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(plain);
+            });
+        (Guid Id, string Name, bool Claimed)? written = null;
+
+        var held = await provider.WriteHolding(
+            "Root",
+            (id, name, _) =>
+            {
+                written = (id, name, claimed);
+                return Task.FromResult(GenericResult.Success());
+            },
+            TestContext.Current.CancellationToken);
+
+        if (refusal is null)
+        {
+            held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
+            held.Value.ShouldBe(Member);
+            written.ShouldBe((Member, "Root", true));
+        }
+        else
+        {
+            held.IsFailure.ShouldBeTrue();
+            held.Messages.Select(message => message.Code).ShouldContain(refusal);
+            written.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AWriteByANameNoMemberHasIsNotMade()
+    {
+        var (provider, gateway, _) = Dual(physicalKey: true);
+        gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success([]));
+        var asked = false;
+
+        var held = await provider.WriteHolding(
+            "Gone",
+            (_, _, _) =>
+            {
+                asked = true;
+                return Task.FromResult(GenericResult.Success());
+            },
+            TestContext.Current.CancellationToken);
+
+        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
+        held.Value.ShouldBeNull();
+        asked.ShouldBeFalse();
+    }
+
     // What the claim reads: the version the change read (RowId 7), another version (RowId 9), or no current row.
     private static IEnumerable<Dictionary<string, object?>> ClaimedRows(string claim)
     {

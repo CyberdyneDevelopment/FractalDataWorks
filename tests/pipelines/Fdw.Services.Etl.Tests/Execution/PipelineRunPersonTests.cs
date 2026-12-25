@@ -147,7 +147,77 @@ public sealed class PipelineRunPersonTests
 
         result.IsFailure.ShouldBeTrue();
         result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("RUNPERSON-100831");
+        PipelineRequestProcessor.CodeOfIdentityNotResolved(result).ShouldBe(PipelineRunOutcomes.RunIdentityRefused.Name);
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonWhosePermissionsAStoreDidNotAnswerForIsRefusedAndClosesAsRunIdentityUnreadable()
+    {
+        _permissions.Setup(p => p.Get(Person.ToString(), Tenant, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Failure(Outage("the role assignments could not be read")));
+        using var services = Services();
+
+        var result = await PipelineRequestProcessor.ResolveRunIdentity(
+            services, Request(Person), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.Select(message => message.Code).ShouldContain("RUNPERSON-100831");
+        FailureCategory.Of(result).ShouldBeSameAs(ResultCategories.Dependency);
+        PipelineRequestProcessor.CodeOfIdentityNotResolved(result).ShouldBe(PipelineRunOutcomes.RunIdentityUnreadable.Name);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ADisabledPersonClosesAsRunIdentityRefused()
+    {
+        PersonHolds("datasets:read", "pipelines:execute");
+        PersonIsEligible(false, "the account is disabled");
+        using var services = Services();
+
+        var result = await PipelineRequestProcessor.ResolveRunIdentity(
+            services, Request(Person), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        PipelineRequestProcessor.CodeOfIdentityNotResolved(result).ShouldBe(PipelineRunOutcomes.RunIdentityRefused.Name);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ATenantRunWhoseRolesAStoreDidNotAnswerForClosesAsRunIdentityUnreadable()
+    {
+        _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Failure(Outage("the role store could not be reached")));
+        using var services = Services();
+
+        var result = await PipelineRequestProcessor.ResolveRunIdentity(
+            services, Request(null), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        FailureCategory.Of(result).ShouldBeSameAs(ResultCategories.Dependency);
+        PipelineRequestProcessor.CodeOfIdentityNotResolved(result).ShouldBe(PipelineRunOutcomes.RunIdentityUnreadable.Name);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ATenantRunWhoseRoleNoLongerExistsClosesAsRunIdentityRefused()
+    {
+        _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Failure(new GenericMessage("the role DataWriter does not exist")));
+        using var services = Services();
+
+        var result = await PipelineRequestProcessor.ResolveRunIdentity(
+            services, Request(null), NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        PipelineRequestProcessor.CodeOfIdentityNotResolved(result).ShouldBe(PipelineRunOutcomes.RunIdentityRefused.Name);
+    }
+
+    // A failure in the Dependency category (7), as a store that did not answer raises it.
+    private static GenericMessage Outage(string text) => new(MessageSeverity.Error, text, "STORE-71004");
 
     [Fact]
     [Trait("Priority", "P0")]

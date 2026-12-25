@@ -2332,6 +2332,50 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         return committed.IsSuccess ? changed : committed.ToNewResult<TImplementationConfiguration>();
     }
 
+    /// <summary>Runs a write on the member of a name, which is read from the store and held until the write ends (FDW-10293).</summary>
+    /// <remarks>
+    /// The name is read in a unit of work, which no cache answers, and the member is claimed as a write of it claims it: a delete of it waits
+    /// until the write ends, so what is written for it names a member that is there.
+    /// </remarks>
+    /// <param name="name">The member's name.</param>
+    /// <param name="write">The write, given the member's durable id, its stored name and the unit that holds it.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The member's durable id; null when no member has the name, and nothing is written; otherwise why the write was not made.</returns>
+    public async Task<IGenericResult<Guid?>> WriteHolding(
+        string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken cancellationToken = default)
+    {
+        var unit = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
+        if (unit.IsFailure) return unit.ToNewResult<Guid?>();
+
+        await using var scope = unit.Value!;
+        var held = await HoldIn(name, write, scope, cancellationToken).ConfigureAwait(false);
+        if (held.IsFailure)
+        {
+            await scope.Rollback(cancellationToken).ConfigureAwait(false);
+            return held;
+        }
+
+        var committed = await scope.Commit(cancellationToken).ConfigureAwait(false);
+        return committed.IsSuccess ? held : committed.ToNewResult<Guid?>();
+    }
+
+    private async Task<IGenericResult<Guid?>> HoldIn(
+        string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        var rows = await unit.Read<IEnumerable<TDomain>>(_commands.Find(DataStoreName, PathName, name), Target, ct).ConfigureAwait(false);
+        if (!rows.IsSuccess) return rows.ToNewResult<Guid?>();
+
+        var row = OnlyRow(rows.Value, name);
+        if (row.IsFailure) return row.ToNewResult<Guid?>();
+        if (row.Value is not { } member) return GenericResult<Guid?>.Success(null);
+
+        var claimed = await ExistingDomainRow(member, unit, ct).ConfigureAwait(false);
+        if (claimed.IsFailure) return claimed.ToNewResult<Guid?>();
+
+        var written = await write(member.Id, member.Name, unit).ConfigureAwait(false);
+        return written.IsSuccess ? GenericResult<Guid?>.Success(member.Id) : written.ToNewResult<Guid?>();
+    }
+
     /// <summary>Reads a member from the store and never from a cache (FDW-8366).</summary>
     /// <remarks>It reads in a unit of work, which no cache answers, and ends it without writing. A failed read is answered as it is.</remarks>
     /// <param name="id">The member's durable id.</param>

@@ -17,11 +17,11 @@ internal sealed record DataStoreItemLocation(IDataStoreImplementationConfigurati
     /// <param name="location">Where the path is.</param>
     /// <returns>The store, by its Id.</returns>
     internal static PromotionDependency ReachedByPath(DataStoreItemLocation location) =>
-        new(WorkspaceResourceKinds.ByName(DataStoreResourceKind.KindName), location.Store.Id, location.Store.Name);
+        new(WorkspaceItemTypes.ByName(DataStoreItemType.KindName), location.Store.Id, location.Store.Name);
 
     /// <summary>States what a container reaches: the path it sits in. Handed to the mover of the kind <c>DataContainer</c> when it is registered.</summary>
     /// <param name="location">Where the container is.</param>
     /// <returns>The path, by its Id.</returns>
     internal static PromotionDependency ReachedByContainer(DataStoreItemLocation location) =>
-        new(WorkspaceResourceKinds.ByName(DataPathResourceKind.KindName), location.Path.Id, location.Path.Name);
+        new(WorkspaceItemTypes.ByName(DataPathItemType.KindName), location.Path.Id, location.Path.Name);
 }

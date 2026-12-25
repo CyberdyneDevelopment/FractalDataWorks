@@ -35,6 +35,9 @@ public sealed class OwnedWorkspaceRoutes(
     public UpdateRoute Updating() =>
         Factory.Create<UpdateRoute>(context, NullLogger<UpdateWorkspaceEndpointBase>.Instance, workspaces, access);
 
+    public ReadRoute Reading() =>
+        Factory.Create<ReadRoute>(context, NullLogger<GetWorkspaceEndpointBase>.Instance, workspaces, access);
+
     public CreateRoute Creating() =>
         Factory.Create<CreateRoute>(context, NullLogger<CreateWorkspaceEndpointBase>.Instance, workspaces, accessor);
 
@@ -82,6 +85,14 @@ public sealed class OwnedWorkspaceRoutes(
             var found = await FindForUpdate(request, ct);
             return found.IsFailure ? found.ToNewResult<WorkspaceDetailResponse>() : await Update(request, found.Value!, ct);
         }
+    }
+
+    public sealed class ReadRoute(
+        Microsoft.Extensions.Logging.ILogger<GetWorkspaceEndpointBase> logger, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
+        : GetWorkspaceEndpointBase(logger, workspaces, access)
+    {
+        // What the route answers; none for a workspace it answers 404 for.
+        public Task<IGenericResult<WorkspaceDetailResponse?>> Read(WorkspaceNameRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
     }
 
     public sealed class CreateRoute(

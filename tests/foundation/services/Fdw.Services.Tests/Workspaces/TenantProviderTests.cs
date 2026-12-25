@@ -13,14 +13,17 @@ using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
+using Fdw.Services.Organizations;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -143,6 +146,8 @@ public sealed class TenantProviderTests
         builder.Services.AddLogging();
 
         new SingleTenantMultitenancyType().Register(builder, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        TenantTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
+        OrganizationTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         using var provider = builder.Services.BuildServiceProvider();
         using var scope = provider.CreateScope();

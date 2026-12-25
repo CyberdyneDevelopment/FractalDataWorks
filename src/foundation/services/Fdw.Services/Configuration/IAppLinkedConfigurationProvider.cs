@@ -1,4 +1,8 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Results;
 
 namespace Fdw.Services.Configuration;
 
@@ -19,4 +23,12 @@ public interface IAppLinkedConfigurationProvider<in TImplementationConfiguration
 
     /// <summary>Gets the app links of this provider's members.</summary>
     IConfigurationAppLinks AppLinks { get; }
+
+    /// <summary>Runs a write on the member of a name, which is read from the store and held until the write ends.</summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="write">The write, given the member's durable id, its stored name and the unit that holds it.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The member's durable id; null when no member has the name, and nothing is written; otherwise why the write was not made.</returns>
+    Task<IGenericResult<Guid?>> WriteHolding(
+        string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken cancellationToken = default);
 }

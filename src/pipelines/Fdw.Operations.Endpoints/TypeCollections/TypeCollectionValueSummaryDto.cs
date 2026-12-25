@@ -145,16 +145,13 @@ public sealed class TypeCollectionValueSummaryDto
     public bool? NeedsParent { get; set; }
 
     /// <summary>
-    /// Gets or sets whether a workspace of this kind holds work in development (FDW-9069); null for an option that is not a workspace kind. A promotion moves
-    /// items out of a workspace that does, so a console offers Promote only from one whose value is true.
+    /// Gets or sets whether a workspace join policy makes a person a member as soon as they ask, with no review (FDW-10585); null for an option that is not a join
+    /// policy. A workspace with such a policy requires the role it grants.
     /// </summary>
-    public bool? HoldsDevelopmentWork { get; set; }
+    public bool? AutoApproves { get; set; }
 
-    /// <summary>
-    /// Gets or sets whether a workspace of this kind accepts finished things promoted into it (FDW-9069); null for an option that is not a workspace kind. A
-    /// console lists as targets only the workspaces whose kind states true.
-    /// </summary>
-    public bool? AcceptsPromotions { get; set; }
+    /// <summary>Gets or sets whether a workspace join policy takes requests to join (FDW-10585); null for an option that is not a join policy.</summary>
+    public bool? AcceptsRequests { get; set; }
 
     /// <summary>
     /// Gets or sets whether a promotion may move a resource of this kind (FDW-9069); null for an option that is not a workspace resource kind. A console

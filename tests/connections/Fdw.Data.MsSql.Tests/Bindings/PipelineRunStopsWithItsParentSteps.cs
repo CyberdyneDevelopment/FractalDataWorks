@@ -265,17 +265,7 @@ internal sealed class PipelineRunStopsWithItsParentSteps(IUnitTestRuntimeProvide
         await InTime(run, begun);
     }
 
-    private static async Task InTime(Run run, Task awaited)
-    {
-        try
-        {
-            await awaited;
-        }
-        catch (TimeoutException exception)
-        {
-            throw new TimeoutException($"{exception.Message} {run}", exception);
-        }
-    }
+    private static Task InTime(Run run, Task awaited) => run.Host.InTime(run.Task, awaited);
 
     private async Task<Dictionary<string, object?>> Item(string name)
         => (await Database.Rows("SELECT State, CompletedAt, ResultMessage FROM ops.ExecutionItem WHERE Id = @run", ("@run", _runs[name].Id))).ShouldHaveSingleItem();
@@ -292,13 +282,14 @@ internal sealed class PipelineRunStopsWithItsParentSteps(IUnitTestRuntimeProvide
     {
         public Guid Id { get; } = id;
 
+        public PipelineRunHostRig Host { get; } = host;
+
         public PipelineRunWork Work { get; } = new();
 
         public Task? Task { get; set; }
 
         public Task IsOver() => Task.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
-        public override string ToString()
-            => $"The run's task is {(Task is null ? "not started" : Task.Status.ToString())}. SQL errors: [{string.Join(", ", host.Gateway.Errors)}]. The host made {host.Gateway.Calls}.";
+        public override string ToString() => Host.Report(Task);
     }
 }

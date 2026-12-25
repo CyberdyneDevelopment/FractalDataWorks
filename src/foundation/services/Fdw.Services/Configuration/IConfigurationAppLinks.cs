@@ -14,23 +14,16 @@ namespace Fdw.Services.Configuration;
 /// </remarks>
 public interface IConfigurationAppLinks
 {
-    /// <summary>Puts a member in an app. A member that is in it already is left as it is.</summary>
+    /// <summary>Puts a member in an app in the unit that holds the member. A member that is in it already is left as it is.</summary>
     /// <param name="request">The member.</param>
     /// <param name="app">The app's name or slug.</param>
+    /// <param name="unit">The unit of work that makes or holds the member; the link is written into it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>Success; or the refusal, when there is no such app or the caller's tenant does not have it, and nothing is written.</returns>
+    /// <returns>Success; or the refusal, when there is no such app or the caller's tenant does not have it, which fails the unit.</returns>
     /// <remarks>
     /// Only the tenant is asked. A member can be put in an app the caller's own organization took away: that hides the app from the organization's people and changes nothing
     /// the tenant holds.
     /// </remarks>
-    Task<IGenericResult> Attach(AppLinkRequest request, string app, CancellationToken cancellationToken = default);
-
-    /// <summary>Puts a member in an app in the unit that makes the member.</summary>
-    /// <param name="request">The member.</param>
-    /// <param name="app">The app's name or slug.</param>
-    /// <param name="unit">The unit of work that makes the member; the link is written into it.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>Success; or the refusal, when there is no such app or the caller's tenant does not have it, which stops the member being made.</returns>
     Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Takes a member out of an app. A member that is not in it is left as it is.</summary>

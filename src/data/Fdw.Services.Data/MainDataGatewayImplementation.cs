@@ -199,9 +199,9 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // FDW-8983: a path and a container are moved by one mover, registered once for each kind.
             builder.Services.AddScoped(sp => ItemLocator(sp));
             builder.Services.AddScoped<IWorkspaceResourceMover>(sp => ItemMover(
-                DataPathResourceKind.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindPath, DataStoreItemLocation.ReachedByPath, sp));
+                DataPathItemType.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindPath, DataStoreItemLocation.ReachedByPath, sp));
             builder.Services.AddScoped<IWorkspaceResourceMover>(sp => ItemMover(
-                DataContainerResourceKind.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindContainer, DataStoreItemLocation.ReachedByContainer, sp));
+                DataContainerItemType.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindContainer, DataStoreItemLocation.ReachedByContainer, sp));
             DataStoreItemOwnershipLog.Registered(loggerFactory?.CreateLogger<DataStoreItemOwnership>() ?? NullLogger<DataStoreItemOwnership>.Instance);
 
             // FDW-5666: the column values search reads containers through this gateway, with the page sizes this option declares.

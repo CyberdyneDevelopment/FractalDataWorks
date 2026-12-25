@@ -13,7 +13,7 @@ namespace Fdw.Services.Data;
 
 /// <summary>The label of a workspace resource or a note whose subject is a data store: the data store's name (FDW-9321).</summary>
 /// <remarks>
-/// The data store is this package's own resource kind (<c>DataStoreResourceKind</c>), so this package states its label and registers the source, as it does for the data set. A workspace
+/// The data store is this package's own resource kind (<c>DataStoreItemType</c>), so this package states its label and registers the source, as it does for the data set. A workspace
 /// attaches a data store through the label this states, and a note about one is labelled by it.
 /// </remarks>
 public sealed class DataStoreSubjectLabelSource : IWorkspaceSubjectLabelSource
@@ -35,7 +35,7 @@ public sealed class DataStoreSubjectLabelSource : IWorkspaceSubjectLabelSource
     }
 
     /// <inheritdoc />
-    public string Kind => DataStoreResourceKind.KindName;
+    public string Kind => DataStoreItemType.KindName;
 
     /// <inheritdoc />
     /// <remarks>One read for all the data stores of a list. A data store that was retired has no domain row, so it is absent from the answer, as a retired data set is.</remarks>

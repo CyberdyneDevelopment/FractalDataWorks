@@ -18,7 +18,7 @@ namespace Fdw.Services.Workspaces;
 public interface IWorkspaceResourceOwners
 {
     /// <summary>Reads every workspace that holds a current <c>Owns</c> row for one resource.</summary>
-    /// <param name="kind">The resource's kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="kind">The resource's kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="resourceId">The resource's Id.</param>
     /// <param name="tenantId">The tenant the resource belongs to. The rows are read as that tenant, so the answer is the same whoever asks.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -26,7 +26,7 @@ public interface IWorkspaceResourceOwners
     Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owners(string kind, Guid resourceId, Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads every current <c>Owns</c> row of one kind in a tenant: what workspaces own of that kind, in one read.</summary>
-    /// <param name="kind">The kind, a <c>WorkspaceResourceKinds</c> name.</param>
+    /// <param name="kind">The kind, a <c>WorkspaceItemTypes</c> name.</param>
     /// <param name="tenantId">The tenant whose rows are read, read as that tenant so the answer is the same whoever asks.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The owners, none when nothing of the kind is owned; a failure when the rows cannot be read.</returns>

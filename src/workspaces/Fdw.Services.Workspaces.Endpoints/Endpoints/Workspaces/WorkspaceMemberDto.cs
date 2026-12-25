@@ -14,6 +14,9 @@ public class WorkspaceMemberDto
     /// <summary>Gets or sets the user or role that holds it.</summary>
     public Guid SubjectId { get; set; }
 
+    /// <summary>Gets or sets the name of the user or role; null when it is not found or has no name.</summary>
+    public string? Name { get; set; }
+
     /// <summary>Gets or sets the role held: Owner, Steward, Contributor or Consumer.</summary>
     public string MemberRole { get; set; } = string.Empty;
 

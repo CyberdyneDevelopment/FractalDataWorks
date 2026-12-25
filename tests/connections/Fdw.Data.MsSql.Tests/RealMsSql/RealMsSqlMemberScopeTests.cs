@@ -151,7 +151,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
     }
 
     private static async Task PutIn(ScopeHost host, string kind, Guid id)
-        => Succeeds(await host.Links.Attach(new AppLinkRequest(kind, id, $"thing-{id:N}"), host.App, TestContext.Current.CancellationToken));
+        => Succeeds(await RealMsSqlAppLinksTests.Attach(host.Gateway, host.Links, new AppLinkRequest(kind, id, $"thing-{id:N}"), host.App));
 
     private static async Task<Guid[]> Listed(ScopeHost host, string kind, IFilterExpression asked)
     {
@@ -230,7 +230,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
             "INSERT app.TenantApp (Id, TenantId, AppId) SELECT NEWID(), @tenant, Id FROM app.App WHERE [Name] = @app AND IsCurrent = 1;", ("@tenant", tenant), ("@app", app));
 
         return new ScopeHost(
-            tenant, app, links, connections,
+            tenant, app, gateway, links, connections,
             new Dictionary<string, Func<DomainQuery, Task<IGenericResult<ConfigurationPage<DomainConfiguration>>>>>(StringComparer.Ordinal)
             {
                 ["DataSet"] = query => dataSets.Get(query, TestContext.Current.CancellationToken),
@@ -243,7 +243,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     private sealed record ScopeHost(
-        Guid Tenant, string App, AppLinks Links, ConnectionConfigurationProvider Connections,
+        Guid Tenant, string App, SqlServerConfigurationGateway Gateway, AppLinks Links, ConnectionConfigurationProvider Connections,
         IReadOnlyDictionary<string, Func<DomainQuery, Task<IGenericResult<ConfigurationPage<DomainConfiguration>>>>> Lists);
 
     private sealed class SqliteSettings(IConfigurationGatewayProvider gateways)

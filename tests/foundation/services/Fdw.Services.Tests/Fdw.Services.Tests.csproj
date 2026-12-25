@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -50,4 +50,10 @@
     <Folder Include="Messages\Registration\" />
     <Folder Include="Messages\Service\" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../../workspaces/Shared/DataWorkspaceContents.cs" Link="Shared/DataWorkspaceContents.cs" />
+    <Compile Include="../../../workspaces/Shared/WorkspaceTemplateDoubles.cs" Link="Shared/WorkspaceTemplateDoubles.cs" />
+    <Compile Include="../../../workspaces/Shared/CallerInWorkspace.cs" Link="Shared/CallerInWorkspace.cs" />
+  </ItemGroup>
+
 </Project>

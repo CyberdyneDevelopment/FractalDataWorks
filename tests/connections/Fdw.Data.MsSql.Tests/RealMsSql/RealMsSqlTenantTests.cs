@@ -2,11 +2,9 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Fdw.Results;
-using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
+using Fdw.Services.Tenants.Configuration;
 using Microsoft.Data.SqlClient;
-using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
 
@@ -18,7 +16,7 @@ namespace Fdw.Data.MsSql.Tests.RealMsSql;
 /// </summary>
 public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClassFixture<TenantDatabaseFixture>
 {
-    private static readonly Guid Global = new("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+    private static readonly Guid Global = TenantHost.Global;
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -228,16 +226,17 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
     private static async Task<ITenantImplementationConfiguration> Make(TenantHost host, string implementation, string? name = null)
     {
         var made = await host.Writer.Create(
-            new NewTenant(name is { } stated ? stated : Text("tenant"), Text("slug"), null, null, implementation, "default"), TestContext.Current.CancellationToken);
+            new NewTenant(name is { } stated ? stated : Text("tenant"), Text("slug"), null, null, implementation, "default", new NewOrganizationWorkspace(Guid.CreateVersion7())), TestContext.Current.CancellationToken);
         Succeeds(made);
         return (await Read(host, made.Value)).ShouldNotBeNull();
     }
 
     private static async Task<Guid> Organization(TenantHost host, Guid tenant)
     {
-        var made = await host.OrganizationWriter.Create(new NewOrganization(tenant, "Default", "default", IsDefault: true), TestContext.Current.CancellationToken);
+        // The tenant was made with it.
+        var made = await host.Organizations.GetDefault(tenant, TestContext.Current.CancellationToken);
         Succeeds(made);
-        return made.Value;
+        return made.Value.ShouldNotBeNull().Id;
     }
 
     // One current row for the tenant in each table that holds a tenant's row id, as the seeds and the hosts write them.
@@ -277,53 +276,6 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
         return ((int)row["Versions"]!, (int)row["Currents"]!, (int)row["Implementations"]!);
     }
 
-    // The providers as a host registers them, with the global tenant whose colors a new tenant takes.
-    private async Task<TenantHost> Host(Func<Task<SqlConnection>>? open = null)
-    {
-        fixture.RequireDatabase();
-        var gateway = new SqlServerConfigurationGateway(await fixture.Store(), open is { } stated ? stated : fixture.Open);
-        var tenants = new TenantConfigurationProvider(
-            NullLogger<TenantConfigurationProvider>.Instance, gateway, TenantDatabaseFixture.StoreName, TenantDatabaseFixture.Schema, "Tenants");
-        tenants.Register("Global", Implementation<GlobalTenantConfiguration>(gateway));
-        tenants.Register("Normal", Implementation<NormalTenantConfiguration>(gateway));
-        tenants.Register("System", Implementation<SystemTenantConfiguration>(gateway));
-        var organizations = new OrganizationConfigurationProvider(
-            NullLogger<OrganizationConfigurationProvider>.Instance, gateway, TenantDatabaseFixture.StoreName, TenantDatabaseFixture.Schema, "Organization");
-        organizations.Register("Organization", new OrganizationImplementationConfigurationProvider(
-            NullLogger<OrganizationImplementationConfigurationProvider>.Instance, gateway, TenantDatabaseFixture.StoreName, TenantDatabaseFixture.Schema, "OrganizationConfiguration"));
-
-        if ((await fixture.Rows("SELECT RowId FROM tenant.Tenants WHERE Id = @id;", ("@id", Global))).Count == 0)
-            Succeeds(await tenants.Create(Home(), "Tenant", "Global", "Home", TestContext.Current.CancellationToken));
-
-        return new TenantHost(tenants, organizations, new TenantWriter(tenants, organizations, organizations), new OrganizationWriter(organizations, organizations, tenants));
-    }
-
-    private static TenantImplementationConfigurationProvider<TConfiguration> Implementation<TConfiguration>(SqlServerConfigurationGateway gateway)
-        where TConfiguration : class, ITenantImplementationConfiguration, new()
-        => new(
-            NullLogger<TenantImplementationConfigurationProvider<TConfiguration>>.Instance, gateway, TenantDatabaseFixture.StoreName, TenantDatabaseFixture.Schema,
-            typeof(TConfiguration).Name);
-
-    private static GlobalTenantConfiguration Home() => new()
-    {
-        Id = Global,
-        Slug = "home",
-        IsActive = true,
-        PrimaryColor = "#101010",
-        SecondaryColor = "#202020",
-        AccentColor = "#303030",
-        BackgroundColor = "#404040",
-        SurfaceColor = "#505050",
-        OverlayColor = "#606060",
-        SuccessColor = "#707070",
-        WarningColor = "#808080",
-        ErrorColor = "#909090",
-        InfoColor = "#A0A0A0",
-        TextMainColor = "#B0B0B0",
-        TextMutedColor = "#C0C0C0",
-        DarkModeDefault = true,
-    };
-
-    private sealed record TenantHost(
-        TenantConfigurationProvider Tenants, OrganizationConfigurationProvider Organizations, TenantWriter Writer, OrganizationWriter OrganizationWriter);
+    private Task<TenantHost> Host(Func<Task<SqlConnection>>? open = null)
+        => TenantHost.Over(fixture, open, TenantHost.Accepted(OrganizationParts.DefaultWorkspace), TenantHost.Accepted(OrganizationParts.StartingRoles));
 }

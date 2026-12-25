@@ -3,15 +3,20 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -33,11 +38,15 @@ public sealed class OrganizationWriterTests
     private readonly Mock<IOrganizationConfigurationProvider> _organizations = new();
     private readonly Mock<IDomainRecordProvider<OrganizationDomainConfiguration>> _records = new();
     private readonly Mock<ITenantConfigurationProvider> _tenants = new();
+    private readonly Mock<ICreatedWith<NewOrganization>> _workspaces = new();
     private readonly List<IOrganizationImplementationConfiguration> _made = [];
 
     public OrganizationWriterTests()
     {
         OrganizationImplementationConfiguration[] stored = [_main, _sales];
+        _workspaces.SetupGet(w => w.Part).Returns(OrganizationParts.DefaultWorkspace);
+        _workspaces.Setup(w => w.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _workspaces.Setup(w => w.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         _tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
             GenericResult<ITenantImplementationConfiguration>.Success(id == Tenant ? new NormalTenantConfiguration { Id = Tenant, Name = "Acme", Slug = "acme" } : null!));
         _organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
@@ -63,7 +72,9 @@ public sealed class OrganizationWriterTests
         _organizations.Setup(o => o.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
     }
 
-    private OrganizationWriter Writer() => new(_organizations.Object, _records.Object, _tenants.Object);
+    private static readonly NewOrganizationWorkspace Default = new(Guid.NewGuid());
+
+    private OrganizationWriter Writer() => new(_organizations.Object, _records.Object, _tenants.Object, [_workspaces.Object]);
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -75,7 +86,7 @@ public sealed class OrganizationWriterTests
     [InlineData("Beta", "beta", true, "ORGWRITER-41002")]
     public async Task AnOrganizationThatMayNotBeMadeIsRefusedWithItsOwnCodeAndNothingIsWritten(string name, string slug, bool isDefault, string code)
     {
-        var made = await Writer().Create(new NewOrganization(Tenant, name, slug, isDefault), TestContext.Current.CancellationToken);
+        var made = await Writer().Create(new NewOrganization(Tenant, name, slug, Default, isDefault), TestContext.Current.CancellationToken);
 
         made.Messages[^1].Code.ShouldBe(code);
         _made.ShouldBeEmpty();
@@ -86,7 +97,7 @@ public sealed class OrganizationWriterTests
     [Trait("Category", "DataIntegrity")]
     public async Task AnOrganizationOfATenantThatDoesNotExistIsRefused()
     {
-        var made = await Writer().Create(new NewOrganization(Guid.NewGuid(), "Beta", "beta"), TestContext.Current.CancellationToken);
+        var made = await Writer().Create(new NewOrganization(Guid.NewGuid(), "Beta", "beta", Default), TestContext.Current.CancellationToken);
 
         made.IsFailure.ShouldBeTrue();
         made.Messages[^1].Code.ShouldEndWith("-30001");
@@ -95,9 +106,9 @@ public sealed class OrganizationWriterTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task ANewOrganizationIsWrittenActiveInItsTenantWithTheWorkspaceItsFoundingStates()
+    public async Task ANewOrganizationIsWrittenActiveInItsTenantWithTheWorkspaceTheRequestNames()
     {
-        var made = await Writer().Create(new NewOrganization(Tenant, "Beta", "beta", IsDefault: false, DefaultWorkspaceId: Workspace), TestContext.Current.CancellationToken);
+        var made = await Writer().Create(new NewOrganization(Tenant, "Beta", "beta", Default) { DefaultWorkspaceId = Workspace }, TestContext.Current.CancellationToken);
 
         made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
         var written = _made.ShouldHaveSingleItem();
@@ -181,5 +192,37 @@ public sealed class OrganizationWriterTests
 
         changed.Messages[^1].Code.ShouldBe("ORGLOOKUP-30001");
         deleted.Messages[^1].Code.ShouldBe("ORGLOOKUP-30001");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AnOrganizationOfATypeTheHostDoesNotHaveIsRefusedAndNothingIsWritten()
+    {
+        var made = await Writer().Create(new NewOrganization(Tenant, "Beta", "beta", Default) { Type = "Unheard" }, TestContext.Current.CancellationToken);
+
+        made.Messages[^1].Code.ShouldBe("ORGWRITER-20003");
+        _made.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task RemovingAllOrganizationsOfATenantRemovesTheDefaultOneToo()
+    {
+        (await Writer().DeleteAll(Tenant, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        _organizations.Verify(o => o.Delete(Main, It.IsAny<CancellationToken>()), Times.Once);
+        _organizations.Verify(o => o.Delete(Sales, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task RemovingAllOrganizationsStopsAtTheFirstThatIsNotRemoved()
+    {
+        _organizations.Setup(o => o.Delete(Main, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("the store is down")));
+
+        (await Writer().DeleteAll(Tenant, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+
+        _organizations.Verify(o => o.Delete(Sales, It.IsAny<CancellationToken>()), Times.Never);
     }
 }

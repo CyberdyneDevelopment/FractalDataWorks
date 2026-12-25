@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Data.Tests.Ownership;
 
@@ -42,11 +43,11 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         {
             Id = Guid.CreateVersion7(), Name = $"User:{CallerId}", SubjectType = "User", SubjectId = CallerId, MemberRole = "Contributor", State = "Active",
         };
-        var workspace = new DataWorkspaceConfiguration
+        var workspace = new WorkspaceConfiguration
         {
             Id = Guid.CreateVersion7(), Name = "VendorTeam", OwnerUserId = Guid.CreateVersion7(), TenantId = TenantId,
             OrganizationId = Guid.CreateVersion7(), Status = "Active", Visibility = "Private", Members = [member],
-        };
+        }.WithDataContents();
         var ownership = Ownership(workspace);
         var path = new DataPathConfiguration { Id = Guid.CreateVersion7(), Name = "vendor", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "AcmeFeed" }] };
         var item = new DataStoreItemAddress("SharedFeeds", "vendor", "AcmeFeed");
@@ -75,7 +76,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
 
     // The ownership decision over the real workspace access policy. The caller holds no platform permission and no store permission: whatever
     // they may write in the container comes from their membership of its owner.
-    private static DataStoreItemOwnership Ownership(DataWorkspaceConfiguration workspace)
+    private static DataStoreItemOwnership Ownership(WorkspaceConfiguration workspace)
     {
         var caller = new Mock<IAuthenticationContext>();
         caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());
@@ -101,9 +102,9 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         workspaces.HoldsWorkspaces(workspace);
 
         var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
-        owners.Setup(o => o.Owned(DataPathResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+        owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([]));
-        owners.Setup(o => o.Owned(DataContainerResourceKind.KindName, TenantId, It.IsAny<CancellationToken>()))
+        owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([new WorkspaceResourceOwner(Guid.CreateVersion7(), ContainerId, workspace.Id)]));
 
         return new DataStoreItemOwnership(

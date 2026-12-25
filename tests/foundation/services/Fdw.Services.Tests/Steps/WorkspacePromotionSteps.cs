@@ -26,10 +26,10 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
     private IGenericResult? _expected;
 
     [Given("a Data Development workspace {string} that the caller may write")]
-    public void ADevelopmentWorkspace(string name) => scenario.Add(name, "DataDevelopmentWorkspace");
+    public void ADevelopmentWorkspace(string name) => scenario.Add(name, holdsDevelopmentWork: true);
 
     [Given("a Data workspace {string} that is Active, in the same tenant, and that the caller may write")]
-    public void APermanentWorkspace(string name) => scenario.Add(name, "DataWorkspace");
+    public void APermanentWorkspace(string name) => scenario.Add(name, holdsDevelopmentWork: false);
 
     [Given("{string} owns the data set {string} and the data store {string}")]
     public void OwnsADataSetAndAStore(string workspace, string dataSet, string store)
@@ -113,11 +113,11 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
     [Given("a second caller promoted the data container {string} out of {string} after this caller read it")]
     public void ASecondCallerPromotedTheContainer(string container, string workspace) => scenario.TakenAfterTheRead("DataContainer", container);
 
-    [Given("{string} is a workspace of a type that holds no development work")]
-    public void AKindThatHoldsNoDevelopmentWork(string workspace) => scenario.Retype(workspace, "DataWorkspace");
+    [Given("{string} is a workspace that holds no development work")]
+    public void HoldsNoDevelopmentWork(string workspace) => scenario.Workspace(workspace).HoldsDevelopmentWork = false;
 
-    [Given("{string} is a workspace of a type that accepts no promotions")]
-    public void AKindThatAcceptsNoPromotions(string workspace) => scenario.Retype(workspace, "DataDevelopmentWorkspace");
+    [Given("{string} is a workspace that accepts no promotions")]
+    public void AcceptsNoPromotions(string workspace) => scenario.Workspace(workspace).AcceptsPromotions = false;
 
     [Given("{string} is closed, not Active")]
     public void IsClosed(string workspace) => scenario.Workspace(workspace).Status = "Archived";

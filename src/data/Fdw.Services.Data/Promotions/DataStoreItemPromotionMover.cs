@@ -35,7 +35,7 @@ internal sealed class DataStoreItemPromotionMover : IWorkspaceResourceMover
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreItemPromotionMover"/> class.</summary>
-    /// <param name="kindName">The kind it moves: <see cref="DataPathResourceKind.KindName"/> or <see cref="DataContainerResourceKind.KindName"/>.</param>
+    /// <param name="kindName">The kind it moves: <see cref="DataPathItemType.KindName"/> or <see cref="DataContainerItemType.KindName"/>.</param>
     /// <param name="find">Finds the item of the kind by its Id: the locator's <c>FindPath</c> or <c>FindContainer</c>, as the host registers the kind.</param>
     /// <param name="reaches">States what the item of the kind sits in: <see cref="DataStoreItemLocation.ReachedByPath"/> or <see cref="DataStoreItemLocation.ReachedByContainer"/>.</param>
     /// <param name="placement">Writes the owning link of an item.</param>
@@ -58,7 +58,7 @@ internal sealed class DataStoreItemPromotionMover : IWorkspaceResourceMover
     }
 
     /// <inheritdoc />
-    public IWorkspaceResourceKind Kind => WorkspaceResourceKinds.ByName(_kindName);
+    public IWorkspaceItemType Kind => WorkspaceItemTypes.ByName(_kindName);
 
     /// <inheritdoc />
     public async Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)

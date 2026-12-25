@@ -91,6 +91,10 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
         if (targeted.IsFailure || targeted.Value is not { } targetWorkspace)
             return targeted.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
 
+        var allowed = await MayMove(sourceWorkspace, targetWorkspace, items, cancellationToken).ConfigureAwait(false);
+        if (allowed.IsFailure)
+            return allowed.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+
         WorkspacePromotionLog.Judging(_logger, sourceWorkspace.Name, targetWorkspace.Name, items.Count);
         var judgement = new PromotionJudgement(sourceWorkspace, targetWorkspace, items, _movers, _logger, _services);
         var refused = await Refusals(judgement, cancellationToken).ConfigureAwait(false);
@@ -153,15 +157,15 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
         List<PromotionItem> items = [];
         foreach (var asked in request.Items)
         {
-            var kind = WorkspaceResourceKinds.ByName(asked.Kind);
-            if (ReferenceEquals(kind, WorkspaceResourceKinds.NotFound))
+            var kind = WorkspaceItemTypes.ByName(asked.Kind);
+            if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
                 return GenericResult<IReadOnlyList<PromotionItem>>.Failure(
-                    WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown"), _logger,
+                    WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), _logger,
                     ResultDetails.Create(
                         "name", sourceName,
                         "value", asked.Kind,
-                        "kinds", string.Join(", ", WorkspaceResourceKinds.All().Select(known => known.Name).OrderBy(name => name, StringComparer.Ordinal))));
+                        "kinds", string.Join(", ", WorkspaceItemTypes.All().Select(known => known.Name).OrderBy(name => name, StringComparer.Ordinal))));
             }
 
             if (items.Any(item => ReferenceEquals(item.Kind, kind) && item.Id == asked.Id))
@@ -191,6 +195,26 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
         return permitted.IsFailure
             ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>()
             : GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace);
+    }
+
+    // A promotion takes each item out of the source and puts it in the target: the caller may do both with items of its type, and the target holds them.
+    private async Task<IGenericResult> MayMove(
+        IWorkspaceImplementationConfiguration source, IWorkspaceImplementationConfiguration target, IReadOnlyList<PromotionItem> items,
+        CancellationToken cancellationToken)
+    {
+        foreach (var kind in items.Select(item => item.Kind).Distinct())
+        {
+            var held = WorkspaceItemAllowance.Check(target, kind, _logger);
+            if (held.IsFailure) return held;
+
+            var taken = await _access.MayManageItems(source, kind.Name, cancellationToken).ConfigureAwait(false);
+            if (taken.IsFailure) return taken;
+
+            var put = await _access.MayAddItems(target, kind.Name, cancellationToken).ConfigureAwait(false);
+            if (put.IsFailure) return put;
+        }
+
+        return GenericResult.Success();
     }
 
     // Every refusal judges the whole set, in order; what each finds is gathered. A refusal that cannot read what it judges fails the judgement as it is.

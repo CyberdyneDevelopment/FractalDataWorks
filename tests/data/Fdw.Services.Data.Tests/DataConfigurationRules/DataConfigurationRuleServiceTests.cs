@@ -1000,7 +1000,7 @@ public sealed class DataConfigurationRuleServiceTests
                 .ReturnsAsync((Guid id, CancellationToken _) => workspaceReadFails
                     ? GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "workspace read", "Rule", Store))
                     : workspaceFound
-                        ? GenericResult<IWorkspaceImplementationConfiguration>.Success(new DataWorkspaceConfiguration { Id = id, Name = "Scouting" })
+                        ? GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = "Scouting" })
                         : GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
             access

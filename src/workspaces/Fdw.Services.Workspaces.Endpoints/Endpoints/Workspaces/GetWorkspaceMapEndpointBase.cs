@@ -70,8 +70,8 @@ public abstract class GetWorkspaceMapEndpointBase : CrudGetEndpointBase<Workspac
         if (result.Value is null) return GenericResult<WorkspaceMapResponse?>.Success(null);
 
         // Hidden answers as absent; an undetermined decision is passed on (see GetWorkspaceEndpointBase).
-        var permitted = await _access.MayView(result.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.ItemAccess(result.Value, ct).ConfigureAwait(false);
+        if (permitted.IsFailure || permitted.Value is not { } access)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
                 ? GenericResult<WorkspaceMapResponse?>.Success(null)
@@ -81,19 +81,21 @@ public abstract class GetWorkspaceMapEndpointBase : CrudGetEndpointBase<Workspac
         var owned = await DataSetVariationQueries.OwnedBy(_variations, result.Value.Id, ct).ConfigureAwait(false);
         return owned.IsFailure
             ? owned.ToNewResult<WorkspaceMapResponse?>()
-            : GenericResult<WorkspaceMapResponse?>.Success(ToMap(result.Value, MapVariationCounts.Of(owned.Value!), owned.Value!));
+            : GenericResult<WorkspaceMapResponse?>.Success(ToMap(result.Value, access, MapVariationCounts.Of(owned.Value!), owned.Value!));
     }
 
     /// <summary>Projects a workspace onto its graph shape.</summary>
     /// <param name="config">The workspace, with its resources and relationships loaded.</param>
+    /// <param name="access">What the caller may do with its items: an item of a type they are not shown is left off the map.</param>
     /// <param name="variationCounts">The variations the workspace owns, counted by kind, per data set's logical id.</param>
     /// <param name="owned">The variations the workspace owns: each is a node of its own, with an edge from what it varies.</param>
     protected static WorkspaceMapResponse ToMap(
         IWorkspaceImplementationConfiguration config,
+        WorkspaceItemAccess access,
         IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>> variationCounts,
         IReadOnlyList<DataSetVariationDomainConfiguration> owned) => new()
     {
-        Nodes = config.Resources.Select(r => new WorkspaceMapNodeDto
+        Nodes = config.Resources.Where(r => access.On(r.ResourceType).MayView).Select(r => new WorkspaceMapNodeDto
         {
             // Why the attachment's Id and not the resource's: a workspace can hold the same data set
             // twice under different relationships, and a client keys drag state on the node.
@@ -109,9 +111,9 @@ public abstract class GetWorkspaceMapEndpointBase : CrudGetEndpointBase<Workspac
                 ["resourceId"] = r.ResourceId.ToString(),
                 ["addedByUserId"] = r.AddedByUserId.ToString(),
             },
-        }).Concat(owned.Select(VariationNode)).ToList(),
+        }).Concat(owned.Where(_ => access.On(MapKinds.DataSet).MayView).Select(VariationNode)).ToList(),
 
-        Edges = config.Relationships.Select(rel => new WorkspaceMapEdgeDto
+        Edges = config.Relationships.Where(_ => access.On(MapKinds.DataSet).MayView).Select(rel => new WorkspaceMapEdgeDto
         {
             Id = rel.Id.ToString(),
             Source = rel.LeftDataSetId.ToString(),
@@ -126,7 +128,7 @@ public abstract class GetWorkspaceMapEndpointBase : CrudGetEndpointBase<Workspac
             // The field ids are omitted rather than emitted as empty when unset, so a client cannot
             // read a placeholder as a chosen field.
             Metadata = BuildEdgeMetadata(rel),
-        }).Concat(owned.Select(VariationEdge)).ToList(),
+        }).Concat(owned.Where(_ => access.On(MapKinds.DataSet).MayView).Select(VariationEdge)).ToList(),
     };
 
     // A variation the workspace owns is a data set it owns (FDW-3638): a node of its own, beside the attached resources.

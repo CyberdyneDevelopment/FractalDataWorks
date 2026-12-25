@@ -58,7 +58,11 @@ public sealed class DeleteAndAppLinksTests
         var links = ConfigurationAppLinksSource.From(new ServiceCollection().BuildServiceProvider());
         var orders = new AppLinkRequest("DataSet", Guid.CreateVersion7(), "Orders");
 
-        (await links.Attach(orders, "Portal", TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("this host has no apps");
+        var begun = await ConfigurationWriteScope.Begin(
+            RecursiveCascadeSaveTests.StoredAggregate(RecursiveCascadeSaveTests.StoredMember()),
+            "PlatformConfiguration", NullLogger.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.Value.ShouldNotBeNull();
+        (await links.Attach(orders, "Portal", unit, TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("this host has no apps");
         (await links.Detach(orders, "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.MembersOf("DataSet", "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.InApp("DataSet", "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
@@ -95,8 +99,6 @@ public sealed class DeleteAndAppLinksTests
             Released.Add(request);
             return Task.FromResult(refuses ? GenericResult.Failure(new GenericMessage("the links cannot be taken away")) : GenericResult.Success());
         }
-
-        public Task<IGenericResult> Attach(AppLinkRequest request, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();

@@ -119,7 +119,8 @@ internal sealed class PipelineFailureRuleReadsItsRunsSteps(IUnitTestRuntimeProvi
         accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
         var work = new PipelineRunWork();
         work.FailWith(failure);
-        await Host.Run(accepted.Value.Run, _tenant, work).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        var run = Host.Run(accepted.Value.Run, _tenant, work);
+        await Host.InTime(run, run.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken));
         _runs.Add(accepted.Value.Run);
     }
 }

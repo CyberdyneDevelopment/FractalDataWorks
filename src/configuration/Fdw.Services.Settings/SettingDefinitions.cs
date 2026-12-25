@@ -301,6 +301,13 @@ public static class SettingDefinitions
     /// </remarks>
     public const string DataStoreOwnerNonMemberWrite = "DataStoreOwnerNonMemberWrite";
 
+    /// <summary>The types of item a tenant's workspaces may hold: item type names, separated by commas.</summary>
+    /// <remarks>
+    /// Read for the workspace's tenant when a workspace is made and when an item type is put on what one holds: the tenant's value wins over the platform's unless the
+    /// platform locked it. Not set, there is no limit. A workspace that already holds a type keeps it when the limit is set later. A read that fails refuses the change.
+    /// </remarks>
+    public const string WorkspaceItemTypeLimit = "WorkspaceItemTypeLimit";
+
     /// <summary>
     /// How far a domain list's search reaches into descriptions (FDW-8143). DataType: String, one of <c>Names</c> (names only), <c>Own</c> (names and
     /// the thing's own description) or <c>Everything</c> (names, the thing's own description and the descriptions of what it contains).
@@ -349,15 +356,6 @@ public static class SettingDefinitions
     /// such write is logged (DESC-11910).
     /// </remarks>
     public const string SystemOwnedDescriptionAdministration = "SystemOwnedDescriptionAdministration";
-
-    /// <summary>
-    /// Whether founding a tenant or an organization makes a default workspace (FDW-4599). DataType: Boolean.
-    /// </summary>
-    /// <remarks>
-    /// A server row states it. Where there is none, the value <c>WorkspaceFoundingOption</c> declares applies (true: founding makes one, as it always did), which a host overrides at
-    /// registration. Off, a tenant is founded with no workspace and a new data store, data set or pipeline is placed in none.
-    /// </remarks>
-    public const string FoundingMakesDefaultWorkspace = Fdw.Services.Multitenancy.Abstractions.WorkspaceFoundingOption.FoundingMakesDefaultWorkspace;
 
     /// <summary>
     /// Whether a join run in memory ignores case when it matches text (FDW-8053). DataType: Boolean.
@@ -779,9 +777,9 @@ public static class SettingDefinitions
             [InMemoryJoinIgnoresCase] = new("Boolean", "Whether a join FDW runs in memory (a Federated data set, a Graph merge join or lookup, a file connection) ignores case when it matches text. A join a database runs follows the database's collation and is not changed by this. Not set: the value the host or the framework declares (it ignores case)."),
             [UnrecordedContainersInRuns] = new("String", "Whether a pipeline run may use a table that is not a recorded container of its data store: Allowed (the run looks it up on the store's connection when a step first needs it, and holds it for that run only) or Refused (recorded containers only). A tenant may state its own value unless the server locks it. Not set: the value the host or the framework declares applies (Allowed). Any other value fails the run's start."),
             [CrossTenantConnectionEnable] = new("Boolean", "Whether an administrator of one tenant may enable a disabled connection that belongs to another tenant when they can see it. Not set: the value the host or the service type declares applies."),
-            [FoundingMakesDefaultWorkspace] = new("Boolean", "Whether founding a tenant or an organization makes a default workspace. Not set: the value the host or the service type declares applies (true)."),
             [CrossTenantDataStoreWrite] = new("Boolean", "Whether an administrator of one tenant may change a data store that belongs to another tenant when they can see it. Not set: the value the host or the service type declares applies."),
             [DataStoreOwnerNonMemberWrite] = new("String", "What happens when someone who is no member of the workspace that owns a data store path or container, but may change any workspace, writes it: Record (made and recorded in the administrative audit), Allow (made, not recorded) or Refuse (only members and the platform administrator's override). Not set: the value the host or the service declares applies (Record)."),
+            [WorkspaceItemTypeLimit] = new("String", "The types of item the workspaces of a tenant may hold: item type names separated by commas, such as DataSet,Pipeline. Read when a workspace is made and when a type is added to one; a workspace that already holds another type keeps it. Not set: no limit."),
             [DescriptionSearchReach] = new("String", "How far a domain list's search reaches into descriptions: Names (names only), Own (names and the thing's own description) or Everything (names, the thing's own description and the descriptions of what it contains). Not set: the value the host or the service type declares applies (Everything). Any other value fails the search."),
             [DescriptionMaximumLength] = new("Int32", "The most characters a description may have; 0 means no limit. Not set: the value the host or the descriptions service type declares applies (0). A value that is not a whole number of 0 or more refuses every save of a description."),
             [SystemOwnedDescriptionAdministration] = new("Boolean", "Whether a platform administrator may write and remove the descriptions of the secret managers and the system organization's roles that the system tenant owns. Read at the platform level only. Not set: the value the host or the descriptions service type declares applies (false). A value that is not true or false refuses the description write that asked."),

@@ -10,10 +10,10 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Tags.Abstractions;
 using Fdw.Services.Workspaces;
 using Moq;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Tags.Tests;
 
@@ -64,7 +64,7 @@ public sealed class TagOwnersTests
         workspaces
             .Setup(w => w.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-                [new DataWorkspaceConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
+                [new WorkspaceConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
 
         var listed = await new TagOwners(context.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);
 

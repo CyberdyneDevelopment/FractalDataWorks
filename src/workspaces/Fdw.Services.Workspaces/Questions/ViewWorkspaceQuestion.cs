@@ -18,13 +18,11 @@ public sealed class ViewWorkspaceQuestion : WorkspaceQuestionBase
     /// <inheritdoc />
     /// <remarks>
     /// Querying implies viewing, for the platform permission and the workspace's own alike: rows served
-    /// from a workspace the caller could not list would contradict the listing. Every member role views
-    /// (Observer views without reading rows).
+    /// from a workspace the caller could not list would contradict the listing. Any role in the workspace opens
+    /// it; which of its items the role sees is asked of the items.
     /// </remarks>
     public override bool Grants(WorkspaceStanding held)
-        => held.IsOwner || held.Holds("workspaces:read") || held.Holds("workspaces:query")
-           || held.HoldsForThis(WorkspacePermissionNames.ViewAction) || held.HoldsForThis(WorkspacePermissionNames.QueryAction)
-           || held.Roles.Any(role => role.MayView) || held.Visibility.GrantsView;
+        => held.IsOwner || held.ViewsByPermissionOrOpenness || held.Roles.Count > 0;
 
     /// <inheritdoc />
     /// <remarks>Always a 404: a caller refused a view does not have the workspace (FDW-937).</remarks>

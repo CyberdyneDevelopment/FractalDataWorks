@@ -131,7 +131,7 @@ public sealed class DataStoreConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// The configuration types of the kinds that declare themselves held by a data store (<see cref="IWorkspaceResourceKind.HeldBy"/>): a data path and a data container. Read from
+    /// The configuration types of the kinds that declare themselves held by a data store (<see cref="IWorkspaceItemType.HeldBy"/>): a data path and a data container. Read from
     /// the kinds, so a kind another package registers as held by a store is heard of with no change here (FDW-8740).
     /// </remarks>
     public IReadOnlyCollection<Type> ObservedChildTypes { get; } = [.. HeldByStore().Select(held => held.HeldType).Distinct()];
@@ -159,11 +159,11 @@ public sealed class DataStoreConfigurationProvider
         return GenericResult.Success();
     }
 
-    private static IEnumerable<(IWorkspaceResourceKind Kind, Type HeldType)> HeldByStore()
+    private static IEnumerable<(IWorkspaceItemType Kind, Type HeldType)> HeldByStore()
     {
-        foreach (var kind in WorkspaceResourceKinds.All())
+        foreach (var kind in WorkspaceItemTypes.All())
         {
-            if (kind.HeldBy is { } holder && string.Equals(holder.KindName, DataStoreResourceKind.KindName, StringComparison.Ordinal))
+            if (kind.HeldBy is { } holder && string.Equals(holder.KindName, DataStoreItemType.KindName, StringComparison.Ordinal))
                 yield return (kind, holder.HeldType);
         }
     }

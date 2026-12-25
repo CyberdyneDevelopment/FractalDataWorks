@@ -42,4 +42,8 @@
     <Compile Include="..\..\Shared\SqliteStoreJoin.cs" Link="TestSupport\SqliteStoreJoin.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../../workspaces/Shared/DataWorkspaceContents.cs" Link="Shared/DataWorkspaceContents.cs" />
+  </ItemGroup>
+
 </Project>

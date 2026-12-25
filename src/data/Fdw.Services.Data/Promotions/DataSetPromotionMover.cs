@@ -55,7 +55,7 @@ internal sealed class DataSetPromotionMover : IWorkspaceResourceMover
     }
 
     /// <inheritdoc />
-    public IWorkspaceResourceKind Kind => WorkspaceResourceKinds.ByName("DataSet");
+    public IWorkspaceItemType Kind => WorkspaceItemTypes.ByName("DataSet");
 
     /// <inheritdoc />
     public async Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
@@ -93,7 +93,7 @@ internal sealed class DataSetPromotionMover : IWorkspaceResourceMover
         {
             refusals.Add(GenericResult.Failure(
                 WorkspacesResultCodes.ByName("PromotionOwnerNotReconciled"), logger,
-                ResultDetails.Create("kind", DataSetResourceKind.KindName, "label", dataSet.Name, "name", request.Source.Name)
+                ResultDetails.Create("kind", DataSetItemType.KindName, "label", dataSet.Name, "name", request.Source.Name)
                     .With("owner", dataSet.OwnerOrNone() is { } stored ? stored.Id.ToString("D", CultureInfo.InvariantCulture) : string.Empty)));
         }
 
@@ -129,7 +129,7 @@ internal sealed class DataSetPromotionMover : IWorkspaceResourceMover
 
         return GenericResult<PromotionDependency?>.Success(
             reachedPath.Containers.FirstOrDefault(found => string.Equals(found.Name, reached.Container, StringComparison.OrdinalIgnoreCase)) is { } container
-                ? new PromotionDependency(WorkspaceResourceKinds.ByName(DataContainerResourceKind.KindName), container.Id, container.Name)
+                ? new PromotionDependency(WorkspaceItemTypes.ByName(DataContainerItemType.KindName), container.Id, container.Name)
                 : null);
     }
 
@@ -219,7 +219,7 @@ internal sealed class DataSetPromotionMover : IWorkspaceResourceMover
             }
 
             if (reached.IsSuccess && reached.Value is { } reachedStore)
-                found.Add(new PromotionDependency(WorkspaceResourceKinds.ByName(DataStoreResourceKind.KindName), reachedStore.Id, reachedStore.Name));
+                found.Add(new PromotionDependency(WorkspaceItemTypes.ByName(DataStoreItemType.KindName), reachedStore.Id, reachedStore.Name));
         }
 
         return GenericResult<IReadOnlyList<PromotionDependency>>.Success(found);

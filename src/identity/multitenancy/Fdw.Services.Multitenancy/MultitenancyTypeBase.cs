@@ -6,13 +6,16 @@ using Fdw.Services.Authorization;
 using Fdw.Services.Configuration;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
-using Fdw.Services.Multitenancy.Configuration;
 using Fdw.Services.Multitenancy.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy;
 
@@ -91,7 +94,6 @@ public abstract class MultitenancyTypeBase<TFactory> :
 
         services.TryAddSingleton<IConfigurationPlacement>(sp => new DefaultWorkspacePlacement(
             sp.GetRequiredService<IAuthenticationContextAccessor>(),
-            sp.GetRequiredService<IWorkspaceFoundingPolicy>(),
             sp.GetRequiredService<IServiceScopeFactory>(),
             MultitenancyTypes.ConfigurationConnection,
             WorkspacePathName,
@@ -101,46 +103,18 @@ public abstract class MultitenancyTypeBase<TFactory> :
         return services;
     }
 
-    /// <summary>The domain table of the tenants.</summary>
-    protected const string TenantsContainer = "Tenants";
-
-    /// <summary>The implementation table of the global tenant.</summary>
-    protected const string GlobalTenantsContainer = "GlobalTenantConfiguration";
-
-    /// <summary>The implementation table of the tenants users work in.</summary>
-    protected const string NormalTenantsContainer = "NormalTenantConfiguration";
-
-    /// <summary>The implementation table of the platform's own tenants.</summary>
-    protected const string SystemTenantsContainer = "SystemTenantConfiguration";
-
     /// <summary>
-    /// Registers the tenant domain with its three implementations, the <see cref="ITenantProvider"/> that answers from it (FDW-9987) and the <see cref="ITenantAccess"/> that answers who may act in a tenant (FDW-9988). Every option calls this,
-    /// so every host answers what a tenant is and who may act in it with the same code.
+    /// States where the tenants are stored, which <see cref="TenantTypes"/> reads them from, and registers the <see cref="ITenantAccess"/> that answers who may act in a tenant (FDW-9988).
+    /// Every option calls this, so every host answers who may act in a tenant with the same code.
     /// </summary>
     /// <param name="services">The host's services.</param>
     /// <param name="place">Says where the tenants are stored, asked the first time a row is read.</param>
     /// <param name="tables">Says where the features, the roles and the memberships are stored, asked the first time one is read.</param>
     /// <returns>The same services.</returns>
-    /// <remarks>It also declares that the domain attaches at start, so a schema that does not hold its fields stops the host and not the first run for a person.</remarks>
     protected IServiceCollection RegisterTenants(
         IServiceCollection services, Func<IServiceProvider, ConfigurationPlace> place, Func<IServiceProvider, TenantTables> tables)
     {
-        AttachesAtStart<TenantConfigurationProvider>();
-        services.TryAddSingleton<TenantConfigurationProvider>(sp =>
-        {
-            var domain = new TenantConfigurationProvider(
-                sp.GetRequiredService<ILogger<TenantConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), () => place(sp), TenantsContainer);
-            domain.Register(TenantImplementations.Global.Name, Implementation<GlobalTenantConfiguration>(sp, place, GlobalTenantsContainer));
-            domain.Register(TenantImplementations.Normal.Name, Implementation<NormalTenantConfiguration>(sp, place, NormalTenantsContainer));
-            domain.Register(TenantImplementations.System.Name, Implementation<SystemTenantConfiguration>(sp, place, SystemTenantsContainer));
-            return domain;
-        });
-        services.TryAddSingleton<ITenantConfigurationProvider>(sp => sp.GetRequiredService<TenantConfigurationProvider>());
-        services.AddScoped<ITenantProvider>(sp => new TenantProvider(
-            sp.GetRequiredService<ITenantConfigurationProvider>(),
-            sp.GetRequiredService<IConfigurationGatewayProvider>(),
-            () => tables(sp),
-            sp.GetService<ILogger<TenantProvider>>()));
+        services.TryAddSingleton(sp => new TenantStore(() => place(sp), () => tables(sp)));
         services.AddScoped<ITenantAccess>(sp => new TenantAccess(
             sp.GetRequiredService<ITenantConfigurationProvider>(),
             sp.GetRequiredService<IOrganizationConfigurationProvider>(),
@@ -151,39 +125,13 @@ public abstract class MultitenancyTypeBase<TFactory> :
         return services;
     }
 
-    /// <summary>The domain table of the organizations.</summary>
-    protected const string OrganizationsContainer = "Organization";
-
-    /// <summary>The implementation table of the organizations.</summary>
-    protected const string OrganizationImplementationContainer = "OrganizationConfiguration";
-
-    /// <summary>Registers the organization domain with its one implementation (FDW-9990). Every option calls this, so every host reads an organization with the same code.</summary>
+    /// <summary>States where the organizations are stored, which <see cref="OrganizationTypes"/> reads them from (FDW-9990). Every option calls this.</summary>
     /// <param name="services">The host's services.</param>
     /// <param name="place">Says where the organizations are stored, asked the first time a row is read.</param>
     /// <returns>The same services.</returns>
-    /// <remarks>It also declares that the domain attaches at start, as <see cref="RegisterTenants"/> does.</remarks>
     protected IServiceCollection RegisterOrganizations(IServiceCollection services, Func<IServiceProvider, ConfigurationPlace> place)
     {
-        AttachesAtStart<OrganizationConfigurationProvider>();
-        services.TryAddSingleton<IOrganizationImplementationConfigurationProvider>(sp => new OrganizationImplementationConfigurationProvider(
-            sp.GetRequiredService<ILogger<OrganizationImplementationConfigurationProvider>>(),
-            sp.GetRequiredService<IConfigurationGatewayProvider>(), () => place(sp), OrganizationImplementationContainer));
-        services.TryAddSingleton<OrganizationConfigurationProvider>(sp =>
-        {
-            var domain = new OrganizationConfigurationProvider(
-                sp.GetRequiredService<ILogger<OrganizationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), () => place(sp), OrganizationsContainer);
-            domain.Register(OrganizationWriter.DomainName, sp.GetRequiredService<IOrganizationImplementationConfigurationProvider>());
-            return domain;
-        });
-        services.TryAddSingleton<IOrganizationConfigurationProvider>(sp => sp.GetRequiredService<OrganizationConfigurationProvider>());
-        services.TryAddSingleton<IDomainRecordProvider<OrganizationDomainConfiguration>>(sp => sp.GetRequiredService<OrganizationConfigurationProvider>());
+        services.TryAddSingleton(sp => new OrganizationStore(() => place(sp)));
         return services;
     }
-
-    private static TenantImplementationConfigurationProvider<TConfiguration> Implementation<TConfiguration>(
-        IServiceProvider services, Func<IServiceProvider, ConfigurationPlace> place, string container)
-        where TConfiguration : class, ITenantImplementationConfiguration, new()
-        => new(
-            services.GetRequiredService<ILogger<TenantImplementationConfigurationProvider<TConfiguration>>>(),
-            services.GetRequiredService<IConfigurationGatewayProvider>(), () => place(services), container);
 }

@@ -60,7 +60,7 @@ public sealed class WorkspaceReadService : IWorkspaceReadService
         if (workspace.IsFailure) return workspace;
         if (workspace.Value is null) return NotReadable(workspaceName);
 
-        var permitted = await _access.MayRead(workspace.Value, cancellationToken).ConfigureAwait(false);
+        var permitted = await _access.MayReadItems(workspace.Value, "DataSet", cancellationToken).ConfigureAwait(false);
         if (WorkspaceAccessRefusals.IsUndetermined(permitted))
             return permitted.ToNewResult<IWorkspaceImplementationConfiguration>();
 

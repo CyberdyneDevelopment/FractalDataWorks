@@ -13,23 +13,48 @@ namespace Fdw.Services.Workspaces;
 /// <param name="WorkspaceId">The workspace's durable Id, which names its own permissions.</param>
 /// <param name="IsOwner">Whether the caller owns the workspace.</param>
 /// <param name="Permissions">The permissions baked into the caller's token.</param>
-/// <param name="Roles">The roles of the caller's memberships that are in effect in this workspace.</param>
+/// <param name="Roles">The roles of the caller's memberships that are in effect in this workspace; a membership whose role the workspace does not have counts for nothing.</param>
 /// <param name="Visibility">The workspace's visibility.</param>
 public sealed record WorkspaceStanding(
     Guid WorkspaceId,
     bool IsOwner,
     IReadOnlyCollection<string> Permissions,
-    IReadOnlyList<IWorkspaceMemberRole> Roles,
+    IReadOnlyList<IWorkspaceRole> Roles,
     IWorkspaceVisibility Visibility)
 {
     /// <summary>
-    /// Whether the caller's own standing lets them change the workspace: they own it, or a membership that is in effect has a role that
-    /// writes. No platform permission counts here, so this answers whether a caller is a member who may write (FDW-7990).
+    /// Gets a value indicating whether the caller's own standing lets them change the workspace: they own it, or a membership that is in effect has a role that
+    /// changes it. No platform permission counts here.
     /// </summary>
-    public bool WritesByStanding => IsOwner || Roles.Any(role => role.MayWrite);
+    public bool WritesByStanding => IsOwner || Roles.Any(role => role.MayChangeWorkspace);
 
-    /// <summary>Gets whether the caller is a member by their own standing: the owner, or a membership whose role writes or manages members.</summary>
-    public bool StandsAsMember => WritesByStanding || Roles.Any(role => role.MayManageMembers);
+    /// <summary>
+    /// Gets a value indicating whether the caller may view the workspace with no part in it: they hold <c>workspaces:read</c>, <c>workspaces:query</c> or a permission for
+    /// this one, or it is open.
+    /// </summary>
+    public bool ViewsByPermissionOrOpenness
+        => Holds("workspaces:read") || Holds("workspaces:query") || HoldsForThis(WorkspacePermissionNames.ViewAction)
+           || HoldsForThis(WorkspacePermissionNames.QueryAction) || Visibility.GrantsView;
+
+    /// <summary>What the caller may do with the items of a type by their own standing: as the owner, or by the roles they hold.</summary>
+    /// <param name="itemType">The item type.</param>
+    /// <returns>The rights. No platform permission counts here, so this answers what the caller may do as one of the workspace's own (FDW-7990).</returns>
+    public WorkspaceItemRights RightsByStanding(IWorkspaceItemType itemType)
+        => IsOwner ? WorkspaceItemRights.All : Roles.Aggregate(WorkspaceItemRights.None, (rights, role) => rights.With(role.RightsOn(itemType)));
+
+    /// <summary>What the caller may do with the items of a type: by their own standing, and, unless the type is for members only, by a platform permission or because the workspace is open.</summary>
+    /// <param name="itemType">The item type; a part is decided as the type it is a part of.</param>
+    /// <returns>The rights.</returns>
+    /// <remarks>Openness never gives more than the list of the items, so a principal confined to one workspace cannot read another's rows just because it is open (FDW-876).</remarks>
+    public WorkspaceItemRights RightsOn(IWorkspaceItemType itemType)
+    {
+        var standing = RightsByStanding(itemType);
+        if (WorkspaceItemTypes.Governing(itemType).IsForMembersOnly) return standing;
+
+        var writes = Holds("workspaces:write");
+        return standing.With(new WorkspaceItemRights(
+            ViewsByPermissionOrOpenness, Holds("workspaces:query") || HoldsForThis(WorkspacePermissionNames.QueryAction), writes, writes));
+    }
 
     /// <summary>
     /// Whether the caller holds <paramref name="permission"/>, as <see cref="PermissionCoverage"/> decides: the exact permission, the
@@ -63,7 +88,7 @@ public sealed record WorkspaceStanding(
     /// </summary>
     /// <param name="role">The role being granted, or the role a member holds now.</param>
     /// <returns><c>true</c> when the caller stands at or above it.</returns>
-    public bool Outranks(IWorkspaceMemberRole role)
+    public bool Outranks(IWorkspaceRole role)
         => IsOwner || Holds(WorkspacePermissionNames.ManageMembers)
            || Roles.Any(held => held.MayManageMembers && held.Rank >= role.Rank);
 }

@@ -25,7 +25,7 @@ public sealed class WorkspaceResourceMovers : IWorkspaceResourceMovers
     }
 
     /// <inheritdoc />
-    public IGenericResult<IWorkspaceResourceMover> Find(IWorkspaceResourceKind kind)
+    public IGenericResult<IWorkspaceResourceMover> Find(IWorkspaceItemType kind)
     {
         var ofKind = _movers.Where(mover => ReferenceEquals(mover.Kind, kind)).ToList();
         if (ofKind.Count == 1)

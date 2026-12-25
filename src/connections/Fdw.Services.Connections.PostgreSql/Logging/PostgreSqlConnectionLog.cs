@@ -326,4 +326,46 @@ public static partial class PostgreSqlConnectionLog
     /// </summary>
     [MessageLogging(EventId = 71010, Level = LogLevel.Warning, Message = "PostgreSQL unit of work on '{connectionName}' could not be rolled back when it was disposed")]
     public static partial IGenericMessage UnitOfWorkDisposeRollbackFailed(ILogger logger, Exception ex, string connectionName);
+
+    /// <summary>
+    /// Logs a row whose key is in the table already (SQLSTATE 23505, FDW-10612).
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the server.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 40001, Level = LogLevel.Error, Message = "PostgreSQL unique constraint violated on '{commandText}'")]
+    public static partial IGenericMessage UniqueViolation(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
+    /// Logs a row that a foreign key refuses (SQLSTATE 23503, FDW-10612).
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the server.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 40002, Level = LogLevel.Error, Message = "PostgreSQL foreign key constraint violated on '{commandText}'")]
+    public static partial IGenericMessage ForeignKeyViolation(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
+    /// Logs a row with no value in a required column (SQLSTATE 23502, FDW-10612). Why 90000: the Internal category (500), as on SQL Server.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the server.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="errorMessage">The server's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 90000, Level = LogLevel.Error, Message = "PostgreSQL refused a NULL in a required column on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage NullViolation(ILogger logger, Exception ex, string commandText, string errorMessage);
+
+    /// <summary>
+    /// Logs a row that a CHECK constraint refuses (SQLSTATE 23514, FDW-10612). Why 90001: the Internal category (500), as on SQL Server.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the server.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="errorMessage">The server's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "PostgreSQL CHECK constraint violated on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage CheckViolation(ILogger logger, Exception ex, string commandText, string errorMessage);
 }

@@ -15,7 +15,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </summary>
 /// <remarks>
 /// Each workspace is a group, and each data set attached to it is one operation. Gated like the data
-/// route itself: signed in to open it, then <see cref="IWorkspaceAccessPolicy.MayRead"/> for each
+/// route itself: signed in to open it, then <see cref="IWorkspaceAccessPolicy.MayReadItems"/> for each
 /// workspace it lists (FDW-937). The document also admits only a caller the <c>DataReference</c> page
 /// admits, by the policies the host configured for that page when it configured any
 /// (<see cref="ApiReferencePagePolicies"/>).

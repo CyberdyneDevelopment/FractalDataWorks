@@ -8,7 +8,7 @@ public class WorkspaceHeldResourceDto
     /// <summary>Gets or sets the attachment's Id: the workspace's resource row, which detaching it takes.</summary>
     public Guid Id { get; set; }
 
-    /// <summary>Gets or sets the kind of resource held, a <c>WorkspaceResourceKinds</c> name.</summary>
+    /// <summary>Gets or sets the kind of resource held, a <c>WorkspaceItemTypes</c> name.</summary>
     public string ResourceType { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the held resource's durable Id.</summary>

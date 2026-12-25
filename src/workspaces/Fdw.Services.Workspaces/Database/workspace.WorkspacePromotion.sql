@@ -56,8 +56,8 @@ CREATE INDEX IX_WorkspacePromotion_FromWorkspaceId
     ON workspace.WorkspacePromotion(FromWorkspaceId);
 GO
 
--- The column holds the Id of the workspace (the Id of its row in workspace.DataWorkspaceConfiguration or workspace.DataDevelopmentWorkspaceConfiguration), not a RowId; no FOREIGN KEY for the reason workspace.WorkspaceResource states.
-EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.DataWorkspaceConfiguration,workspace.DataDevelopmentWorkspaceConfiguration',
+-- The column holds the Id of the workspace (the Id of its row in workspace.Workspace, and of its row in workspace.WorkspaceConfiguration), not a RowId; no FOREIGN KEY for the reason workspace.WorkspaceResource states.
+EXEC sys.sp_addextendedproperty @name = N'FdwOwner', @value = N'workspace.WorkspaceConfiguration',
     @level0type = N'SCHEMA', @level0name = N'workspace',
     @level1type = N'TABLE',  @level1name = N'WorkspacePromotion',
     @level2type = N'COLUMN', @level2name = N'WorkspaceConfigurationId';

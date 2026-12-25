@@ -137,7 +137,7 @@ internal sealed class WorkspaceScopeSteps
         var name = $"ScenarioWsScope{Guid.NewGuid():N}"[..30];
         var body = JsonSerializer.SerializeToNode(admits)!.AsObject();
         body["name"] = name;
-        body["implementation"] = "DataWorkspace";
+        body["template"] = "Data";
         body["status"] = "Active";
         var made = await _state.SendAsAsync(Permission.Configure, HttpMethod.Post, Routes, body.ToJsonString(), CancellationToken.None).ConfigureAwait(false);
         made.Status.ShouldBeOneOf([200, 201], made.Body);
