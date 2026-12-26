@@ -47,7 +47,7 @@ internal static class AppSwitchCalls
             ? $"{Routes}/tenants/{await TenantId(state, cancellationToken).ConfigureAwait(false):D}/apps"
             : $"{Routes}/organizations/{await DomainListCalls.OrganizationId(state, cancellationToken).ConfigureAwait(false):D}/apps";
 
-    private static async Task<Guid> TenantId(ScenarioState state, CancellationToken cancellationToken)
+    internal static async Task<Guid> TenantId(ScenarioState state, CancellationToken cancellationToken)
     {
         var slug = ScenarioHost.Required(TenantVariable);
         var answer = await state.SendAsAsync(Permission.TenantAdministrator, HttpMethod.Get, $"{Routes}/tenants", null, cancellationToken).ConfigureAwait(false);

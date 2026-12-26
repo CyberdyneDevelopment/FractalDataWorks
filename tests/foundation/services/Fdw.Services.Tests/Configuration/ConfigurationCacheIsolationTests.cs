@@ -68,7 +68,7 @@ public sealed class ConfigurationCacheIsolationTests
 
         // Act -- an implementation provider reads by the owning domain row's durable id, not by name.
         var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
-            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions(), NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
+            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions(), NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>()));
         domain.Register("MsSql", provider);
         var implementationId = store.Id;
         var first = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
@@ -307,7 +307,7 @@ public sealed class ConfigurationCacheIsolationTests
             NullLogger<DataStoreImplementationConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStoreConfiguration");
         var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(),
             Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
-            descriptions.Writer, descriptions.Reader, NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
+            descriptions.Writer, descriptions.Reader, NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>()));
         domain.Register("MsSql", implementation);
         return (domain, gateway);
     }

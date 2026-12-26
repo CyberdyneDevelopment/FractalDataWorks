@@ -19,7 +19,7 @@ namespace Fdw.Services.Connections;
 /// <summary>
 /// Domain-level <see cref="IHealthCheckable"/> for the Connections domain. At check time, enumerates
 /// every <c>conn.Connection</c> row with <see cref="IConnectionImplementationConfiguration.HealthCheckEnabled"/> set,
-/// resolves each through <see cref="IConnectionProvider"/>, and probes it via
+/// resolves each through <see cref="IAdministeredConnectionProvider"/>, and probes it via
 /// <see cref="ISupportsHealthProbe"/> when the resolved connection implements that capability.
 /// </summary>
 /// <remarks>
@@ -28,12 +28,12 @@ namespace Fdw.Services.Connections;
 /// registrations. This class enumerates the current rows fresh on every <see cref="CheckHealth"/>
 /// call instead.
 /// <para>
-/// Why the Scoped <see cref="IConnectionProvider"/> is never captured in the constructor: this
+/// Why the Scoped <see cref="IAdministeredConnectionProvider"/> is never captured in the constructor: this
 /// checkable is registered as a Singleton (see
 /// <see cref="ConnectionTypes"/>),
 /// alongside every other domain-level <see cref="IHealthCheckable"/>. Capturing a Scoped service in a
 /// Singleton constructor would pin it to the first scope that ever resolved this class. Instead, both
-/// <see cref="ConnectionConfigurationProvider"/> and <see cref="IConnectionProvider"/> are resolved
+/// <see cref="ConnectionConfigurationProvider"/> and <see cref="IAdministeredConnectionProvider"/> are resolved
 /// from the <c>serviceProvider</c> parameter <see cref="CheckHealth"/> receives — the
 /// scope the health monitor domain hands to every checkable it invokes. This is the contract's
 /// intended use, not a service-locator workaround.
@@ -93,7 +93,7 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         ConnectionsHealthLog.CheckStarting(_logger);
         var stopwatch = Stopwatch.StartNew();
 
-        var connectionProvider = serviceProvider.GetRequiredService<IConnectionProvider>();
+        var connectionProvider = serviceProvider.GetRequiredService<IAdministeredConnectionProvider>();
 
         // The rows alone: which connections are checked is decided by fields of each row, and ProbeOne
         // resolves each checked one by name, which reads it whole (FDW-970).
@@ -147,7 +147,7 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
 
     private async Task<IHealthState> ProbeOne(
         IConnectionImplementationConfiguration connection,
-        IConnectionProvider connectionProvider,
+        IAdministeredConnectionProvider connectionProvider,
         CancellationToken cancellationToken)
     {
         // Why one connection that throws cannot sink the rest: this checks every enabled connection in

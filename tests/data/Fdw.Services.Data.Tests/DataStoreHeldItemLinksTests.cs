@@ -96,7 +96,7 @@ public sealed class DataStoreHeldItemLinksTests
                 NullLogger<DataStoreConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "ConfigurationDb", "data", "DataStore", Placement,
                 new Mock<IAuthenticationContextAccessor>().Object, new Mock<ICrossTenantChangePolicy>().Object,
                 DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
-                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
             Placement.Refuses = () => Refuses;
         }
 

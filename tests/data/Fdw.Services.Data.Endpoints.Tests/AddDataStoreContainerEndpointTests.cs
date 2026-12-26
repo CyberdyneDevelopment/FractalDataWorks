@@ -35,7 +35,7 @@ public class AddDataStoreContainerEndpointTests
                 new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object,
                 new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object,
                 new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
-                new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>())),
+                new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>())),
             Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionConfigurationProvider>())
         {
         }

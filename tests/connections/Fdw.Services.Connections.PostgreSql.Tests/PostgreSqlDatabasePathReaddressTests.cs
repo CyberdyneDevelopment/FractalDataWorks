@@ -19,4 +19,14 @@ public sealed class PostgreSqlDatabasePathReaddressTests
         schema.QuotedIdentifier.ShouldBe("\"archive\".\"orders\"");
         declared.ObjectName.ShouldBe("orders");
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ADoubleQuoteInAPartIsPartOfTheName()
+    {
+        var path = new PostgreSqlDatabasePath(null, "public", "orders").Readdress("a\"b", "x\" y").ShouldBeOfType<PostgreSqlDatabasePath>();
+
+        path.QuotedIdentifier.ShouldBe("\"a\"\"b\".\"x\"\" y\"");
+    }
 }

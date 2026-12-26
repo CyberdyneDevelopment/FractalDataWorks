@@ -41,11 +41,13 @@ public sealed class ConnectionProvider
       IConnectionProvider,
       IDataConnectionProvider,
       IDocumentConnectionProvider,
-      IDocumentRecordConnectionProvider
+      IDocumentRecordConnectionProvider,
+      IAdministeredConnectionProvider
 {
 
     private readonly ILogger<ConnectionProvider> _logger;
     private readonly IConnectionDisabledStates _disabledStates;
+    private readonly IConnectionPurposeGate _purposes;
 
     /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
     /// <remarks>A live connection is built from the configuration (its type, its settings, its secrets) and shows no description, and nothing saves the configuration back (FDW-7351).</remarks>
@@ -55,21 +57,41 @@ public sealed class ConnectionProvider
     /// Initializes a new instance of the <see cref="ConnectionProvider"/> class.
     /// </summary>
     /// <param name="disabledStates">Where a connection's disabled state is read from (FDW-3951).</param>
+    /// <param name="purposes">Refuses a connection granted for a purpose (FDW-10801).</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="slotValues">What fills the slot placeholders a connection's declared fields state (FDW-8433); without it such a connection is refused.</param>
     public ConnectionProvider(
         IConnectionDisabledStates disabledStates,
+        IConnectionPurposeGate purposes,
         ILogger<ConnectionProvider> logger,
         ISlotValues? slotValues = null)
         : base(logger ?? NullLogger<ConnectionProvider>.Instance)
     {
         _disabledStates = disabledStates;
+        _purposes = purposes;
         _logger = logger ?? NullLogger<ConnectionProvider>.Instance;
         SlotValues = slotValues;
     }
 
     /// <inheritdoc />
     protected override ISlotValues? SlotValues { get; }
+
+    /// <summary>Refuses a connection granted for a purpose (FDW-10801), then what <see cref="AdmitForItsPurpose"/> refuses.</summary>
+    /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Success, or the refusal; the failure of the read when the grants could not be read.</returns>
+    /// <remarks>
+    /// Every way to a connection comes here except the faces that serve a purpose (<see cref="IDocumentConnectionProvider"/>,
+    /// <see cref="IDocumentRecordConnectionProvider"/>) and <see cref="IAdministeredConnectionProvider"/>.
+    /// </remarks>
+    protected override async Task<IGenericResult> Admit(
+        IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+    {
+        var admitted = await _purposes.Admit(configuration.Name, cancellationToken).ConfigureAwait(false);
+        return admitted.IsFailure
+            ? admitted
+            : await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Refuses a disabled connection before any factory is chosen and before anything the factory would fetch (FDW-3951).
@@ -80,8 +102,8 @@ public sealed class ConnectionProvider
     /// Success for a connection that is not disabled, the coded failure ConnectionDisabled for one that is, and the failure
     /// of the read when the state could not be read: a connection whose state is unknown is not handed out.
     /// </returns>
-    protected override async Task<IGenericResult> Admit(
-        IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+    private async Task<IGenericResult> AdmitForItsPurpose(
+        IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
     {
         var state = await _disabledStates.Read(configuration.Id, cancellationToken).ConfigureAwait(false);
         if (state.IsFailure)
@@ -152,25 +174,36 @@ public sealed class ConnectionProvider
     // IDocumentConnectionProvider: every Get, cast to IDocumentConnection (FDW-1496)
 
     async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(string name, CancellationToken cancellationToken)
-        => Cast<IDocumentConnection>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
+        => Cast<IDocumentConnection>(await Resolve(name, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
-        => Cast<IDocumentConnection>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
+        => Cast<IDocumentConnection>(await Resolve(id, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false), _logger);
 
     async Task<IGenericResult<IReadOnlyList<IDocumentConnection>>> IDocumentConnectionProvider.Get(CancellationToken cancellationToken)
     {
-        var result = await Get(cancellationToken).ConfigureAwait(false);
+        var result = await ResolveAll(AdmitForItsPurpose, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess || result.Value is null) return result.ToNewResult<IReadOnlyList<IDocumentConnection>>();
         return GenericResult<IReadOnlyList<IDocumentConnection>>.Success(result.Value.OfType<IDocumentConnection>().ToList());
     }
 
+    // IAdministeredConnectionProvider: a connection to test, check or grant, whatever it is granted for (FDW-10801)
+
+    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(string name, CancellationToken cancellationToken)
+        => Resolve(name, AdmitForItsPurpose, cancellationToken);
+
+    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+        => Resolve(id, AdmitForItsPurpose, cancellationToken);
+
+    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
+        => Resolve(configuration, AdmitForItsPurpose, cancellationToken);
+
     // IDocumentRecordConnectionProvider: every Get, answered as a DocumentRecord connection, itself or through its kind's extension (FDW-3673)
 
     async Task<IGenericResult<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(string name, CancellationToken cancellationToken)
-        => AsDocumentRecordConnection(await Get(name, cancellationToken).ConfigureAwait(false));
+        => AsDocumentRecordConnection(await Resolve(name, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false));
 
     async Task<IGenericResult<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
-        => AsDocumentRecordConnection(await Get(id, cancellationToken).ConfigureAwait(false));
+        => AsDocumentRecordConnection(await Resolve(id, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false));
 
     private IGenericResult<IDocumentRecordConnection> AsDocumentRecordConnection(IGenericResult<IGenericConnection> result)
     {

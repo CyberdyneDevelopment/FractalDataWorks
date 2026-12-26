@@ -11,6 +11,7 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.ServiceTypes;
 using Microsoft.Extensions.DependencyInjection;
@@ -139,7 +140,8 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
-                    new Lazy<ICitedConfigurations>(() => sp.GetRequiredService<ICitedConfigurations>()));
+                    new Lazy<ICitedConfigurations>(() => sp.GetRequiredService<ICitedConfigurations>()),
+                    new Lazy<IConnectionPurposeGate>(() => sp.GetRequiredService<IConnectionPurposeGate>()));
                 return domain;
             });
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(

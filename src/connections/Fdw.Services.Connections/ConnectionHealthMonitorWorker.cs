@@ -47,9 +47,9 @@ namespace Fdw.Services.Connections;
 /// registered with. Neither bound stands in for a missing domain value.
 /// </para>
 /// <para>
-/// Why <see cref="IServiceScopeFactory"/> in the constructor, not <see cref="IConnectionProvider"/> or
+/// Why <see cref="IServiceScopeFactory"/> in the constructor, not <see cref="IAdministeredConnectionProvider"/> or
 /// <see cref="IConnectionHealthService"/> directly: this worker is registered as a singleton
-/// <see cref="IHostedService"/>, but <c>IConnectionProvider</c> and <c>IConnectionHealthService</c> are
+/// <see cref="IHostedService"/>, but <c>IAdministeredConnectionProvider</c> and <c>IConnectionHealthService</c> are
 /// Scoped (the latter depends on the Scoped <c>IDataGateway</c>). A scope is created per collect — the
 /// same pattern <see cref="ConnectionsHealthCheckable"/> documents and
 /// <c>PipelineExecutionBackgroundService</c> uses for its per-execution scope.
@@ -356,7 +356,7 @@ public sealed class ConnectionHealthMonitorWorker : BackgroundService
         {
             // By Id, which reads the connection whole and builds it: the scan read rows alone, and a
             // connection is built from its children too (AdditionalProperties, Limits) (FDW-970).
-            var getResult = await services.GetRequiredService<IConnectionProvider>().Get(connection.Id, ct).ConfigureAwait(false);
+            var getResult = await services.GetRequiredService<IAdministeredConnectionProvider>().Get(connection.Id, ct).ConfigureAwait(false);
             if (!getResult.IsSuccess)
             {
                 // A disabled connection is not unhealthy and is not probed: there is nothing to record for it (FDW-3951).

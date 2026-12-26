@@ -93,7 +93,8 @@ internal static class ScopedDomains
                 return new ScopedDomain<IPipelineImplementationConfiguration>(pipelines, "Pipeline", "Graph", Pipeline);
             default:
                 var connections = new ConnectionConfigurationProvider(
-                    NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<IConfigurationPlacement>(() => placement), writer, queries, links);
+                    NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<IConfigurationPlacement>(() => placement), writer, queries, links,
+                    new Lazy<IConnectionPurposeGate>(Answering<IConnectionPurposeGate>));
                 connections.Register("Sqlite", new SqliteSettings(gateway));
                 return new ScopedDomain<IConnectionImplementationConfiguration>(connections, "Connection", "Sqlite", Connection);
         }

@@ -1387,6 +1387,12 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     private IGenericResult AdmittedRemoval(Guid id, string name)
         => this is IConfigurationWriteGate<TImplementationConfiguration> gate ? gate.AdmitsRemoval(id, name) : GenericResult.Success();
 
+    // Whether the provider's gate lets the member take the name (FDW-10801); a provider that declares no gate admits every name.
+    private Task<IGenericResult> AdmittedRename(Guid id, string storedName, string newName, CancellationToken ct)
+        => this is IConfigurationRenameGate gate && !string.Equals(storedName, newName, StringComparison.Ordinal)
+            ? gate.AdmitsRename(id, storedName, newName, ct)
+            : Task.FromResult(GenericResult.Success());
+
     // The write of a unit the caller opened: refused first when the record was read without the members another domain supplies.
     private Task<IGenericResult> WriteWhole<T>(
         T implementationConfiguration, string domain, string implementationName, string name, bool mayCreate, ConfigurationWriteScope unit, CancellationToken ct)
@@ -2033,6 +2039,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         if (named.Value?.FirstOrDefault() is not { } renamed)
             return await MintDomainRow(name, implementation, unit, ct).ConfigureAwait(false);
+
+        var admitted = await AdmittedRename(renamed.Id, renamed.Name, name, ct).ConfigureAwait(false);
+        if (admitted.IsFailure) return admitted.ToNewResult<(Guid, IReadOnlyDictionary<string, object?>, string)>();
 
         // What else the save changes in the row is written as in any save of an existing member (FDW-9987).
         return await CurrentDomainRow(renamed, name, implementation, writable, domainContainer, unit, ct).ConfigureAwait(false);

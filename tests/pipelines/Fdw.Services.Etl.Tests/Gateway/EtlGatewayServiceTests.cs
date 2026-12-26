@@ -62,7 +62,7 @@ public sealed class EtlGatewayServiceTests
 
     private static (EtlGatewayService Sut, ScriptedConnection Connection, Mock<IDataConnectionProvider> Connections) Build(
         string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null,
-        IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false)
+        IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false, IGenericResult? purpose = null)
     {
         var connection = new ScriptedConnection(maintained);
         var store = new Mock<IDataStoreImplementationConfiguration>();
@@ -87,7 +87,9 @@ public sealed class EtlGatewayServiceTests
             globalTenant ? new Dictionary<string, object>(StringComparer.Ordinal) { ["globalTenant"] = "true" } : new Dictionary<string, object>(StringComparer.Ordinal));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(roles is null && !systemContext ? null : caller.Object);
-        return (new EtlGatewayService(stores.Object, connections.Object, declaredConnections.Object, dataStores.Object, accessor.Object), connection, connections);
+        var purposes = new Mock<IConnectionPurposeGate>(MockBehavior.Strict);
+        purposes.Setup(p => p.Admit(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(purpose ?? GenericResult.Success());
+        return (new EtlGatewayService(stores.Object, connections.Object, declaredConnections.Object, dataStores.Object, purposes.Object, accessor.Object), connection, connections);
     }
 
     private static ScriptRunCommand Command(string text = "DELETE FROM dbo.T") => new(text, []);
@@ -103,6 +105,25 @@ public sealed class EtlGatewayServiceTests
 
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldNotBeNull().ShouldContain("DataEngineer");
+        connection.Ran.ShouldBeEmpty();
+        connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10801
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("DataEngineer")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStoreWhoseConnectionServesAPurposeIsRefusedForThatWhateverTheRole(string role)
+    {
+        var refusal = GenericResult.Failure(new GenericMessage("the connection serves a purpose"));
+        var (sut, connection, connections) = Build([role], purpose: refusal);
+
+        var ran = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ran.CurrentMessage.ShouldBe("the connection serves a purpose");
         connection.Ran.ShouldBeEmpty();
         connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }

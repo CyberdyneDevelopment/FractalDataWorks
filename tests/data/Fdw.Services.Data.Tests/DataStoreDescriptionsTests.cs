@@ -38,7 +38,7 @@ public sealed class DataStoreDescriptionsTests
         => new(
             NullLogger<DataStoreConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "data", "DataStore",
             new UnavailablePlacement(), new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict).Object, new Mock<ICrossTenantChangePolicy>(MockBehavior.Strict).Object,
-            _writer.Object, _reader.Object, DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
+            _writer.Object, _reader.Object, DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
 
     // The reader answers with the texts it holds, put on each store through the provider's own Id and fill delegates.
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)

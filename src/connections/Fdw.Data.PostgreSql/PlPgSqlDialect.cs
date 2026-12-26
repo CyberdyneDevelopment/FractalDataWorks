@@ -33,9 +33,9 @@ public sealed class PlPgSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheri
 
     /// <inheritdoc/>
     /// <remarks>
-    /// PostgreSQL uses double-quote quoting: <c>"identifier"</c>.
+    /// PostgreSQL uses double-quote quoting: <c>"identifier"</c>. A double quote in the name is doubled.
     /// </remarks>
-    public string QuoteIdentifier(string identifier) => $"\"{identifier}\"";
+    public string QuoteIdentifier(string identifier) => $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";

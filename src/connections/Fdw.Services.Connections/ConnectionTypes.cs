@@ -158,6 +158,11 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             if (declared.IsFailure)
                 return declared.ToNewResult<IHost>();
 
+            // Without the table of grants every stored connection would be refused one by one, so the host stops here (FDW-10801).
+            var purposes = host.Services.GetRequiredService<IConnectionPurposeGate>().Declared();
+            if (purposes.IsFailure)
+                return purposes.ToNewResult<IHost>();
+
             // A link target kind has one source (FDW-8979): two sources claiming one are refused here, at start, not at the first link. The kinds a connection answers are
             // compared when a store is composed, since they differ by organization.
             var claimed = LinkTargetSources.Check(
@@ -197,7 +202,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, "conn", "Connection",
                     new Lazy<IConfigurationPlacement>(() => ConfigurationPlacementSource.From(sp)),
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(), ConfigurationAppLinksSource.From(sp)));
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(), ConfigurationAppLinksSource.From(sp),
+                    new Lazy<IConnectionPurposeGate>(() => sp.GetRequiredService<IConnectionPurposeGate>())));
 
             builder.Services.TryAddSingleton<IConnectionConfigurationProvider>(sp => sp.GetRequiredService<ConnectionConfigurationProvider>());
             // The connection domain is a cited domain (FDW-8397): an evaluation or a tag holds a connection's durable id with no foreign key, since a connection's row is versioned on write
@@ -267,7 +273,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 new ConnectionGrants(
                     sp.GetRequiredService<IConnectionGrantConfigurationProvider>(),
                     sp.GetRequiredService<IConnectionAssignmentConfigurationProvider>(),
-                    sp.GetRequiredService<IConnectionProvider>(),
+                    sp.GetRequiredService<IAdministeredConnectionProvider>(),
                     sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.ITenantProvider>(),
                     sp.GetService<ILogger<ConnectionGrants>>()));
             // Decides whether a caller may give a connection to an organization (FDW-10001). Scoped: it reads the caller through the scoped organization scope.
@@ -317,6 +323,15 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetService<ILogger<ConnectionDisabledStates>>()));
             builder.Services.TryAddSingleton<IConnectionDisabledStates>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
             builder.Services.TryAddSingleton<IConnectionTenants>(sp => sp.GetRequiredService<ConnectionDisabledStates>());
+            // The refusal of a connection granted for a purpose (FDW-10801): the provider below asks it before it gives any connection for general use, and a
+            // data store's save asks it for the connection the store states.
+            builder.Services.TryAddSingleton<IConnectionPurposeGate>(sp =>
+                new ConnectionPurposeGate(
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(),
+                    ConnectionTypes.ConfigurationConnection,
+                    sp.GetRequiredService<IDeclaredDocumentRecordConnectionProvider>(),
+                    sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
+                    sp.GetService<ILogger<ConnectionPurposeGate>>()));
             builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Evaluations.IConnectionDisabler>(sp =>
                 new ConnectionDisabler(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
@@ -345,6 +360,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 (IDocumentConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
             builder.Services.TryAddSingleton<IDocumentRecordConnectionProvider>(sp =>
                 (IDocumentRecordConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
+            builder.Services.TryAddSingleton<IAdministeredConnectionProvider>(sp =>
+                (IAdministeredConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
 
             builder.Services.TryAddSingleton<IServiceConnectionProvider, ServiceConnectionProvider>();
 
@@ -367,6 +384,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             {
                 var provider = new ConnectionProvider(
                     sp.GetRequiredService<IConnectionDisabledStates>(),
+                    sp.GetRequiredService<IConnectionPurposeGate>(),
                     sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionProvider>()
                     ?? NullLogger<ConnectionProvider>.Instance,
                     // Absent where no configuration gateway is registered; a connection that states a slot placeholder is then refused (FDW-8433).

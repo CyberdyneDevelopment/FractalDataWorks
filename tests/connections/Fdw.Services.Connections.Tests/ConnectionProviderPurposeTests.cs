@@ -1,0 +1,146 @@
+using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Fdw.Services.Connections.Tests;
+
+/// <summary>
+/// FDW-10801: <see cref="ConnectionProvider"/> refuses a connection that serves a purpose for general use, before it asks a factory for anything, and gives it to the
+/// faces that serve a purpose and to the administration of connections.
+/// </summary>
+[Trait("Category", "Security")]
+public sealed class ConnectionProviderPurposeTests
+{
+    private const string Implementation = "PurposeTestImplementation";
+    private static readonly Guid PurposedId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid OrdinaryId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AConnectionThatServesAPurposeIsRefusedHoweverItIsAskedForAndNoFactoryIsAsked()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        ConnectionProvider general = fixture.Provider;
+        IDataConnectionProvider data = fixture.Provider;
+
+        Refused(await general.Get("records", token));
+        Refused(await general.Get(PurposedId, token));
+        Refused(await general.Get(fixture.Configurations.Single(c => c.Id == PurposedId), token));
+        Refused(await data.Get("records", token));
+        Refused(await data.Get(PurposedId, token));
+
+        fixture.Built.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheListOfEveryConnectionLeavesItOut()
+    {
+        var fixture = new Fixture();
+
+        var listed = await ((IConnectionProvider)fixture.Provider).Get(TestContext.Current.CancellationToken);
+
+        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
+        fixture.Built.ShouldBe(["ordinary"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheDocumentFacesAndTheAdministrationOpenIt()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        IDocumentConnectionProvider documents = fixture.Provider;
+        IAdministeredConnectionProvider administered = fixture.Provider;
+
+        (await documents.Get("records", token)).IsSuccess.ShouldBeTrue();
+        (await documents.Get(PurposedId, token)).IsSuccess.ShouldBeTrue();
+        (await administered.Get("records", token)).IsSuccess.ShouldBeTrue();
+        (await administered.Get(PurposedId, token)).IsSuccess.ShouldBeTrue();
+        (await administered.Get(fixture.Configurations.Single(c => c.Id == PurposedId), token)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ADisabledConnectionIsRefusedOnTheDocumentFacesAndToTheAdministrationToo()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        fixture.States.Disabled(PurposedId, "three failed runs in a row");
+
+        var document = await ((IDocumentConnectionProvider)fixture.Provider).Get("records", token);
+        var administered = await ((IAdministeredConnectionProvider)fixture.Provider).Get("records", token);
+
+        document.Code.ShouldNotBeNull().Name.ShouldBe("ConnectionDisabled");
+        administered.Code.ShouldNotBeNull().Name.ShouldBe("ConnectionDisabled");
+        fixture.Built.ShouldBeEmpty();
+    }
+
+    private static void Refused(IGenericResult result)
+    {
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("'records' serves a purpose");
+    }
+
+    // A provider over two stored connections, one of which serves a purpose. Each build is recorded by name.
+    private sealed class Fixture
+    {
+        public Fixture()
+        {
+            Configurations =
+            [
+                Configuration(PurposedId, "records"),
+                Configuration(OrdinaryId, "ordinary"),
+            ];
+
+            var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
+            store.Setup(s => s.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                    Configurations.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal))));
+            store.Setup(s => s.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                    Configurations.Single(c => c.Id == id)));
+            store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(Configurations));
+
+            var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
+            implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IConnectionImplementationConfiguration configuration, CancellationToken _) =>
+                {
+                    Built.Add(configuration.Name);
+                    return GenericResult<IGenericConnection>.Success(new Mock<IDocumentConnection>().Object);
+                });
+
+            Provider = new ConnectionProvider(States, new PurposeGateDouble().Serving("records"), NullLogger<ConnectionProvider>.Instance);
+            Provider.Register(store.Object).IsSuccess.ShouldBeTrue();
+            Provider.Register(Implementation, () => implementation.Object).IsSuccess.ShouldBeTrue();
+        }
+
+        public DisabledStatesDouble States { get; } = new();
+
+        public ConnectionProvider Provider { get; }
+
+        public List<IConnectionImplementationConfiguration> Configurations { get; }
+
+        public List<string> Built { get; } = [];
+
+        private static IConnectionImplementationConfiguration Configuration(Guid id, string name)
+        {
+            var configuration = new Mock<IConnectionImplementationConfiguration>();
+            configuration.SetupProperty(c => c.Id, id);
+            configuration.SetupProperty(c => c.Name, name);
+            configuration.SetupProperty(c => c.Implementation, Implementation);
+            return configuration.Object;
+        }
+    }
+}

@@ -72,10 +72,13 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider, ID
     /// <inheritdoc />
     public bool Declares(string connectionName) => ConnectionPurposeDeclaration.Declares(_schema, connectionName);
 
+    /// <inheritdoc />
+    public bool ServesDocumentRecords(string connectionName) => ConnectionPurposeDeclaration.ServesDocumentRecords(_schema, connectionName);
+
     // Explicit, as both interfaces have a Get by name. The purpose is checked first: nothing is opened for a connection the host does not list.
     async Task<IGenericResult<IDocumentRecordConnection>> IDeclaredDocumentRecordConnectionProvider.Get(string connectionName, CancellationToken cancellationToken)
     {
-        if (!ConnectionPurposeDeclaration.ServesDocumentRecords(_schema, connectionName))
+        if (!ServesDocumentRecords(connectionName))
             return GenericResult<IDocumentRecordConnection>.Failure(ConnectionPurposeDeclarationLog.NotForDocumentRecords(_logger, connectionName));
 
         var opened = await Open(connectionName, cancellationToken).ConfigureAwait(false);

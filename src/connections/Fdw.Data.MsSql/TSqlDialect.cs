@@ -34,9 +34,9 @@ public sealed class TSqlDialect : ISqlDialect, IKeyListSpillDialect, IGatheringD
 
     /// <inheritdoc/>
     /// <remarks>
-    /// T-SQL uses square-bracket quoting: <c>[identifier]</c>.
+    /// T-SQL uses square-bracket quoting: <c>[identifier]</c>. A closing bracket in the name is doubled.
     /// </remarks>
-    public string QuoteIdentifier(string identifier) => $"[{identifier}]";
+    public string QuoteIdentifier(string identifier) => $"[{identifier.Replace("]", "]]", StringComparison.Ordinal)}]";
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";

@@ -46,4 +46,15 @@ public sealed class DatabasePathReaddressTests
         declared.ObjectName.ShouldBe("Brewery");
         declared.ShouldBeAssignableTo<IReaddressablePath>();
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AClosingBracketInAPartIsPartOfTheName()
+    {
+        var path = new DatabasePath("d]b", "dbo", "Brewery").Readdress("a]b", "x] y [z").ShouldBeOfType<DatabasePath>();
+
+        path.SchemaQualifiedName.ShouldBe("[a]]b].[x]] y [z]");
+        path.QuotedIdentifier.ShouldBe("[d]]b].[a]]b].[x]] y [z]");
+    }
 }

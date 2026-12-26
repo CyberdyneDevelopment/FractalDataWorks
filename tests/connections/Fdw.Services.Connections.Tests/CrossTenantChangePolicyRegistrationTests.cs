@@ -26,6 +26,7 @@ public sealed class CrossTenantChangePolicyRegistrationTests
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        builder.Services.AddSingleton<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(new PurposeGateDouble());
         return builder;
     }
 

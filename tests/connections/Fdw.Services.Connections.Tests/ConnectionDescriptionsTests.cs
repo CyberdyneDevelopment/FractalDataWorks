@@ -41,7 +41,8 @@ public sealed class ConnectionDescriptionsTests
     private ConnectionConfigurationProvider Connections()
         => new(
             NullLogger<ConnectionConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "conn", "Connection",
-            new Lazy<IConfigurationPlacement>(() => new UnavailablePlacement()), _writer.Object, _queries.Object, new UnavailableAppLinks());
+            new Lazy<IConfigurationPlacement>(() => new UnavailablePlacement()), _writer.Object, _queries.Object, new UnavailableAppLinks(),
+            new Lazy<IConnectionPurposeGate>(() => new PurposeGateDouble()));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -114,10 +115,20 @@ public sealed class ConnectionDescriptionsTests
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
         var provider = new ConnectionConfigurationProvider(
-            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), _writer.Object, _queries.Object, new Fdw.Services.Configuration.UnavailableAppLinks());
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), _writer.Object, _queries.Object, new Fdw.Services.Configuration.UnavailableAppLinks(), new Lazy<IConnectionPurposeGate>(() => new PurposeGateDouble().Serving("Records")));
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
         return provider;
     }
+
+    // FDW-10801: a grant holds the connection's name, so a rename would take the purpose off the connection.
+    [Theory]
+    [InlineData("Records", false)]
+    [InlineData("warehouse", true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AConnectionThatServesAPurposeKeepsItsName(string storedName, bool renamed)
+        => (await Holding(new MsSqlConnectionConfiguration { Id = Warehouse, Name = storedName })
+            .AdmitsRename(Warehouse, storedName, "archive", TestContext.Current.CancellationToken)).IsSuccess.ShouldBe(renamed);
 
     // FDW-8397: an evaluation or a tag cites a connection with Citation.Of("conn.Connection") and holds no foreign key, so the provider the citation check finds must state that container (the tag and evaluation kinds' tests assert the same string).
     [Fact]

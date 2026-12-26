@@ -35,7 +35,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         public Mock<IOrganizationScope> Scope { get; } = new();
         public Mock<IConnectionGrantConfigurationProvider> Grants { get; } = new();
         public Mock<IConnectionAssignmentConfigurationProvider> Assignments { get; } = new();
-        public Mock<IConnectionProvider> Connections { get; } = new();
+        public Mock<IAdministeredConnectionProvider> Connections { get; } = new();
         public Mock<ITenantProvider> Tenants { get; } = new();
         public List<ConnectionGrantImplementationConfiguration> Granted { get; } = [];
         public List<ConnectionAssignmentImplementationConfiguration> Assigned { get; } = [];

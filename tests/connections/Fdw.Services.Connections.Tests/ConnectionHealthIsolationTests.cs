@@ -59,7 +59,7 @@ public sealed class ConnectionHealthIsolationTests
         var brokenConnection = Probing(() => throw new InvalidOperationException("no base address"));
         var workingConnection = Probing(() => Task.FromResult(GenericResult.Success()));
 
-        var connections = new Mock<IConnectionProvider>();
+        var connections = new Mock<IAdministeredConnectionProvider>();
         connections
             .Setup(p => p.Get(broken.Object.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(brokenConnection));

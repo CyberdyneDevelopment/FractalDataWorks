@@ -54,7 +54,7 @@ public sealed class SqliteDatabasePath : PathBase, IDataPath<IStorageContainer>,
     /// <summary>
     /// Gets the quoted identifier for SQLite: <c>"ObjectName"</c>.
     /// </summary>
-    public string QuotedIdentifier => $"\"{ObjectName}\"";
+    public string QuotedIdentifier => SqliteDialect.Instance.QuoteIdentifier(ObjectName);
 
     // IDatabasePath explicit implementation
     string? IDatabasePath.Database => null;

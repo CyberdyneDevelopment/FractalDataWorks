@@ -60,7 +60,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
         return (
             new ConnectionConfigurationProvider(
                 NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()),
-                new Mock<IDescriptionWriter>().Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new Fdw.Services.Configuration.UnavailableAppLinks()),
+                new Mock<IDescriptionWriter>().Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new Fdw.Services.Configuration.UnavailableAppLinks(), new Lazy<IConnectionPurposeGate>(() => new PurposeGateDouble())),
             gateway);
     }
 

@@ -150,7 +150,7 @@ public sealed class ConnectionProviderDisabledTests
                     return GenericResult<IGenericConnection>.Success(new Mock<IGenericConnection>().Object);
                 });
 
-            Provider = new ConnectionProvider(states, NullLogger<ConnectionProvider>.Instance);
+            Provider = new ConnectionProvider(states, new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);
             Provider.Register(store.Object).IsSuccess.ShouldBeTrue();
             Provider.Register(Implementation, () => implementation.Object).IsSuccess.ShouldBeTrue();
         }

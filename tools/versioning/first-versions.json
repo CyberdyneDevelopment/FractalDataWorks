@@ -1,6 +1,3 @@
 {
-  "firstVersions": {
-    "Fdw.Services.Organizations": "1.12.0",
-    "Fdw.Services.Tenants": "1.12.0"
-  }
+  "firstVersions": {}
 }
