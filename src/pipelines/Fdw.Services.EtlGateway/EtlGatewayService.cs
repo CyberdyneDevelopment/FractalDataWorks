@@ -24,6 +24,7 @@ public sealed class EtlGatewayService : IEtlGateway
     private readonly IDataConnectionProvider _connections;
     private readonly IDeclaredConnectionProvider _declaredConnections;
     private readonly IDataStoreProvider _dataStoreProvider;
+    private readonly IConnectionPurposeGate _purposes;
     private readonly IAuthenticationContextAccessor? _authentication;
     private readonly ILogger _logger;
 
@@ -32,6 +33,7 @@ public sealed class EtlGatewayService : IEtlGateway
     /// <param name="connections">Supplies the connection a data store reaches its data by.</param>
     /// <param name="declaredConnections">Supplies the connection of a data store the host declares.</param>
     /// <param name="dataStoreProvider">Says whether a data store is declared by the host. Required: a guard that can be left out is no guard.</param>
+    /// <param name="purposes">Refuses a data store whose connection is granted for a purpose (FDW-10801).</param>
     /// <param name="authentication">Supplies the caller whose roles are checked.</param>
     /// <param name="logger">The logger.</param>
     public EtlGatewayService(
@@ -39,6 +41,7 @@ public sealed class EtlGatewayService : IEtlGateway
         IDataConnectionProvider connections,
         IDeclaredConnectionProvider declaredConnections,
         IDataStoreProvider dataStoreProvider,
+        IConnectionPurposeGate purposes,
         IAuthenticationContextAccessor? authentication = null,
         ILogger<EtlGatewayService>? logger = null)
     {
@@ -46,6 +49,7 @@ public sealed class EtlGatewayService : IEtlGateway
         _connections = connections;
         _declaredConnections = declaredConnections;
         _dataStoreProvider = dataStoreProvider;
+        _purposes = purposes;
         _authentication = authentication;
         _logger = logger ?? NullLogger<EtlGatewayService>.Instance;
     }
@@ -95,6 +99,13 @@ public sealed class EtlGatewayService : IEtlGateway
             return Refusal(EtlGatewayLog.CommandInvalid(_logger, dataStore, description, problem.Message));
         }
 
+        // Before the role: a connection granted for a purpose is refused to every role, and the answer says so (FDW-10801).
+        var purpose = await AdmitPurpose(dataStore, cancellationToken).ConfigureAwait(false);
+        if (purpose.IsFailure)
+        {
+            return purpose.ToNewResult<(Guid?, IDataConnection)>();
+        }
+
         // Why a role and not the system context: a script is arbitrary text and a maintenance command deletes rows and holds locks, so
         // each is run on behalf of a person or a run that holds the data engineer role, never on the platform's own authority.
         if (!HoldsTheRole())
@@ -123,6 +134,15 @@ public sealed class EtlGatewayService : IEtlGateway
         return HostStoreMaintenance.May(_authentication?.Current)
             ? await ResolveDeclared(dataStore, cancellationToken).ConfigureAwait(false)
             : Refusal(EtlGatewayLog.GlobalTenantRequired(_logger, description, HostStoreMaintenance.Refusal(dataStore)));
+    }
+
+    // A store that cannot be read or states no connection is left to the checks after the role, which refuse it with their own reason.
+    private async Task<IGenericResult> AdmitPurpose(string dataStore, CancellationToken cancellationToken)
+    {
+        var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        return store.IsSuccess && store.Value is { ConnectionId: { } connectionId }
+            ? await _purposes.Admit(connectionId, cancellationToken).ConfigureAwait(false)
+            : GenericResult.Success();
     }
 
     private static IGenericResult<(Guid? ConnectionId, IDataConnection Connection)> Refusal(IGenericMessage message) =>

@@ -85,7 +85,7 @@ public sealed class HealthCheckDenyPrincipalTests
                 return Task.FromResult(GenericResult.Success());
             });
 
-        var connections = new Mock<IConnectionProvider>();
+        var connections = new Mock<IAdministeredConnectionProvider>();
         connections
             .Setup(p => p.Get("OpsDb", It.IsAny<CancellationToken>()))
             .Callback(() => Open(accessor, "ConfigurationDb", logger, chosen))

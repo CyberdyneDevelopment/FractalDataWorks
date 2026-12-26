@@ -196,7 +196,7 @@ public sealed class DataStoreCrossTenantWriteTests
             Provider = new DataStoreConfigurationProvider(
                 NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Accessor, Policy,
                 DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
-                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
         }
 
         public DataStoreConfigurationProvider Provider { get; }

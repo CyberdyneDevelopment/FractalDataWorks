@@ -13,6 +13,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Commands;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Commands;
@@ -65,6 +66,7 @@ public sealed class DataStoreConfigurationProvider
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
     private readonly Lazy<ICitedConfigurations> _cited;
+    private readonly Lazy<IConnectionPurposeGate> _purposes;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreConfigurationProvider"/> class.</summary>
@@ -81,6 +83,7 @@ public sealed class DataStoreConfigurationProvider
     /// <param name="queries">Lets the data store list search the descriptions and read each store's own with its row (FDW-8144).</param>
     /// <param name="cited">Asks the connection domain whether the connection a store names exists (FDW-8397). Lazy: the cited domains' providers are built on first use, so this provider and theirs
     /// cannot wait on each other when the host builds its services.</param>
+    /// <param name="purposes">Refuses a connection granted for a purpose (FDW-10801). Lazy for the same reason.</param>
     public DataStoreConfigurationProvider(
         ILogger<DataStoreConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -93,11 +96,13 @@ public sealed class DataStoreConfigurationProvider
         IDescriptionWriter writer,
         IDescriptionReader reader,
         IDescriptionQueries queries,
-        Lazy<ICitedConfigurations> cited)
+        Lazy<ICitedConfigurations> cited,
+        Lazy<IConnectionPurposeGate> purposes)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _queries = queries;
         _cited = cited;
+        _purposes = purposes;
         Placement = placement;
         _accessor = accessor;
         _crossTenant = crossTenant;
@@ -171,8 +176,9 @@ public sealed class DataStoreConfigurationProvider
     // The connection a store names is a citation, not a foreign key (FDW-8397): conn.Connection holds its Id unique among current rows only, so the database no longer refuses a
     // store that names a connection that was never there, and this does, for every caller of the provider's save. A retired connection is let through, as the key let it through:
     // a store whose connection was retired still reads and still saves. An Id nothing holds, and the empty Id, are refused; a check that cannot be made fails the write.
+    // A connection granted for a purpose is refused as well (FDW-10801).
     // An abstract store (FDW-8723) cites no connection, so there is nothing to check; a store of any other type that states none is refused.
-    private async Task<IGenericResult> RefuseUnknownConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
+    private async Task<IGenericResult> RefuseUnfitConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
     {
         var stated = DataStoreConnection.Stated(record.Name, record.ConnectionId, record.Implementation, _logger);
         if (stated.IsFailure) return stated;
@@ -183,7 +189,7 @@ public sealed class DataStoreConfigurationProvider
 
         return cited.Value == CitedStates.Absent
             ? GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, connectionId))
-            : GenericResult.Success();
+            : await _purposes.Value.Admit(connectionId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -197,7 +203,7 @@ public sealed class DataStoreConfigurationProvider
     /// </remarks>
     public async Task<IGenericResult> Written(IDataStoreImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        var connection = await RefuseUnknownConnection(record, cancellationToken).ConfigureAwait(false);
+        var connection = await RefuseUnfitConnection(record, cancellationToken).ConfigureAwait(false);
         if (connection.IsFailure) return connection;
 
         var own = await _writer.Describe(StoreType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);

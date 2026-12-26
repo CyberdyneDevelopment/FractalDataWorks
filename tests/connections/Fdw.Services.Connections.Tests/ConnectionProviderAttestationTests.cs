@@ -179,7 +179,7 @@ public sealed class ConnectionProviderAttestationTests
                     return GenericResult<IGenericConnection>.Success(Mock.Of<IGenericConnection>(connection => connection.Name == configuration.Name));
                 });
 
-            Provider = new ConnectionProvider(new DisabledStatesDouble(), NullLogger<ConnectionProvider>.Instance);
+            Provider = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);
             Provider.Register(store.Object).IsSuccess.ShouldBeTrue();
             Provider.Register(SecretProbeConnectionType.OptionName, () => implementation.Object).IsSuccess.ShouldBeTrue();
         }

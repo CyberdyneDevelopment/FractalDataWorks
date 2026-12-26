@@ -99,7 +99,8 @@ internal sealed class MapSummaryConnectionSteps
 
         return new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, StoreName, SchemaName, TableName, new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()),
-            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionQueries>().Object, new Fdw.Services.Configuration.UnavailableAppLinks());
+            new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionQueries>().Object, new Fdw.Services.Configuration.UnavailableAppLinks(),
+            new Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>));
     }
 
     private IEnumerable<ConnectionDomainConfiguration> Rows()

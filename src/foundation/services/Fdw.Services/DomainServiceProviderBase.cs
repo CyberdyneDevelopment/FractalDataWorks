@@ -102,28 +102,49 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     protected virtual ISlotValues? SlotValues => null;
 
     /// <inheritdoc />
-    public virtual async Task<IGenericResult<TService>> Get(string name, CancellationToken cancellationToken = default)
-        => await Build(
+    public virtual Task<IGenericResult<TService>> Get(string name, CancellationToken cancellationToken = default)
+        => Resolve(name, Admit, cancellationToken);
+
+    /// <inheritdoc />
+    public virtual Task<IGenericResult<TService>> Get(Guid id, CancellationToken cancellationToken = default)
+        => Resolve(id, Admit, cancellationToken);
+
+    /// <summary>Gets a member by name, admitted by <paramref name="admit"/> in place of <see cref="Admit"/>.</summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="admit">Admits or refuses the member before it is built.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The member built, or the refusal.</returns>
+    protected Task<IGenericResult<TService>> Resolve(
+        string name, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+        => Build(
             name,
             ct => ReadOptions.FillsMembers
                 ? _domainConfigurationProvider!.Get(name, ct)
                 : _domainConfigurationProvider!.Get(name, ConfigurationLevels.WholeAggregate, ReadOptions, ct),
-            cancellationToken).ConfigureAwait(false);
+            admit,
+            cancellationToken);
 
-    /// <inheritdoc />
-    public virtual async Task<IGenericResult<TService>> Get(Guid id, CancellationToken cancellationToken = default)
-        => await Build(
+    /// <summary>Gets a member by id, admitted by <paramref name="admit"/> in place of <see cref="Admit"/>.</summary>
+    /// <param name="id">The member's id.</param>
+    /// <param name="admit">Admits or refuses the member before it is built.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The member built, or the refusal.</returns>
+    protected Task<IGenericResult<TService>> Resolve(
+        Guid id, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+        => Build(
             id.ToString(),
             ct => ReadOptions.FillsMembers
                 ? _domainConfigurationProvider!.Get(id, ct)
                 : _domainConfigurationProvider!.Get(id, ConfigurationLevels.WholeAggregate, ReadOptions, ct),
-            cancellationToken).ConfigureAwait(false);
+            admit,
+            cancellationToken);
 
     // One read. The configuration comes back carrying the domain it belongs to, so the factory is
     // chosen from the thing already in hand rather than by reading the domain row a second time.
     private async Task<IGenericResult<TService>> Build(
         string identifier,
         Func<CancellationToken, Task<IGenericResult<TConfiguration>>> get,
+        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit,
         CancellationToken cancellationToken)
     {
         ServiceLogger.GettingServiceByName(_logger, identifier);
@@ -154,7 +175,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
                 ResultDetails.Create("Identifier", identifier));
         }
 
-        return await Create(configuration.Value, identifier, cancellationToken).ConfigureAwait(false);
+        return await Create(configuration.Value, identifier, admit, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -178,9 +199,10 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     private async Task<IGenericResult<TService>> Create(
         TConfiguration configuration,
         string identifier,
+        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit,
         CancellationToken cancellationToken)
     {
-        var admitted = await Admit(configuration, cancellationToken).ConfigureAwait(false);
+        var admitted = await admit(configuration, cancellationToken).ConfigureAwait(false);
         return admitted.IsSuccess
             ? await Construct(configuration, identifier, cancellationToken).ConfigureAwait(false)
             : admitted.ToNewResult<TService>();
@@ -275,7 +297,15 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// its own failure, because a list that silently leaves members out answers "not stored" for
     /// members that are.
     /// </remarks>
-    public virtual async Task<IGenericResult<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default)
+    public virtual Task<IGenericResult<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default)
+        => ResolveAll(Admit, cancellationToken);
+
+    /// <summary>Gets every member <paramref name="admit"/> admits; it is asked in place of <see cref="Admit"/>.</summary>
+    /// <param name="admit">Admits a member or leaves it out.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The members built.</returns>
+    protected async Task<IGenericResult<IReadOnlyList<TService>>> ResolveAll(
+        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
     {
         ServiceLogger.GettingAllServices(_logger, GetType().Name);
 
@@ -298,7 +328,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         {
             // A member refused for a fact about itself (a disabled connection) is not a failure of the list: it is
             // left out, and the log says so. A member that is admitted and then fails to build still fails the list.
-            var admitted = await Admit(configuration, cancellationToken).ConfigureAwait(false);
+            var admitted = await admit(configuration, cancellationToken).ConfigureAwait(false);
             if (!admitted.IsSuccess)
             {
                 ServiceLogger.DomainMemberNotAdmitted(_logger, GetType().Name, configuration.Name, admitted.FailureReason().Message);
@@ -321,6 +351,15 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
     /// <inheritdoc />
     public virtual Task<IGenericResult<TService>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+        => Resolve(configuration, Admit, cancellationToken);
+
+    /// <summary>Builds a member from the configuration handed in, admitted by <paramref name="admit"/> in place of <see cref="Admit"/>.</summary>
+    /// <param name="configuration">The member's configuration.</param>
+    /// <param name="admit">Admits or refuses the member before it is built.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The member built, or the refusal.</returns>
+    protected Task<IGenericResult<TService>> Resolve(
+        IGenericConfiguration configuration, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
     {
         if (configuration is not TConfiguration typed)
         {
@@ -342,7 +381,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
                                      "ConfigurationType", typed.GetType().Name)));
         }
 
-        return Create(typed, typed.Name, cancellationToken);
+        return Create(typed, typed.Name, admit, cancellationToken);
     }
 
 }

@@ -18,6 +18,11 @@ public interface IDeclaredDocumentRecordConnectionProvider
     /// <returns>True when the host's file declares it.</returns>
     bool Declares(string connectionName);
 
+    /// <summary>Whether the host lists a connection of this name for document records (FDW-10801).</summary>
+    /// <param name="connectionName">The connection's name.</param>
+    /// <returns>True when the host's file lists it under <c>ConnectionPurposes.DocumentRecords</c>.</returns>
+    bool ServesDocumentRecords(string connectionName);
+
     /// <summary>Opens the declared connection named <paramref name="connectionName"/> as a DocumentRecord connection.</summary>
     /// <param name="connectionName">The connection's name in <c>configurationSchema.json</c>.</param>
     /// <param name="cancellationToken">Cancels the open.</param>

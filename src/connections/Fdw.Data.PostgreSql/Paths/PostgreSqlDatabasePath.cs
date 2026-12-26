@@ -81,12 +81,12 @@ public sealed class PostgreSqlDatabasePath : PathBase, IDataPath<IStorageContain
     /// Gets the quoted identifier format for PostgreSQL.
     /// Uses "Schema"."Object" with double-quote quoting.
     /// </summary>
-    public string QuotedIdentifier => $"\"{Schema}\".\"{ObjectName}\"";
+    public string QuotedIdentifier => SchemaQualifiedName;
 
     /// <summary>
     /// Gets the schema.object format with quoting.
     /// </summary>
-    public string SchemaQualifiedName => $"\"{Schema}\".\"{ObjectName}\"";
+    public string SchemaQualifiedName => $"{PlPgSqlDialect.Instance.QuoteIdentifier(Schema)}.{PlPgSqlDialect.Instance.QuoteIdentifier(ObjectName)}";
 
     /// <inheritdoc />
     /// <remarks>The path part is the schema and the name part is the table or view; the database is kept.</remarks>

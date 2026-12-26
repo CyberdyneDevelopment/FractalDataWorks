@@ -104,10 +104,31 @@ public sealed class DataStoreConnectionCitationTests
         written.IsFailure.ShouldBeTrue();
     }
 
-    private static DataStoreConfigurationProvider Provider(Lazy<ICitedConfigurations> cited) => new(
+    // FDW-10801
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStoreWhoseConnectionServesAPurposeIsRefusedWithTheRefusalOfTheConnection()
+    {
+        var purposes = new Mock<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(MockBehavior.Strict);
+        purposes
+            .Setup(gate => gate.Admit(ConnectionId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("the connection serves a purpose")));
+        var provider = Provider(
+            DataStoreDescriptionDoubles.Cited(CitedStates.Current), new Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => purposes.Object));
+
+        var written = await provider.Written(Store(ConnectionId), null!, TestContext.Current.CancellationToken);
+
+        written.IsFailure.ShouldBeTrue();
+        written.CurrentMessage.ShouldBe("the connection serves a purpose");
+    }
+
+    private static DataStoreConfigurationProvider Provider(Lazy<ICitedConfigurations> cited) => Provider(cited, DataStoreDescriptionDoubles.Purposes());
+
+    private static DataStoreConfigurationProvider Provider(Lazy<ICitedConfigurations> cited, Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate> purposes) => new(
         NullLogger<DataStoreConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(),
         Mock.Of<IAuthenticationContextAccessor>(), Mock.Of<ICrossTenantChangePolicy>(),
-        DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(), cited);
+        DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(), cited, purposes);
 
     private static DataStoreImplementationConfiguration Store(Guid connectionId) => new()
     {

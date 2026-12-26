@@ -36,7 +36,7 @@ public sealed class PlacementOptInTests
         var provider = new DataStoreConfigurationProvider(
             NullLogger<DataStoreConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "data", "DataStore", Placing(), Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
             new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
-            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()));
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>()));
 
         WorkspaceItemTypes.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceItemTypes.NotFound);
         provider.PlacementKind.ShouldBe("DataStore");
@@ -101,7 +101,7 @@ public sealed class PlacementOptInTests
         var provider = new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, Mock.Of<IConfigurationGatewayProvider>(), "PlatformConfiguration", "conn", "Connection",
             new Lazy<IConfigurationPlacement>(Placing), new Mock<IDescriptionWriter>(MockBehavior.Strict).Object,
-            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new UnavailableAppLinks());
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, new UnavailableAppLinks(), new Lazy<IConnectionPurposeGate>(Mock.Of<IConnectionPurposeGate>));
         var connection = Mock.Of<IConnectionImplementationConfiguration>();
 
         WorkspaceItemTypes.ByName(provider.PlacementKind).ShouldNotBeSameAs(WorkspaceItemTypes.NotFound);

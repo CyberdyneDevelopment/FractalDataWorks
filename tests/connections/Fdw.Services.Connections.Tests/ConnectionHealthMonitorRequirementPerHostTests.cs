@@ -62,6 +62,7 @@ public sealed class ConnectionHealthMonitorRequirementPerHostTests : IDisposable
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        builder.Services.AddSingleton<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(new PurposeGateDouble());
         builder.Services.AddSingleton<ICrossTenantChangePolicy>(new PermitEverything());
         builder.Services.AddSingleton(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);

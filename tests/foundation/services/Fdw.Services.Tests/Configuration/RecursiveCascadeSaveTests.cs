@@ -886,6 +886,45 @@ public sealed class RecursiveCascadeSaveTests
         gateway.Transaction.Committed.ShouldBeTrue();
     }
 
+    // FDW-10801: a provider that declares a rename gate is asked with both names, before a row of the member is written.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARenameIsWrittenOnlyWhenTheRenameGateAdmitsIt(bool admits)
+    {
+        var stored = new DomainConfiguration { Id = Guid.NewGuid(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
+        var gateway = new RecordingGateway { StoredRow = stored, FiltersByKey = true };
+        var domain = new TestRenameGatedRootDomainProvider(GatewayProviderFor(gateway), admits);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = stored.Id }, "TestRoot", "Default", "Renamed", TestContext.Current.CancellationToken);
+
+        domain.Asked.ShouldBe([(stored.Id, "Root", "Renamed")]);
+        result.IsSuccess.ShouldBe(admits, result.CurrentMessage);
+        gateway.Transaction.Committed.ShouldBe(admits);
+        gateway.SavedConfigs.OfType<TestRootConfiguration>().Count().ShouldBe(admits ? 1 : 0);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASaveUnderTheStoredNameDoesNotAskTheRenameGate()
+    {
+        var stored = new DomainConfiguration { Id = Guid.NewGuid(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
+        var gateway = new RecordingGateway { StoredRow = stored, FiltersByKey = true };
+        var domain = new TestRenameGatedRootDomainProvider(GatewayProviderFor(gateway), admits: false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = stored.Id }, "TestRoot", "Default", "Root", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        domain.Asked.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -1591,6 +1630,30 @@ public sealed class RecursiveCascadeSaveTests
         {
             _events.Add($"gate-removal:{name}");
             return _admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("gate refused"));
+        }
+    }
+
+    public sealed class TestRenameGatedRootDomainProvider
+        : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>,
+          IConfigurationRenameGate
+    {
+        private readonly bool _admits;
+
+        public TestRenameGatedRootDomainProvider(IConfigurationGatewayProvider gatewayProvider, bool admits)
+            : base(
+                NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
+                gatewayProvider,
+                "PlatformConfiguration",
+                "pipe",
+                "TestRootDomain")
+            => _admits = admits;
+
+        public List<(Guid Id, string StoredName, string NewName)> Asked { get; } = [];
+
+        public Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
+        {
+            Asked.Add((id, storedName, newName));
+            return Task.FromResult(_admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the name stays")));
         }
     }
 

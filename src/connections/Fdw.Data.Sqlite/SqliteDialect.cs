@@ -36,9 +36,9 @@ public sealed class SqliteDialect : ISqlDialect, IKeyListSpillDialect, IGatherin
 
     /// <inheritdoc/>
     /// <remarks>
-    /// SQLite uses double-quote quoting: <c>"identifier"</c>.
+    /// SQLite uses double-quote quoting: <c>"identifier"</c>. A double quote in the name is doubled.
     /// </remarks>
-    public string QuoteIdentifier(string identifier) => $"\"{identifier}\"";
+    public string QuoteIdentifier(string identifier) => $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";

@@ -34,6 +34,7 @@ internal sealed class TheHealthMonitorNeedsTheEvaluationsOfItsChecksSteps : IDis
     {
         _builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         _builder.Services.AddSingleton<IConfigurationGatewayProvider>(new ConfigurationGatewayProvider());
+        _builder.Services.AddSingleton<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(new PurposeGateDouble());
         _builder.Services.AddSingleton<ICrossTenantChangePolicy>(new PermitEverything());
         _builder.Services.AddSingleton(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);

@@ -24,6 +24,7 @@ public sealed class ConnectionConfigurationProvider
     : DomainConfigurationProviderBase<IConnectionImplementationConfiguration, ConnectionDomainConfiguration>,
       IConnectionConfigurationProvider,
       IConfigurationWriteObserver<IConnectionImplementationConfiguration>,
+      IConfigurationRenameGate,
       IConfigurationOwnText<IConnectionImplementationConfiguration>,
       IReferencedConfigurationProvider<IConnectionImplementationConfiguration>,
       IAppLinkedConfigurationProvider<IConnectionImplementationConfiguration>,
@@ -36,6 +37,7 @@ public sealed class ConnectionConfigurationProvider
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionQueries _queries;
     private readonly Lazy<IConfigurationPlacement> _placement;
+    private readonly Lazy<IConnectionPurposeGate> _purposes;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -47,6 +49,7 @@ public sealed class ConnectionConfigurationProvider
     /// <param name="writer">Writes each connection's description in the unit of the connection's save (FDW-6208).</param>
     /// <param name="queries">Lets a list search the descriptions of the connections and read each one's own with its row (FDW-8146).</param>
     /// <param name="appLinks">Which apps each connection is in; a deleted one is taken out of them in the unit that deletes it (FDW-10000).</param>
+    /// <param name="purposes">Refuses the rename of a connection that serves a purpose, asked for at the first rename (FDW-10801).</param>
     public ConnectionConfigurationProvider(
         ILogger<ConnectionConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -56,13 +59,15 @@ public sealed class ConnectionConfigurationProvider
         Lazy<IConfigurationPlacement> placement,
         IDescriptionWriter writer,
         IDescriptionQueries queries,
-        IConfigurationAppLinks appLinks)
+        IConfigurationAppLinks appLinks,
+        Lazy<IConnectionPurposeGate> purposes)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _placement = placement;
         _writer = writer;
         _queries = queries;
         AppLinks = appLinks;
+        _purposes = purposes;
     }
 
     /// <inheritdoc />
@@ -111,6 +116,11 @@ public sealed class ConnectionConfigurationProvider
     /// <remarks>A connection's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
     public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>A grant holds the connection's name, so a connection that serves a purpose keeps it.</remarks>
+    public Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
+        => _purposes.Value.AdmitRename(storedName, newName, cancellationToken);
 
     /// <inheritdoc/>
     public bool GiveTo(IConnectionImplementationConfiguration record, Guid organizationId)

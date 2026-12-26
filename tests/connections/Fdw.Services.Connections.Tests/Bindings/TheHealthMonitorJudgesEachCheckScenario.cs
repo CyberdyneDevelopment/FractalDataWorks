@@ -120,7 +120,7 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success([.. _connections]));
-        var built = new Mock<IConnectionProvider>();
+        var built = new Mock<IAdministeredConnectionProvider>();
         foreach (var (id, connection) in _probing)
         {
             built.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(connection));

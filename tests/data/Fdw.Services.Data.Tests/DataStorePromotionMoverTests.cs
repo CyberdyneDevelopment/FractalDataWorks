@@ -40,7 +40,7 @@ public sealed class DataStorePromotionMoverTests
         var provider = new DataStoreConfigurationProvider(
             NullLogger<DataStoreConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "ConfigurationDb", "data", "DataStore", _placement.Object,
             new Mock<IAuthenticationContextAccessor>().Object, new Mock<ICrossTenantChangePolicy>().Object, DataStoreDescriptionDoubles.Writer(),
-            DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current));
+            DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
         var store = new DataStoreImplementationConfiguration { Id = StoreId, Name = "SalesStore" };
         return new PreparedDataStoreMove(provider, store, Request(), NullLogger.Instance);
     }

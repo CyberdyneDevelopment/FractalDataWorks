@@ -78,13 +78,13 @@ public sealed class DatabasePath : PathBase, IDataPath<IStorageContainer>, IData
     /// Uses [Database].[Schema].[Object] when database is specified, otherwise [Schema].[Object].
     /// </summary>
     public string QuotedIdentifier => string.IsNullOrEmpty(Database)
-        ? $"[{Schema}].[{ObjectName}]"
-        : $"[{Database}].[{Schema}].[{ObjectName}]";
+        ? SchemaQualifiedName
+        : $"{TSqlDialect.Instance.QuoteIdentifier(Database)}.{SchemaQualifiedName}";
 
     /// <summary>
     /// Gets the schema.object format (without database).
     /// </summary>
-    public string SchemaQualifiedName => $"[{Schema}].[{ObjectName}]";
+    public string SchemaQualifiedName => $"{TSqlDialect.Instance.QuoteIdentifier(Schema)}.{TSqlDialect.Instance.QuoteIdentifier(ObjectName)}";
 
     /// <inheritdoc />
     /// <remarks>The path part is the schema and the name part is the table or view; the database is kept.</remarks>

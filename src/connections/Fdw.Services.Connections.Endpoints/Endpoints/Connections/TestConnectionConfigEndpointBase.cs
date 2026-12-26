@@ -22,17 +22,17 @@ namespace Fdw.Services.Connections.Endpoints;
 /// <remarks>
 /// Type-agnostic. The request's <c>ServiceType</c> picks the connection type, whose
 /// <see cref="IConnectionType.EndpointBehavior"/> binds the body exactly as a create would; the
-/// configuration's <c>Implementation</c> then selects the factory through <see cref="IConnectionProvider"/>.
+/// configuration's <c>Implementation</c> then selects the factory through <see cref="IAdministeredConnectionProvider"/>.
 /// No connection type is named here, so a type added later can be tested with no change.
 /// </remarks>
 public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnectionRequest, TestConnectionResponse>
 {
-    private readonly IConnectionProvider _connectionProvider;
+    private readonly IAdministeredConnectionProvider _connectionProvider;
 
     /// <summary>Initializes a new instance of the <see cref="TestConnectionConfigEndpointBase"/> class.</summary>
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="connectionProvider">Builds a connection from a configuration.</param>
-    protected TestConnectionConfigEndpointBase(ILogger logger, IConnectionProvider connectionProvider)
+    protected TestConnectionConfigEndpointBase(ILogger logger, IAdministeredConnectionProvider connectionProvider)
     {
         EndpointLogger = logger;
         _connectionProvider = connectionProvider;

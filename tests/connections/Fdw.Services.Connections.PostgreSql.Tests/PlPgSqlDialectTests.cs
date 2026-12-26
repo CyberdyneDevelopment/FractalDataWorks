@@ -169,4 +169,12 @@ public sealed class PlPgSqlDialectTests
         // dialect names the operator that does, and Contains means one thing on every connection kind.
         _sut.PatternMatchOperator.ShouldBe("ILIKE");
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public void QuoteIdentifierDoublesADoubleQuote()
+    {
+        _sut.QuoteIdentifier("a\"b").ShouldBe("\"a\"\"b\"");
+    }
 }

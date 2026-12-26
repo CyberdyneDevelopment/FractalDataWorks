@@ -100,7 +100,7 @@ internal sealed class ConnectionSlotValuesSteps : IDisposable
             .Callback<IConnectionImplementationConfiguration, CancellationToken>((configuration, _) => _built = configuration)
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(new Mock<IGenericConnection>().Object));
 
-        var connections = new ConnectionProvider(new DisabledStatesDouble(), NullLogger<ConnectionProvider>.Instance, new SlotValues());
+        var connections = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance, new SlotValues());
         connections.Register(rows.Object).IsSuccess.ShouldBeTrue();
         connections.Register(stored.Implementation, () => implementation.Object).IsSuccess.ShouldBeTrue();
 

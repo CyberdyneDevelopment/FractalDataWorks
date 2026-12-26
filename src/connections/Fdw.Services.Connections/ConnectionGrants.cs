@@ -27,7 +27,7 @@ public sealed class ConnectionGrants : IConnectionGrants
 
     private readonly IConnectionGrantConfigurationProvider _grants;
     private readonly IConnectionAssignmentConfigurationProvider _assignments;
-    private readonly IConnectionProvider _connections;
+    private readonly IAdministeredConnectionProvider _connections;
     private readonly ITenantProvider _tenants;
     private readonly ILogger<ConnectionGrants> _logger;
 
@@ -40,7 +40,7 @@ public sealed class ConnectionGrants : IConnectionGrants
     public ConnectionGrants(
         IConnectionGrantConfigurationProvider grants,
         IConnectionAssignmentConfigurationProvider assignments,
-        IConnectionProvider connections,
+        IAdministeredConnectionProvider connections,
         ITenantProvider tenants,
         ILogger<ConnectionGrants>? logger)
     {

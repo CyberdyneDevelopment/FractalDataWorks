@@ -77,7 +77,7 @@ internal sealed class AStandbyCopyProbesNoConnectionScenario
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(new[] { _connection.Object }));
-        var connections = new Mock<IConnectionProvider>();
+        var connections = new Mock<IAdministeredConnectionProvider>();
         connections
             .Setup(p => p.Get(_connection.Object.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(probing.Object));

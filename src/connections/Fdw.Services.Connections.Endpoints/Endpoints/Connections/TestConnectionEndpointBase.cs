@@ -19,7 +19,7 @@ namespace Fdw.Services.Connections.Endpoints;
 /// </summary>
 public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionRequest, TestConnectionResponse>
 {
-    private readonly IConnectionProvider _connectionProvider;
+    private readonly IAdministeredConnectionProvider _connectionProvider;
     private readonly IConnectionConfigurationProvider _configProvider;
     private readonly IConnectionHealthRecords _healthRecords;
     private readonly IAuthenticationContextAccessor _accessor;
@@ -32,7 +32,7 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
     /// <param name="accessor">The caller's context: the tenant the record is kept under.</param>
     /// <param name="logger">The logger.</param>
     protected TestConnectionEndpointBase(
-        IConnectionProvider connectionProvider,
+        IAdministeredConnectionProvider connectionProvider,
         IConnectionConfigurationProvider configProvider,
         IConnectionHealthRecords healthRecords,
         IAuthenticationContextAccessor accessor,
