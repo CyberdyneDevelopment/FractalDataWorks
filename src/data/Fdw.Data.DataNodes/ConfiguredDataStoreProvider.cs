@@ -170,8 +170,8 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
                 continue;
 
             // A store that cannot be read fails the load: listed without its containers it would be a wrong model, and the load is kept (FDW-10477).
-            // One deleted since the list was read is no longer a store (FDW-10105).
-            var composed = await _configurationProvider.Get(shallowCfg.Name, cancellationToken).ConfigureAwait(false);
+            // One deleted since the list was read is no longer a store (FDW-10105). By Id: a caller can see two stores of one name (FDW-10875).
+            var composed = await _configurationProvider.Get(shallowCfg.Id, cancellationToken).ConfigureAwait(false);
             if (composed.IsFailure && !FailureCategory.IsMissing(composed))
             {
                 return GenericResult
@@ -300,8 +300,8 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         foreach (var row in rows.Value!.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
         {
             var read = narrowing is null
-                ? await _configurationProvider.Get(row.Name, cancellationToken).ConfigureAwait(false)
-                : await ReadNarrowed(row.Name, narrowing, cancellationToken).ConfigureAwait(false);
+                ? await _configurationProvider.Get(row.Id, cancellationToken).ConfigureAwait(false)
+                : await ReadNarrowed(row, narrowing, cancellationToken).ConfigureAwait(false);
             // A store deleted since the list was read is no longer one of the connection's (FDW-10105). Any other failure is not "gone" and stops the read (FDW-4281).
             if (read.IsFailure && !FailureCategory.IsMissing(read))
                 return read.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>();
@@ -347,7 +347,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     private async Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadSlice(
         string dataStoreName, IReadOnlyList<string> named, CancellationToken cancellationToken)
     {
-        var first = await ReadNamed(dataStoreName, named, cancellationToken).ConfigureAwait(false);
+        var first = await Read(dataStoreName, Named(named), cancellationToken).ConfigureAwait(false);
         if (first.IsFailure)
             return first;
 
@@ -355,7 +355,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         if (referenced.Count == 0)
             return first;
 
-        var second = await ReadHolding(dataStoreName, referenced, cancellationToken).ConfigureAwait(false);
+        var second = await Read(dataStoreName, Holding(referenced), cancellationToken).ConfigureAwait(false);
         if (second.IsFailure)
             return second;
 
@@ -363,17 +363,17 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         return first;
     }
 
-    // The store with the containers of the names and the containers that hold the keys of the ids, composed under it: two reads, put together.
+    // The listed store with the containers of the names and the containers that hold the keys of the ids, composed under it: two reads, put together.
     private async Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadNarrowed(
-        string dataStoreName, SliceNarrowing narrowing, CancellationToken cancellationToken)
+        IDataStoreImplementationConfiguration row, SliceNarrowing narrowing, CancellationToken cancellationToken)
     {
         var read = narrowing.Names.Count > 0
-            ? await ReadNamed(dataStoreName, narrowing.Names, cancellationToken).ConfigureAwait(false)
-            : await ReadHolding(dataStoreName, narrowing.KeyIds, cancellationToken).ConfigureAwait(false);
+            ? await Read(row, Named(narrowing.Names), cancellationToken).ConfigureAwait(false)
+            : await Read(row, Holding(narrowing.KeyIds), cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || narrowing.Names.Count == 0 || narrowing.KeyIds.Count == 0)
             return read;
 
-        var holding = await ReadHolding(dataStoreName, narrowing.KeyIds, cancellationToken).ConfigureAwait(false);
+        var holding = await Read(row, Holding(narrowing.KeyIds), cancellationToken).ConfigureAwait(false);
         if (holding.IsFailure)
             return holding;
 
@@ -397,23 +397,33 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         }
     }
 
-    // The store with only the containers of these names (in any path) composed under it: a read narrowed on the container's name.
-    private Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadNamed(
-        string dataStoreName, IReadOnlyList<string> names, CancellationToken cancellationToken)
-        => Read(dataStoreName, new ChildNarrowing(typeof(DataContainerConfiguration), "Name", names), cancellationToken);
+    // Only the containers of these names (in any path): a read narrowed on the container's name.
+    private static ChildNarrowing Named(IReadOnlyList<string> names) => new(typeof(DataContainerConfiguration), "Name", names);
 
-    // The store with only the containers that hold a key of these ids (in any path) composed under it: a read narrowed on the id of a key the container holds.
-    private Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadHolding(
-        string dataStoreName, IReadOnlyList<string> keyIds, CancellationToken cancellationToken)
-        => Read(dataStoreName, new ChildNarrowing(typeof(DataContainerConfiguration), "Id", keyIds, typeof(DataContainerKeyConfiguration)), cancellationToken);
+    // Only the containers that hold a key of these ids (in any path): a read narrowed on the id of a key the container holds.
+    private static ChildNarrowing Holding(IReadOnlyList<string> keyIds)
+        => new(typeof(DataContainerConfiguration), "Id", keyIds, typeof(DataContainerKeyConfiguration));
 
     private async Task<IGenericResult<IDataStoreImplementationConfiguration>> Read(
         string dataStoreName, ChildNarrowing narrowing, CancellationToken cancellationToken)
-    {
-        var cfgResult = await _configurationProvider
-            .Get(dataStoreName, ConfigurationLevels.WholeAggregate, narrowing, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
-            .ConfigureAwait(false);
+        => Found(
+            await _configurationProvider
+                .Get(dataStoreName, ConfigurationLevels.WholeAggregate, narrowing, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
+                .ConfigureAwait(false),
+            dataStoreName);
 
+    // A listed store, read by its Id: a caller can see two stores of one name (FDW-10875).
+    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> Read(
+        IDataStoreImplementationConfiguration row, ChildNarrowing narrowing, CancellationToken cancellationToken)
+        => Found(
+            await _configurationProvider
+                .Get(row.Id, ConfigurationLevels.WholeAggregate, narrowing, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
+                .ConfigureAwait(false),
+            row.Name);
+
+    // The store a read answered, or why there is none.
+    private IGenericResult<IDataStoreImplementationConfiguration> Found(IGenericResult<IDataStoreImplementationConfiguration> cfgResult, string dataStoreName)
+    {
         // As Get(name) does (FDW-4281): a read that failed for a reason other than the row being absent is not "no such store".
         if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
             return cfgResult;

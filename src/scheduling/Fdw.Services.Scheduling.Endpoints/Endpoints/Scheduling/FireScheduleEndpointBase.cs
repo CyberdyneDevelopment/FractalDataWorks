@@ -116,6 +116,6 @@ public abstract class FireScheduleEndpointBase<TConfig> : Endpoint<ScheduleNameR
             return engine;
         }
 
-        return await found.TriggerSchedule(schedule.Name, cancellationToken).ConfigureAwait(false);
+        return await found.TriggerSchedule(ScheduleKeys.Of(schedule), cancellationToken).ConfigureAwait(false);
     }
 }

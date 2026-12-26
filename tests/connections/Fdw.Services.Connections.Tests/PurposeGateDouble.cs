@@ -8,16 +8,31 @@ using Fdw.Services.Connections.Abstractions;
 
 namespace Fdw.Services.Connections.Tests;
 
-/// <summary>A stand-in for the purposes of connections: a connection serves none until a test says so.</summary>
+/// <summary>A stand-in for the check of connections: a connection serves no purpose and holds no rows of the platform until a test says so.</summary>
 internal sealed class PurposeGateDouble : IConnectionPurposeGate
 {
     private readonly HashSet<string> _purposed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<Guid> _platform = [];
 
     public PurposeGateDouble Serving(string connectionName)
     {
         _purposed.Add(connectionName);
         return this;
     }
+
+    public PurposeGateDouble HoldingPlatformRows(Guid connectionId)
+    {
+        _platform.Add(connectionId);
+        return this;
+    }
+
+    public Task<IGenericResult<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(_platform.Contains(connectionId)));
+
+    public Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(_platform.Contains(connectionId)
+            ? GenericResult.Failure(new GenericMessage($"'{connectionId}' holds the platform's rows"))
+            : GenericResult.Success());
 
     public IGenericResult Declared() => GenericResult.Success();
 

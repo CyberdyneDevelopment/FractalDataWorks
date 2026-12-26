@@ -18,6 +18,6 @@ internal sealed class PipelineFailureReports : IPipelineFailureReports
 
     /// <inheritdoc />
     /// <remarks>Why the answer is not kept: the report observes the run, and every way it can fail is logged with its own line by the reporter.</remarks>
-    public async Task Report(string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
-        => _ = await _reporter.Report(pipelineName, executionId, tenantId, scheduleName, cancellationToken).ConfigureAwait(false);
+    public async Task Report(Guid pipelineId, string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
+        => _ = await _reporter.Report(pipelineId, pipelineName, executionId, tenantId, scheduleName, cancellationToken).ConfigureAwait(false);
 }

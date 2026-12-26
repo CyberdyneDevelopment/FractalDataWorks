@@ -96,6 +96,9 @@ public sealed class EscalationService : IEscalationService
         CancellationToken cancellationToken = default)
         => GetPolicyMatching(c => c.ScheduleId == scheduleId, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<IGenericResult<Guid>> TenantOf(Guid policyId, CancellationToken cancellationToken = default) => _provider.TenantOf(policyId, cancellationToken);
+
     private async Task<IGenericResult<IEscalationPolicy?>> GetPolicyMatching(
         Func<IAlertPolicyConfiguration, bool> predicate,
         CancellationToken cancellationToken)

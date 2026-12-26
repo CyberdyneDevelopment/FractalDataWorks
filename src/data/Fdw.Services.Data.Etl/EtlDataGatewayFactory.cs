@@ -30,6 +30,7 @@ namespace Fdw.Services.Data.Etl;
 public sealed class EtlDataGatewayFactory : IDataGatewayFactory
 {
     private readonly IDataConnectionProvider _connectionProvider;
+    private readonly IPlatformConnectionProvider _platformConnections;
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly IDomainConfigurationProvider<IDataStoreImplementationConfiguration> _dataStoreConfigProvider;
     private readonly IFrameworkAuthorizationService? _authorizationService;
@@ -50,6 +51,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
     /// <summary>Initializes a new instance of the <see cref="EtlDataGatewayFactory"/> class.</summary>
     public EtlDataGatewayFactory(
         IDataConnectionProvider connectionProvider,
+        IPlatformConnectionProvider platformConnections,
         IDataSetConfigurationProvider dataSetProvider,
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStoreConfigProvider,
         IConnectionLimitResolver limitResolver,
@@ -69,6 +71,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         IGraphDataSetRunner? graphRunner = null)
     {
         _connectionProvider = connectionProvider;
+        _platformConnections = platformConnections;
         _dataSetProvider = dataSetProvider;
         _dataStoreConfigProvider = dataStoreConfigProvider;
         _limitResolver = limitResolver;
@@ -91,6 +94,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         => new(
             _loggerFactory,
             _connectionProvider,
+            _platformConnections,
             _dataSetProvider,
             _dataStoreConfigProvider,
             _limitResolver,

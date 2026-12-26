@@ -417,10 +417,10 @@ public sealed class ConfiguredDataStoreProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public async Task GetAllComposesEachStoreViaGetByNameWhenComposedFetchSucceeds()
+    public async Task GetAllComposesEachStoreByItsId()
     {
         // Arrange
-        var shallow = new DataStoreImplementationConfiguration { Name = "StoreA" };
+        var shallow = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "StoreA" };
         var composed = new DataStoreImplementationConfiguration { Name = "StoreA", Description = "composed" };
         var builtStore = new Mock<IDataStore>().Object;
         var builder = new Mock<IDataStoreBuilder>();
@@ -430,7 +430,7 @@ public sealed class ConfiguredDataStoreProviderTests
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
         _configurationProvider
-            .Setup(p => p.Get("StoreA", It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(composed));
         _builderSelector
             .Setup(s => s.Select(composed, It.IsAny<ILogger>()))
@@ -454,7 +454,7 @@ public sealed class ConfiguredDataStoreProviderTests
     public async Task GetAllFailsWhenAStoreCannotBeRead()
     {
         // Arrange
-        var shallow = new DataStoreImplementationConfiguration { Name = "StoreA" };
+        var shallow = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "StoreA" };
         var builtStore = new Mock<IDataStore>().Object;
         var builder = new Mock<IDataStoreBuilder>();
         builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
@@ -463,7 +463,7 @@ public sealed class ConfiguredDataStoreProviderTests
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
         _configurationProvider
-            .Setup(p => p.Get("StoreA", It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("composed fetch failed")));
         _builderSelector
             .Setup(s => s.Select(shallow, It.IsAny<ILogger>()))
@@ -486,12 +486,12 @@ public sealed class ConfiguredDataStoreProviderTests
     public async Task GetAllExcludesStoresWhoseBuildFailsButStillReturnsSuccess()
     {
         // Arrange
-        var shallow = new DataStoreImplementationConfiguration { Name = "StoreA" };
+        var shallow = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "StoreA" };
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
         _configurationProvider
-            .Setup(p => p.Get("StoreA", It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(shallow));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))

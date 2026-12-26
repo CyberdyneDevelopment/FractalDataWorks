@@ -22,7 +22,7 @@ public interface IGenericScheduledExecutionHandler
     /// Executes a process that was triggered by a schedule.
     /// </summary>
     /// <param name="processId">The identifier of the process to execute.</param>
-    /// <param name="scheduleId">The identifier of the schedule that triggered this execution.</param>
+    /// <param name="scheduleId">The Id of the schedule that triggered this execution, as <see cref="ScheduleKeys"/> writes it.</param>
     /// <param name="scheduledTime">The time this execution was scheduled for.</param>
     /// <param name="actualTime">The actual time this execution started.</param>
     /// <param name="parentExecutionId">The execution item of the fire (FDW-9505), which the run is started under; none when the fire has no item.</param>

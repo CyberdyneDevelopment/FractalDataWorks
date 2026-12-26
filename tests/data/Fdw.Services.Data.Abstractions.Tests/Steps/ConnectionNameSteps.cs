@@ -22,11 +22,17 @@ internal sealed class ConnectionNameSteps
     [When("the source files are scanned for the gateway of the host's own services")]
     public void TheSourceFilesAreScannedForTheHostServicesGateway() => _scenario.Offenders = GatewayNameScan.FilesThatAskForTheHostServicesGateway();
 
+    [When("the source files are scanned for the main data gateway")]
+    public void TheSourceFilesAreScannedForTheMainGateway() => _scenario.Offenders = GatewayNameScan.FilesThatAskForTheMainGateway();
+
     [When("the source files are scanned for data gateway names")]
     public void TheSourceFilesAreScannedForGatewayNames() => _scenario.Offenders = GatewayNameScan.GatewayNamesThatAreNotConstants();
 
     [Then("only the listed services ask for it")]
     public void OnlyTheListedServicesAskForIt() => _scenario.Offenders.ShouldNotBeNull().ShouldBeEmpty(GatewayNameScan.UserReason);
+
+    [Then("only the classes that read a person's own data ask for it")]
+    public void OnlyTheClassesOfAPersonsDataAskForIt() => _scenario.Offenders.ShouldNotBeNull().ShouldBeEmpty(GatewayNameScan.MainReason);
 
     [Then("every data gateway is asked for by a constant")]
     public void EveryDataGatewayIsAskedForByAConstant() => _scenario.Offenders.ShouldNotBeNull().ShouldBeEmpty(GatewayNameScan.NameReason);

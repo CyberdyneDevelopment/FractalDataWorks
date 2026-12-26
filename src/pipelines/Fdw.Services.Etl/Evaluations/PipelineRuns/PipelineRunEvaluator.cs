@@ -61,7 +61,7 @@ public sealed class PipelineRunEvaluator : EvaluatorBase<PipelineRun, PipelineRu
     /// <inheritdoc/>
     public override async Task<IGenericResult<Measurement>> Measure(PipelineRun subject, CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.Read(subject.Name, cancellationToken).ConfigureAwait(false);
+        var read = await _pipelines.Read(subject.SubjectId, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is null)
         {
             return GenericResult<Measurement>.Failure(PipelineFailureRuleLog.NotRead(Logger, subject.Name, read.NoValueReason().Message));
@@ -69,7 +69,7 @@ public sealed class PipelineRunEvaluator : EvaluatorBase<PipelineRun, PipelineRu
 
         var stated = Configuration.Outcomes.Select(outcome => outcome.Outcome).ToHashSet(StringComparer.Ordinal);
         var counted = await PipelineFailureHistory.Count(
-            _history, subject.Name, read.Value.ModifyDate,
+            _history, subject.TenantId, subject.Name, read.Value.ModifyDate,
             stated.Contains(PipelineRunOutcomes.Failed.Name), stated.Contains(PipelineRunOutcomes.TimedOut.Name), cancellationToken).ConfigureAwait(false);
         if (counted.IsFailure || counted.Value is null)
         {

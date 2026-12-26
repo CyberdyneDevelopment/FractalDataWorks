@@ -9,6 +9,7 @@ using Fdw.Services.Connections.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Results;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 
 namespace Fdw.Services.Connections.Endpoints;
 
@@ -72,7 +73,8 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
             {
                 Name = req.Name,
                 Success = false,
-                Message = getResult.FailureReason().Message
+                Message = getResult.FailureReason().Message,
+                Code = CodeOf(getResult),
             };
 
             await Send.OkAsync(response, ct).ConfigureAwait(false);
@@ -95,9 +97,13 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
         {
             Name = req.Name,
             Success = success,
-            Message = message
+            Message = message,
+            Code = success ? null : CodeOf(testResult),
         }, ct).ConfigureAwait(false);
     }
+
+    // The code a problem answer gives for the same failure.
+    private string? CodeOf(IGenericResult failure) => ResultHttpStatusMapper.Map(failure, HttpContext).Response.Extensions["code"] as string;
 
     /// <summary>
     /// Queues the test's entry for conn.ConnectionHealthCheck on <see cref="IConnectionHealthRecords"/> (FDW-9639), under the caller's tenant. A failure to write it

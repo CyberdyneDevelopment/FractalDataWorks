@@ -1,3 +1,7 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.ServiceTypes;
 
@@ -15,4 +19,10 @@ namespace Fdw.Services.Notifications.Abstractions;
 public interface INotificationServiceProvider
     : IDomainServiceProvider<IPlatformNotification, INotificationImplementationConfiguration>
 {
+    /// <summary>Resolves the channel a name stands for within one tenant, whatever tenants the caller's session reads.</summary>
+    /// <param name="name">The channel's name.</param>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The tenant's own channel, or the one the platform shares when the tenant has none; a failure when there is neither or it cannot be built.</returns>
+    Task<IGenericResult<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default);
 }

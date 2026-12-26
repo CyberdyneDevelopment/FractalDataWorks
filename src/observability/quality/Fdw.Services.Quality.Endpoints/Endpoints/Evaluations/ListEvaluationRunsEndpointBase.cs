@@ -25,7 +25,7 @@ public abstract class ListEvaluationRunsEndpointBase : Endpoint<EvaluationRunsRe
 
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="ListEvaluationRunsEndpointBase"/> class.</summary>
     protected ListEvaluationRunsEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)

@@ -61,7 +61,7 @@ public static class ScheduleEventRaise
         var answer = new ScheduleEventAnswer { EventName = eventName };
         foreach (var schedule in waiting)
         {
-            var fired = await engine.TriggerSchedule(schedule.Name, cancellationToken).ConfigureAwait(false);
+            var fired = await engine.TriggerSchedule(ScheduleKeys.Of(schedule), cancellationToken).ConfigureAwait(false);
             if (fired.IsSuccess)
             {
                 answer.Fired.Add(schedule.Name);

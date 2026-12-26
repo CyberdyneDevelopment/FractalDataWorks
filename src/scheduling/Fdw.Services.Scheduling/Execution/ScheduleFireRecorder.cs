@@ -37,7 +37,7 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
 
     /// <summary>Initializes a new instance of the <see cref="ScheduleFireRecorder"/> class.</summary>
     /// <param name="tracker">Records the fire's execution item.</param>
-    /// <param name="dataGateways">Writes the history row, through the main data gateway.</param>
+    /// <param name="dataGateways">Writes the history row, through the host services' data gateway.</param>
     /// <param name="time">The clock the history row's end is read from.</param>
     /// <param name="logger">The logger.</param>
     public ScheduleFireRecorder(IExecutionTracker tracker, IDataGatewayProvider dataGateways, TimeProvider time, ILogger<ScheduleFireRecorder>? logger = null)
@@ -163,7 +163,8 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
             .Path(fire.PathName)
             .Value(record);
 
-        var inserted = await _dataGateways.ByName(DataGatewayNames.Main).Execute<int>(command, cancellationToken).ConfigureAwait(false);
+        // The scheduler's store may be the one the platform keeps its own rows in, which only a host service reaches (FDW-10819).
+        var inserted = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(command, cancellationToken).ConfigureAwait(false);
         if (inserted.IsFailure)
         {
             return GenericResult.Caused(inserted, ScheduleFireLog.HistoryNotWritten(_logger, fire.ScheduleName, inserted.CurrentMessage ?? string.Empty));

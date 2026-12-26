@@ -11,6 +11,7 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Commands;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Xunit;
@@ -164,6 +165,24 @@ public sealed class ConfigurationCacheIsolationTests
         descriptions.Fills.ShouldBe(1);
     }
 
+    // FDW-10875: a store's name is unique within its tenant, and the load at a host's start sees every tenant's stores.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Cascade")]
+    public async Task TheLoadOfTheDataStoresAtStartLoadsTwoTenantsStoresOfOneName()
+    {
+        var (domain, gateway) = DataStoreWith(new HeldDescriptions(), Guid.NewGuid());
+        using var services = new ServiceCollection().AddSingleton(domain).BuildServiceProvider();
+        var byName = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
+        byName.IsFailure.ShouldBeTrue("two stores have the name, so a read by name is refused");
+        gateway.RowReads.Clear();
+
+        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance);
+
+        loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
+        gateway.RowReads.ShouldContain("DataContainer");
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Cascade")]
@@ -290,18 +309,20 @@ public sealed class ConfigurationCacheIsolationTests
     }
 
     // The data stores domain over a gateway that holds one store with a path and a container, as the first test builds it; the descriptions are the ones the test holds.
-    private static (DataStoreConfigurationProvider Domain, ComposingReadGateway Gateway) DataStoreWith(HeldDescriptions descriptions)
+    // With a namesake, a second store of the same name, with a path and a container of its own.
+    private static (DataStoreConfigurationProvider Domain, ComposingReadGateway Gateway) DataStoreWith(HeldDescriptions descriptions, Guid? namesake = null)
     {
         PocoMapperCollection.RegisterMember(new DataStoreImplementationConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new global::Fdw.Services.Data.Configuration.DataStoreDomainConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new DataPathConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new DataContainerConfigurationPocoMapper());
         var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" };
-        var gateway = new ComposingReadGateway(store, cacheRows: true);
-        gateway.SeedRows("DataStore", Row(1, ("Id", store.Id), ("Name", "AuthDb")));
-        gateway.SeedRows("DataStoreConfiguration", Row(11, ("DataStoreRowId", 1), ("Id", Guid.NewGuid()), ("Name", "AuthDb")));
-        gateway.SeedRows("DataPath", Row(21, ("DataStoreConfigurationRowId", 11), ("Id", Guid.NewGuid()), ("Name", "auth")));
-        gateway.SeedRows("DataContainer", Row(31, ("DataPathRowId", 21), ("Id", Guid.NewGuid()), ("Name", "RevokedAccessToken")));
+        var gateway = new ComposingReadGateway(store, cacheRows: true) { Namesake = namesake };
+        Guid[] stores = namesake is { } other ? [store.Id, other] : [store.Id];
+        gateway.SeedRows("DataStore", [.. stores.Select((id, at) => Row(1 + at, ("Id", id), ("Name", "AuthDb")))]);
+        gateway.SeedRows("DataStoreConfiguration", [.. stores.Select((_, at) => Row(11 + at, ("DataStoreRowId", 1 + at), ("Id", Guid.NewGuid()), ("Name", "AuthDb")))]);
+        gateway.SeedRows("DataPath", [.. stores.Select((_, at) => Row(21 + at, ("DataStoreConfigurationRowId", 11 + at), ("Id", Guid.NewGuid()), ("Name", "auth")))]);
+        gateway.SeedRows("DataContainer", [.. stores.Select((_, at) => Row(31 + at, ("DataPathRowId", 21 + at), ("Id", Guid.NewGuid()), ("Name", "RevokedAccessToken")))]);
 
         var implementation = new DataStoreImplementationConfigurationProvider(
             NullLogger<DataStoreImplementationConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStoreConfiguration");
@@ -444,6 +465,9 @@ public sealed class ConfigurationCacheIsolationTests
         /// <summary>The domain row every read of the categories domain answers with, the same object each time, when one is set.</summary>
         public CategoryDomainConfiguration? SharedCategoryRow { get; init; }
 
+        /// <summary>The Id of a second data store of the same name, when the test holds one.</summary>
+        public Guid? Namesake { get; init; }
+
         /// <summary>The containers read as rows, one entry per statement, in order.</summary>
         public List<string> RowReads { get; } = [];
 
@@ -474,7 +498,8 @@ public sealed class ConfigurationCacheIsolationTests
                 return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { SharedCategoryRow }));
 
             if (typeof(T) == typeof(IEnumerable<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = _originalId, Name = "AuthDb", Implementation = "MsSql" } }));
+                return Task.FromResult(GenericResult<T>.Success((T)(object)StoreIds(command)
+                    .Select(id => new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = id, Name = "AuthDb", Implementation = "MsSql" }).ToArray()));
 
             if (typeof(T) == typeof(IEnumerable<DataStoreImplementationConfiguration>))
                 return Task.FromResult(GenericResult<T>.Success((T)(object)new List<DataStoreImplementationConfiguration> { _cacheRows ? _header : new DataStoreImplementationConfiguration { Id = _originalId, Name = _header.Name } }));
@@ -494,6 +519,18 @@ public sealed class ConfigurationCacheIsolationTests
                 return Task.FromResult(GenericResult<T>.Success((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
 
             return Task.FromResult(GenericResult<T>.Success(default!));
+        }
+
+        // The stores a read of the domain rows selects: the one store, or with a namesake both, narrowed to the Id the read asks for.
+        private IEnumerable<Guid> StoreIds(IDataCommand command)
+        {
+            if (Namesake is not { } namesake)
+                return [_originalId];
+
+            var asked = command is IQueryCommand { Filter.Root: { } root }
+                ? Conditions(root).Where(c => string.Equals(c.PropertyName, "Id", StringComparison.Ordinal)).Select(c => c.Value).ToList()
+                : [];
+            return new[] { _originalId, namesake }.Where(id => asked.TrueForAll(value => Equals(value, id)));
         }
 
         // A row is selected when every In condition names a column it holds the value of, as a store compares them.

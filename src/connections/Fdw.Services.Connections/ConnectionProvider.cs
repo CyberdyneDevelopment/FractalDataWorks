@@ -42,7 +42,8 @@ public sealed class ConnectionProvider
       IDataConnectionProvider,
       IDocumentConnectionProvider,
       IDocumentRecordConnectionProvider,
-      IAdministeredConnectionProvider
+      IAdministeredConnectionProvider,
+      IPlatformConnectionProvider
 {
 
     private readonly ILogger<ConnectionProvider> _logger;
@@ -57,7 +58,7 @@ public sealed class ConnectionProvider
     /// Initializes a new instance of the <see cref="ConnectionProvider"/> class.
     /// </summary>
     /// <param name="disabledStates">Where a connection's disabled state is read from (FDW-3951).</param>
-    /// <param name="purposes">Refuses a connection granted for a purpose (FDW-10801).</param>
+    /// <param name="purposes">Refuses a connection granted for a purpose (FDW-10801) or serving the platform's own rows (FDW-10819).</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="slotValues">What fills the slot placeholders a connection's declared fields state (FDW-8433); without it such a connection is refused.</param>
     public ConnectionProvider(
@@ -76,16 +77,33 @@ public sealed class ConnectionProvider
     /// <inheritdoc />
     protected override ISlotValues? SlotValues { get; }
 
-    /// <summary>Refuses a connection granted for a purpose (FDW-10801), then what <see cref="AdmitForItsPurpose"/> refuses.</summary>
+    /// <summary>
+    /// Refuses a connection granted for a purpose (FDW-10801) and one that serves the platform's own rows (FDW-10819), then what <see cref="AdmitForItsPurpose"/> refuses.
+    /// </summary>
     /// <param name="configuration">The connection's configuration.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the refusal; the failure of the read when the grants could not be read.</returns>
     /// <remarks>
     /// Every way to a connection comes here except the faces that serve a purpose (<see cref="IDocumentConnectionProvider"/>,
-    /// <see cref="IDocumentRecordConnectionProvider"/>) and <see cref="IAdministeredConnectionProvider"/>.
+    /// <see cref="IDocumentRecordConnectionProvider"/>), <see cref="IAdministeredConnectionProvider"/> and <see cref="IPlatformConnectionProvider"/>.
     /// </remarks>
     protected override async Task<IGenericResult> Admit(
         IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+    {
+        var admitted = await _purposes.Admit(configuration.Name, cancellationToken).ConfigureAwait(false);
+        if (admitted.IsFailure)
+        {
+            return admitted;
+        }
+
+        var own = await _purposes.AdmitOwnData(configuration.Id, null, cancellationToken).ConfigureAwait(false);
+        return own.IsFailure
+            ? own
+            : await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false);
+    }
+
+    // What the platform's own services are refused: a connection granted for a purpose, and what AdmitForItsPurpose refuses.
+    private async Task<IGenericResult> AdmitForThePlatform(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
     {
         var admitted = await _purposes.Admit(configuration.Name, cancellationToken).ConfigureAwait(false);
         return admitted.IsFailure
@@ -196,6 +214,14 @@ public sealed class ConnectionProvider
 
     Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
         => Resolve(configuration, AdmitForItsPurpose, cancellationToken);
+
+    // IPlatformConnectionProvider: a connection for one of the platform's own services, also the one its own rows are on (FDW-10819)
+
+    async Task<IGenericResult<IDataConnection>> IPlatformConnectionProvider.Get(string name, CancellationToken cancellationToken)
+        => Cast<IDataConnection>(await Resolve(name, AdmitForThePlatform, cancellationToken).ConfigureAwait(false), _logger);
+
+    async Task<IGenericResult<IDataConnection>> IPlatformConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+        => Cast<IDataConnection>(await Resolve(id, AdmitForThePlatform, cancellationToken).ConfigureAwait(false), _logger);
 
     // IDocumentRecordConnectionProvider: every Get, answered as a DocumentRecord connection, itself or through its kind's extension (FDW-3673)
 

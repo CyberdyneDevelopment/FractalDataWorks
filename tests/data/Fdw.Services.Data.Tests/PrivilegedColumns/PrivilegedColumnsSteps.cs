@@ -199,6 +199,7 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(_log);
         services.AddSingleton(connections.Object);
+        services.AddSingleton(Mock.Of<IPlatformConnectionProvider>());
         services.AddSingleton(stores.Object);
         services.AddSingleton(Mock.Of<IDataSetConfigurationProvider>());
         services.AddSingleton(storeProvider.Object);

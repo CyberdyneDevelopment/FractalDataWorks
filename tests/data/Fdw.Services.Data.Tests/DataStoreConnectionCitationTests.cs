@@ -123,6 +123,27 @@ public sealed class DataStoreConnectionCitationTests
         written.CurrentMessage.ShouldBe("the connection serves a purpose");
     }
 
+    // FDW-10819
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStoreOnTheConnectionOfThePlatformsRowsIsRefusedAndTheStoresIdIsAskedWith()
+    {
+        var store = Store(ConnectionId);
+        var purposes = new Mock<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(MockBehavior.Strict);
+        purposes.Setup(gate => gate.Admit(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        purposes
+            .Setup(gate => gate.AdmitOwnData(ConnectionId, store.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("the connection holds the platform's rows")));
+        var provider = Provider(
+            DataStoreDescriptionDoubles.Cited(CitedStates.Current), new Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => purposes.Object));
+
+        var written = await provider.Written(store, null!, TestContext.Current.CancellationToken);
+
+        written.IsFailure.ShouldBeTrue();
+        written.CurrentMessage.ShouldBe("the connection holds the platform's rows");
+    }
+
     private static DataStoreConfigurationProvider Provider(Lazy<ICitedConfigurations> cited) => Provider(cited, DataStoreDescriptionDoubles.Purposes());
 
     private static DataStoreConfigurationProvider Provider(Lazy<ICitedConfigurations> cited, Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate> purposes) => new(

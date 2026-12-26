@@ -16,6 +16,7 @@ using Fdw.Services.Notifications.Configuration;
 using Fdw.Services.Notifications.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Notifications;
 
@@ -41,6 +42,8 @@ public sealed class NotificationConfigurationProvider
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
+    private readonly ConfigurationRowReader _rows;
+    private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="NotificationConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -65,6 +68,24 @@ public sealed class NotificationConfigurationProvider
         _writer = writer;
         _reader = reader;
         _queries = queries;
+        _logger = logger ?? NullLogger<NotificationConfigurationProvider>.Instance;
+        _rows = new ConfigurationRowReader(gatewayProvider, dataStoreName, pathName, containerName, _logger);
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<INotificationImplementationConfiguration>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var rows = await _rows.All(NotificationChannelChoice.Candidates(name, tenantId), cancellationToken).ConfigureAwait(false);
+        if (rows.IsFailure)
+        {
+            return rows.ToNewResult<INotificationImplementationConfiguration>();
+        }
+
+        var chosen = NotificationChannelChoice.Choose(rows.Value!, name, tenantId, _logger);
+        return chosen.IsFailure
+            ? chosen.ToNewResult<INotificationImplementationConfiguration>()
+            : (await Get(chosen.Value, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+                .WhenAbsent(() => NotificationChannelChoice.NotInTenant<INotificationImplementationConfiguration>(name, tenantId, _logger));
     }
 
     /// <inheritdoc />

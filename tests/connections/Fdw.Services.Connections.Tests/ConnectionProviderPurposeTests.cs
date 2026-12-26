@@ -23,6 +23,7 @@ public sealed class ConnectionProviderPurposeTests
     private const string Implementation = "PurposeTestImplementation";
     private static readonly Guid PurposedId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid OrdinaryId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly Guid PlatformId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -86,13 +87,59 @@ public sealed class ConnectionProviderPurposeTests
         fixture.Built.ShouldBeEmpty();
     }
 
+    // FDW-10819
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheConnectionOfThePlatformsRowsIsRefusedHoweverItIsAskedForAndOpenedForThePlatform()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        ConnectionProvider general = fixture.Provider;
+        IDataConnectionProvider data = fixture.Provider;
+        IPlatformConnectionProvider platform = fixture.Provider;
+
+        foreach (var refused in new IGenericResult[]
+        {
+            await general.Get("operations", token),
+            await general.Get(PlatformId, token),
+            await data.Get("operations", token),
+            await data.Get(PlatformId, token),
+            await data.Get<IDataConnection>("operations", token),
+        })
+        {
+            refused.IsFailure.ShouldBeTrue();
+            refused.CurrentMessage.ShouldBe($"'{PlatformId}' holds the platform's rows");
+        }
+
+        fixture.Built.ShouldBeEmpty();
+        (await platform.Get("operations", token)).IsSuccess.ShouldBeTrue();
+        (await platform.Get(PlatformId, token)).IsSuccess.ShouldBeTrue();
+        fixture.Built.ShouldBe(["operations", "operations"]);
+    }
+
+    // FDW-10819
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ThePlatformIsRefusedAConnectionThatServesAPurposeAndADisabledOne()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        fixture.States.Disabled(PlatformId, "three failed runs in a row");
+        IPlatformConnectionProvider platform = fixture.Provider;
+
+        Refused(await platform.Get("records", token));
+        Refused(await platform.Get(PurposedId, token));
+        (await platform.Get(PlatformId, token)).Code.ShouldNotBeNull().Name.ShouldBe("ConnectionDisabled");
+        fixture.Built.ShouldBeEmpty();
+    }
+
     private static void Refused(IGenericResult result)
     {
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldBe("'records' serves a purpose");
     }
 
-    // A provider over two stored connections, one of which serves a purpose. Each build is recorded by name.
+    // A provider over three stored connections, one of which serves a purpose and one the platform's rows. Each build is recorded by name.
     private sealed class Fixture
     {
         public Fixture()
@@ -101,6 +148,7 @@ public sealed class ConnectionProviderPurposeTests
             [
                 Configuration(PurposedId, "records"),
                 Configuration(OrdinaryId, "ordinary"),
+                Configuration(PlatformId, "operations"),
             ];
 
             var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
@@ -118,10 +166,12 @@ public sealed class ConnectionProviderPurposeTests
                 .ReturnsAsync((IConnectionImplementationConfiguration configuration, CancellationToken _) =>
                 {
                     Built.Add(configuration.Name);
-                    return GenericResult<IGenericConnection>.Success(new Mock<IDocumentConnection>().Object);
+                    var connection = new Mock<IDocumentConnection>();
+                    connection.As<IDataConnection>();
+                    return GenericResult<IGenericConnection>.Success(connection.Object);
                 });
 
-            Provider = new ConnectionProvider(States, new PurposeGateDouble().Serving("records"), NullLogger<ConnectionProvider>.Instance);
+            Provider = new ConnectionProvider(States, new PurposeGateDouble().Serving("records").HoldingPlatformRows(PlatformId), NullLogger<ConnectionProvider>.Instance);
             Provider.Register(store.Object).IsSuccess.ShouldBeTrue();
             Provider.Register(Implementation, () => implementation.Object).IsSuccess.ShouldBeTrue();
         }

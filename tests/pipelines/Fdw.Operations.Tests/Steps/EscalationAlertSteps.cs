@@ -40,6 +40,8 @@ internal sealed class EscalationAlertSteps
     private readonly MemoryStore _store = new();
     private readonly Clock _clock = new(Start);
     private readonly Mock<IEscalationService> _policies = new();
+    private readonly Mock<INotificationServiceProvider> _notifications = new();
+    private readonly Dictionary<string, Mock<INotificationService>> _channels = new(StringComparer.Ordinal);
     private readonly Mock<IAuthenticationContextAccessor> _auth = new();
     private readonly Mock<ICacheChangeObserver> _changes = new();
     private readonly List<IEscalationPolicy> _listed = [];
@@ -59,6 +61,8 @@ internal sealed class EscalationAlertSteps
         _policies.Setup(p => p.GetEnabledPolicies(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IReadOnlyList<IEscalationPolicy>>.Success([.. _listed.Where(policy => policy.IsEnabled)]));
         _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([]));
+        _notifications.Setup(n => n.GetInTenant(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPlatformNotification>.Failure(new GenericMessage("the tenant has no such channel")));
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsSystemContext).Returns(false);
         context.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
@@ -173,7 +177,7 @@ internal sealed class EscalationAlertSteps
     private EscalationAlerts Alerts()
     {
         _alerts ??= new EscalationAlerts(
-            _store, _policies.Object, new Mock<INotificationServiceProvider>().Object, new Settings(_priority), _auth.Object, new ExecutionReachStore().Scopes(_auth.Object),
+            _store, _policies.Object, _notifications.Object, new Settings(_priority), _auth.Object, new ExecutionReachStore().Scopes(_auth.Object),
             _changes.Object, _clock, NullLogger.Instance);
         return _alerts;
     }
@@ -214,6 +218,22 @@ internal sealed class EscalationAlertSteps
 
     [Given("the policy {string} has no level")]
     public void ThePolicyHasNoLevel(string name) => Replace(name, policy => Policy(name, policy.IsEnabled, policy.CooldownMinutes, withLevels: false));
+
+    [Given("the policy {string} belongs to {string}")]
+    public void ThePolicyBelongsTo(string name, string tenant)
+        => _policies.Setup(p => p.TenantOf(PolicyIds[name], It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenants[tenant]));
+
+    [Given("{string} has the channel of the levels")]
+    public void HasTheChannelOfTheLevels(string tenant)
+    {
+        var channel = new Mock<INotificationService>();
+        channel.SetupGet(c => c.ServiceType).Returns("Email");
+        channel.Setup(c => c.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
+        _channels[tenant] = channel;
+        _notifications.Setup(n => n.GetInTenant("OpsMail", Tenants[tenant], It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IPlatformNotification>.Success(channel.Object));
+    }
 
     [Given("the escalation priority setting is {string}")]
     public void ThePrioritySettingIs(string priority) => _priority = priority;
@@ -375,7 +395,11 @@ internal sealed class EscalationAlertSteps
     [Then("the alert of {string} is still firing")]
     public void TheAlertIsStillFiring(string tenant) => Assert.Equal(EscalationAlertStates.Firing, _rows[tenant].State);
 
-    [Then("{int} levels are sent")]
+    [Then("the channel of {string} was sent {int} message(s)")]
+    public void TheChannelWasSent(string tenant, int count)
+        => _channels[tenant].Verify(c => c.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()), Times.Exactly(count));
+
+    [Then("{int} level(s) is/are sent")]
     public void LevelsAreSent(int count)
     {
         var advanced = Assert.IsAssignableFrom<IGenericResult<int>>(_advanced);

@@ -176,7 +176,7 @@ public sealed class PipelineTriggerKeys : IPipelineTriggerKeys
         var store = _pipelineRuns.OperationalConnection;
         return string.IsNullOrWhiteSpace(store)
             ? GenericResult<(IDataGateway Gateway, string Store)>.Failure(PipelineTriggerKeyLog.StoreNotNamed(_logger))
-            : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store));
+            : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices), store));
     }
 
     // The bookkeeping context of the key: its tenant rides on it so the row lands under the fire's tenant.

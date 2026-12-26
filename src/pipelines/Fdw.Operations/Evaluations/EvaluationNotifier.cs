@@ -54,6 +54,7 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
 
             var delivered = await NotificationRuleDelivery.Deliver(
                 _services,
+                _rules,
                 rule.Value,
                 new RuleNotification { RuleName = rule.Value.Name, Subject = subject, Message = message, Metadata = metadata },
                 _logger,

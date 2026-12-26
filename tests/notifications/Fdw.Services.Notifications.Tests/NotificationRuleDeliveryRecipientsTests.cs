@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -18,6 +19,10 @@ namespace Fdw.Services.Notifications.Tests;
 /// </summary>
 public sealed class NotificationRuleDeliveryRecipientsTests
 {
+    private static readonly Guid RuleId = Guid.Parse("00000000-0000-0000-0000-0000000007c1");
+    private static readonly Guid Tenant = Guid.Parse("0a000000-0000-7000-8000-000000000001");
+
+    private readonly Mock<INotificationRuleConfigurationProvider> _rules = new();
     private readonly Mock<INotificationServiceProvider> _services = new();
     private readonly Mock<INotificationService> _service = new();
     private readonly List<INotificationRequest> _sent = [];
@@ -33,6 +38,7 @@ public sealed class NotificationRuleDeliveryRecipientsTests
 
     private static NotificationRuleImplementationConfiguration Rule(params NotificationRecipientConfiguration[] recipients) => new()
     {
+        Id = RuleId,
         Name = "run-mail",
         IsEnabled = true,
         NotificationServiceName = "mailbox",
@@ -51,18 +57,21 @@ public sealed class NotificationRuleDeliveryRecipientsTests
         Recipients = recipients,
     };
 
+    public NotificationRuleDeliveryRecipientsTests()
+        => _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+
     private void ServiceOn(string channel)
     {
         _service.Setup(s => s.Channel).Returns(NotificationChannels.ByName(channel));
         _service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<INotificationRequest, CancellationToken>((request, _) => _sent.Add(request))
             .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
-        _services.Setup(s => s.Get("mailbox", It.IsAny<CancellationToken>()))
+        _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IPlatformNotification>.Success(_service.Object));
     }
 
     private Task<IGenericResult> Deliver(NotificationRuleImplementationConfiguration rule, RuleNotification notification)
-        => NotificationRuleDelivery.Deliver(_services.Object, rule, notification, NullLogger.Instance, TestContext.Current.CancellationToken);
+        => NotificationRuleDelivery.Deliver(_services.Object, _rules.Object, rule, notification, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -161,7 +170,7 @@ public sealed class NotificationRuleDeliveryRecipientsTests
         service.Setup(s => s.SendPayload(It.IsAny<IPayloadNotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<IPayloadNotificationRequest, CancellationToken>((request, _) => payloads.Add(request))
             .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
-        _services.Setup(s => s.Get("mailbox", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(service.Object));
+        _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(service.Object));
         var notification = new RuleNotification
         {
             RuleName = "run-mail",

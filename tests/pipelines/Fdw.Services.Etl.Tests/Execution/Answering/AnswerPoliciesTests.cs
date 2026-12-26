@@ -2,6 +2,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -18,9 +19,13 @@ public sealed class AnswerPoliciesTests
 {
     private static readonly Guid PolicyId = Guid.Parse("11111111-0000-0000-0000-000000000042");
     private static readonly Guid GrantId = Guid.Parse("22222222-0000-0000-0000-000000000042");
+    private static readonly Guid TenantT = Guid.Parse("33333333-0000-0000-0000-000000000042");
+    private static readonly Guid OtherTenant = Guid.Parse("44444444-0000-0000-0000-000000000042");
+    private static readonly Guid GlobalTenant = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+    private static readonly Guid DefaultTenant = Guid.Parse("EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE");
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly List<AnswerPolicyRecord> _policies = [new() { Id = PolicyId, Name = "tools", ExpiresAfterSeconds = 900 }];
+    private readonly List<AnswerPolicyRecord> _policies = [new() { Id = PolicyId, Name = "tools", TenantId = TenantT, ExpiresAfterSeconds = 900 }];
     private readonly List<AnswerPolicyCallRecord> _calls =
     [
         new() { PolicyId = PolicyId, CallName = "read_inbox", RequirementName = "Automatic" },
@@ -37,7 +42,13 @@ public sealed class AnswerPoliciesTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private AnswerPolicies Sut()
+    private AnswerPolicies Sut() => Build(TenantT);
+
+    private AnswerPolicies Sut(Guid actingTenant) => Build(actingTenant);
+
+    private AnswerPolicies SutActingNowhere() => Build(null);
+
+    private AnswerPolicies Build(Guid? actingTenant)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<AnswerPolicyRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -48,7 +59,11 @@ public sealed class AnswerPoliciesTests
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<AnswerPolicyCallRecord>>.Success(InMemoryOperationalStore.RowsMatching(_calls, command)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
-        return new AnswerPolicies(gateways.Object, _grants.Object, new Clock(), NullLogger<AnswerPolicies>.Instance);
+        var context = new Mock<IAuthenticationContext>();
+        context.SetupGet(c => c.ActiveTenantId).Returns(actingTenant);
+        var accessor = new Mock<IAuthenticationContextAccessor>();
+        accessor.SetupGet(a => a.Current).Returns(context.Object);
+        return new AnswerPolicies(gateways.Object, accessor.Object, _grants.Object, new Clock(), NullLogger<AnswerPolicies>.Instance);
     }
 
     private void Grant(DateTimeOffset expiresAt, bool revoked, params string[] permissions) =>
@@ -181,5 +196,91 @@ public sealed class AnswerPoliciesTests
         AnswerRequestStates.All().Where(state => state.OwesTheStart).Select(state => state.Name).ShouldBe(["Answered"]);
         AnswerRequestStates.All().Where(state => !state.IsReadable).Select(state => state.Name).ShouldBe(["Keeping"]);
         AnswerRequestKinds.All().Where(kind => kind.AnswerMustBeAnOption).Select(kind => kind.Name).ShouldBe(["Choice"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AReadByNameTakesTheTenantsOwnPolicyOverASharedOneOfTheSameName()
+    {
+        var ownId = Guid.NewGuid();
+        _policies.Insert(0, new AnswerPolicyRecord { Id = Guid.NewGuid(), Name = "dup", TenantId = DefaultTenant, ExpiresAfterSeconds = 111 });
+        _policies.Add(new AnswerPolicyRecord { Id = ownId, Name = "dup", TenantId = TenantT, ExpiresAfterSeconds = 900 });
+        _calls.Add(new AnswerPolicyCallRecord { PolicyId = ownId, CallName = "go", RequirementName = "Automatic" });
+
+        var judged = await Sut().Judge("dup", "go", null, TestContext.Current.CancellationToken);
+
+        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
+        judged.Value.ShouldNotBeNull().ExpiresAfterSeconds.ShouldBe(900);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AReadByNameTakesASharedPolicyWhenTheTenantHasNoneOfThatName()
+    {
+        var sharedId = Guid.NewGuid();
+        _policies.Add(new AnswerPolicyRecord { Id = sharedId, Name = "shared", TenantId = DefaultTenant, ExpiresAfterSeconds = 222 });
+        _calls.Add(new AnswerPolicyCallRecord { PolicyId = sharedId, CallName = "go", RequirementName = "Automatic" });
+
+        var judged = await Sut().Judge("shared", "go", null, TestContext.Current.CancellationToken);
+
+        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
+        judged.Value.ShouldNotBeNull().ExpiresAfterSeconds.ShouldBe(222);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task APersonActingInTheGlobalTenantNeverReadsAnotherTenantsPolicyOfAName()
+    {
+        var foreignId = Guid.NewGuid();
+        _policies.Add(new AnswerPolicyRecord { Id = foreignId, Name = "foreign", TenantId = OtherTenant, ExpiresAfterSeconds = 333 });
+        _calls.Add(new AnswerPolicyCallRecord { PolicyId = foreignId, CallName = "go", RequirementName = "Automatic" });
+
+        var judged = await Sut(GlobalTenant).Judge("foreign", "go", null, TestContext.Current.CancellationToken);
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.CurrentMessage.ShouldNotBeNull().ShouldContain("not a policy");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AReadByNameRefusesWhenMoreThanOneSharedPolicyHoldsTheName()
+    {
+        _policies.Add(new AnswerPolicyRecord { Id = Guid.NewGuid(), Name = "amb", TenantId = GlobalTenant, ExpiresAfterSeconds = 444 });
+        _policies.Add(new AnswerPolicyRecord { Id = Guid.NewGuid(), Name = "amb", TenantId = DefaultTenant, ExpiresAfterSeconds = 555 });
+
+        var judged = await Sut().Judge("amb", "go", null, TestContext.Current.CancellationToken);
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.CurrentMessage.ShouldNotBeNull().ShouldNotContain("not a policy");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ACallsJudgementFollowsThePolicyOfTheActingTenantNotASharedOne()
+    {
+        var ownId = Guid.NewGuid();
+        var sharedId = Guid.NewGuid();
+        _policies.Insert(0, new AnswerPolicyRecord { Id = sharedId, Name = "both", TenantId = DefaultTenant, ExpiresAfterSeconds = 111 });
+        _policies.Add(new AnswerPolicyRecord { Id = ownId, Name = "both", TenantId = TenantT, ExpiresAfterSeconds = 900 });
+        _calls.Add(new AnswerPolicyCallRecord { PolicyId = sharedId, CallName = "act", RequirementName = "Refused" });
+        _calls.Add(new AnswerPolicyCallRecord { PolicyId = ownId, CallName = "act", RequirementName = "Automatic" });
+
+        var judged = await Sut().Judge("both", "act", null, TestContext.Current.CancellationToken);
+
+        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
+        judged.Value.ShouldNotBeNull().Outcome.Name.ShouldBe("Automatic");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AReadByNameWithNoActingTenantIsRefused()
+    {
+        (await SutActingNowhere().Judge("tools", "read_inbox", null, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 }

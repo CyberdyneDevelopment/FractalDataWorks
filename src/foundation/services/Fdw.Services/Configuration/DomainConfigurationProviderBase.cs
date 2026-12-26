@@ -457,6 +457,20 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     }
 
     /// <inheritdoc/>
+    public async Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+    {
+        if (levels < 0)
+            return GenericResult<TImplementationConfiguration>.Failure(
+                DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TImplementationConfiguration).Name, nameof(levels), levels));
+
+        var row = await DomainRow(_commands.Get(DataStoreName, PathName, id), id.ToString(), ct).ConfigureAwait(false);
+        if (row.IsFailure) return row.ToNewResult<TImplementationConfiguration>();
+        return row.Value is not { } member
+            ? GenericResult<TImplementationConfiguration>.Success(default!)
+            : await ComposeOne(member, provider => provider.Get(member.Id, levels, narrowing, ct), levels, null, options, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public async Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
     {
         var row = await DomainRow(_commands.Get(DataStoreName, PathName, id, asOf), id.ToString(), ct).ConfigureAwait(false);

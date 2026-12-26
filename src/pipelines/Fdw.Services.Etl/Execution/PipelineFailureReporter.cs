@@ -47,15 +47,16 @@ public sealed class PipelineFailureReporter
     }
 
     /// <summary>Reports the pipeline's run once.</summary>
+    /// <param name="pipelineId">The Id of the pipeline whose run ended.</param>
     /// <param name="pipelineName">The pipeline whose run ended.</param>
     /// <param name="executionId">The run that ended.</param>
     /// <param name="tenantId">The tenant the run belongs to.</param>
     /// <param name="scheduleName">The schedule whose fire started the run; none for a run no schedule started.</param>
     /// <param name="cancellationToken">Cancels the report.</param>
     /// <returns>Success when the evaluations were judged, whatever fired; a failure that has been logged when they could not be, or when a consequence failed.</returns>
-    public async Task<IGenericResult> Report(string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Report(Guid pipelineId, string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.Read(pipelineName, cancellationToken).ConfigureAwait(false);
+        var read = await _pipelines.Read(pipelineId, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
             return GenericResult.Failure(PipelineFailureRuleLog.NotRead(_logger, pipelineName, read.FailureReason().Message));

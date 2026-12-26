@@ -50,7 +50,7 @@ public sealed class PipelineDisabler : IPipelineDisabler
             return GenericResult.Failure(PipelineFailureRuleLog.FailuresNotCarried(_logger, pipeline));
         }
 
-        var read = await _pipelines.Read(pipeline, cancellationToken).ConfigureAwait(false);
+        var read = await _pipelines.Read(firing.Subject.SubjectId, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
             return GenericResult.Failure(PipelineFailureRuleLog.NotRead(_logger, pipeline, read.FailureReason().Message));

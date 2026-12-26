@@ -221,7 +221,7 @@ public sealed class DeclaredStoreRunServicesTests
             Operations, new DeclaredStoreDoubles.OneConnection(Connection()), caller,
             DeclaredStoreDoubles.Tree(Array.ConvertAll(containers, container => new DataStoreTarget(Operations, "etl", container))))));
         return DeclaredStoreDoubles.Provider(
-            DeclaredStoreDoubles.DataGateway(etl: true, new Mock<IDataConnectionProvider>().Object, stores.Object, configurationGateways.Object, caller));
+            DeclaredStoreDoubles.DataGateway(etl: true, new Mock<IDataConnectionProvider>().Object, stores.Object, configurationGateways.Object, caller, Mock.Of<IPlatformConnectionProvider>(MockBehavior.Strict)));
     }
 
     private IDataConnection Connection()

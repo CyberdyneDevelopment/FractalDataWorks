@@ -34,6 +34,7 @@ public sealed class DeclaredStoreTransactionTests
     private readonly Mock<IDataConnection> _connection = new();
     private readonly DeclaredStoreDoubles.OneConnection _declaredConnection;
     private readonly Mock<IDataConnectionProvider> _connections = new();
+    private readonly Mock<IPlatformConnectionProvider> _platformConnections = new();
     private readonly Mock<IDataStoreProvider> _stores = new();
     private readonly Mock<IConfigurationGatewayProvider> _gateways = new();
     private int _reads;
@@ -57,6 +58,8 @@ public sealed class DeclaredStoreTransactionTests
             .ReturnsAsync((string name, CancellationToken _) => GenericResult<DataStoreReference>.Success(
                 new DataStoreReference(name, Guid.NewGuid(), !string.Equals(name, Stored, StringComparison.Ordinal))));
         _connections.Setup(p => p.Get<IDataConnection>(Stored, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<IDataConnection>.Success(_connection.Object));
+        _platformConnections.Setup(p => p.Get(Stored, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IDataConnection>.Success(_connection.Object));
     }
 
@@ -139,14 +142,15 @@ public sealed class DeclaredStoreTransactionTests
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    public async Task TheGatewayOfTheHostsServicesReachesAStoredConnectionAsMainDoes(bool etl)
+    [Trait("Category", "Security")]
+    public async Task TheGatewayOfTheHostsServicesTakesAStoredConnectionFromThePlatformsProvider(bool etl)
     {
         await using (var unit = await Begin(DeclaredStoreDoubles.Provider(DataGateway(etl, system: false)).ByName(DataGatewayNames.HostServices), Stored))
             (await unit.Commit(TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         _calls.ShouldBe(["begin", "commit"]);
-        _connections.Verify(p => p.Get<IDataConnection>(Stored, It.IsAny<CancellationToken>()), Times.Once);
+        _platformConnections.Verify(p => p.Get(Stored, It.IsAny<CancellationToken>()), Times.Once);
+        _connections.VerifyNoOtherCalls();
         _declaredConnection.Opened.ShouldBe(0);
     }
 
@@ -180,6 +184,7 @@ public sealed class DeclaredStoreTransactionTests
             (await unit.Commit(TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         _calls.ShouldBe(["begin", "commit"]);
+        _platformConnections.VerifyNoOtherCalls();
         _connections.Verify(p => p.Get<IDataConnection>(Stored, It.IsAny<CancellationToken>()), Times.Once);
         _declaredConnection.Opened.ShouldBe(0);
     }
@@ -273,7 +278,7 @@ public sealed class DeclaredStoreTransactionTests
     private IDataGateway DataGateway(bool etl, bool system)
     {
         _gateways.Setup(g => g.Get(Declared)).Returns(GenericResult<IConfigurationGateway>.Success(ConfigurationGateway(system)));
-        return DeclaredStoreDoubles.DataGateway(etl, _connections.Object, _stores.Object, _gateways.Object, DeclaredStoreDoubles.Caller(system));
+        return DeclaredStoreDoubles.DataGateway(etl, _connections.Object, _stores.Object, _gateways.Object, DeclaredStoreDoubles.Caller(system), _platformConnections.Object);
     }
 
     private T Called<T>(string call, T answer)

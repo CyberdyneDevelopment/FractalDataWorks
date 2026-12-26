@@ -44,7 +44,7 @@ internal sealed class PolicyHoldStore : IPolicyHolds
     }
 
     // Resolved at the call, not held: the gateway is scoped and this store may outlive the scope it was made in.
-    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     private bool StoreIsStated => !string.IsNullOrWhiteSpace(_dataStoreName);
 

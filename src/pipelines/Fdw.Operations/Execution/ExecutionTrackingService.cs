@@ -16,6 +16,7 @@ using Fdw.Operations.Logging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Notifications;
 using Fdw.Services.Notifications.Abstractions;
@@ -1135,7 +1136,7 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
                 return;
             }
 
-            var rulesResult = await _notificationRuleProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+            var rulesResult = await NotificationRulesOf(item, _notificationRuleProvider, cancellationToken).ConfigureAwait(false);
             if (!rulesResult.IsSuccess)
             {
                 OperationsLog.NotificationRulesLoadFailed(_logger, item.Id);
@@ -1143,6 +1144,8 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
             }
 
             var record = new ExecutionItemRecord(item);
+            var pipelineId = SubjectOf(item, ExecutionSubjectKinds.Pipeline);
+            var scheduleId = await ScheduleOf(item, rulesResult.Value!, cancellationToken).ConfigureAwait(false);
 
             foreach (var rule in rulesResult.Value!)
             {
@@ -1151,7 +1154,7 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
                     continue;
                 }
 
-                if (!NotificationRuleScope.Covers(rule, record.RootId, ParameterGuid(record, "PipelineId"), ParameterGuid(record, "ScheduleId")))
+                if (!NotificationRuleScope.Covers(rule, record.RootId, pipelineId, scheduleId))
                 {
                     continue;
                 }
@@ -1168,6 +1171,7 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
 
                 var delivered = await NotificationRuleDelivery.Deliver(
                     _notificationProvider,
+                    _notificationRuleProvider,
                     rule,
                     new RuleNotification
                     {
@@ -1193,6 +1197,21 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
         }
     }
 
+    // The rules of the item's tenant and those the platform shares. The end of a run is written as the system, which reads the rules of every tenant.
+    private Task<IGenericResult<IReadOnlyList<INotificationRuleImplementationConfiguration>>> NotificationRulesOf(
+        ExecutionItem item, INotificationRuleConfigurationProvider rules, CancellationToken cancellationToken)
+    {
+        // No rule has the empty tenant, so only the shared ones are read.
+        if (item.TenantId == Guid.Empty)
+        {
+            OperationsLog.NotificationTenantAbsent(_logger, item.Id);
+        }
+
+        return rules.ReadEvery(
+            default(IFilterExpression).Within(MemberScope.OrPlatform(MemberScope.OfTenant(item.TenantId))),
+            null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken);
+    }
+
     private void LogDelivery(Guid itemId, INotificationRuleImplementationConfiguration rule, IGenericResult delivered)
     {
         if (delivered.IsSuccess)
@@ -1213,14 +1232,27 @@ public sealed partial class ExecutionTrackingService : IExecutionTracker, IExecu
         }
     }
 
-    private static Guid? ParameterGuid(ExecutionItemRecord record, string parameterKey)
+    // The item's subject, when the item's type has a subject of the kind.
+    private static Guid? SubjectOf(ExecutionItem item, IExecutionSubjectKind kind)
+        => string.Equals(ExecutionItemTypes.ByName(item.ItemType).SubjectKind.Name, kind.Name, StringComparison.Ordinal) ? item.SubjectId : null;
+
+    // The schedule that started the run: the subject of the fire the run is a child of. The fire is read only when a rule is limited to a schedule.
+    private async Task<Guid?> ScheduleOf(
+        ExecutionItem item, IReadOnlyList<INotificationRuleImplementationConfiguration> rules, CancellationToken cancellationToken)
     {
-        if (!record.Parameters.TryGetValue(parameterKey, out var paramObj) || paramObj is null)
+        if (item.ParentExecutionItemId is not { } fireId || !rules.Any(rule => rule.IsEnabled && rule.ScheduleId.HasValue))
         {
             return null;
         }
 
-        return Guid.TryParse(paramObj.ToString(), out var parsed) ? parsed : null;
+        var fire = await GetItemInternal(fireId, ExecutionTenantScope.Only(item.TenantId), cancellationToken).ConfigureAwait(false);
+        if (fire.IsFailure || fire.Value is null)
+        {
+            OperationsLog.NotificationScheduleUnread(_logger, item.Id, fireId);
+            return null;
+        }
+
+        return SubjectOf(fire.Value, ExecutionSubjectKinds.Schedule);
     }
 
     private static string BuildNotificationMessage(

@@ -25,6 +25,9 @@ namespace Fdw.Services.Scheduling.Abstractions;
 /// The service follows the standard Fdw service patterns by inheriting from IFractalService and returning
 /// IGenericResult types for consistent error handling and result management across the framework.
 /// </para>
+/// <para>
+/// Every <c>scheduleId</c> of a stored schedule is its Id, as <see cref="ScheduleKeys"/> writes it (FDW-10876). A name is unique only within a tenant.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

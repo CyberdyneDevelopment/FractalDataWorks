@@ -62,7 +62,8 @@ public sealed class EtlGatewayServiceTests
 
     private static (EtlGatewayService Sut, ScriptedConnection Connection, Mock<IDataConnectionProvider> Connections) Build(
         string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null,
-        IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false, IGenericResult? purpose = null)
+        IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false, IGenericResult? purpose = null,
+        bool platformRows = false)
     {
         var connection = new ScriptedConnection(maintained);
         var store = new Mock<IDataStoreImplementationConfiguration>();
@@ -89,7 +90,15 @@ public sealed class EtlGatewayServiceTests
         accessor.SetupGet(a => a.Current).Returns(roles is null && !systemContext ? null : caller.Object);
         var purposes = new Mock<IConnectionPurposeGate>(MockBehavior.Strict);
         purposes.Setup(p => p.Admit(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(purpose ?? GenericResult.Success());
-        return (new EtlGatewayService(stores.Object, connections.Object, declaredConnections.Object, dataStores.Object, purposes.Object, accessor.Object), connection, connections);
+        purposes.Setup(p => p.HoldsPlatformRows(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(platformRows));
+        var platformConnections = new Mock<IPlatformConnectionProvider>(MockBehavior.Strict);
+        if (platformRows)
+        {
+            platformConnections.Setup(p => p.Get(ConnectionId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Mock.Object));
+        }
+
+        return (new EtlGatewayService(stores.Object, connections.Object, platformConnections.Object, declaredConnections.Object, dataStores.Object, purposes.Object, accessor.Object), connection, connections);
     }
 
     private static ScriptRunCommand Command(string text = "DELETE FROM dbo.T") => new(text, []);
@@ -125,6 +134,41 @@ public sealed class EtlGatewayServiceTests
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldBe("the connection serves a purpose");
         connection.Ran.ShouldBeEmpty();
+        connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10819
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScriptOnAStoredStoreOfThePlatformIsRefusedInEveryTenant(bool globalTenant)
+    {
+        var (sut, connection, connections) = Build(["DataEngineer"], globalTenant: globalTenant, platformRows: true);
+
+        var ran = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ClientTexts(ran).ShouldHaveSingleItem().ShouldContain("holds the platform's own rows");
+        connection.Ran.ShouldBeEmpty();
+        connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10819
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStoredStoreOfThePlatformIsMaintainedForTheGlobalTenantAlone(bool globalTenant)
+    {
+        var (sut, connection, connections) = Build(["DataEngineer"], maintained: true, globalTenant: globalTenant, platformRows: true);
+
+        var ran = await sut.Execute(EveryCommand()[0], "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsSuccess.ShouldBe(globalTenant, ran.CurrentMessage);
+        connection.Maintained.Count.ShouldBe(globalTenant ? 1 : 0);
         connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

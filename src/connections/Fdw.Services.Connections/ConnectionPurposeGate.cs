@@ -9,6 +9,7 @@ using Fdw.Commands.Data.Abstractions.Caching;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Purposes;
@@ -20,11 +21,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections;
 
-/// <summary>Refuses a connection a grant or the host's file gives a purpose (FDW-10801).</summary>
+/// <summary>Refuses a connection a grant or the host's file gives a purpose (FDW-10801), or one that serves the platform's own rows (FDW-10819).</summary>
 /// <remarks>
 /// <para>
 /// The grants are read in the system context, because <c>tenant.ConnectionGrantConfiguration</c> shows a tenant only its own: a connection granted to one
 /// tenant is refused to every other as well. The answer says that the connection serves a purpose and never whom it is granted to.
+/// </para>
+/// <para>
+/// The platform's own rows are in the data stores that each <see cref="IOperationalStores"/> gives. A name is a data store's within its tenant only, so the
+/// store of a platform tenant counts; where no platform tenant has one of the name, every store of the name counts.
 /// </para>
 /// <para>
 /// A read is kept in the configuration gateway's cache for <see cref="GrantsKeptFor"/>. A read that failed is never kept, and it refuses the connection. A rename reads anew.
@@ -36,6 +41,8 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
     private const string GrantContainer = "ConnectionGrantConfiguration";
     private const string ConnectionPath = "conn";
     private const string ConnectionContainer = "Connection";
+    private const string DataStorePath = "data";
+    private const string DataStoreContainer = "DataStore";
 
     /// <summary>
     /// Gets or sets how long a read of a connection's grants may be given again. A deployment sets it before the host starts. A grant made on another host is
@@ -46,6 +53,7 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly string _dataStoreName;
     private readonly IDeclaredDocumentRecordConnectionProvider _declared;
+    private readonly IReadOnlyList<IOperationalStores> _operational;
     private readonly IAuthenticationContextAccessor _accessor;
     private readonly ILogger<ConnectionPurposeGate> _logger;
 
@@ -53,18 +61,21 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
     /// <param name="gateways">The provider of the configuration gateways.</param>
     /// <param name="dataStoreName">The data store the connection and grant tables live in.</param>
     /// <param name="declared">The purposes the host's file gives its connections.</param>
+    /// <param name="operational">The data stores the platform keeps its own rows in.</param>
     /// <param name="accessor">The caller's authentication context, set to the system's for the read alone.</param>
     /// <param name="logger">The logger.</param>
     public ConnectionPurposeGate(
         IConfigurationGatewayProvider gateways,
         string dataStoreName,
         IDeclaredDocumentRecordConnectionProvider declared,
+        IEnumerable<IOperationalStores> operational,
         IAuthenticationContextAccessor accessor,
         ILogger<ConnectionPurposeGate>? logger = null)
     {
         _gateways = gateways;
         _dataStoreName = dataStoreName;
         _declared = declared;
+        _operational = [.. operational];
         _accessor = accessor;
         _logger = logger ?? NullLogger<ConnectionPurposeGate>.Instance;
     }
@@ -79,10 +90,7 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
             return gateway;
         }
 
-        var paths = store.DataStores
-            .Where(declared => string.Equals(declared.Name, _dataStoreName, StringComparison.Ordinal))
-            .SelectMany(declared => declared.Paths)
-            .ToList();
+        var paths = Paths(store);
         return !Holds(paths, ConnectionPath, ConnectionContainer) || Holds(paths, GrantPath, GrantContainer)
             ? GenericResult.Success()
             : GenericResult.Failure(ConnectionPurposeLog.GrantsNotDeclared(_logger, _dataStoreName));
@@ -126,6 +134,94 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
             ? GenericResult.Success()
             : await Admit(found[0].Name, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
+    {
+        var serving = await PlatformStoresOn(connectionId, cancellationToken).ConfigureAwait(false);
+        return serving.IsFailure || serving.Value is not { } stores
+            ? serving.ToNewResult<bool>()
+            : GenericResult<bool>.Success(stores.Count > 0);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
+    {
+        var serving = await PlatformStoresOn(connectionId, cancellationToken).ConfigureAwait(false);
+        if (serving.IsFailure || serving.Value is not { } stores)
+        {
+            return serving;
+        }
+
+        if (stores.Count == 0 || stores.Any(store => store.Id == dataStoreId))
+        {
+            return GenericResult.Success();
+        }
+
+        var names = await Current<ConnectionNameConfiguration>(
+            ConnectionPath, ConnectionContainer, nameof(ConnectionNameConfiguration.Id), connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
+        return names.IsFailure || names.Value is not { } found
+            ? names
+            : GenericResult.Failure(
+                ConnectionsResultCodes.ByName("ConnectionHoldsPlatformRows"),
+                _logger,
+                ResultDetails.Create("name", found.Count == 0 ? $"{connectionId:D}" : found[0].Name));
+    }
+
+    // The platform's data stores that the connection serves.
+    private async Task<IGenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStoresOn(Guid connectionId, CancellationToken cancellationToken)
+    {
+        var gateway = _gateways.Get(_dataStoreName);
+        if (gateway.IsFailure || gateway.Value is not { } store)
+        {
+            return gateway.ToNewResult<IReadOnlyList<DataStoreConnectionConfiguration>>();
+        }
+
+        // A schema that does not declare data.DataStore has no stored data store, and a store the host declares has no stored connection.
+        if (_operational.Count == 0 || !Holds(Paths(store), DataStorePath, DataStoreContainer))
+        {
+            return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success([]);
+        }
+
+        var serving = new List<DataStoreConnectionConfiguration>();
+        foreach (var part in _operational)
+        {
+            var names = await NamesOf(part, cancellationToken).ConfigureAwait(false);
+            if (names.IsFailure || names.Value is not { } stored)
+            {
+                return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Failure(
+                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, $"{connectionId:D}", names.NoValueReason().Message));
+            }
+
+            foreach (var name in stored.Where(given => !store.DataStores.Any(
+                declared => declared.DeclaredByHost && string.Equals(declared.Name, given, StringComparison.OrdinalIgnoreCase))))
+            {
+                var rows = await Current<DataStoreConnectionConfiguration>(
+                    DataStorePath, DataStoreContainer, nameof(DataStoreConnectionConfiguration.Name), name, useCache: true, cancellationToken).ConfigureAwait(false);
+                if (rows.IsFailure || rows.Value is not { } found)
+                {
+                    return rows;
+                }
+
+                var platform = found.Where(row => PlatformTenants.Owns(row.TenantId)).ToList();
+                serving.AddRange((platform.Count > 0 ? platform : found).Where(row => row.ConnectionId == connectionId));
+            }
+        }
+
+        return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success(serving);
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<string>>> NamesOf(IOperationalStores part, CancellationToken cancellationToken)
+    {
+        using var system = new SystemAuthenticationContextScope(_accessor);
+        return await part.Names(cancellationToken).ConfigureAwait(false);
+    }
+
+    // The paths the host's schema declares in the configuration data store.
+    private List<IDataNodePath> Paths(IConfigurationGateway store)
+        => [.. store.DataStores
+            .Where(declared => string.Equals(declared.Name, _dataStoreName, StringComparison.Ordinal))
+            .SelectMany(declared => declared.Paths)];
 
     private static bool Holds(IReadOnlyList<IDataNodePath> paths, string path, string container)
         => paths.Any(declared => string.Equals(declared.Name, path, StringComparison.Ordinal)

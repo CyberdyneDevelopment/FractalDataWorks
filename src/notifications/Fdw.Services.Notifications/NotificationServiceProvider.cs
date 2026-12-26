@@ -1,4 +1,8 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
+using Fdw.Services.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Abstractions;
@@ -12,8 +16,8 @@ namespace Fdw.Services.Notifications;
 /// <remarks>
 /// Inherits the whole resolution path from
 /// <see cref="DomainServiceProviderBase{TService, TConfiguration, TFactory, TConfigurationProvider}"/>
-/// and overrides nothing — notifications resolve exactly the way the platform does. A domain that
-/// needs different behaviour overrides the virtual member here rather than reaching into the base.
+/// and overrides none of it. A domain that needs different behaviour overrides the virtual member here rather than reaching into the base.
+/// <see cref="GetInTenant"/> adds the resolution of a name within one tenant.
 /// </remarks>
 /// <remarks>
 /// Closed over <see cref="INotificationImplementationConfiguration"/> rather than the configuration class:
@@ -29,6 +33,8 @@ public sealed class NotificationServiceProvider
         INotificationConfigurationProvider>,
       INotificationServiceProvider
 {
+    private readonly ILogger _logger;
+
     /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
     /// <remarks>A notification service is built from the configuration (its channel, its settings) and shows no description, and nothing saves the configuration back (FDW-7351).</remarks>
     protected override ConfigurationReadOptions ReadOptions => ConfigurationReadOptions.WithoutFilledMembers;
@@ -40,5 +46,21 @@ public sealed class NotificationServiceProvider
     public NotificationServiceProvider(ILogger<NotificationServiceProvider> logger)
         : base(logger ?? NullLogger<NotificationServiceProvider>.Instance)
     {
+        _logger = logger ?? NullLogger<NotificationServiceProvider>.Instance;
+    }
+
+    /// <inheritdoc />
+    public async Task<IGenericResult<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        if (DomainConfigurationProvider is not INotificationConfigurationProvider channels)
+        {
+            return GenericResult<IPlatformNotification>.Failure(
+                ServicesResultCodes.ByName("NoDomainConfigurationProvider"), _logger, ResultDetails.Create("Identifier", name));
+        }
+
+        var configuration = await channels.GetInTenant(name, tenantId, cancellationToken).ConfigureAwait(false);
+        return configuration.IsSuccess && configuration.Value is { } found
+            ? await Get(found, cancellationToken).ConfigureAwait(false)
+            : configuration.ToNewResult<IPlatformNotification>();
     }
 }

@@ -155,7 +155,8 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         // connection hid the state of all the others. It is reported unhealthy, and what it threw is logged.
         try
         {
-            var getResult = await connectionProvider.Get(connection.Name, cancellationToken).ConfigureAwait(false);
+            // By Id: two tenants may use one connection name (FDW-10875).
+            var getResult = await connectionProvider.Get(connection.Id, cancellationToken).ConfigureAwait(false);
             if (!getResult.IsSuccess)
             {
                 ConnectionsHealthLog.ConnectionResolutionFailed(_logger, connection.Name, getResult.FailureReason().Message);

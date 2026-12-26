@@ -212,7 +212,8 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         foreach (var shallow in configResult.Value!)
         {
             if (string.IsNullOrWhiteSpace(shallow.Name)) continue;
-            var composed = await configProvider.Get(shallow.Name).ConfigureAwait(false);
+            // By Id: this read sees every tenant's stores, and two tenants may use one name (FDW-10875).
+            var composed = await configProvider.Get(shallow.Id).ConfigureAwait(false);
             if (composed.IsFailure)
             {
                 return GenericResult.Failure(DataStoreProviderLog.ContainerCreationFailed(logger, shallow.Name, "Initialize", composed.FailureReason().Message));

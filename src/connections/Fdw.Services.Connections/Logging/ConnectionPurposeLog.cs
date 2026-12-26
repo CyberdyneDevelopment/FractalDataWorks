@@ -23,4 +23,12 @@ public static partial class ConnectionPurposeLog
     [MessageLogging(EventId = 90010, Level = LogLevel.Error, Message = "The purposes of connection {connection} could not be read, so it was refused: {reason}",
         ClientMessage = "The purposes of connection {connection} could not be read, so it was refused")]
     public static partial IGenericMessage ReadFailed(ILogger logger, string connection, string reason);
+
+    /// <summary>The platform's own data stores could not be read, so the connection was refused (FDW-10819).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="connection">The connection's Id.</param>
+    /// <param name="reason">Why the read failed.</param>
+    [MessageLogging(EventId = 90011, Level = LogLevel.Error, Message = "The data stores the platform keeps its own rows in could not be read, so connection {connection} was refused: {reason}",
+        ClientMessage = "The data stores the platform keeps its own rows in could not be read, so connection {connection} was refused")]
+    public static partial IGenericMessage OperationalStoresNotRead(ILogger logger, string connection, string reason);
 }

@@ -87,7 +87,7 @@ public sealed class HealthCheckDenyPrincipalTests
 
         var connections = new Mock<IAdministeredConnectionProvider>();
         connections
-            .Setup(p => p.Get("OpsDb", It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(opsDb.Object.Id, It.IsAny<CancellationToken>()))
             .Callback(() => Open(accessor, "ConfigurationDb", logger, chosen))
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(probed.Object));
 

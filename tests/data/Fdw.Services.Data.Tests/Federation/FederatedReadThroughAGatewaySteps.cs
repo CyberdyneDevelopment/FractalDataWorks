@@ -102,6 +102,7 @@ internal sealed class FederatedReadThroughAGatewaySteps : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(_log);
         services.AddSingleton(_connections.Object);
+        services.AddSingleton(Mock.Of<IPlatformConnectionProvider>());
         services.AddSingleton(_stores.Object);
         services.AddSingleton(dataSets.Object);
         services.AddSingleton(Mock.Of<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>());

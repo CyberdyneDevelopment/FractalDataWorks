@@ -107,9 +107,10 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
             if (stores.IsFailure || stores.Value is not { } all)
                 return Broke(stores, cancellationToken).ToNewResult<bool>();
 
-            foreach (var name in all.Where(store => store.ConnectionId == connectionId).Select(store => store.Name))
+            // By Id: two tenants may use one store name (FDW-10875).
+            foreach (var id in all.Where(store => store.ConnectionId == connectionId).Select(store => store.Id))
             {
-                var read = await _stores.Get(name, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+                var read = await _stores.Get(id, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
                 if (read.IsFailure && !FailureCategory.IsMissing(read))
                     return Broke(read, cancellationToken).ToNewResult<bool>();
 

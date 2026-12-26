@@ -21,6 +21,11 @@ public static partial class EtlGatewayLog
         ClientMessage = "Data store '{dataStore}' is declared by the host, which takes no scripts: the {command} is refused")]
     public static partial IGenericMessage HostStoreRefused(ILogger logger, string dataStore, string command);
 
+    /// <summary>Logs a script for a stored data store the platform keeps its own rows in (FDW-10819).</summary>
+    [MessageLogging(EventId = 101416, Level = LogLevel.Error, Message = "Data store '{dataStore}' holds the platform's own rows, and the platform takes no scripts: the {command} is refused",
+        ClientMessage = "Data store '{dataStore}' holds the platform's own rows, and the platform takes no scripts: the {command} is refused")]
+    public static partial IGenericMessage PlatformStoreRefused(ILogger logger, string dataStore, string command);
+
     /// <summary>Logs a script for a store whose connection has no script extension on this host.</summary>
     [MessageLogging(EventId = 20982, Level = LogLevel.Error, Message = "Data store '{dataStore}' does not take scripts on this host: its connection has no script extension here, so the {command} is refused",
         ClientMessage = "Data store '{dataStore}' does not take scripts on this host: its connection has no script extension here, so the {command} is refused")]

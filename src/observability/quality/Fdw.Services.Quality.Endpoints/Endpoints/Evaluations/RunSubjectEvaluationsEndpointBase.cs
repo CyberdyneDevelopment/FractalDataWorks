@@ -27,6 +27,9 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
     // would be a captive dependency. The provider is asked when a call is actually being made.
     private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
 
+    // The platform's own store, which a person's gateway is refused.
+    private IDataGateway RunRecords => _dataGateways.ByName(DataGatewayNames.HostServices);
+
     /// <summary>Initializes a new instance of the <see cref="RunSubjectEvaluationsEndpointBase"/> class.</summary>
     protected RunSubjectEvaluationsEndpointBase(ILogger logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
     {
@@ -100,7 +103,7 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
         }
 
         var ran = await EvaluationRuns.CheckAndRecord(
-            _checks, Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, EvaluationRunTarget.Subject(enabled[0].DataSetId, enabled[0].DataSetName, tenant.Value, data), enabled, Logger, ct).ConfigureAwait(false);
+            _checks, RunRecords, Resolve<IHostPipelineRuns>().OperationalConnection, EvaluationRunTarget.Subject(enabled[0].DataSetId, enabled[0].DataSetName, tenant.Value, data), enabled, Logger, ct).ConfigureAwait(false);
         if (ran.IsFailure || ran.Value is not { } answers)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(ran, HttpContext)).ConfigureAwait(false);

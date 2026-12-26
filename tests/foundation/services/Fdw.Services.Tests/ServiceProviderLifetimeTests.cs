@@ -200,6 +200,9 @@ public class ServiceProviderLifetimeTests
         public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support reads with read options.");
 
+        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
         public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support reads with read options.");
 
@@ -314,6 +317,9 @@ public class ServiceProviderLifetimeTests
             => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
 
         public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
 
         public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)

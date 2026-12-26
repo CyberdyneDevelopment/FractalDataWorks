@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the answer policies (FDW-6142): the refusals of judging a call. A policy or call that is not there is a not-found (3), a row that states something invalid is a validation (2) and a configuration
-/// row that cannot be read is a dependency that failed (7). EventId range: 31450, 31451, 21452, 71453 and 10454 (information).
+/// row that cannot be read is a dependency that failed (7), and a read asked for with no acting tenant is a validation (2). EventId range: 31450, 31451, 21452, 21454, 71453 and 10454 (information).
 /// </summary>
 [MessageLoggingTypeCode("ANSWERPOLICY")]
 public static partial class AnswerPolicyLog
@@ -34,6 +34,12 @@ public static partial class AnswerPolicyLog
     [MessageLogging(EventId = 71453, Level = LogLevel.Error,
         Message = "Answer policy '{policy}' could not be read: {reason}")]
     public static partial IGenericMessage NotRead(ILogger logger, string policy, string? reason);
+
+    /// <summary>Logs a read asked for with no acting tenant, so the tenant's own policy cannot be told from a shared one.</summary>
+    [MessageLogging(EventId = 21454, Level = LogLevel.Error,
+        Message = "Answer policy '{policy}' cannot be read: the caller is acting in no tenant",
+        ClientMessage = "That answer policy cannot be read without a tenant")]
+    public static partial IGenericMessage NoActingTenant(ILogger logger, string policy);
 
     /// <summary>Logs a call that was judged.</summary>
     [MessageLogging(EventId = 10454, Level = LogLevel.Information,

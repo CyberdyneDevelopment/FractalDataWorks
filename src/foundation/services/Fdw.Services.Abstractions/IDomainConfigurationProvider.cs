@@ -249,6 +249,15 @@ public interface IDomainConfigurationProvider<TImplementationConfiguration>
     /// </remarks>
     Task<IGenericResult<TImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default);
 
+    /// <summary>Gets a configured member by the domain row's durable id, composed to a depth and narrowed, with what the caller states about the read (FDW-10875).</summary>
+    /// <param name="id">The member's durable id.</param>
+    /// <param name="levels">How many levels of child collections to read; see <see cref="ConfigurationLevels"/>.</param>
+    /// <param name="narrowing">Which rows of one kind of child collection to read.</param>
+    /// <param name="options">What the read does beyond its rows, as in the narrowed read by name.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The result of the read, or a structured failure.</returns>
+    Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default);
+
     /// <summary>Gets a configured member by the domain row's durable id, composed to a depth, with what the caller states about the read (FDW-7326).</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="levels">How many levels of child collections to read; see <see cref="ConfigurationLevels"/>.</param>

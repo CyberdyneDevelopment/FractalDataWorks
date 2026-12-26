@@ -13,4 +13,7 @@ public class TestConnectionResponse
 
     /// <summary>Gets or sets the result message describing the test outcome.</summary>
     public required string Message { get; set; }
+
+    /// <summary>Gets or sets the code of the failure, empty when it succeeded.</summary>
+    public string? Code { get; set; }
 }

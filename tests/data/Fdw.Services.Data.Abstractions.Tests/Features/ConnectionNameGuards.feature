@@ -20,6 +20,11 @@ Feature: Connection names are declared by the host
     When the source files are scanned for the gateway of the host's own services
     Then only the listed services ask for it
 
+  @FDW-10819
+  Scenario: Only classes that read a person's own data ask for the main data gateway
+    When the source files are scanned for the main data gateway
+    Then only the classes that read a person's own data ask for it
+
   @FDW-10434
   Scenario: No caller chooses a data gateway
     When the source files are scanned for data gateway names

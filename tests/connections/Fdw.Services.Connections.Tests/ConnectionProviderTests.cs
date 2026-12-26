@@ -161,6 +161,9 @@ public class ConnectionProviderTests
         public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => Get(id, ct);
 
+        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(id, ct);
+
         public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => Get(ct);
 

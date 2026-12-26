@@ -14,7 +14,7 @@ namespace Fdw.Services.Notifications;
 
 /// <summary>
 /// Sends one notification through one notification rule: the rule's severity becomes the priority, the rule's
-/// notification service is resolved by name, and the request goes to that service, addressed to the rule's stored
+/// notification service is resolved by name within the rule's own tenant, and the request goes to that service, addressed to the rule's stored
 /// recipients and the recipients the notification names. Shared by every sender that notifies through a rule.
 /// </summary>
 public static class NotificationRuleDelivery
@@ -23,6 +23,7 @@ public static class NotificationRuleDelivery
     /// Sends the notification through the rule.
     /// </summary>
     /// <param name="provider">Resolves the rule's notification service by name.</param>
+    /// <param name="rules">Reads the tenant of the rule.</param>
     /// <param name="rule">The notification rule to send through.</param>
     /// <param name="notification">The notification to send.</param>
     /// <param name="logger">The logger the failures write to.</param>
@@ -33,6 +34,7 @@ public static class NotificationRuleDelivery
     /// </returns>
     public static async Task<IGenericResult> Deliver(
         INotificationServiceProvider provider,
+        INotificationRuleConfigurationProvider rules,
         INotificationRuleImplementationConfiguration rule,
         RuleNotification notification,
         ILogger logger,
@@ -46,7 +48,13 @@ public static class NotificationRuleDelivery
                 ResultDetails.Create().With("RuleName", rule.Name).With("Severity", rule.Severity));
         }
 
-        var serviceResult = await provider.Get(rule.NotificationServiceName, cancellationToken).ConfigureAwait(false);
+        var owner = await rules.TenantOf(rule.Id, cancellationToken).ConfigureAwait(false);
+        if (owner.IsFailure)
+        {
+            return owner;
+        }
+
+        var serviceResult = await provider.GetInTenant(rule.NotificationServiceName, owner.Value, cancellationToken).ConfigureAwait(false);
         if (!serviceResult.IsSuccess || serviceResult.Value is not INotificationService service)
         {
             return GenericResult.Failure(

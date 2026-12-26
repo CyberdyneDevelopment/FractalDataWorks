@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
@@ -23,6 +24,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 /// </summary>
 public sealed class PipelineRunOutcomeReaderTests
 {
+    private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset Done = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
 
     private static Dictionary<string, object?> Row(Guid id, string status, DateTimeOffset? completed) => new()
@@ -59,7 +61,22 @@ public sealed class PipelineRunOutcomeReaderTests
     }
 
     private static Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Read(Mock<IDataGateway> gateway, Mock<IExecutionTracker> tracker) =>
-        PipelineRunOutcomeReader.Page(gateway.Object, tracker.Object, NullLogger.Instance, "Ops", "Orders", 0, 10, TestContext.Current.CancellationToken);
+        PipelineRunOutcomeReader.Page(gateway.Object, tracker.Object, NullLogger.Instance, "Ops", Tenant, "Orders", 0, 10, TestContext.Current.CancellationToken);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task TheRunsAreReadByTheirTenantAndTheirPipelineTogether()
+    {
+        var gateway = Gateway();
+
+        await Read(gateway, new Mock<IExecutionTracker>());
+
+        var asked = gateway.Invocations.ShouldHaveSingleItem().Arguments[0].ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>();
+        var terms = asked.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        terms.Operator.ShouldBe(LogicalOperator.And);
+        terms.Nodes.Cast<FilterCondition>().Select(term => (term.PropertyName, term.Value)).ShouldBe([("TenantId", (object?)Tenant), ("PipelineName", "Orders")]);
+    }
 
     [Fact]
     [Trait("Priority", "P0")]

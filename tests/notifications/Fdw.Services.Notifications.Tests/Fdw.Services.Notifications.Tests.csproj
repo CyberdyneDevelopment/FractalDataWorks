@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\Shared\NotificationChannelRows.cs" Link="TestSupport\NotificationChannelRows.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\notifications\Fdw.Services.Notifications\Fdw.Services.Notifications.csproj" />
