@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
@@ -20,7 +21,7 @@ namespace Fdw.Services.Workspaces;
 /// the answer, so one type a host lacks does not stop every other workspace being listed; a read or a change of that one workspace is still refused.
 /// </remarks>
 public sealed class WorkspaceConfigurationProvider
-    : DomainConfigurationProviderBase<IWorkspaceImplementationConfiguration>,
+    : DomainConfigurationProviderBase<IWorkspaceImplementationConfiguration, WorkspaceDomainConfiguration>,
       IWorkspaceConfigurationProvider,
       IConfigurationWriteObserver<IWorkspaceImplementationConfiguration>,
       IConfigurationOwnText<IWorkspaceImplementationConfiguration>,
@@ -67,6 +68,15 @@ public sealed class WorkspaceConfigurationProvider
 
     /// <inheritdoc />
     public IDescriptionQueries Descriptions => _queries;
+
+    /// <inheritdoc />
+    /// <remarks>The rows of <see cref="WorkspaceDomainConfiguration"/> as plain records.</remarks>
+    async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
+        => PlainRecords.Of(await Get(query, ct).ConfigureAwait(false), ct);
+
+    /// <inheritdoc />
+    async Task<IGenericResult<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        => PlainRecords.Of(await Get(ids, ct).ConfigureAwait(false));
 
     /// <inheritdoc />
     public void SetOwnText(IWorkspaceImplementationConfiguration record, string text) => record.Description = text;

@@ -33,6 +33,7 @@ public sealed class WorkspaceUpdateAlongsideTests
     private const string Store = "PlatformConfiguration";
     private const string WorkspaceRow = "WorkspaceConfiguration";
     private const string ResourceRow = "WorkspaceResource";
+    private static readonly Guid Tenant = Guid.Parse("0193f200-0000-7000-8000-0000000000a1");
     private static readonly Guid WorkspaceId = Guid.Parse("0193f200-0000-7000-8000-0000000000f1");
 
     [Fact]
@@ -102,7 +103,7 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         var workspace = new WorkspaceConfiguration
         {
-            Id = WorkspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName, Status = "Archived",
+            Id = WorkspaceId, TenantId = Tenant, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName, Status = "Archived",
             Resources = [Owns("DataPath"), Owns("DataContainer")],
         };
 
@@ -152,8 +153,8 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
-            if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-                return Answer<T>(new[] { new DomainConfiguration { Id = workspaceId, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
+            if (typeof(T) == typeof(IEnumerable<WorkspaceDomainConfiguration>))
+                return Answer<T>(new[] { new WorkspaceDomainConfiguration { Id = workspaceId, TenantId = Tenant, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
 
             if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
                 return Answer<T>(new[] { new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7, ["Id"] = workspaceId } });

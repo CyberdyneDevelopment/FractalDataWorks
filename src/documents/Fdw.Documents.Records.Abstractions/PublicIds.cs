@@ -17,6 +17,9 @@ namespace Fdw.Documents.Records.Abstractions;
 /// application's bug to fix, not FDW's to paper over. Do not "fix" this check into a generator.
 /// </para>
 /// <para>
+/// The target of a link is not held to this rule: it can be a row of another domain, whose id the application did not set.
+/// </para>
+/// <para>
 /// The application's own integer row id, which its tables join on, never appears in these abstractions.
 /// </para>
 /// </remarks>

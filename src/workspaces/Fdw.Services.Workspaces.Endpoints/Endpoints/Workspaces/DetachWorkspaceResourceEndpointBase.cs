@@ -10,6 +10,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.Extensions.Logging;
@@ -99,8 +100,20 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
         // rows hang from the workspace's durable Id, so that save kept the row current and answered 204 for nothing (FDW-7024).
         // Detaching what the workspace owns releases it, which passes the owned item gate (FDW-8121).
         var retirement = Resolve<IWorkspaceChildRetirement>();
-        var detached = await Resolve<IWorkspaceOwnedItemGate>().Release(
-            workspace.Value, [found[0]], token => retirement.DetachResource(workspace.Value, found[0], token), ct).ConfigureAwait(false);
+        // No package decides about a type this host does not have: a member's own right over the items is enough, and the gate refuses everyone else (FDW-10678).
+        var byMember = ReferenceEquals(WorkspaceItemTypes.ByName(found[0].ResourceType), WorkspaceItemTypes.NotFound)
+            ? await _access.ManagesAsMember(workspace.Value, found[0].ResourceType, ct).ConfigureAwait(false)
+            : GenericResult<bool>.Success(false);
+        if (byMember.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(byMember, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var detached = byMember.Value
+            ? await retirement.DetachResource(workspace.Value, found[0], ct).ConfigureAwait(false)
+            : await Resolve<IWorkspaceOwnedItemGate>().Release(
+                workspace.Value, [found[0]], token => retirement.DetachResource(workspace.Value, found[0], token), ct).ConfigureAwait(false);
         if (detached.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(detached, HttpContext)).ConfigureAwait(false);

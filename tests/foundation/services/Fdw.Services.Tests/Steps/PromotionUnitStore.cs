@@ -23,7 +23,7 @@ namespace Fdw.Services.Tests.Steps;
 /// owning-row query of the claim (read through the filter the query states), the retire of one of those rows (answering the rows it retired, so the claim can
 /// demand exactly one), and the write a mover makes when it moves an item, which hands the item's <c>Owns</c> row to the workspace the mover was told.
 /// </remarks>
-internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWorkspaceName) : IDataGatewayTransaction
+internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWorkspaceName, Guid targetTenantId) : IDataGatewayTransaction
 {
     /// <summary>The container of the <c>Owns</c> rows.</summary>
     public const string OwnsContainer = "WorkspaceResource";
@@ -97,8 +97,8 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
     /// <inheritdoc />
     public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
-        if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-            return Answer<T>(new[] { new DomainConfiguration { Id = targetWorkspaceId, Name = targetWorkspaceName, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
+        if (typeof(T) == typeof(IEnumerable<WorkspaceDomainConfiguration>))
+            return Answer<T>(new[] { new WorkspaceDomainConfiguration { Id = targetWorkspaceId, TenantId = targetTenantId, Name = targetWorkspaceName, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
 
         if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
             return Answer<T>(string.Equals(target.Container, OwnsContainer, StringComparison.Ordinal) ? Held(command) : WorkspaceRow());

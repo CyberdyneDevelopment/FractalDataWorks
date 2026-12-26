@@ -39,5 +39,9 @@ public sealed class AddDocumentLinkCommand : DocumentRecordCommandBase<long>, IR
 
     /// <inheritdoc />
     public override string? FirstProblem() =>
-        First(OrganizationProblem(OrganizationId), EntityProblem(Link, entity => entity.Id, "DocumentLink"), RevisionProblem(ExpectedRevision));
+        First(
+            OrganizationProblem(OrganizationId),
+            EntityProblem(Link, entity => entity.Id, "DocumentLink"),
+            Link is { } link ? TargetProblem(link.TargetKind, link.TargetId) : null,
+            RevisionProblem(ExpectedRevision));
 }

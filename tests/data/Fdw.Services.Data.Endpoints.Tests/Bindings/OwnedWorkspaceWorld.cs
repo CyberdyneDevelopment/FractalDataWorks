@@ -68,6 +68,9 @@ public sealed class OwnedWorkspaceWorld
     /// <summary>Gets or sets a value indicating whether the settings cannot be read.</summary>
     public bool SettingUnreadable { get; set; }
 
+    /// <summary>Gets or sets the type of the item the workspace owns.</summary>
+    public string OwnedType { get; set; } = DataContainerItemType.KindName;
+
     /// <summary>Gets or sets a value indicating whether the write that makes the change fails.</summary>
     public bool WriteFails { get; set; }
 
@@ -134,6 +137,8 @@ public sealed class OwnedWorkspaceWorld
             ["detaches the container"] = () => services.Detaching().HandleAsync(
                 new DetachWorkspaceResourceRequest { Name = WorkspaceName, ResourceAttachmentId = AttachmentId }, ct),
             ["adds a member"] = () => services.Adding().HandleAsync(Member("Contributor"), ct),
+            ["raises a member's role"] = () => services.Raising().HandleAsync(
+                new UpdateWorkspaceMemberRoleRequest { Name = WorkspaceName, MemberId = ConsumerRowId, MemberRole = "Contributor" }, ct),
             ["approves a request to join"] = () => services.Approving().HandleAsync(
                 new ApproveWorkspaceMembershipRequestRequest { Name = WorkspaceName, RequestId = RequestId, GrantedRole = "Contributor" }, ct),
             ["gives the path to the workspace"] = () => services.Assigning().HandleAsync(
@@ -182,9 +187,9 @@ public sealed class OwnedWorkspaceWorld
     private static AddWorkspaceMemberRequest Member(string role) =>
         new() { Name = WorkspaceName, SubjectType = "User", SubjectId = Guid.Parse("0193f100-0000-7000-8000-0000000000d3"), MemberRole = role };
 
-    private static WorkspaceResourceConfiguration Owns() => new()
+    private WorkspaceResourceConfiguration Owns() => new()
     {
-        Id = AttachmentId, Name = FeedName, ResourceType = DataContainerItemType.KindName, ResourceId = FeedId, Relationship = "Owns",
+        Id = AttachmentId, Name = FeedName, ResourceType = OwnedType, ResourceId = FeedId, Relationship = "Owns",
     };
 
     private static WorkspaceMemberConfiguration Row(Guid id, Guid user, string role) => new()
@@ -193,7 +198,7 @@ public sealed class OwnedWorkspaceWorld
     };
 
     // A fresh copy at each read, as a read of the workspace gives: what a route changes in memory is not what the next read answers.
-    private static WorkspaceConfiguration Workspace(bool callerIsMember)
+    private WorkspaceConfiguration Workspace(bool callerIsMember)
     {
         List<WorkspaceMemberConfiguration> members =
         [

@@ -213,7 +213,7 @@ internal sealed class WorkspacePromotionScenario
     private WorkspacePromotion Built(string targetName)
     {
         var target = Workspace(targetName);
-        var unit = new PromotionUnitStore(target.Id, target.Name);
+        var unit = new PromotionUnitStore(target.Id, target.Name, target.TenantId!.Value);
         foreach (var (workspace, resourceType, resourceId) in _held)
             unit.Hold(workspace, resourceType, resourceId);
 

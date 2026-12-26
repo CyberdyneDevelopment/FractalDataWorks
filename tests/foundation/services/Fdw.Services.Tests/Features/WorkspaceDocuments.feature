@@ -36,6 +36,13 @@ Feature: Workspace documents
     And "third.pdf" is uploaded to "Quakes"
     Then listing both workspaces reads "third.pdf, second.pdf, first.pdf"
 
+  @FDW-10692
+  Scenario: The documents of a default workspace are listed
+    Given the default workspace "AFC" of the organization, whose id the database made
+    When "report.pdf" is uploaded to "AFC"
+    Then the upload succeeds
+    And the documents of "AFC" are "report.pdf"
+
   Scenario: A subject narrows a list across workspaces and the order holds
     Given a second workspace "Tremors" in the same organization
     And a data set the organization knows

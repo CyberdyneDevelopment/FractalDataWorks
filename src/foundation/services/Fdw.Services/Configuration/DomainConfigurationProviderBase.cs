@@ -747,8 +747,14 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         return GenericResult<TDomain?>.Failure(
             ServicesResultCodes.ByName("ConfigurationNameAmbiguous"), _logger,
             ResultDetails.Create("type", typeof(TImplementationConfiguration).Name, "name", key, "count", found.Count)
-                .With("ids", string.Join(", ", found.Take(MaxAmbiguousIds).Select(row => row.Id.ToString("D", CultureInfo.InvariantCulture)))));
+                .With("ids", string.Join(", ", found.Take(MaxAmbiguousIds).Select(Shown))));
     }
+
+    // A member in the refusal of a text that finds several: its id, with its name and tenant where the record holds the tenant, so the caller can tell them apart.
+    private static string Shown(TDomain row)
+        => row is ITenantOwnedDomainConfiguration owned
+            ? string.Create(CultureInfo.InvariantCulture, $"{row.Id:D} '{row.Name}' of tenant {owned.TenantId:D}")
+            : row.Id.ToString("D", CultureInfo.InvariantCulture);
 
     // The named member's domain row and the implementation provider it names, for a read of part of
     // the member. Unlike a read of the whole member, the member must exist.
@@ -1189,6 +1195,9 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             if (!values.TryGetValue(field, out var value))
                 return GenericResult.Failure(DefaultConfigurationProviderLog.ListFieldNotOnImplementation(
                     _logger, typeof(TDomain).Name, implementation.GetType().Name, field));
+
+            if (value is null && row is ITenantOwnedDomainConfiguration && string.Equals(field, nameof(ITenantOwnedDomainConfiguration.TenantId), StringComparison.Ordinal))
+                return GenericResult.Failure(DefaultConfigurationProviderLog.TenantNotStated(_logger, implementation.GetType().Name, implementation.Name));
 
             // An init-only list field is refused, not skipped (FDW-8590): a save would write the domain row without the value the record holds.
             var set = PocoMapperCollection.ByName(typeof(TDomain).Name).SetValue(row, field, value);

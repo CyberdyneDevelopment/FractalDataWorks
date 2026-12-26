@@ -60,6 +60,13 @@ public abstract class DocumentRecordCommandBase : IDocumentRecordCommand
     protected static string? IdProblem(Guid id, string entity) =>
         PublicIds.Problem(id) is not null ? $"the {entity} id '{id}' is not a UUIDv7 the application set" : null;
 
+    /// <summary>Says what is wrong with a link's target: its kind and its id must be given. The id may be of any version.</summary>
+    /// <param name="targetKind">The target's kind.</param>
+    /// <param name="targetId">The target's id.</param>
+    /// <returns>The problem, or null.</returns>
+    protected static string? TargetProblem(string? targetKind, Guid targetId) =>
+        First(TextProblem(targetKind, "target kind"), targetId == Guid.Empty ? "the target id is empty" : null);
+
     /// <summary>Says what is wrong with a requirement a write carries beyond its id: its status must be given, and its rule, when it names one, must be a UUIDv7 the application set.</summary>
     /// <param name="requirement">The requirement, or null when none was given (the caller reports that).</param>
     /// <returns>The problem, or null.</returns>

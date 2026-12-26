@@ -13,7 +13,8 @@ namespace Fdw.Configuration;
 /// missing) and the fields the domain's container declares.
 /// </para>
 /// <para>
-/// A read by text is not narrowed: a text that finds members of two tenants is refused as ambiguous, and the caller reads by id.
+/// A read by text is not narrowed: a text that finds members of two tenants is refused as ambiguous, and the caller reads by id. The text itself may be
+/// the member's id (FDW-10677).
 /// </para>
 /// </remarks>
 public interface ITenantOwnedDomainConfiguration : IDomainConfiguration

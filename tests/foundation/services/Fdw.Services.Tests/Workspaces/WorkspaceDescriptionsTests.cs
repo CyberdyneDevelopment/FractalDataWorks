@@ -108,9 +108,9 @@ public sealed class WorkspaceDescriptionsTests
         PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
         var gateway = new Mock<IConfigurationGateway>();
         gateway
-            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
-                [new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Workspace", Implementation = "Held" }]));
+            .Setup(g => g.Execute<IEnumerable<WorkspaceDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<WorkspaceDomainConfiguration>>.Success(
+                [new WorkspaceDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Workspace", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
         var implementation = new Mock<IImplementationConfigurationProvider<IWorkspaceImplementationConfiguration>>();

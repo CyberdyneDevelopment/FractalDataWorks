@@ -1,7 +1,8 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Fdw.Results;
 using Fdw.Services.Workspaces.Abstractions;
-using Fdw.Services.Workspaces.Logging;
+using Fdw.Services.Workspaces.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,7 +15,7 @@ public static class WorkspaceOwnedItems
     /// <param name="workspaceName">The workspace, for messages.</param>
     /// <param name="resources">Resource rows of the workspace.</param>
     /// <param name="logger">The logger a row that cannot be judged is reported to.</param>
-    /// <returns>The rows; a failure when an owned row is of a kind this host does not know, so whether its release is decided cannot be told.</returns>
+    /// <returns>The rows; <c>WorkspaceOwnedItemTypeUnknown</c> when an owned row is of a type this host does not have.</returns>
     public static IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>> Decided(
         string workspaceName, IEnumerable<WorkspaceResourceConfiguration> resources, ILogger? logger)
     {
@@ -28,7 +29,11 @@ public static class WorkspaceOwnedItems
             if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
                 return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
-                    WorkspaceOwnedItemGateLog.KindUnknown(logger ?? NullLogger.Instance, workspaceName, resource.ResourceType));
+                    WorkspacesResultCodes.ByName("WorkspaceOwnedItemTypeUnknown"), logger ?? NullLogger.Instance,
+                    ResultDetails.Create(
+                        "name", workspaceName, "itemType", resource.ResourceType,
+                        "item", resource.ResourceId.ToString("D", CultureInfo.InvariantCulture))
+                        .With("link", resource.Id.ToString("D", CultureInfo.InvariantCulture)));
             }
 
             if (kind.ReleaseIsDecided) decided.Add(resource);

@@ -141,6 +141,37 @@ public sealed class ConnectionDocumentRecordStoreTests
         connection.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<long>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Validation")]
+    public async Task TheLinksToATargetWhoseIdTheDatabaseMadeAreAskedOfTheConnection()
+    {
+        var (store, connection) = Store();
+        connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IDocumentLink>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDocumentLink>>.Success([new Link(Guid.CreateVersion7(), "Replaces")]));
+        var workspace = Guid.NewGuid();
+
+        var result = await store.Links.To(Finance, "Workspace", workspace, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value.ShouldNotBeNull().Count.ShouldBe(1);
+        connection.Verify(c => c.Execute(It.Is<ListLinksToCommand>(command => command.TargetId == workspace), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Validation")]
+    public async Task TheLinksToAnEmptyTargetIdAreRefusedAndNothingIsSent()
+    {
+        var (store, connection) = Store();
+
+        var result = await store.Links.To(Finance, "Workspace", Guid.Empty, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"));
+        connection.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IDocumentLink>>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // The FDW 1.8.0 constructor, which takes no link target sources, answers the kinds the connection answers (FDW-8979).
     [Fact]
     [Trait("Priority", "P0")]

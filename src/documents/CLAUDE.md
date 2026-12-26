@@ -26,7 +26,7 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 
 ## Rules that matter here
 
-- A document record's public id is a UUIDv7 the application sets; `PublicIds.Check` refuses an empty or other-version id and never mints one. This is on purpose the opposite of configuration rows, which mint an id when theirs is empty.
+- A document record's public id is a UUIDv7 the application sets; `PublicIds.Check` refuses an empty or other-version id and never mints one. This is on purpose the opposite of configuration rows, which mint an id when theirs is empty. The target of a link is not held to it: a target can be a row of another domain (a workspace, a data set), so its id may be of any version and is only refused when it is empty (FDW-10692).
 
 - No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
 - Log through MessageLogging (source-generated messages), never raw `ILogger` calls.

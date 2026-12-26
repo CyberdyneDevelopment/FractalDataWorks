@@ -24,6 +24,7 @@ internal sealed class WorkspaceDocumentsSteps
     private readonly WorkspaceDocumentsRig _rig = new();
     private readonly Guid _workspaceId = Guid.CreateVersion7();
     private readonly Guid _otherWorkspaceId = Guid.CreateVersion7();
+    private readonly Guid _defaultWorkspaceId = Guid.NewGuid();
     private readonly List<Guid> _knownDataSets = [];
     private Guid? _tenantId = WorkspaceDocumentsRig.TenantId;
     private long _maxBytes;
@@ -38,7 +39,8 @@ internal sealed class WorkspaceDocumentsSteps
     {
         "Quakes" => Workspace(),
         "Tremors" => Workspace(_otherWorkspaceId, "Tremors"),
-        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "the scenarios name two workspaces, Quakes and Tremors"),
+        "AFC" => Workspace(_defaultWorkspaceId, "AFC"),
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "the scenarios have three workspaces: Quakes, Tremors and AFC"),
     };
 
     [Given("a workspace {string} in an organization with both document stores assigned and the document definitions in force")]
@@ -53,6 +55,14 @@ internal sealed class WorkspaceDocumentsSteps
     {
         name.ShouldBe("Tremors");
         _rig.Targets.Known.Add(("Workspace", _otherWorkspaceId));
+    }
+
+    [Given("the default workspace {string} of the organization, whose id the database made")]
+    public void GivenADefaultWorkspace(string name)
+    {
+        name.ShouldBe("AFC");
+        _defaultWorkspaceId.Version.ShouldBe(4);
+        _rig.Targets.Known.Add(("Workspace", _defaultWorkspaceId));
     }
 
     [Given("a data set the organization knows")]
@@ -152,6 +162,14 @@ internal sealed class WorkspaceDocumentsSteps
         item.Title.ShouldBe(title);
         item.Length.ShouldBe(length);
         item.WorkspaceName.ShouldBe("Quakes");
+    }
+
+    [Then("the documents of {string} are {string}")]
+    public async Task ThenDocumentsOf(string workspace, string titles)
+    {
+        var listed = await _rig.Service(_maxBytes).List([Named(workspace)], null, TestContext.Current.CancellationToken);
+        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
+        listed.Value.ShouldNotBeNull().Select(item => item.Title).ShouldBe(titles.Split(", "));
     }
 
     [Then("the listed content hash is the SHA-256 of {string}")]

@@ -7,7 +7,7 @@ namespace Fdw.Services.Workspaces;
 
 /// <summary>Supplies the WorkspaceTemplate configuration.</summary>
 public sealed class WorkspaceTemplateConfigurationProvider
-    : DomainConfigurationProviderBase<IWorkspaceTemplateImplementationConfiguration>,
+    : DomainConfigurationProviderBase<IWorkspaceTemplateImplementationConfiguration, WorkspaceTemplateDomainConfiguration>,
       IWorkspaceTemplateConfigurationProvider
 {
     /// <summary>The one implementation every template has: what its domain row states and what this provider is registered under.</summary>
